@@ -1,0 +1,53 @@
+// DiveTen Worker. GET /api/health checks D1 and R2. Files in web/dist are served before this code
+// runs; every other path is handed back to the static assets, which answer 404.
+
+type Part = "d1" | "r2";
+type Probe<T> = { ok: true; value: T } | { ok: false };
+
+async function probe<T>(part: Part, run: () => Promise<T>): Promise<Probe<T>> {
+  try {
+    return { ok: true, value: await run() };
+  } catch (error) {
+    console.error(`health: ${part} failed`, error);
+    return { ok: false };
+  }
+}
+
+async function health(env: Env): Promise<Response> {
+  const [d1, r2] = await Promise.all([
+    probe("d1", async () => {
+      const row = await env.DB.prepare("SELECT 1 AS one").first<{ one: number }>();
+      const one = row?.one;
+      if (one !== 1) throw new Error(`SELECT 1 returned ${JSON.stringify(row)}`);
+      return one;
+    }),
+    // A read of a key that never exists: an R2 Class B operation, the cheapest kind.
+    probe("r2", () => env.RAW.head("health-check")),
+  ]);
+  const failed: Part[] = [];
+  if (!d1.ok) failed.push("d1");
+  if (!r2.ok) failed.push("r2");
+  const body = {
+    ok: failed.length === 0,
+    ...(failed.length > 0 ? { failed } : {}),
+    d1: d1.ok ? { ok: true, select1: d1.value } : { ok: false },
+    r2: { ok: r2.ok },
+  };
+  return Response.json(body, {
+    status: failed.length === 0 ? 200 : 503,
+    headers: { "cache-control": "no-store" },
+  });
+}
+
+export default {
+  async fetch(request, env): Promise<Response> {
+    const { pathname } = new URL(request.url);
+    if (pathname === "/api/health") {
+      if (request.method !== "GET") {
+        return new Response("Method Not Allowed", { status: 405, headers: { allow: "GET" } });
+      }
+      return health(env);
+    }
+    return env.ASSETS.fetch(request);
+  },
+} satisfies ExportedHandler<Env>;

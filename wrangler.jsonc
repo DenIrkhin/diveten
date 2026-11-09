@@ -1,0 +1,29 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "diveten",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-10-01",
+  "workers_dev": true,
+  // Files in web/dist are served before the Worker runs. The Worker gets /api/health and unknown
+  // paths, and hands unknown paths back to the assets for their 404.
+  "assets": {
+    "directory": "web/dist",
+    "binding": "ASSETS"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "diveten",
+      "database_id": "d89ec184-45df-45ba-b9a4-1844f7be6bc6"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "RAW",
+      "bucket_name": "diveten-raw"
+    }
+  ],
+  "observability": {
+    "enabled": true
+  }
+}
