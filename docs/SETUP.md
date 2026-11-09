@@ -48,8 +48,9 @@ A Worker custom domain needs the hostname's zone on Cloudflare. `i-den.click` al
 Cloudflare name servers (`dig +short NS i-den.click` prints two `*.ns.cloudflare.com` names), so
 there is no Route 53 step.
 
-1. Dashboard → Workers & Pages → `diveten` → Settings → Domains & Routes → Add → Custom Domain:
-   `diveten.i-den.click`. Cloudflare creates the DNS record and the certificate.
+1. Dashboard → Workers & Pages → `diveten` → Domains tab → Add Domain → pick the zone
+   `i-den.click` → Subdomain `diveten`, Enable for Production → Add domain. Cloudflare creates the
+   DNS record and the certificate.
 2. Wait until the dashboard shows the domain as active. For a few minutes the first requests can
    fail with a certificate error while the certificate is issued.
 

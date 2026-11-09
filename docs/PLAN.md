@@ -46,7 +46,7 @@ Cloudflare (the personal account used by `721probe`; steps in [SETUP.md](SETUP.m
 - [x] R2 bucket `diveten-raw`, private.
 - [x] A CI API token limited to Workers scripts, D1 and R2 (edit). Keep it separate from the
   existing `CF_API_TOKEN`, which deploys Pages projects.
-- [ ] Custom domain `diveten.i-den.click`, added in the Cloudflare dashboard. `i-den.click` uses
+- [x] Custom domain `diveten.i-den.click`, added in the Cloudflare dashboard. `i-den.click` uses
   Cloudflare name servers, so Cloudflare creates the DNS record; no Route 53 step.
 
 GitHub (in `005ultra`):
