@@ -8,7 +8,8 @@
     "skipLibCheck": true,
     "noEmit": true,
     "isolatedModules": true,
+    "allowImportingTsExtensions": true,
     "types": []
   },
-  "include": ["worker-configuration.d.ts", "worker/**/*.ts"]
+  "include": ["worker-configuration.d.ts", "worker/**/*.ts", "src/**/*.ts"]
 }
