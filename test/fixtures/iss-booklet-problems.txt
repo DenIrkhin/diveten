@@ -1,0 +1,26 @@
+                                   Hommes Senior 1 M Finales
+                                          Rencontre Exemple 2026
+                                            Piscine Exemple
+
+ Ex. Range Nom                                    Groupe           Club                                Total
+
+                              101B 1.4             7.0 7.0 7.0 7.0 7.0      29.40     29.40 (1)
+      1.   ESSAI, Éloi                             Senior           CLUBX                              100.00
+                              101B 1.4             7.0 7.0 7.0 7.0 7.0      29.40     29.40 (1)
+                              103B 1.6             7.0 7.0 7.0 7.0 7.0      33.00     62.40 (1)
+                              201B 1.5             6.0 6.0 6.0 6.0 6.0      27.00     90.00 (1)
+                              301B 1.6             6.0 6.0 6.0 6.0          28.80    118.80 (1)
+      2.   CALQUE, Karim                           Relève           CLUBY                               29.40
+                              101B 1.4             7.0 7.0 7.0 7.0 7.0      29.40     29.40 (2)
+ Remarque : ligne inventée pour le test
+Créé avec le ISS Meet Management Suite integratedsports.net                  Imprimé: 15/02/2026 4:12:09 PM
+                                            Licensed to Plongeon Québec                            Page: 1
+                                   Relais Exemple Finales
+                                          Rencontre Exemple 2026
+                                            Piscine Exemple
+
+ Ex. Range Nom                                    Groupe           Club                                Total
+
+      1.   CROQUIS, Noé                            Open             CLUBY                               29.40
+                              101B 1.4             7.0 7.0 7.0 7.0 7.0      29.40     29.40 (1)
+
