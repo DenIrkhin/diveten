@@ -62,11 +62,16 @@ GitHub (in `005ultra`):
 Done when every 2025–26 Plongeon Québec booklet parses and every dive line passes the sum check, or
 each failing line is listed.
 
-- [ ] Read `pdftotext -layout` output into meet, event, entry and dive records.
-- [ ] Sum check on every dive line: 5 and 7 judges, penalties, dives not performed.
-- [ ] Synchro pairs (`LAST1;LAST2,FIRST1;FIRST2`) into two divers per entry.
-- [ ] Fixtures copy the real layout with made-up names and scores. Real PDFs stay in R2 or `temp/`.
-- [ ] A `test` script, and a `bun test` step in `725perfect10-ci.yml`.
+- [x] Read `pdftotext -layout` output into meet, event, entry and dive records.
+- [x] Sum check on every dive line: 3, 5 and 7 judges, penalties, dives not performed.
+- [x] Synchro pairs (`LAST1;LAST2,FIRST1;FIRST2`) into two divers per entry.
+- [x] Fixtures copy the real layout with made-up names and scores. Real PDFs stay in R2 or `temp/`.
+- [x] A `test` script, and a `bun test` step in `725perfect10-ci.yml`.
+
+Checked on 2026-11-09 against the 11 ISS booklets on the 2025–26 season page: all 13,712 readable dive
+lines pass the sum check, and 36 finals entries start from carried prelim points. The parser lists
+4 lines: 3 misprinted dive lines and 1 entry total that misses one of them. The season's 3 other
+results files are one-page Excel or Word tables, not ISS booklets.
 
 ## M2 — store, ingest, matching
 

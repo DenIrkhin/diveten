@@ -106,10 +106,21 @@ Parser rules taken from real booklets:
   each counted score: (5.5 + 5.5 + 5.5 − 3 × 2) × 1.7 = 17.85.
 - A line of all `0.0` with an unchanged total is a dive not performed. Store `performed = 0`; it is
   not a failed dive.
-- Panels of 5 and 7 judges appear in the same booklet. With 5 judges, drop one highest and one
-  lowest; the middle three count either way. Synchro panels score differently; the sum check skips
-  them until their rule is written.
+- Panels of 3, 5 and 7 judges appear, often in the same booklet. With 3 judges every score counts;
+  with 5, drop one highest and one lowest; with 7, two of each; the middle three count either way.
+  A 3-judge meet scored on a 5-seat panel fills the empty seats with `0.0` and `10.0`, which the
+  drop removes. Synchro panels score differently; the sum check skips them until their rule is
+  written.
 - Synchro pairs come as `LAST1;LAST2,FIRST1;FIRST2`.
+- Platform dives start with the height (`5M`, `7.5M`, `10M`). `pdftotext` glues a `10.0` to the
+  score before it (`9.510.0`) and sometimes prints a dot before the dive code.
+- Each event prints twice: dive by dive, then a standings page with only rank, name and total.
+  Only the dive-by-dive pages are read; start lists, dive sheets and competitor lists are skipped.
+- A junior or senior final can start from the diver's prelim compulsory dives: its first running
+  total is that carried amount plus the first dive's points.
+- `[EX]` before the rank marks an exhibition diver. The group is read by its shape (`B - Groupe`,
+  `C - Group T2`, `Senior`, `12-14 ESP`): one space can separate it from the name or the club, and
+  the club can be two words or empty.
 - The same diver can appear twice in one booklet with a different spelling or club code (with and
   without an accent, `CLUBX` and `ESPCLUBX`). Matching writes `merge_candidate` rows; a person
   decides in `/admin`.
