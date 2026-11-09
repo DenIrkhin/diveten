@@ -32,37 +32,30 @@ Done when CI deploys a placeholder page to `diveten.i-den.click` and `/api/healt
 
 Local:
 
-- [ ] `package.json`, `tsconfig.json`; Biome uses the root `biome.json`.
-- [ ] `wrangler.jsonc`: Worker `diveten`, static assets from `web/dist`, D1 binding `DB`, R2 binding
-  `RAW`, SQLite-backed Durable Object `LiveMeet`, cron `*/5 * * * *`, observability on.
-- [ ] Add a `725perfect10` row to the checks table in `005ultra/AGENTS.md`.
+- [x] `package.json`, `tsconfig.json`; Biome uses the root `biome.json`.
+- [x] `wrangler.jsonc`: Worker `diveten`, static assets from `web/dist`, D1 binding `DB`, R2 binding
+  `RAW`, `workers.dev` URL on, observability on.
+- [x] `worker/index.ts`: `GET /api/health` runs `SELECT 1` on D1 and reads one R2 key; 200 when
+  both work, else 503 naming the part that failed. Every other path serves `web/dist`.
+- [x] Placeholder page in `web/public/`, French first; `bun run build` copies it to `web/dist`.
+- [x] Add a `725perfect10` row to the checks table in `005ultra/AGENTS.md`.
 
-Cloudflare (the personal account used by `721probe`):
+Cloudflare (the personal account used by `721probe`; steps in [SETUP.md](SETUP.md)):
 
-- [ ] D1 database `diveten`.
-- [ ] R2 bucket `diveten-raw`, private.
-- [ ] A CI API token limited to Workers scripts, D1 and R2 (edit). Keep it separate from the
+- [x] D1 database `diveten`.
+- [x] R2 bucket `diveten-raw`, private.
+- [x] A CI API token limited to Workers scripts, D1 and R2 (edit). Keep it separate from the
   existing `CF_API_TOKEN`, which deploys Pages projects.
-- [ ] Worker secret `INGEST_TOKEN`.
-- [ ] Cloudflare Access application on `diveten.i-den.click/admin*`, allowing only your email.
-- [ ] Custom domain: add it in the Cloudflare dashboard first, then the Route 53 CNAME. Same order as
-  `721probe/docs/SETUP.md` §8.
+- [ ] Custom domain `diveten.i-den.click`, added in the Cloudflare dashboard. `i-den.click` uses
+  Cloudflare name servers, so Cloudflare creates the DNS record; no Route 53 step.
 
 GitHub (in `005ultra`):
 
-- [ ] `725perfect10-ci.yml`, on pull requests touching `725perfect10/**`: install, Biome, typecheck,
-  tests, migrations on a local D1, web build.
-- [ ] `725perfect10-deploy.yml`, on push to `main` (path filter) or manual: remote migrations, then
+- [x] `725perfect10-ci.yml`, on pull requests and pushes to `main` touching `725perfect10/**`:
+  install, build, Biome, typecheck.
+- [x] `725perfect10-deploy.yml`, on push to `main` (path filter) or manual: build, then
   `wrangler deploy`. Deploy from CI only, never locally, as for `717ai-prod`.
-- [ ] `725perfect10-ingest.yml`, nightly and manual: install `poppler-utils`, `bun run ingest`, ping
-  Healthchecks.io.
-- [ ] Secrets: `DIVETEN_CF_API_TOKEN`, `DIVETEN_INGEST_TOKEN`, `DIVETEN_HC_INGEST_URL`.
-  `CF_ACCOUNT_ID` already exists.
-
-Healthchecks.io:
-
-- [ ] `diveten-ingest`, daily.
-- [ ] `diveten-live`, every minute while a meet is live; paused between meets.
+- [x] Secret `DIVETEN_CF_API_TOKEN`. `CF_ACCOUNT_ID` already exists.
 
 ## M1 — booklet parser
 
@@ -73,6 +66,7 @@ each failing line is listed.
 - [ ] Sum check on every dive line: 5 and 7 judges, penalties, dives not performed.
 - [ ] Synchro pairs (`LAST1;LAST2,FIRST1;FIRST2`) into two divers per entry.
 - [ ] Fixtures copy the real layout with made-up names and scores. Real PDFs stay in R2 or `temp/`.
+- [ ] A `test` script, and a `bun test` step in `725perfect10-ci.yml`.
 
 ## M2 — store, ingest, matching
 
@@ -84,6 +78,14 @@ booklet show up as merge candidates.
 - [ ] Matching: strip accents, upper-case, collapse spaces. An exact match is the same diver. A close
   match (one edit apart, same sex, same club after aliases) becomes a `merge_candidate`.
 - [ ] `/admin`: list candidates, merge or reject, hide a diver.
+- [ ] Migrations on a local D1 in `725perfect10-ci.yml`; remote migrations before `wrangler deploy`
+  in `725perfect10-deploy.yml`.
+- [ ] Worker secret `INGEST_TOKEN`; GitHub secrets `DIVETEN_INGEST_TOKEN` and
+  `DIVETEN_HC_INGEST_URL`.
+- [ ] `725perfect10-ingest.yml`, nightly and manual: install `poppler-utils`, `bun run ingest`, ping
+  Healthchecks.io.
+- [ ] Healthchecks.io check `diveten-ingest`, daily.
+- [ ] Cloudflare Access application on `diveten.i-den.click/admin*`, allowing only your email.
 
 ## M3 — app
 
@@ -110,7 +112,10 @@ Done when, at a real meet, a dive reaches the phone within 20 s of appearing on 
 
 - [ ] Switch to Workers Paid ($5/month) before this meet.
 - [ ] At the next ISS-Live meet, record the live fragment URL and the event PDF paths.
-- [ ] LiveMeet Durable Object, the cron that wakes it, the snapshot endpoint, the Live tab.
+- [ ] LiveMeet Durable Object (SQLite-backed) and the cron that wakes it (`*/5 * * * *`) in
+  `wrangler.jsonc`, the snapshot endpoint, the Live tab.
+- [ ] Healthchecks.io check `diveten-live`, every minute while a meet is live; paused between
+  meets.
 
 ## M5 — later
 
