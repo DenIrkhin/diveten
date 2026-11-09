@@ -1,0 +1,195 @@
+# DiveTen — architecture
+
+DiveTen, shown with the subtitle "Springboard & platform results", is a mobile results viewer for
+springboard and platform diving, Quebec first, then Canada. It collects published results, stores
+them as structured data and shows them on a phone, including meets in progress. Sport data only: no
+accounts, comments, photos or feeds.
+
+- **Status:** design. Nothing built yet.
+- **Folder:** `725perfect10` in `005ultra` (private). Domain `diveten.i-den.click`.
+- **Plan:** [PLAN.md](PLAN.md). Research notes stay local in `../temp/` (gitignored).
+
+## Sources
+
+Checked 2026-11-08. No source below has terms of use that forbid collecting results, except World
+Aquatics.
+
+| Source | Covers | Format | Fetched by | Rules found |
+|---|---|---|---|---|
+| plongeon.qc.ca season pages (`/s/*.pdf`) | Quebec provincial and regional meets | ISS MMS results booklet (PDF), dive by dive | Nightly ingest job | No terms page. `robots.txt` allows `/s/`. |
+| diving.ca results page | National and international meets since 2017 | PDF links, mostly ISS booklets | Nightly ingest job | No terms page. `robots.txt` allows everything. |
+| ISS RezMan archive (`integratedsports.net/diving/results.asp`) | International meets 2014–2025 | Framed HTML, one page per event (rank, name, nation, round scores, total) | Backfill once, then nightly | No terms page. `robots.txt` blocks only `/oca/`. |
+| ISS-Live (`integratedsports.net/diving/live/`) | National meets in progress | One PDF per event (start list, dive list, results), plus an HTML fragment that its own page re-fetches every 10 s | Live poller | Same as above. Poll no faster than every 10 s. |
+| World Aquatics | International senior and junior | JSON (`api.worldaquatics.com`) | **Not used** | Terms §3 forbid robots and data mining. Link out instead. |
+
+Not looked at yet: Jeux du Québec results site, DiveRecorder Meet Explorer (UK/Europe), DiveMeets (US).
+
+## Shape
+
+```mermaid
+flowchart LR
+  PQ["plongeon.qc.ca PDFs"] --> JOB
+  DC["diving.ca PDFs"] --> JOB
+  RZ["ISS RezMan HTML"] --> JOB
+  JOB["Ingest job<br/>GitHub Actions, nightly<br/>Bun + pdftotext"] -->|original files| R2[("R2: diveten-raw")]
+  JOB -->|"parsed JSON + token"| API
+  ISSL["ISS-Live"] --> LIVE
+  subgraph W["Worker: diveten"]
+    API["/api/* read, ingest, admin"]
+    CRON["Cron, every 5 min:<br/>find live meets"]
+    LIVE["LiveMeet Durable Object<br/>one per live meet, alarm every 10 s"]
+    WEB["Static assets: the web app"]
+  end
+  CRON --> LIVE
+  API --> D1[("D1: diveten")]
+  LIVE --> D1
+  PHONE["Phone: installable web app"] --> WEB
+  PHONE --> API
+  ADMIN["/admin merge screen<br/>behind Cloudflare Access"] --> API
+```
+
+One Worker holds the API, the cron handler, the Durable Object class and the web app's static files.
+That is one deploy unit and one `wrangler.jsonc`.
+
+## Parts
+
+| Part | Job | Tech |
+|---|---|---|
+| `src/parsers/` | Turn one source file into typed records. No network or disk access. | TypeScript |
+| `src/match/` | Normalize diver and club names, score possible duplicates | TypeScript |
+| `ingest/` | Find new files, download each once (keyed by SHA-256), store the original in R2, parse, send a batch to `/api/ingest` | Bun CLI in GitHub Actions, `pdftotext -layout` (poppler) |
+| `worker/` API | Public read endpoints (cached JSON), token-checked `/api/ingest`, admin endpoints | Cloudflare Worker, Kysely on D1 |
+| `worker/` LiveMeet | One per live meet: fetch ISS-Live every 10 s, parse, write changes to D1, keep a snapshot for phones. Stops when the meet ends. | Durable Object with an alarm |
+| `worker/` cron | Every 5 min: read the ISS-Live schedule and wake the LiveMeet for an active meet | Cron Trigger |
+| `web/` | Installable app, French and English, offline copy of viewed meets | Vite + Preact, service worker |
+| `/admin` | Merge duplicate divers and clubs, hide a diver on request | Same Worker, behind Cloudflare Access |
+| Alerts | The ingest job and the live poller ping Healthchecks.io; silence sends a Telegram message | Same pattern as `503infra/formik-cam` |
+
+## Data model
+
+D1 (SQLite). Migrations in `db/migrations/*.sql`, applied with `wrangler d1 migrations apply`.
+
+```text
+source_file      id, url, sha256, fetched_at, kind (iss_booklet | rezman_html | iss_live),
+                 parser_version, status
+meet             id, slug, name, city, start_date, end_date, level, source_file_id
+event            id, meet_id, sex (F | M | X), age_group,
+                 apparatus (1m | 3m | platform | synchro_3m | synchro_10m | team),
+                 round (prelim | semi | final), judges
+club             id, code, name
+club_alias       club_id, raw_code            -- e.g. CLUBX and ESPCLUBX are one club
+diver            id, display_name, sex, hidden
+diver_alias      diver_id, raw_name, normalized
+entry            id, event_id, club_id, rank, total, status
+entry_diver      entry_id, diver_id           -- one row, or two for synchro
+dive             entry_id, round_no, code, dd, scores (JSON array), penalty, points,
+                 running_total, rank_after, performed
+merge_candidate  id, alias_a, alias_b, score, status (open | merged | rejected)
+```
+
+One booklet entry, with a made-up diver and made-up scores:
+
+```text
+3.   TREMBLAY, ÉMILIE                  A - Groupe       CLUBX              245.10
+        401B    1.5    7.0 6.5 7.0 6.5 7.0 6.5 7.0    30.75     30.75 (3)
+        103B    1.7    6.0 6.5 6.5 6.0 7.0 6.5 6.0    32.30     63.05 (2)
+```
+
+Each dive line is: dive code, DD (degree of difficulty), judges' scores, points, running total, and
+rank after that round. With 7 judges, the two highest and two lowest scores are dropped and the middle
+three are multiplied by the DD: 401B keeps 6.5 + 7.0 + 7.0 = 20.5, × 1.5 = 30.75. The parser checks
+this sum on every line it reads.
+
+Parser rules taken from real booklets:
+
+- A penalty follows the points: `17.85 -2`. The printed scores are before the penalty; 2 comes off
+  each counted score: (5.5 + 5.5 + 5.5 − 3 × 2) × 1.7 = 17.85.
+- A line of all `0.0` with an unchanged total is a dive not performed. Store `performed = 0`; it is
+  not a failed dive.
+- Panels of 5 and 7 judges appear in the same booklet. With 5 judges, drop one highest and one
+  lowest; the middle three count either way. Synchro panels score differently; the sum check skips
+  them until their rule is written.
+- Synchro pairs come as `LAST1;LAST2,FIRST1;FIRST2`.
+- The same diver can appear twice in one booklet with a different spelling or club code (with and
+  without an accent, `CLUBX` and `ESPCLUBX`). Matching writes `merge_candidate` rows; a person
+  decides in `/admin`.
+
+## Live meets
+
+```mermaid
+sequenceDiagram
+  participant C as Cron (5 min)
+  participant L as LiveMeet DO
+  participant I as ISS-Live
+  participant D as D1
+  participant P as Phones
+  C->>L: start(meet)
+  loop alarm every 10 s
+    L->>I: GET live fragment
+    L->>L: parse, diff with last snapshot
+    L->>D: write changed dives and ranks
+  end
+  P->>L: GET /api/live/:meet (every 10 s)
+  L-->>P: snapshot JSON
+  I-->>L: meet marked complete
+  L->>I: GET final event PDFs
+  L->>D: write final results
+  L->>L: stop alarm
+```
+
+- The fragment URL only appears while a meet is running. Capture it at the next ISS-Live meet (M4 in
+  the plan). Its page script re-fetches `<page>.aspx?s={random}&w=<area>` every 10 s.
+- Phones poll every 10 s. No WebSockets until polling proves too slow. Sepay made the same call
+  (decision 29).
+
+## Data rules
+
+- Show only what the booklet shows: name, club, age group, scores. No birth dates, photos or accounts.
+- Diver pages and API responses send `X-Robots-Tag: noindex`.
+- Every diver page links to a "hide this diver" request (email). A hidden diver drops out of every
+  API response.
+- Original files and parsed data live in R2 and D1, never in git. Tests and docs use made-up names.
+- Link to the original PDF; do not re-host it.
+- No World Aquatics data (its terms forbid collection).
+
+## Costs and limits
+
+| Item | Limit | Fit |
+|---|---|---|
+| Worker requests | Free: 100k/day. Paid ($5/month): 10M/month included. | Phone polling goes through the Worker. One live day with 200 phones polling every 10 s for 6 h is about 432k requests, so live meets need Paid. |
+| Worker CPU | Free: 10 ms per request | Too tight for parsing in the LiveMeet object. Another reason for Paid before the first live meet. |
+| D1 | Free: 500 MB per database, daily row read and write caps (enforced since 2026-09-01). Paid: 10 GB per database. | A Quebec season is roughly 70k dive rows (estimate). |
+| R2 | Free: 10 GB storage | Original PDFs and HTML only. |
+| Durable Objects | Available on Free and Paid | One object per live meet. |
+| GitHub Actions | `005ultra` is private, so runs use the account's included minutes | Nightly job of a few minutes. |
+
+Pilot: $0. From the first live meet: $5/month (Workers Paid).
+
+## Decisions
+
+| Choice | Why | Instead of |
+|---|---|---|
+| Cloudflare, the personal account already used by `717ai-prod`, `721probe` and `723atlas` | $0–5/month, no server, deploys from CI | Render (Taiichi), EC2 + RDS (Sepay, about $46/month) |
+| Parse PDFs in GitHub Actions | `pdftotext` is a native tool. Workers Free allows 10 ms CPU per request; Sepay hit that limit. | Parsing inside a Worker |
+| D1 | No connection pool to manage (`721probe` had to cap Hyperdrive under Aiven's 20 connections) | Postgres |
+| Fuzzy name matching in TypeScript, in the ingest job | D1 has no `pg_trgm`. A few thousand divers fit in memory. | Database-side matching |
+| Durable Object for live polling | One timer per meet, nothing runs between meets | pg-boss on a server (Sepay), BullMQ on Redis (Taiichi) |
+| Kysely for SQL | Typed SQL with no ORM layer; same tool as Sepay | Prisma, Drizzle |
+| Installable web app first | One codebase for iPhone and Android, no store review | Native apps. Wrap with Capacitor later for the stores. |
+| Cloudflare Access on `/admin` | No login code to write | Kinde, Cognito |
+
+Not used: Next.js and OpenNext, Redis, BullMQ, Datadog, OpenTelemetry, Terraform, CDK, Kubernetes.
+
+Exit path: parsers and domain logic are plain TypeScript, and SQL goes through Kysely. If the project
+outgrows Cloudflare, move to Sepay's shape: Fastify, Postgres and pg-boss on one server behind a
+Cloudflare Tunnel, switching the Kysely dialect.
+
+## Later
+
+| Feature | Added piece |
+|---|---|
+| Diver profiles, personal bests, rankings | SQL views or tables rebuilt after each ingest |
+| More sources (Jeux du Québec, DiveRecorder, DiveMeets) | One parser per source, same ingest batch format |
+| Push alerts for a followed diver | Web Push sent from LiveMeet. On iPhone this needs the app on the home screen (iOS 16.4 or later). |
+| App Store and Google Play | Capacitor wrapper around the same web app |
+| Scoring at the pool | LiveMeet becomes the single writer for a meet. Pool Wi-Fi is the risk. |

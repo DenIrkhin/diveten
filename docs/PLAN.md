@@ -1,0 +1,136 @@
+# DiveTen — plan
+
+Setup, infrastructure and app layout for the first version, in milestones. The reasons behind each
+choice are in [ARCHITECTURE.md](ARCHITECTURE.md).
+
+## Repo layout
+
+`725perfect10` has its own `package.json` and `bun.lock`, like `721probe` and `723atlas`. It is not a
+root workspace.
+
+```text
+725perfect10/
+  package.json         bun scripts: dev, build, typecheck, test, ingest, db:migrate:local
+  tsconfig.json        root baseline (ESNext, NodeNext, strict)
+  wrangler.jsonc       Worker "diveten": static assets, D1, R2, Durable Object, cron
+  docs/                ARCHITECTURE.md, PLAN.md, SETUP.md (one-time account steps, written in M0)
+  db/migrations/       0001_init.sql, ...
+  src/
+    domain/            types, dive-code and DD helpers, score sum check
+    parsers/           iss-booklet.ts, rezman-html.ts, iss-live.ts
+    match/             name normalizing, duplicate scoring
+  ingest/              Bun CLI run by GitHub Actions
+  worker/              index.ts (fetch + scheduled), live-meet.ts (Durable Object), api/
+  web/                 Vite + Preact app, i18n/fr.json and en.json
+  test/fixtures/       made-up booklets and live fragments
+  temp/                research notes, gitignored
+```
+
+## M0 — setup
+
+Done when CI deploys a placeholder page to `diveten.i-den.click` and `/api/health` reads D1.
+
+Local:
+
+- [ ] `package.json`, `tsconfig.json`; Biome uses the root `biome.json`.
+- [ ] `wrangler.jsonc`: Worker `diveten`, static assets from `web/dist`, D1 binding `DB`, R2 binding
+  `RAW`, SQLite-backed Durable Object `LiveMeet`, cron `*/5 * * * *`, observability on.
+- [ ] Add a `725perfect10` row to the checks table in `005ultra/AGENTS.md`.
+
+Cloudflare (the personal account used by `721probe`):
+
+- [ ] D1 database `diveten`.
+- [ ] R2 bucket `diveten-raw`, private.
+- [ ] A CI API token limited to Workers scripts, D1 and R2 (edit). Keep it separate from the
+  existing `CF_API_TOKEN`, which deploys Pages projects.
+- [ ] Worker secret `INGEST_TOKEN`.
+- [ ] Cloudflare Access application on `diveten.i-den.click/admin*`, allowing only your email.
+- [ ] Custom domain: add it in the Cloudflare dashboard first, then the Route 53 CNAME. Same order as
+  `721probe/docs/SETUP.md` §8.
+
+GitHub (in `005ultra`):
+
+- [ ] `725perfect10-ci.yml`, on pull requests touching `725perfect10/**`: install, Biome, typecheck,
+  tests, migrations on a local D1, web build.
+- [ ] `725perfect10-deploy.yml`, on push to `main` (path filter) or manual: remote migrations, then
+  `wrangler deploy`. Deploy from CI only, never locally, as for `717ai-prod`.
+- [ ] `725perfect10-ingest.yml`, nightly and manual: install `poppler-utils`, `bun run ingest`, ping
+  Healthchecks.io.
+- [ ] Secrets: `DIVETEN_CF_API_TOKEN`, `DIVETEN_INGEST_TOKEN`, `DIVETEN_HC_INGEST_URL`.
+  `CF_ACCOUNT_ID` already exists.
+
+Healthchecks.io:
+
+- [ ] `diveten-ingest`, daily.
+- [ ] `diveten-live`, every minute while a meet is live; paused between meets.
+
+## M1 — booklet parser
+
+Done when every 2025–26 Plongeon Québec booklet parses and every dive line passes the sum check, or
+each failing line is listed.
+
+- [ ] Read `pdftotext -layout` output into meet, event, entry and dive records.
+- [ ] Sum check on every dive line: 5 and 7 judges, penalties, dives not performed.
+- [ ] Synchro pairs (`LAST1;LAST2,FIRST1;FIRST2`) into two divers per entry.
+- [ ] Fixtures copy the real layout with made-up names and scores. Real PDFs stay in R2 or `temp/`.
+
+## M2 — store, ingest, matching
+
+Done when re-running ingest on the same files changes nothing, and spelling duplicates inside one
+booklet show up as merge candidates.
+
+- [ ] Migrations for the data model in ARCHITECTURE.md.
+- [ ] `/api/ingest`: token check; a file already stored (same SHA-256) is skipped.
+- [ ] Matching: strip accents, upper-case, collapse spaces. An exact match is the same diver. A close
+  match (one edit apart, same sex, same club after aliases) becomes a `merge_candidate`.
+- [ ] `/admin`: list candidates, merge or reject, hide a diver.
+
+## M3 — app
+
+Done when a parent on a phone reaches a diver's last result in three taps, the viewed meet opens
+offline, and Lighthouse passes the same budget as `717ai-prod`.
+
+Bottom tabs: **Direct** (live), **Compétitions** (meets), **Plongeurs** (divers), **Réglages**
+(settings). French by default, English toggle.
+
+| Screen | Shows | Route |
+|---|---|---|
+| Live | Meets in progress; current event, last dives, standings; refreshes every 10 s | `/live`, `/live/:meet` |
+| Meets | Season list by month; filter by level (regional, provincial, national) | `/meets` |
+| Meet | Events grouped by day and board | `/meets/:meet` |
+| Event | Ranking: rank, diver, club, total. Tap a row for the dives. | `/meets/:meet/:event` |
+| Dives | One entry: each dive's code, DD, judges' scores (dropped ones greyed), points, rank after the round | `/meets/:meet/:event/:entry` |
+| Divers | Name search on a small index downloaded once | `/divers` |
+| Diver | Club, meets, results by board, best total per event type | `/divers/:diver` |
+| Settings | Language, followed divers (kept on the device), data sources, "hide a diver" request | `/settings` |
+
+## M4 — live meets
+
+Done when, at a real meet, a dive reaches the phone within 20 s of appearing on ISS-Live.
+
+- [ ] Switch to Workers Paid ($5/month) before this meet.
+- [ ] At the next ISS-Live meet, record the live fragment URL and the event PDF paths.
+- [ ] LiveMeet Durable Object, the cron that wakes it, the snapshot endpoint, the Live tab.
+
+## M5 — later
+
+- RezMan archive backfill (international meets 2014–2025).
+- Diver profiles with personal bests and rankings.
+- Web Push for followed divers.
+- More sources: Jeux du Québec, DiveRecorder, DiveMeets.
+- App Store and Google Play through Capacitor.
+
+## Risks and open questions
+
+- **Name.** The public name is DiveTen. On 2026-11-08 `diveten.app`, `diveten.ca` and `diveten.com`
+  were unregistered, and no app or brand used the name. "Perfect 10" was dropped: Perfect 10, Inc.
+  was an adult magazine known for copyright and trademark suits, and the name says nothing about
+  diving. "Dive" also means scuba, so the app shows the subtitle "Springboard & platform results"
+  next to the name. The folder stays `725perfect10` for now; it can be renamed later, for example
+  to `725diveten`.
+- **ISS-Live URLs** are unknown until a meet runs.
+- **Format changes or blocking.** ISS or Plongeon Québec can change layouts or block the fetcher. A
+  short note to both (open project, link, removal contact) lowers that risk.
+- **Going open source.** `005ultra` is private. Publishing later means extracting `725perfect10` with
+  its history, as `505side-proj` was extracted from `500mono`. Keeping data out of git keeps that
+  history safe to publish.
