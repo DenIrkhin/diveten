@@ -1,0 +1,141 @@
+import { type CompiledQuery, Kysely } from "kysely";
+import { D1Dialect } from "kysely-d1";
+
+export interface SourceFileTable {
+  id: string;
+  url: string;
+  sha256: string;
+  fetched_at: string;
+  kind: "iss_booklet" | "rezman_html" | "iss_live";
+  parser_version: string;
+  status: "ingested";
+  raw_key: string;
+  problems: string;
+}
+
+export interface MeetTable {
+  id: string;
+  slug: string;
+  name: string;
+  city: string | null;
+  venue: string | null;
+  start_date: string | null;
+  end_date: string | null;
+  level: string | null;
+  source_file_id: string;
+}
+
+export interface EventTable {
+  id: string;
+  meet_id: string;
+  source_ordinal: number;
+  source_line: number;
+  title: string;
+  sex: "F" | "M" | "X" | null;
+  age_group: string;
+  apparatus: "1m" | "3m" | "platform" | "synchro_3m" | "synchro_10m" | "team" | null;
+  round: "prelim" | "semi" | "final" | null;
+  judges: number | null;
+}
+
+export interface ClubTable {
+  id: string;
+  code: string;
+  name: string;
+}
+
+export interface ClubAliasTable {
+  club_id: string;
+  raw_code: string;
+  normalized: string;
+}
+
+export interface DiverTable {
+  id: string;
+  display_name: string;
+  sex: "F" | "M" | "X";
+  hidden: number; // 0 | 1
+}
+
+export interface DiverAliasTable {
+  id: string;
+  diver_id: string;
+  raw_name: string;
+  normalized: string;
+}
+
+export interface EntryTable {
+  id: string;
+  event_id: string;
+  source_ordinal: number;
+  source_line: number;
+  group_name: string;
+  club_id: string | null;
+  raw_club: string | null;
+  rank: number | null;
+  carried_total: number | null;
+  total: number;
+  status: "ranked" | "exhibition";
+}
+
+export interface EntryDiverTable {
+  entry_id: string;
+  position: number; // 0 | 1
+  diver_id: string;
+  alias_id: string;
+  raw_name: string;
+}
+
+export interface DiveTable {
+  entry_id: string;
+  round_no: number;
+  code: string;
+  height: string | null;
+  dd: number;
+  scores: string; // JSON text
+  penalty: number | null;
+  points: number;
+  running_total: number;
+  rank_after: number | null;
+  performed: number; // 0 | 1
+  check_status: "ok" | "failed" | "skipped";
+}
+
+export interface MergeCandidateTable {
+  id: string;
+  alias_a: string;
+  alias_b: string;
+  score: number;
+  status: "open" | "merged" | "rejected";
+  resolution_key: string | null;
+}
+
+export interface Database {
+  source_file: SourceFileTable;
+  meet: MeetTable;
+  event: EventTable;
+  club: ClubTable;
+  club_alias: ClubAliasTable;
+  diver: DiverTable;
+  diver_alias: DiverAliasTable;
+  entry: EntryTable;
+  entry_diver: EntryDiverTable;
+  dive: DiveTable;
+  merge_candidate: MergeCandidateTable;
+}
+
+export function createDb(d1: D1Database): Kysely<Database> {
+  return new Kysely<Database>({
+    dialect: new D1Dialect({ database: d1 }),
+  });
+}
+
+export function toD1PreparedStatement(d1: D1Database, query: CompiledQuery): D1PreparedStatement {
+  return d1.prepare(query.sql).bind(...query.parameters);
+}
+
+export async function executeBatch(d1: D1Database, queries: CompiledQuery[]): Promise<D1Result[]> {
+  if (queries.length === 0) return [];
+  const stmts = queries.map((q) => toD1PreparedStatement(d1, q));
+  return await d1.batch(stmts);
+}
