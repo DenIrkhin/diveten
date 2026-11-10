@@ -1,13 +1,16 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { downloadPdf, parseCliArgs } from "../ingest/index.ts";
+import { join, resolve } from "node:path";
+import { downloadPdf, parseCliArgs, runIngest } from "../ingest/index.ts";
 import {
   extractPdfLinksFromHtml,
   fetchWithBoundedRedirects,
   isHostAllowed,
 } from "../ingest/sources.ts";
+import { parseIssBooklet } from "../src/parsers/iss-booklet.ts";
+import { createTestWorker, resetWorkerBundleCache } from "./helpers/worker.ts";
 
 describe("ingest sources discovery and download", () => {
   let server: ReturnType<typeof Bun.serve>;
@@ -291,5 +294,217 @@ describe("ingest sources discovery and download", () => {
     });
     expect(prodParsed.local).toBe(false);
     expect(prodParsed.apiUrl).toBe("https://diveten.i-den.click");
+  });
+
+  test("runIngest rejects when fresh-state fetch returns non-2xx", async () => {
+    const pdfBytes = Buffer.from("%PDF-1.4\n%synthetic\n%%EOF");
+    const hasher = new Bun.CryptoHasher("sha256");
+    hasher.update(pdfBytes);
+    const pdfSha = hasher.digest("hex").toLowerCase();
+
+    let stateCallCount = 0;
+    server = Bun.serve({
+      port: 0,
+      fetch(req) {
+        const url = new URL(req.url);
+        if (url.pathname === "/source-page") {
+          return new Response(`<a href="/test.pdf">PDF</a>`, {
+            headers: { "content-type": "text/html" },
+          });
+        }
+        if (url.pathname === "/test.pdf") {
+          return new Response(pdfBytes, {
+            headers: { "content-type": "application/pdf" },
+          });
+        }
+        if (url.pathname === "/api/ingest/state") {
+          stateCallCount++;
+          if (stateCallCount === 1) {
+            return Response.json({
+              files: [{ sha256: pdfSha, url: `http://127.0.0.1:${server.port}/test.pdf` }],
+              observations: [],
+            });
+          }
+          return new Response("Internal Server Error", { status: 500 });
+        }
+        return new Response("Not Found", { status: 404 });
+      },
+    });
+
+    const origEnv = process.env.INGEST_TOKEN;
+    process.env.INGEST_TOKEN = "test-token";
+    try {
+      await expect(
+        runIngest([
+          "--local",
+          "--api-url",
+          `http://127.0.0.1:${server.port}`,
+          "--source-page",
+          `http://127.0.0.1:${server.port}/source-page`,
+        ]),
+      ).rejects.toThrow("Fresh-state request failed: HTTP 500");
+    } finally {
+      if (origEnv !== undefined) process.env.INGEST_TOKEN = origEnv;
+      else delete process.env.INGEST_TOKEN;
+    }
+  });
+
+  test("runIngest rejects when candidate POST returns non-2xx", async () => {
+    const pdfBytes = Buffer.from("%PDF-1.4\n%synthetic\n%%EOF");
+    const hasher = new Bun.CryptoHasher("sha256");
+    hasher.update(pdfBytes);
+    const pdfSha = hasher.digest("hex").toLowerCase();
+
+    let stateCallCount = 0;
+    server = Bun.serve({
+      port: 0,
+      fetch(req) {
+        const url = new URL(req.url);
+        if (url.pathname === "/source-page") {
+          return new Response(`<a href="/test.pdf">PDF</a>`, {
+            headers: { "content-type": "text/html" },
+          });
+        }
+        if (url.pathname === "/test.pdf") {
+          return new Response(pdfBytes, {
+            headers: { "content-type": "application/pdf" },
+          });
+        }
+        if (url.pathname === "/api/ingest/state") {
+          stateCallCount++;
+          if (stateCallCount === 1) {
+            return Response.json({
+              files: [{ sha256: pdfSha, url: `http://127.0.0.1:${server.port}/test.pdf` }],
+              observations: [],
+            });
+          }
+          return Response.json({
+            files: [{ sha256: pdfSha, url: `http://127.0.0.1:${server.port}/test.pdf` }],
+            observations: [
+              {
+                sourceFileId: "s1",
+                aliasId: "a1",
+                normalized: "ZOE, CALQUE",
+                diverId: "d1",
+                sex: "F",
+                clubId: "c1",
+              },
+              {
+                sourceFileId: "s1",
+                aliasId: "a2",
+                normalized: "ZO, CALQUE",
+                diverId: "d2",
+                sex: "F",
+                clubId: "c1",
+              },
+            ],
+          });
+        }
+        if (url.pathname === "/api/ingest/candidates") {
+          return new Response("Internal Server Error", { status: 500 });
+        }
+        return new Response("Not Found", { status: 404 });
+      },
+    });
+
+    const origEnv = process.env.INGEST_TOKEN;
+    process.env.INGEST_TOKEN = "test-token";
+    try {
+      await expect(
+        runIngest([
+          "--local",
+          "--api-url",
+          `http://127.0.0.1:${server.port}`,
+          "--source-page",
+          `http://127.0.0.1:${server.port}/source-page`,
+        ]),
+      ).rejects.toThrow("Candidate POST failed: HTTP 500");
+    } finally {
+      if (origEnv !== undefined) process.env.INGEST_TOKEN = origEnv;
+      else delete process.env.INGEST_TOKEN;
+    }
+  });
+
+  test("runIngest all-skipped positive reconciliation with real Worker and D1", async () => {
+    resetWorkerBundleCache();
+    const worker = await createTestWorker({ ingestToken: "test-token" });
+
+    const fixturePath = resolve(__dirname, "fixtures/iss-booklet-ingest.txt");
+    const fixtureText = readFileSync(fixturePath, "utf-8");
+    const booklet = parseIssBooklet(fixtureText);
+
+    const pdfBytes = Buffer.from("%PDF-1.4\n%synthetic\n%%EOF");
+    const hasher = new Bun.CryptoHasher("sha256");
+    hasher.update(pdfBytes);
+    const pdfSha = hasher.digest("hex").toLowerCase();
+
+    await worker.raw.put(`iss_booklet/${pdfSha}.pdf`, pdfBytes);
+    const seedRes = await worker.fetch("/api/ingest", {
+      method: "POST",
+      headers: {
+        authorization: "Bearer test-token",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        source: {
+          url: "http://127.0.0.1/booklet.pdf",
+          sha256: pdfSha,
+          fetchedAt: "2026-03-02T16:00:00Z",
+          parserVersion: "1.0.0",
+        },
+        booklet,
+      }),
+    });
+    expect(seedRes.status).toBe(201);
+
+    server = Bun.serve({
+      port: 0,
+      async fetch(req) {
+        const url = new URL(req.url);
+        if (url.pathname === "/source-page") {
+          return new Response(`<a href="/booklet.pdf">Booklet</a>`, {
+            headers: { "content-type": "text/html" },
+          });
+        }
+        if (url.pathname === "/booklet.pdf") {
+          return new Response(pdfBytes, {
+            headers: { "content-type": "application/pdf" },
+          });
+        }
+        if (url.pathname.startsWith("/api/")) {
+          return worker.fetch(url.pathname + url.search, {
+            method: req.method,
+            headers: req.headers,
+            body: req.body,
+          });
+        }
+        return new Response("Not Found", { status: 404 });
+      },
+    });
+
+    const origEnv = process.env.INGEST_TOKEN;
+    process.env.INGEST_TOKEN = "test-token";
+    try {
+      const summary = await runIngest([
+        "--local",
+        "--api-url",
+        `http://127.0.0.1:${server.port}`,
+        "--source-page",
+        `http://127.0.0.1:${server.port}/source-page`,
+      ]);
+
+      expect(summary.ingested).toBe(0);
+      expect(summary.skipped).toBe(1);
+      expect(summary.unsupported).toBe(0);
+      expect(summary.candidatesInserted).toBe(1);
+
+      const candRows = await worker.db.prepare("SELECT * FROM merge_candidate").all();
+      expect(candRows.results).toHaveLength(1);
+      expect(candRows.results[0].status).toBe("open");
+    } finally {
+      if (origEnv !== undefined) process.env.INGEST_TOKEN = origEnv;
+      else delete process.env.INGEST_TOKEN;
+      await worker.dispose();
+    }
   });
 });

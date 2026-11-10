@@ -313,28 +313,32 @@ export async function runIngest(cliArgs: string[]): Promise<{
       },
     });
 
-    let candidatesInserted = 0;
-    if (freshStateRes.ok) {
-      const freshState = (await freshStateRes.json()) as IngestStateResponse;
-      const candidates = generateCandidates(freshState.observations ?? []);
-      if (candidates.length > 0) {
-        const candUrl = new URL("/api/ingest/candidates", opts.apiUrl).href;
-        const candReq: CandidatesRequestBody = { candidates };
-        const candRes = await fetch(candUrl, {
-          method: "POST",
-          headers: {
-            authorization: `Bearer ${opts.token}`,
-            "content-type": "application/json",
-            accept: "application/json",
-          },
-          body: JSON.stringify(candReq),
-        });
+    if (!freshStateRes.ok) {
+      throw new Error(`Fresh-state request failed: HTTP ${freshStateRes.status}`);
+    }
 
-        if (candRes.ok) {
-          const candJson = (await candRes.json()) as CandidatesResponse;
-          candidatesInserted = candJson.inserted;
-        }
+    const freshState = (await freshStateRes.json()) as IngestStateResponse;
+    const candidates = generateCandidates(freshState.observations ?? []);
+    let candidatesInserted = 0;
+    if (candidates.length > 0) {
+      const candUrl = new URL("/api/ingest/candidates", opts.apiUrl).href;
+      const candReq: CandidatesRequestBody = { candidates };
+      const candRes = await fetch(candUrl, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${opts.token}`,
+          "content-type": "application/json",
+          accept: "application/json",
+        },
+        body: JSON.stringify(candReq),
+      });
+
+      if (!candRes.ok) {
+        throw new Error(`Candidate POST failed: HTTP ${candRes.status}`);
       }
+
+      const candJson = (await candRes.json()) as CandidatesResponse;
+      candidatesInserted = candJson.inserted;
     }
 
     const summary = {
