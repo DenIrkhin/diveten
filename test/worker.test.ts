@@ -1249,4 +1249,683 @@ describe("Worker admin API and security", () => {
       .first<{ c: number }>();
     expect(links?.c).toBe(7);
   });
+
+  test("diver sex transitions derived from event evidence across ingest and merge", async () => {
+    // 1. null/X-only -> F transition
+    const bookletNull = {
+      meet: { name: "Meet Null", venue: "Pool", startDate: "2026-01-01", endDate: "2026-01-02" },
+      events: [
+        {
+          title: "Event Null",
+          sex: null,
+          ageGroup: "Open",
+          apparatus: "1m" as const,
+          round: "final" as const,
+          line: 1,
+          judges: 3,
+          entries: [
+            {
+              group: "Open",
+              rank: 1,
+              club: "CLUB1",
+              divers: ["DOE, JANE"],
+              line: 2,
+              total: 100,
+              carriedTotal: 0,
+              exhibition: false,
+              dives: [
+                {
+                  roundNo: 1,
+                  code: "101A",
+                  height: "1m",
+                  dd: 1.4,
+                  scores: [7, 7, 7],
+                  points: 29.4,
+                  penalty: 0,
+                  runningTotal: 29.4,
+                  rankAfter: 1,
+                  performed: true,
+                  check: "ok" as const,
+                },
+              ],
+            },
+          ],
+        },
+      ],
+      problems: [],
+    };
+
+    const shaNull = "11".repeat(32);
+    await worker.raw.put(`iss_booklet/${shaNull}.pdf`, "bytes");
+    const resNull = await worker.fetch("/api/ingest", {
+      method: "POST",
+      headers: { authorization: "Bearer valid-secret-token", "content-type": "application/json" },
+      body: JSON.stringify({
+        source: {
+          url: "http://127.0.0.1/null.pdf",
+          sha256: shaNull,
+          fetchedAt: "2026-01-01T00:00:00Z",
+          parserVersion: "1.0.0",
+        },
+        booklet: bookletNull,
+      }),
+    });
+    expect(resNull.status).toBe(201);
+
+    const diverJane1 = await worker.db
+      .prepare(
+        "SELECT d.id, d.sex FROM diver d JOIN diver_alias da ON da.diver_id = d.id WHERE da.normalized = 'DOE, JANE'",
+      )
+      .first<{ id: string; sex: string }>();
+    expect(diverJane1?.sex).toBe("X");
+
+    // Ingest F event for DOE, JANE
+    const bookletF = {
+      meet: { name: "Meet F", venue: "Pool", startDate: "2026-01-03", endDate: "2026-01-04" },
+      events: [
+        {
+          title: "Women 1m",
+          sex: "F" as const,
+          ageGroup: "Open",
+          apparatus: "1m" as const,
+          round: "final" as const,
+          line: 1,
+          judges: 3,
+          entries: [
+            {
+              group: "Open",
+              rank: 1,
+              club: "CLUB1",
+              divers: ["DOE, JANE"],
+              line: 2,
+              total: 100,
+              carriedTotal: 0,
+              exhibition: false,
+              dives: [
+                {
+                  roundNo: 1,
+                  code: "101A",
+                  height: "1m",
+                  dd: 1.4,
+                  scores: [7, 7, 7],
+                  points: 29.4,
+                  penalty: 0,
+                  runningTotal: 29.4,
+                  rankAfter: 1,
+                  performed: true,
+                  check: "ok" as const,
+                },
+              ],
+            },
+          ],
+        },
+      ],
+      problems: [],
+    };
+
+    const shaF = "12".repeat(32);
+    await worker.raw.put(`iss_booklet/${shaF}.pdf`, "bytes");
+    const resF = await worker.fetch("/api/ingest", {
+      method: "POST",
+      headers: { authorization: "Bearer valid-secret-token", "content-type": "application/json" },
+      body: JSON.stringify({
+        source: {
+          url: "http://127.0.0.1/f.pdf",
+          sha256: shaF,
+          fetchedAt: "2026-01-03T00:00:00Z",
+          parserVersion: "1.0.0",
+        },
+        booklet: bookletF,
+      }),
+    });
+    expect(resF.status).toBe(201);
+
+    const diverJane2 = await worker.db
+      .prepare(
+        "SELECT d.id, d.sex FROM diver d JOIN diver_alias da ON da.diver_id = d.id WHERE da.normalized = 'DOE, JANE'",
+      )
+      .first<{ id: string; sex: string }>();
+    expect(diverJane2?.id).toBe(diverJane1?.id);
+    expect(diverJane2?.sex).toBe("F");
+
+    // 2. F -> unknown stays F
+    const bookletUnknown = {
+      meet: { name: "Meet Unknown", venue: "Pool", startDate: "2026-01-05", endDate: "2026-01-06" },
+      events: [
+        {
+          title: "Mixed Event",
+          sex: "X" as const,
+          ageGroup: "Open",
+          apparatus: "1m" as const,
+          round: "final" as const,
+          line: 1,
+          judges: 3,
+          entries: [
+            {
+              group: "Open",
+              rank: 1,
+              club: "CLUB1",
+              divers: ["DOE, JANE"],
+              line: 2,
+              total: 100,
+              carriedTotal: 0,
+              exhibition: false,
+              dives: [
+                {
+                  roundNo: 1,
+                  code: "101A",
+                  height: "1m",
+                  dd: 1.4,
+                  scores: [7, 7, 7],
+                  points: 29.4,
+                  penalty: 0,
+                  runningTotal: 29.4,
+                  rankAfter: 1,
+                  performed: true,
+                  check: "ok" as const,
+                },
+              ],
+            },
+          ],
+        },
+      ],
+      problems: [],
+    };
+
+    const shaUnk = "13".repeat(32);
+    await worker.raw.put(`iss_booklet/${shaUnk}.pdf`, "bytes");
+    await worker.fetch("/api/ingest", {
+      method: "POST",
+      headers: { authorization: "Bearer valid-secret-token", "content-type": "application/json" },
+      body: JSON.stringify({
+        source: {
+          url: "http://127.0.0.1/unk.pdf",
+          sha256: shaUnk,
+          fetchedAt: "2026-01-05T00:00:00Z",
+          parserVersion: "1.0.0",
+        },
+        booklet: bookletUnknown,
+      }),
+    });
+
+    const diverJane3 = await worker.db
+      .prepare(
+        "SELECT d.id, d.sex FROM diver d JOIN diver_alias da ON da.diver_id = d.id WHERE da.normalized = 'DOE, JANE'",
+      )
+      .first<{ id: string; sex: string }>();
+    expect(diverJane3?.sex).toBe("F");
+
+    // 3. null/X-only -> M
+    const bookletNullM = {
+      meet: { name: "Meet Null M", venue: "Pool", startDate: "2026-01-01", endDate: "2026-01-02" },
+      events: [
+        {
+          title: "Event Null",
+          sex: null,
+          ageGroup: "Open",
+          apparatus: "1m" as const,
+          round: "final" as const,
+          line: 1,
+          judges: 3,
+          entries: [
+            {
+              group: "Open",
+              rank: 1,
+              club: "CLUB1",
+              divers: ["SMITH, BOB"],
+              line: 2,
+              total: 100,
+              carriedTotal: 0,
+              exhibition: false,
+              dives: [
+                {
+                  roundNo: 1,
+                  code: "101A",
+                  height: "1m",
+                  dd: 1.4,
+                  scores: [7, 7, 7],
+                  points: 29.4,
+                  penalty: 0,
+                  runningTotal: 29.4,
+                  rankAfter: 1,
+                  performed: true,
+                  check: "ok" as const,
+                },
+              ],
+            },
+          ],
+        },
+      ],
+      problems: [],
+    };
+    const shaNullM = "14".repeat(32);
+    await worker.raw.put(`iss_booklet/${shaNullM}.pdf`, "bytes");
+    await worker.fetch("/api/ingest", {
+      method: "POST",
+      headers: { authorization: "Bearer valid-secret-token", "content-type": "application/json" },
+      body: JSON.stringify({
+        source: {
+          url: "http://127.0.0.1/nullm.pdf",
+          sha256: shaNullM,
+          fetchedAt: "2026-01-01T00:00:00Z",
+          parserVersion: "1.0.0",
+        },
+        booklet: bookletNullM,
+      }),
+    });
+    const diverBob1 = await worker.db
+      .prepare(
+        "SELECT d.id, d.sex FROM diver d JOIN diver_alias da ON da.diver_id = d.id WHERE da.normalized = 'SMITH, BOB'",
+      )
+      .first<{ id: string; sex: string }>();
+    expect(diverBob1?.sex).toBe("X");
+
+    const bookletM = {
+      meet: { name: "Meet M", venue: "Pool", startDate: "2026-01-03", endDate: "2026-01-04" },
+      events: [
+        {
+          title: "Men 1m",
+          sex: "M" as const,
+          ageGroup: "Open",
+          apparatus: "1m" as const,
+          round: "final" as const,
+          line: 1,
+          judges: 3,
+          entries: [
+            {
+              group: "Open",
+              rank: 1,
+              club: "CLUB1",
+              divers: ["SMITH, BOB"],
+              line: 2,
+              total: 100,
+              carriedTotal: 0,
+              exhibition: false,
+              dives: [
+                {
+                  roundNo: 1,
+                  code: "101A",
+                  height: "1m",
+                  dd: 1.4,
+                  scores: [7, 7, 7],
+                  points: 29.4,
+                  penalty: 0,
+                  runningTotal: 29.4,
+                  rankAfter: 1,
+                  performed: true,
+                  check: "ok" as const,
+                },
+              ],
+            },
+          ],
+        },
+      ],
+      problems: [],
+    };
+    const shaM = "15".repeat(32);
+    await worker.raw.put(`iss_booklet/${shaM}.pdf`, "bytes");
+    await worker.fetch("/api/ingest", {
+      method: "POST",
+      headers: { authorization: "Bearer valid-secret-token", "content-type": "application/json" },
+      body: JSON.stringify({
+        source: {
+          url: "http://127.0.0.1/m.pdf",
+          sha256: shaM,
+          fetchedAt: "2026-01-03T00:00:00Z",
+          parserVersion: "1.0.0",
+        },
+        booklet: bookletM,
+      }),
+    });
+    const diverBob2 = await worker.db
+      .prepare(
+        "SELECT d.id, d.sex FROM diver d JOIN diver_alias da ON da.diver_id = d.id WHERE da.normalized = 'SMITH, BOB'",
+      )
+      .first<{ id: string; sex: string }>();
+    expect(diverBob2?.sex).toBe("M");
+
+    // 4. F -> M -> F stays X
+    const shaMF = "16".repeat(32);
+    await worker.raw.put(`iss_booklet/${shaMF}.pdf`, "bytes");
+    const bookletConflictM = {
+      meet: {
+        name: "Conflict Meet M",
+        venue: "Pool",
+        startDate: "2026-01-07",
+        endDate: "2026-01-08",
+      },
+      events: [
+        {
+          title: "Men 1m",
+          sex: "M" as const,
+          ageGroup: "Open",
+          apparatus: "1m" as const,
+          round: "final" as const,
+          line: 1,
+          judges: 3,
+          entries: [
+            {
+              group: "Open",
+              rank: 1,
+              club: "CLUB1",
+              divers: ["DOE, JANE"],
+              line: 2,
+              total: 100,
+              carriedTotal: 0,
+              exhibition: false,
+              dives: [
+                {
+                  roundNo: 1,
+                  code: "101A",
+                  height: "1m",
+                  dd: 1.4,
+                  scores: [7, 7, 7],
+                  points: 29.4,
+                  penalty: 0,
+                  runningTotal: 29.4,
+                  rankAfter: 1,
+                  performed: true,
+                  check: "ok" as const,
+                },
+              ],
+            },
+          ],
+        },
+      ],
+      problems: [],
+    };
+    await worker.fetch("/api/ingest", {
+      method: "POST",
+      headers: { authorization: "Bearer valid-secret-token", "content-type": "application/json" },
+      body: JSON.stringify({
+        source: {
+          url: "http://127.0.0.1/conflict.pdf",
+          sha256: shaMF,
+          fetchedAt: "2026-01-07T00:00:00Z",
+          parserVersion: "1.0.0",
+        },
+        booklet: bookletConflictM,
+      }),
+    });
+
+    const diverJaneConflict1 = await worker.db
+      .prepare(
+        "SELECT d.id, d.sex FROM diver d JOIN diver_alias da ON da.diver_id = d.id WHERE da.normalized = 'DOE, JANE'",
+      )
+      .first<{ id: string; sex: string }>();
+    expect(diverJaneConflict1?.sex).toBe("X");
+
+    // Another F event
+    const shaF2 = "17".repeat(32);
+    await worker.raw.put(`iss_booklet/${shaF2}.pdf`, "bytes");
+    await worker.fetch("/api/ingest", {
+      method: "POST",
+      headers: { authorization: "Bearer valid-secret-token", "content-type": "application/json" },
+      body: JSON.stringify({
+        source: {
+          url: "http://127.0.0.1/f2.pdf",
+          sha256: shaF2,
+          fetchedAt: "2026-01-09T00:00:00Z",
+          parserVersion: "1.0.0",
+        },
+        booklet: bookletF,
+      }),
+    });
+    const diverJaneConflict2 = await worker.db
+      .prepare(
+        "SELECT d.id, d.sex FROM diver d JOIN diver_alias da ON da.diver_id = d.id WHERE da.normalized = 'DOE, JANE'",
+      )
+      .first<{ id: string; sex: string }>();
+    expect(diverJaneConflict2?.sex).toBe("X");
+
+    // 5. Merging unknown-only with F yields F
+    const validToken = await jwtIssuer.signToken();
+    const headers = {
+      "cf-access-jwt-assertion": validToken,
+      "content-type": "application/json",
+      origin: worker.url.origin,
+    };
+
+    const bookletUnkOnly = {
+      meet: {
+        name: "Meet Unk Only",
+        venue: "Pool",
+        startDate: "2026-01-01",
+        endDate: "2026-01-02",
+      },
+      events: [
+        {
+          title: "Event Unk",
+          sex: null,
+          ageGroup: "Open",
+          apparatus: "1m" as const,
+          round: "final" as const,
+          line: 1,
+          judges: 3,
+          entries: [
+            {
+              group: "Open",
+              rank: 1,
+              club: "CLUB1",
+              divers: ["MERGE, UNK"],
+              line: 2,
+              total: 100,
+              carriedTotal: 0,
+              exhibition: false,
+              dives: [
+                {
+                  roundNo: 1,
+                  code: "101A",
+                  height: "1m",
+                  dd: 1.4,
+                  scores: [7, 7, 7],
+                  points: 29.4,
+                  penalty: 0,
+                  runningTotal: 29.4,
+                  rankAfter: 1,
+                  performed: true,
+                  check: "ok" as const,
+                },
+              ],
+            },
+          ],
+        },
+      ],
+      problems: [],
+    };
+    const shaUnkOnly = "18".repeat(32);
+    await worker.raw.put(`iss_booklet/${shaUnkOnly}.pdf`, "bytes");
+    await worker.fetch("/api/ingest", {
+      method: "POST",
+      headers: { authorization: "Bearer valid-secret-token", "content-type": "application/json" },
+      body: JSON.stringify({
+        source: {
+          url: "http://127.0.0.1/unkonly.pdf",
+          sha256: shaUnkOnly,
+          fetchedAt: "2026-01-01T00:00:00Z",
+          parserVersion: "1.0.0",
+        },
+        booklet: bookletUnkOnly,
+      }),
+    });
+
+    const bookletFOnly = {
+      meet: { name: "Meet F Only", venue: "Pool", startDate: "2026-01-01", endDate: "2026-01-02" },
+      events: [
+        {
+          title: "Event F",
+          sex: "F" as const,
+          ageGroup: "Open",
+          apparatus: "1m" as const,
+          round: "final" as const,
+          line: 1,
+          judges: 3,
+          entries: [
+            {
+              group: "Open",
+              rank: 1,
+              club: "CLUB1",
+              divers: ["MERGE, FEMALE"],
+              line: 2,
+              total: 100,
+              carriedTotal: 0,
+              exhibition: false,
+              dives: [
+                {
+                  roundNo: 1,
+                  code: "101A",
+                  height: "1m",
+                  dd: 1.4,
+                  scores: [7, 7, 7],
+                  points: 29.4,
+                  penalty: 0,
+                  runningTotal: 29.4,
+                  rankAfter: 1,
+                  performed: true,
+                  check: "ok" as const,
+                },
+              ],
+            },
+          ],
+        },
+      ],
+      problems: [],
+    };
+    const shaFOnly = "19".repeat(32);
+    await worker.raw.put(`iss_booklet/${shaFOnly}.pdf`, "bytes");
+    await worker.fetch("/api/ingest", {
+      method: "POST",
+      headers: { authorization: "Bearer valid-secret-token", "content-type": "application/json" },
+      body: JSON.stringify({
+        source: {
+          url: "http://127.0.0.1/fonly.pdf",
+          sha256: shaFOnly,
+          fetchedAt: "2026-01-01T00:00:00Z",
+          parserVersion: "1.0.0",
+        },
+        booklet: bookletFOnly,
+      }),
+    });
+
+    const unkAlias = await worker.db
+      .prepare("SELECT id, diver_id FROM diver_alias WHERE normalized = 'MERGE, UNK'")
+      .first<{ id: string; diver_id: string }>();
+    const fAlias = await worker.db
+      .prepare("SELECT id, diver_id FROM diver_alias WHERE normalized = 'MERGE, FEMALE'")
+      .first<{ id: string; diver_id: string }>();
+
+    expect(unkAlias).toBeDefined();
+    expect(fAlias).toBeDefined();
+    if (!unkAlias || !fAlias) throw new Error("Missing unkAlias or fAlias");
+
+    const [candAliasA, candAliasB] = [unkAlias.id, fAlias.id].sort();
+    const mergeCandId1 = crypto.randomUUID();
+    await worker.db
+      .prepare(
+        "INSERT INTO merge_candidate (id, alias_a, alias_b, score, status) VALUES (?, ?, ?, 0.95, 'open')",
+      )
+      .bind(mergeCandId1, candAliasA, candAliasB)
+      .run();
+
+    const mergeRes1 = await worker.fetch(`/admin/api/candidates/${mergeCandId1}/merge`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ keepDiverId: unkAlias.diver_id }),
+    });
+    expect(mergeRes1.status).toBe(200);
+
+    const mergedDiver1 = await worker.db
+      .prepare("SELECT id, sex FROM diver WHERE id = ?")
+      .bind(unkAlias.diver_id)
+      .first<{ id: string; sex: string }>();
+    expect(mergedDiver1?.sex).toBe("F");
+
+    // 6. Merging F and M yields X
+    const bookletMOnly = {
+      meet: { name: "Meet M Only", venue: "Pool", startDate: "2026-01-01", endDate: "2026-01-02" },
+      events: [
+        {
+          title: "Event M",
+          sex: "M" as const,
+          ageGroup: "Open",
+          apparatus: "1m" as const,
+          round: "final" as const,
+          line: 1,
+          judges: 3,
+          entries: [
+            {
+              group: "Open",
+              rank: 1,
+              club: "CLUB1",
+              divers: ["MERGE, MALE"],
+              line: 2,
+              total: 100,
+              carriedTotal: 0,
+              exhibition: false,
+              dives: [
+                {
+                  roundNo: 1,
+                  code: "101A",
+                  height: "1m",
+                  dd: 1.4,
+                  scores: [7, 7, 7],
+                  points: 29.4,
+                  penalty: 0,
+                  runningTotal: 29.4,
+                  rankAfter: 1,
+                  performed: true,
+                  check: "ok" as const,
+                },
+              ],
+            },
+          ],
+        },
+      ],
+      problems: [],
+    };
+    const shaMOnly = "20".repeat(32);
+    await worker.raw.put(`iss_booklet/${shaMOnly}.pdf`, "bytes");
+    await worker.fetch("/api/ingest", {
+      method: "POST",
+      headers: { authorization: "Bearer valid-secret-token", "content-type": "application/json" },
+      body: JSON.stringify({
+        source: {
+          url: "http://127.0.0.1/monly.pdf",
+          sha256: shaMOnly,
+          fetchedAt: "2026-01-01T00:00:00Z",
+          parserVersion: "1.0.0",
+        },
+        booklet: bookletMOnly,
+      }),
+    });
+
+    const mAlias = await worker.db
+      .prepare("SELECT id, diver_id FROM diver_alias WHERE normalized = 'MERGE, MALE'")
+      .first<{ id: string; diver_id: string }>();
+
+    expect(mAlias).toBeDefined();
+    if (!mAlias) throw new Error("Missing mAlias");
+
+    const [candAlias2A, candAlias2B] = [unkAlias.id, mAlias.id].sort();
+    const mergeCandId2 = crypto.randomUUID();
+    await worker.db
+      .prepare(
+        "INSERT INTO merge_candidate (id, alias_a, alias_b, score, status) VALUES (?, ?, ?, 0.95, 'open')",
+      )
+      .bind(mergeCandId2, candAlias2A, candAlias2B)
+      .run();
+
+    const mergeRes2 = await worker.fetch(`/admin/api/candidates/${mergeCandId2}/merge`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ keepDiverId: unkAlias.diver_id }),
+    });
+    expect(mergeRes2.status).toBe(200);
+
+    const mergedDiver2 = await worker.db
+      .prepare("SELECT id, sex FROM diver WHERE id = ?")
+      .bind(unkAlias.diver_id)
+      .first<{ id: string; sex: string }>();
+    expect(mergedDiver2?.sex).toBe("X");
+  });
 });

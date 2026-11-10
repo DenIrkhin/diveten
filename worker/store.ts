@@ -3,7 +3,7 @@ import type { BookletEvent, ParsedBooklet } from "../src/domain/types.ts";
 import type { IngestResponse, IngestSource } from "../src/ingest/types.ts";
 import { isCategoryCountClub, normalizeClub } from "../src/match/clubs.ts";
 import { normalizeName } from "../src/match/names.ts";
-import { createDb, executeBatch } from "./db.ts";
+import { buildSexRefreshQuery, createDb, executeBatch } from "./db.ts";
 export class PayloadTooLargeError extends Error {
   constructor(message: string) {
     super(message);
@@ -202,19 +202,6 @@ export async function storeBookletAtomic(
           db,
         ),
       );
-      queries.push(
-        sql`UPDATE diver
-             SET sex = 'X'
-             WHERE id IN (
-               SELECT da.diver_id
-               FROM json_each(${chunk}) j
-               JOIN diver_alias da ON da.normalized = json_extract(j.value, '$.normalized')
-               JOIN diver d ON d.id = da.diver_id
-               WHERE (d.sex = 'F' AND json_extract(j.value, '$.observed_sex') = 'M')
-                  OR (d.sex = 'M' AND json_extract(j.value, '$.observed_sex') = 'F')
-                  OR (d.sex IN ('F', 'M') AND json_extract(j.value, '$.observed_sex') = 'X')
-             )`.compile(db),
-      );
     }
   }
 
@@ -388,6 +375,15 @@ export async function storeBookletAtomic(
                   json_extract(value, '$.cs')
            FROM json_each(${chunk})`.compile(db),
     );
+  }
+
+  // 9. Refresh sex of affected canonical divers from preserved evidence
+  const affectedNormalized = diverList.map((d) => d.normalized);
+  if (affectedNormalized.length > 0) {
+    for (const chunk of chunkJsonArray(affectedNormalized)) {
+      const targetSelect = sql`SELECT da.diver_id FROM json_each(${chunk}) j JOIN diver_alias da ON da.normalized = j.value`;
+      queries.push(buildSexRefreshQuery(db, targetSelect));
+    }
   }
 
   // Reject prepared batch over 40 statements

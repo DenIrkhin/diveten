@@ -1,4 +1,4 @@
-import { type CompiledQuery, Kysely } from "kysely";
+import { type CompiledQuery, Kysely, type RawBuilder, sql } from "kysely";
 import { D1Dialect } from "kysely-d1";
 
 export interface SourceFileTable {
@@ -142,4 +142,23 @@ export async function executeBatch(d1: D1Database, queries: CompiledQuery[]): Pr
   if (queries.length === 0) return [];
   const stmts = queries.map((q) => toD1PreparedStatement(d1, q));
   return await d1.batch(stmts);
+}
+
+export function buildSexRefreshQuery(
+  db: Kysely<Database>,
+  targetDiverSelect: RawBuilder<unknown>,
+): CompiledQuery {
+  return sql`UPDATE diver
+SET sex = (
+  SELECT CASE
+    WHEN count(DISTINCT ev.sex) = 1 AND max(ev.sex) = 'F' THEN 'F'
+    WHEN count(DISTINCT ev.sex) = 1 AND max(ev.sex) = 'M' THEN 'M'
+    ELSE 'X'
+  END
+  FROM entry_diver ed
+  JOIN entry e ON e.id = ed.entry_id
+  JOIN event ev ON ev.id = e.event_id
+  WHERE ed.diver_id = diver.id AND ev.sex IN ('F', 'M')
+)
+WHERE diver.id IN (${targetDiverSelect})`.compile(db);
 }

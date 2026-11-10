@@ -123,6 +123,7 @@ Parser rules taken from real booklets:
   without an accent, `CLUBX` and `ESPCLUBX`). One source file is one immutable transaction identified
   by its lowercase SHA-256. Nonempty normalized names (`Unicode NFKD`, stripped combining marks, upper-cased,
   trimmed, collapsed spaces) establish identity across booklets; clubs do not partition diver identity.
+- Effective individual sex is derived from preserved event evidence across all ingested booklets (F only => F, M only => M, both => X, neither => X). Mixed and null event sexes contribute neither, preserving a known sex when later events are ungendered. Value X represents either no known gender evidence or conflicting evidence, distinguished by preserved event history.
 - Category/count tokens in the club column (`FB 5`, `ME 3`, `MOpen 5`, `GOpen 5`) are detected by group
   letter/Open and dive count, preserved as `raw_club` with a null `club_id` rather than inventing bogus clubs.
 - Matching runs in the Bun ingest job, comparing observations in the same source file, known F/M sex and

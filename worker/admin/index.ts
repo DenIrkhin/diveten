@@ -1,6 +1,6 @@
 import { type CompiledQuery, sql } from "kysely";
 import { normalizeName } from "../../src/match/names.ts";
-import { createDb, executeBatch } from "../db.ts";
+import { buildSexRefreshQuery, createDb, executeBatch } from "../db.ts";
 import type { Bindings } from "../index.ts";
 import { ADMIN_HEADERS, verifyAdminAuth, verifyMutationOrigin } from "./auth.ts";
 import { renderAdminPage } from "./page.ts";
@@ -362,18 +362,18 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
         db,
       ),
 
-      // 5. Update keep diver: OR hidden flags and combine sex conservatively
+      // 5. Update keep diver: OR hidden flags
       sql`UPDATE diver
-         SET
-           hidden = CASE WHEN (SELECT count(*) FROM diver WHERE id IN (${keepDiverId}, ${discardDiverId}) AND hidden = 1) > 0 THEN 1 ELSE 0 END,
-           sex = CASE
-             WHEN (SELECT count(DISTINCT sex) FROM diver WHERE id IN (${keepDiverId}, ${discardDiverId}) AND sex IN ('F', 'M')) > 1 THEN 'X'
-             WHEN (SELECT count(*) FROM diver WHERE id IN (${keepDiverId}, ${discardDiverId}) AND sex = 'X') > 0 THEN 'X'
-             ELSE (SELECT sex FROM diver WHERE id = ${keepDiverId})
-           END
+         SET hidden = CASE WHEN (SELECT count(*) FROM diver WHERE id IN (${keepDiverId}, ${discardDiverId}) AND hidden = 1) > 0 THEN 1 ELSE 0 END
          WHERE id = ${keepDiverId}
            AND (SELECT resolution_key FROM merge_candidate WHERE id = ${candidateId}) = ${resKey}`.compile(
         db,
+      ),
+
+      // 6. Refresh sex of keep diver from preserved evidence
+      buildSexRefreshQuery(
+        db,
+        sql`SELECT id FROM diver WHERE id = ${keepDiverId} AND (SELECT resolution_key FROM merge_candidate WHERE id = ${candidateId}) = ${resKey}`,
       ),
 
       // 6. Delete discard diver identity
