@@ -13,7 +13,7 @@ export const ALLOWED_HOSTS: Record<string, true> = {
 
 export function isHostAllowed(hostname: string, allowLoopback = false): boolean {
   const lower = hostname.toLowerCase();
-  if (ALLOWED_HOSTS[lower]) return true;
+  if (Object.hasOwn(ALLOWED_HOSTS, lower)) return true;
   if (allowLoopback && (lower === "127.0.0.1" || lower === "localhost")) {
     return true;
   }

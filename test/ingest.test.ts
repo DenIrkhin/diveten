@@ -32,8 +32,8 @@ describe("ingest sources discovery and download", () => {
     expect(isHostAllowed("worldaquatics.com")).toBe(false);
     expect(isHostAllowed("example.com")).toBe(false);
     expect(isHostAllowed("127.0.0.1")).toBe(false);
-
-    // Loopback allowed when explicitly enabled
+    expect(isHostAllowed("constructor")).toBe(false);
+    expect(isHostAllowed("__proto__")).toBe(false);
     expect(isHostAllowed("127.0.0.1", true)).toBe(true);
     expect(isHostAllowed("localhost", true)).toBe(true);
   });
@@ -84,6 +84,8 @@ describe("ingest sources discovery and download", () => {
         <body>
           <a href="https://worldaquatics.com/results.pdf">World Aquatics forbidden</a>
           <a href="https://other-domain.org/meet.pdf">Untrusted domain</a>
+          <a href="https://constructor/inherited.pdf">Constructor host</a>
+          <a href="https://__proto__/inherited.pdf">Proto host</a>
           <a href="https://plongeon.qc.ca/legit.pdf">Legit PQ Booklet</a>
         </body>
       </html>
@@ -145,6 +147,14 @@ describe("ingest sources discovery and download", () => {
     await expect(
       fetchWithBoundedRedirects(`http://127.0.0.1:${server.port}/redirect-to-external`, true),
     ).rejects.toThrow("Redirect target disallowed");
+
+    // 3. Reject inherited properties on initial request and redirect
+    await expect(fetchWithBoundedRedirects("https://constructor/test.pdf")).rejects.toThrow(
+      "Disallowed host",
+    );
+    await expect(fetchWithBoundedRedirects("https://__proto__/test.pdf")).rejects.toThrow(
+      "Disallowed host",
+    );
   });
 
   test("CLI argument parsing validates local and production rules", () => {
