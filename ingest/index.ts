@@ -128,7 +128,7 @@ export async function discoverPdfs(
       throw new Error(`Failed to fetch source page ${pageUrl}: HTTP ${res.status}`);
     }
     const html = await res.text();
-    const pdfUrls = await extractPdfLinksFromHtml(html, pageUrl, allowLoopback);
+    const pdfUrls = await extractPdfLinksFromHtml(html, res.url, allowLoopback);
     for (const u of pdfUrls) {
       discovered.add(u);
     }

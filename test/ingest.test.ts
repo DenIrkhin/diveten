@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { downloadPdf, parseCliArgs, runIngest } from "../ingest/index.ts";
+import { discoverPdfs, downloadPdf, parseCliArgs, runIngest } from "../ingest/index.ts";
 import {
   extractPdfLinksFromHtml,
   fetchWithBoundedRedirects,
@@ -184,6 +184,56 @@ describe("ingest sources discovery and download", () => {
     await expect(
       fetchWithBoundedRedirects("http://plongeon.qc.ca/meet.pdf", false),
     ).rejects.toThrow("Refusing non-HTTPS URL in production mode");
+  });
+
+  test("relative PDF links resolve against final redirected page URL", async () => {
+    const pdfBytes = Buffer.from("%PDF-1.4\n%synthetic-relative-redirect\n%%EOF");
+    const hasher = new Bun.CryptoHasher("sha256");
+    hasher.update(pdfBytes);
+    const expectedSha = hasher.digest("hex").toLowerCase();
+
+    let wrongRootHits = 0;
+    server = Bun.serve({
+      port: 0,
+      fetch(req) {
+        const url = new URL(req.url);
+        if (url.pathname === "/entry") {
+          return new Response(null, {
+            status: 302,
+            headers: { location: `http://127.0.0.1:${server.port}/season/results/` },
+          });
+        }
+        if (url.pathname === "/season/results/") {
+          return new Response(
+            `<html>
+              <body>
+                <a href="booklet.pdf">Booklet</a>
+                <a href="booklet.pdf#fragment">Booklet Fragment Duplicate</a>
+              </body>
+            </html>`,
+            { headers: { "content-type": "text/html" } },
+          );
+        }
+        if (url.pathname === "/season/results/booklet.pdf") {
+          return new Response(pdfBytes, {
+            headers: { "content-type": "application/pdf" },
+          });
+        }
+        if (url.pathname === "/booklet.pdf") {
+          wrongRootHits++;
+          return new Response("Not Found", { status: 404 });
+        }
+        return new Response("Not Found", { status: 404 });
+      },
+    });
+
+    const discovered = await discoverPdfs([`http://127.0.0.1:${server.port}/entry`], true);
+    expect(discovered).toEqual([`http://127.0.0.1:${server.port}/season/results/booklet.pdf`]);
+
+    const dest = join(tempDir, "relative-resolved.pdf");
+    const { sha256 } = await downloadPdf(discovered[0], dest, true);
+    expect(sha256).toBe(expectedSha);
+    expect(wrongRootHits).toBe(0);
   });
 
   test("CLI argument parsing validates local and production rules", () => {
