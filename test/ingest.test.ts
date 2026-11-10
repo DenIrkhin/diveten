@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -186,6 +186,82 @@ describe("ingest sources discovery and download", () => {
     ).rejects.toThrow("Refusing non-HTTPS URL in production mode");
   });
 
+  test("booklet downloads may follow a publisher redirect to the Squarespace file host only", async () => {
+    const pdfBytes = Buffer.from("%PDF-1.4\n%synthetic-squarespace-redirect\n%%EOF");
+    const hasher = new Bun.CryptoHasher("sha256");
+    hasher.update(pdfBytes);
+    const expectedSha = hasher.digest("hex").toLowerCase();
+
+    const bookletLink = "https://www.plongeon.qc.ca/s/Exemple-Fictif-2026.pdf";
+    const fileUrl =
+      "https://static1.squarespace.com/static/fictif/t/fictif/1/Exemple-Fictif-2026.pdf";
+    const directFileUrl = "https://static1.squarespace.com/static/fictif/t/fictif/2/Direct.pdf";
+    const pageFileUrl = "https://static1.squarespace.com/static/fictif/t/fictif/3/saison.html";
+    const elsewhereUrl = "https://files.example.com/Exemple-Fictif-2026.pdf";
+    const requested: string[] = [];
+    const fetchSpy = spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const href = input instanceof Request ? input.url : String(input);
+      requested.push(href);
+      if (href === bookletLink) {
+        return new Response(null, { status: 302, headers: { location: fileUrl } });
+      }
+      if (href === fileUrl) {
+        return new Response(pdfBytes, {
+          status: 200,
+          headers: { "content-type": "application/pdf" },
+        });
+      }
+      if (href === "https://www.plongeon.qc.ca/saison-fictive") {
+        return new Response(null, { status: 302, headers: { location: pageFileUrl } });
+      }
+      if (href === "https://www.plongeon.qc.ca/s/Ailleurs.pdf") {
+        return new Response(null, { status: 302, headers: { location: elsewhereUrl } });
+      }
+      return new Response("unexpected request", { status: 500 });
+    });
+
+    try {
+      // 1. A booklet link that redirects to the file host downloads the original bytes.
+      const { sha256 } = await downloadPdf(bookletLink, join(tempDir, "squarespace.pdf"), false);
+      expect(sha256).toBe(expectedSha);
+      expect(requested).toEqual([bookletLink, fileUrl]);
+
+      // 2. The file host is refused as a first request.
+      await expect(downloadPdf(directFileUrl, join(tempDir, "direct.pdf"), false)).rejects.toThrow(
+        "Disallowed host in redirect or request: static1.squarespace.com",
+      );
+
+      // 3. A source page may not redirect to the file host.
+      await expect(
+        discoverPdfs(["https://www.plongeon.qc.ca/saison-fictive"], false),
+      ).rejects.toThrow("Redirect target disallowed: static1.squarespace.com");
+
+      // 4. A booklet redirect to any other host still fails.
+      await expect(
+        downloadPdf(
+          "https://www.plongeon.qc.ca/s/Ailleurs.pdf",
+          join(tempDir, "ailleurs.pdf"),
+          false,
+        ),
+      ).rejects.toThrow("Redirect target disallowed: files.example.com");
+
+      // No refused target was ever requested.
+      for (const refused of [directFileUrl, pageFileUrl, elsewhereUrl]) {
+        expect(requested).not.toContain(refused);
+      }
+
+      // 5. A file-host link on a source page is not a booklet link.
+      const links = await extractPdfLinksFromHtml(
+        `<a href="${directFileUrl}">Direct</a><a href="/s/Exemple-Fictif-2026.pdf">Livret</a>`,
+        "https://www.plongeon.qc.ca/saison-2025-2026",
+        false,
+      );
+      expect(links).toEqual([bookletLink]);
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
   test("relative PDF links resolve against final redirected page URL", async () => {
     const pdfBytes = Buffer.from("%PDF-1.4\n%synthetic-relative-redirect\n%%EOF");
     const hasher = new Bun.CryptoHasher("sha256");
@@ -329,6 +405,22 @@ describe("ingest sources discovery and download", () => {
           "https://diveten.i-den.click",
           "--source-page",
           "https://unapproved.example.com/results",
+        ],
+        {
+          INGEST_TOKEN: "tok",
+          CLOUDFLARE_API_TOKEN: "cf",
+          CLOUDFLARE_ACCOUNT_ID: "acc",
+        },
+      ),
+    ).toThrow("Refusing non-approved source page host in production mode");
+
+    expect(() =>
+      parseCliArgs(
+        [
+          "--api-url",
+          "https://diveten.i-den.click",
+          "--source-page",
+          "https://static1.squarespace.com/static/fictif/t/fictif/3/saison.html",
         ],
         {
           INGEST_TOKEN: "tok",

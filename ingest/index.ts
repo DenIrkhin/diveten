@@ -142,7 +142,9 @@ export async function downloadPdf(
   destPath: string,
   allowLoopback = false,
 ): Promise<{ sha256: string }> {
-  const res = await fetchWithBoundedRedirects(url, allowLoopback);
+  const res = await fetchWithBoundedRedirects(url, allowLoopback, {
+    allowFileHostRedirects: true,
+  });
   if (!res.ok) {
     throw new Error(`Failed to download PDF from ${url}: HTTP ${res.status}`);
   }

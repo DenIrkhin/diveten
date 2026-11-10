@@ -11,6 +11,13 @@ export const ALLOWED_HOSTS: Record<string, true> = {
   "www.diving.ca": true,
 };
 
+// Plongeon Québec's site runs on Squarespace: every booklet link (`/s/<file>.pdf`) answers 302
+// to this file host. A booklet download may follow such a redirect. A source page, a discovered
+// link or a first request may never use it: every Squarespace site serves its files there.
+const REDIRECT_ONLY_FILE_HOSTS: Record<string, true> = {
+  "static1.squarespace.com": true,
+};
+
 export function isHostAllowed(hostname: string, allowLoopback = false): boolean {
   const lower = hostname.toLowerCase();
   if (Object.hasOwn(ALLOWED_HOSTS, lower)) return true;
@@ -94,7 +101,12 @@ export async function extractPdfLinksFromHtml(
   return Array.from(results);
 }
 
-function validateRequestUrl(url: URL, allowLoopback: boolean, isRedirect = false): void {
+function validateRequestUrl(
+  url: URL,
+  allowLoopback: boolean,
+  isRedirect = false,
+  allowFileHostRedirects = false,
+): void {
   if (allowLoopback) {
     if (
       url.protocol !== "http:" ||
@@ -110,7 +122,11 @@ function validateRequestUrl(url: URL, allowLoopback: boolean, isRedirect = false
     if (url.protocol !== "https:") {
       throw new Error(`Refusing non-HTTPS URL in production mode: ${url.href}`);
     }
-    if (!isHostAllowed(url.hostname, false)) {
+    const fileHostRedirect =
+      isRedirect &&
+      allowFileHostRedirects &&
+      Object.hasOwn(REDIRECT_ONLY_FILE_HOSTS, url.hostname.toLowerCase());
+    if (!isHostAllowed(url.hostname, false) && !fileHostRedirect) {
       throw new Error(
         isRedirect
           ? `Redirect target disallowed: ${url.hostname}`
@@ -123,14 +139,17 @@ function validateRequestUrl(url: URL, allowLoopback: boolean, isRedirect = false
 export async function fetchWithBoundedRedirects(
   urlStr: string,
   allowLoopback = false,
-  maxRedirects = 5,
+  {
+    maxRedirects = 5,
+    allowFileHostRedirects = false,
+  }: { maxRedirects?: number; allowFileHostRedirects?: boolean } = {},
 ): Promise<Response> {
   let currentUrl = urlStr;
   let redirects = 0;
 
   while (redirects <= maxRedirects) {
     const urlObj = new URL(currentUrl);
-    validateRequestUrl(urlObj, allowLoopback, redirects > 0);
+    validateRequestUrl(urlObj, allowLoopback, redirects > 0, allowFileHostRedirects);
 
     const res = await fetch(currentUrl, { redirect: "manual" });
     if ([301, 302, 303, 307, 308].includes(res.status)) {
@@ -139,7 +158,7 @@ export async function fetchWithBoundedRedirects(
         throw new Error(`Redirect status ${res.status} missing Location header`);
       }
       const nextUrl = new URL(location, currentUrl);
-      validateRequestUrl(nextUrl, allowLoopback, true);
+      validateRequestUrl(nextUrl, allowLoopback, true, allowFileHostRedirects);
       currentUrl = nextUrl.href;
       redirects++;
       continue;
