@@ -133,6 +133,9 @@ Parser rules taken from real booklets:
   Mutations are restricted to same-origin JSON POST requests. Responses are marked `no-store` with `X-Robots-Tag: noindex`.
 - Ingest envelope size is capped at 8 MiB and prepared batches at 40 statements.
   Raw original PDFs are stored in private bucket `diveten-raw/iss_booklet/<sha256>.pdf` and never re-hosted.
+- Parser diagnostics (printed point/total arithmetic discrepancies or unrecognized lines) are stored
+  in `source_file.problems` and reported to stderr as structured summaries (`{sha256, problems, lines}`)
+  without diver names, problem reasons, or raw source text.
 
 ## Live meets
 

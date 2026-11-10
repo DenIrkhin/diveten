@@ -256,6 +256,18 @@ export async function runIngest(cliArgs: string[]): Promise<{
           continue;
         }
 
+        // Report parser diagnostics to stderr without names or reasons
+        if (booklet.problems.length > 0) {
+          const uniqueLines = Array.from(new Set(booklet.problems.map((p) => p.line))).sort(
+            (a, b) => a - b,
+          );
+          const diagnostic = {
+            sha256,
+            problems: booklet.problems.length,
+            lines: uniqueLines,
+          };
+          console.error(JSON.stringify(diagnostic));
+        }
         // Upload raw original to R2 before calling API
         await uploadRawToR2(sha256, tempPdfPath, {
           local: opts.local,

@@ -137,6 +137,7 @@ Migrations live in `db/migrations/*.sql` and are applied before running code:
   8 MiB (enforced with or without Content-Length), when a prepared batch exceeds 40 statements, or when
   an indivisible row exceeds the 256 KiB JSON parameter bound.
 - **Acquisition modes**: Production mode enforces HTTPS and approved hosts (`plongeon.qc.ca`, `diving.ca`) for all API, source page, discovered PDF, and redirect targets. Discovered HTTP PDF links on approved hosts are upgraded to HTTPS and stripped of fragments before deduplication. Local mode (`--local`) requires at least one `--source-page`; all API, page, and link targets must be HTTP loopback (`127.0.0.1` or `localhost`).
+- **Parser diagnostics**: Discrepancies or unrecognized lines are preserved in `source_file.problems`. Newly parsed booklets with problems output an anonymized diagnostic record to stderr (`{sha256, problems, lines}`) without diver names or reasons. Existing-hash skips do not reparse.
 - **Local command**:
 
   ```bash
