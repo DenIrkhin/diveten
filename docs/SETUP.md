@@ -100,7 +100,7 @@ Check: `curl -I https://diveten.i-den.click/admin` returns a `302` redirect to C
 
 ## 8. Healthchecks.io monitoring
 
-The nightly ingestion workflow pings Healthchecks.io at start and completion:
+The nightly ingestion workflow requires Healthchecks.io monitoring to succeed. The `DIVETEN_HC_INGEST_URL` repository secret is validated before health checks or ingestion run; missing monitoring configuration or failed notification pings fail the job.
 
 1. Create check `diveten-ingest` on Healthchecks.io:
    - Period: 86400 seconds (1 day)
