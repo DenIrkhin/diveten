@@ -54,9 +54,24 @@ export async function extractPdfLinksFromHtml(
   for (const item of rawLinks) {
     try {
       const resolved = new URL(item.href, pageUrl);
-      if (!isHostAllowed(resolved.hostname, allowLoopback)) {
-        continue;
+      resolved.hash = "";
+
+      if (allowLoopback) {
+        if (
+          resolved.protocol !== "http:" ||
+          (resolved.hostname !== "127.0.0.1" && resolved.hostname !== "localhost")
+        ) {
+          continue;
+        }
+      } else {
+        if (resolved.protocol === "http:" && isHostAllowed(resolved.hostname, false)) {
+          resolved.protocol = "https:";
+        }
+        if (resolved.protocol !== "https:" || !isHostAllowed(resolved.hostname, false)) {
+          continue;
+        }
       }
+
       if (!resolved.pathname.toLowerCase().endsWith(".pdf")) {
         continue;
       }
@@ -79,6 +94,32 @@ export async function extractPdfLinksFromHtml(
   return Array.from(results);
 }
 
+function validateRequestUrl(url: URL, allowLoopback: boolean, isRedirect = false): void {
+  if (allowLoopback) {
+    if (
+      url.protocol !== "http:" ||
+      (url.hostname !== "127.0.0.1" && url.hostname !== "localhost")
+    ) {
+      throw new Error(
+        isRedirect
+          ? `Redirect target disallowed: ${url.hostname}`
+          : `Disallowed host in redirect or request: ${url.hostname}`,
+      );
+    }
+  } else {
+    if (url.protocol !== "https:") {
+      throw new Error(`Refusing non-HTTPS URL in production mode: ${url.href}`);
+    }
+    if (!isHostAllowed(url.hostname, false)) {
+      throw new Error(
+        isRedirect
+          ? `Redirect target disallowed: ${url.hostname}`
+          : `Disallowed host in redirect or request: ${url.hostname}`,
+      );
+    }
+  }
+}
+
 export async function fetchWithBoundedRedirects(
   urlStr: string,
   allowLoopback = false,
@@ -89,9 +130,7 @@ export async function fetchWithBoundedRedirects(
 
   while (redirects <= maxRedirects) {
     const urlObj = new URL(currentUrl);
-    if (!isHostAllowed(urlObj.hostname, allowLoopback)) {
-      throw new Error(`Disallowed host in redirect or request: ${urlObj.hostname}`);
-    }
+    validateRequestUrl(urlObj, allowLoopback, redirects > 0);
 
     const res = await fetch(currentUrl, { redirect: "manual" });
     if ([301, 302, 303, 307, 308].includes(res.status)) {
@@ -100,9 +139,7 @@ export async function fetchWithBoundedRedirects(
         throw new Error(`Redirect status ${res.status} missing Location header`);
       }
       const nextUrl = new URL(location, currentUrl);
-      if (!isHostAllowed(nextUrl.hostname, allowLoopback)) {
-        throw new Error(`Redirect target disallowed: ${nextUrl.hostname}`);
-      }
+      validateRequestUrl(nextUrl, allowLoopback, true);
       currentUrl = nextUrl.href;
       redirects++;
       continue;

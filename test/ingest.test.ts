@@ -38,14 +38,17 @@ describe("ingest sources discovery and download", () => {
     expect(isHostAllowed("localhost", true)).toBe(true);
   });
 
-  test("relative and duplicate links deduplication", async () => {
+  test("relative and duplicate links deduplication and HTTP-to-HTTPS upgrade", async () => {
     const html = `
       <html>
         <body>
           <a href="/docs/meet1.pdf">Meet 1</a>
           <a href="docs/meet1.pdf">Duplicate Meet 1</a>
+          <a href="http://plongeon.qc.ca/docs/meet1.pdf#fragment">HTTP Meet 1 with fragment</a>
           <a href="/docs/meet2.pdf">Meet 2</a>
           <a href="/other/page.html">Not a PDF</a>
+          <a href="ftp://plongeon.qc.ca/ftp.pdf">FTP scheme forbidden</a>
+          <a href="javascript:alert(1)">JavaScript pseudo-protocol</a>
         </body>
       </html>
     `;
@@ -54,6 +57,24 @@ describe("ingest sources discovery and download", () => {
     expect(links).toHaveLength(2);
     expect(links).toContain("https://plongeon.qc.ca/docs/meet1.pdf");
     expect(links).toContain("https://plongeon.qc.ca/docs/meet2.pdf");
+  });
+
+  test("local mode extracts only loopback HTTP PDF links", async () => {
+    const html = `
+      <html>
+        <body>
+          <a href="/local.pdf">Local relative PDF</a>
+          <a href="http://127.0.0.1:8791/explicit.pdf#anchor">Explicit loopback PDF</a>
+          <a href="https://plongeon.qc.ca/remote.pdf">Remote approved host forbidden in local mode</a>
+          <a href="http://remote.example.com/other.pdf">Remote plain HTTP forbidden</a>
+        </body>
+      </html>
+    `;
+
+    const links = await extractPdfLinksFromHtml(html, "http://127.0.0.1:8791/season", true);
+    expect(links).toHaveLength(2);
+    expect(links).toContain("http://127.0.0.1:8791/local.pdf");
+    expect(links).toContain("http://127.0.0.1:8791/explicit.pdf");
   });
 
   test("archive year selection on diving.ca", async () => {
@@ -155,19 +176,37 @@ describe("ingest sources discovery and download", () => {
     await expect(fetchWithBoundedRedirects("https://__proto__/test.pdf")).rejects.toThrow(
       "Disallowed host",
     );
+
+    // 4. Reject production downgrades (HTTP)
+    await expect(
+      fetchWithBoundedRedirects("http://plongeon.qc.ca/meet.pdf", false),
+    ).rejects.toThrow("Refusing non-HTTPS URL in production mode");
   });
 
   test("CLI argument parsing validates local and production rules", () => {
     // 1. Missing INGEST_TOKEN
     expect(() => parseCliArgs([], {})).toThrow("Missing required INGEST_TOKEN");
 
-    // 2. Local mode with non-loopback API URL is rejected
+    // 2. Missing source page in local mode
     expect(() =>
-      parseCliArgs(["--local", "--api-url", "https://remote.example.com"], {
+      parseCliArgs(["--local", "--api-url", "http://127.0.0.1:8787"], {
         INGEST_TOKEN: "tok",
       }),
-    ).toThrow("Refusing non-loopback API URL");
+    ).toThrow("--local mode requires at least one --source-page");
 
+    // 3. Local mode with non-loopback API URL is rejected
+    expect(() =>
+      parseCliArgs(
+        [
+          "--local",
+          "--api-url",
+          "https://remote.example.com",
+          "--source-page",
+          "http://127.0.0.1:8791/season",
+        ],
+        { INGEST_TOKEN: "tok" },
+      ),
+    ).toThrow("Refusing non-loopback API URL");
     // 3. Local mode with non-loopback source page is rejected
     expect(() =>
       parseCliArgs(
@@ -200,7 +239,7 @@ describe("ingest sources discovery and download", () => {
     expect(localParsed.sourcePages).toEqual(["http://127.0.0.1:8791/season"]);
     expect(localParsed.persistTo).toBe("/tmp/state");
 
-    // 5. Production mode requires HTTPS and Cloudflare tokens
+    // 6. Production mode requires HTTPS and Cloudflare tokens
     expect(() =>
       parseCliArgs(["--api-url", "http://insecure.example.com"], {
         INGEST_TOKEN: "tok",
@@ -213,6 +252,38 @@ describe("ingest sources discovery and download", () => {
       }),
     ).toThrow("Missing CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID");
 
+    // 7. Production mode refuses non-HTTPS or unapproved source page
+    expect(() =>
+      parseCliArgs(
+        [
+          "--api-url",
+          "https://diveten.i-den.click",
+          "--source-page",
+          "http://plongeon.qc.ca/results",
+        ],
+        {
+          INGEST_TOKEN: "tok",
+          CLOUDFLARE_API_TOKEN: "cf",
+          CLOUDFLARE_ACCOUNT_ID: "acc",
+        },
+      ),
+    ).toThrow("Refusing non-HTTPS source page in production mode");
+
+    expect(() =>
+      parseCliArgs(
+        [
+          "--api-url",
+          "https://diveten.i-den.click",
+          "--source-page",
+          "https://unapproved.example.com/results",
+        ],
+        {
+          INGEST_TOKEN: "tok",
+          CLOUDFLARE_API_TOKEN: "cf",
+          CLOUDFLARE_ACCOUNT_ID: "acc",
+        },
+      ),
+    ).toThrow("Refusing non-approved source page host in production mode");
     const prodParsed = parseCliArgs(["--api-url", "https://diveten.i-den.click"], {
       INGEST_TOKEN: "tok",
       CLOUDFLARE_API_TOKEN: "cf-token",

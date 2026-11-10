@@ -14,6 +14,7 @@ import {
   DEFAULT_SOURCE_PAGES,
   extractPdfLinksFromHtml,
   fetchWithBoundedRedirects,
+  isHostAllowed,
 } from "./sources.ts";
 
 export interface IngestCliOptions {
@@ -52,6 +53,9 @@ export function parseCliArgs(
   }
 
   if (local) {
+    if (sourcePages.length === 0) {
+      throw new Error("--local mode requires at least one --source-page");
+    }
     if (!apiUrl) {
       throw new Error("--api-url is required in --local mode");
     }
@@ -61,16 +65,6 @@ export function parseCliArgs(
       (apiObj.hostname !== "127.0.0.1" && apiObj.hostname !== "localhost")
     ) {
       throw new Error(`Refusing non-loopback API URL in --local mode: ${apiUrl}`);
-    }
-
-    for (const page of sourcePages) {
-      const pageObj = new URL(page);
-      if (
-        pageObj.protocol !== "http:" ||
-        (pageObj.hostname !== "127.0.0.1" && pageObj.hostname !== "localhost")
-      ) {
-        throw new Error(`Refusing non-loopback source page in --local mode: ${page}`);
-      }
     }
   } else {
     apiUrl = apiUrl || env.INGEST_API_URL;
@@ -87,7 +81,32 @@ export function parseCliArgs(
     }
   }
 
-  const finalPages = sourcePages.length > 0 ? sourcePages : DEFAULT_SOURCE_PAGES;
+  const finalPages = local
+    ? sourcePages
+    : sourcePages.length > 0
+      ? sourcePages
+      : DEFAULT_SOURCE_PAGES;
+
+  for (const page of finalPages) {
+    const pageObj = new URL(page);
+    if (local) {
+      if (
+        pageObj.protocol !== "http:" ||
+        (pageObj.hostname !== "127.0.0.1" && pageObj.hostname !== "localhost")
+      ) {
+        throw new Error(`Refusing non-loopback source page in --local mode: ${page}`);
+      }
+    } else {
+      if (pageObj.protocol !== "https:") {
+        throw new Error(`Refusing non-HTTPS source page in production mode: ${page}`);
+      }
+      if (!isHostAllowed(pageObj.hostname, false)) {
+        throw new Error(
+          `Refusing non-approved source page host in production mode: ${pageObj.hostname}`,
+        );
+      }
+    }
+  }
   return {
     local,
     apiUrl,
