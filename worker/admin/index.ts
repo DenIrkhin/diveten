@@ -244,15 +244,19 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
     if (originErr) return originErr;
 
     const candidateId = mergeMatch[1];
-    let body: { keepDiverId?: string };
+    let body: unknown;
     try {
       body = await request.json();
     } catch {
       return Response.json({ error: "Invalid JSON body" }, { status: 400, headers: ADMIN_HEADERS });
     }
 
-    const keepDiverId = body.keepDiverId;
-    if (!keepDiverId || typeof keepDiverId !== "string") {
+    if (typeof body !== "object" || body === null || Array.isArray(body)) {
+      return Response.json({ error: "Invalid JSON body" }, { status: 400, headers: ADMIN_HEADERS });
+    }
+
+    const keepDiverId = (body as Record<string, unknown>).keepDiverId;
+    if (typeof keepDiverId !== "string" || keepDiverId.trim() === "") {
       return Response.json(
         { error: "Missing keepDiverId parameter" },
         { status: 400, headers: ADMIN_HEADERS },
@@ -433,15 +437,25 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
     const originErr = verifyMutationOrigin(request);
     if (originErr) return originErr;
 
-    let body: { fromClubId?: string; toClubId?: string };
+    let body: unknown;
     try {
       body = await request.json();
     } catch {
       return Response.json({ error: "Invalid JSON body" }, { status: 400, headers: ADMIN_HEADERS });
     }
 
-    const { fromClubId, toClubId } = body;
-    if (!fromClubId || !toClubId || fromClubId === toClubId) {
+    if (typeof body !== "object" || body === null || Array.isArray(body)) {
+      return Response.json({ error: "Invalid JSON body" }, { status: 400, headers: ADMIN_HEADERS });
+    }
+
+    const { fromClubId, toClubId } = body as Record<string, unknown>;
+    if (
+      typeof fromClubId !== "string" ||
+      fromClubId.trim() === "" ||
+      typeof toClubId !== "string" ||
+      toClubId.trim() === "" ||
+      fromClubId === toClubId
+    ) {
       return Response.json(
         { error: "fromClubId and toClubId must be distinct non-empty ids" },
         { status: 400, headers: ADMIN_HEADERS },

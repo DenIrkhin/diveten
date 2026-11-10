@@ -1,6 +1,5 @@
 import { sql } from "kysely";
 import type {
-  CandidatesRequestBody,
   DiverObservation,
   IngestRequestBody,
   IngestStateResponse,
@@ -75,6 +74,229 @@ function isValidSourceUrl(urlStr: string): boolean {
     return false;
   }
 }
+function isNonNullableObject(val: unknown): val is Record<string, unknown> {
+  return typeof val === "object" && val !== null && !Array.isArray(val);
+}
+
+function isPositiveInteger(val: unknown): val is number {
+  return typeof val === "number" && Number.isInteger(val) && val > 0;
+}
+
+function isInteger(val: unknown): val is number {
+  return typeof val === "number" && Number.isInteger(val);
+}
+
+function isFiniteNumber(val: unknown): val is number {
+  return typeof val === "number" && Number.isFinite(val);
+}
+
+const VALID_SEX: Record<string, true> = { F: true, M: true, X: true };
+const VALID_APPARATUS: Record<string, true> = {
+  "1m": true,
+  "3m": true,
+  platform: true,
+  synchro_3m: true,
+  synchro_10m: true,
+};
+const VALID_ROUND: Record<string, true> = { prelim: true, semi: true, final: true };
+const VALID_CHECK: Record<string, true> = { ok: true, failed: true, skipped: true };
+
+function validateIngestPayload(
+  payload: unknown,
+): { ok: true; data: IngestRequestBody } | { ok: false; error: string } {
+  if (!isNonNullableObject(payload)) {
+    return { ok: false, error: "Malformed payload: must be a JSON object" };
+  }
+
+  const { source, booklet } = payload;
+  if (!isNonNullableObject(source) || !isNonNullableObject(booklet)) {
+    return { ok: false, error: "Missing or invalid source or booklet in payload" };
+  }
+
+  if (typeof source.url !== "string" || !isValidSourceUrl(source.url)) {
+    return { ok: false, error: "Invalid source URL: must be HTTPS or loopback HTTP" };
+  }
+
+  if (typeof source.sha256 !== "string" || !/^[0-9a-f]{64}$/i.test(source.sha256)) {
+    return { ok: false, error: "Invalid sha256: must be 64-char hex" };
+  }
+
+  if (typeof source.fetchedAt !== "string" || source.fetchedAt.trim() === "") {
+    return { ok: false, error: "source.fetchedAt must be a nonempty string" };
+  }
+
+  if (typeof source.parserVersion !== "string" || source.parserVersion.trim() === "") {
+    return { ok: false, error: "source.parserVersion must be a nonempty string" };
+  }
+
+  // Meet
+  const meet = booklet.meet;
+  if (!isNonNullableObject(meet)) {
+    return { ok: false, error: "booklet.meet must be an object" };
+  }
+  if (typeof meet.name !== "string") {
+    return { ok: false, error: "meet.name must be a string" };
+  }
+  if (typeof meet.venue !== "string") {
+    return { ok: false, error: "meet.venue must be a string" };
+  }
+  if (meet.startDate !== null && typeof meet.startDate !== "string") {
+    return { ok: false, error: "meet.startDate must be a string or null" };
+  }
+  if (meet.endDate !== null && typeof meet.endDate !== "string") {
+    return { ok: false, error: "meet.endDate must be a string or null" };
+  }
+
+  // Problems
+  if (!Array.isArray(booklet.problems)) {
+    return { ok: false, error: "booklet.problems must be an array" };
+  }
+  for (const p of booklet.problems) {
+    if (!isNonNullableObject(p)) {
+      return { ok: false, error: "Problem record must be an object" };
+    }
+    if (!isPositiveInteger(p.line)) {
+      return { ok: false, error: "Problem line must be a positive integer" };
+    }
+    if (typeof p.reason !== "string") {
+      return { ok: false, error: "Problem reason must be a string" };
+    }
+  }
+
+  // Events
+  if (!Array.isArray(booklet.events)) {
+    return { ok: false, error: "booklet.events must be an array" };
+  }
+  if (booklet.events.length === 0) {
+    return { ok: false, error: "Zero results events is unsupported" };
+  }
+
+  for (const ev of booklet.events) {
+    if (!isNonNullableObject(ev)) {
+      return { ok: false, error: "Event record must be an object" };
+    }
+    if (!isPositiveInteger(ev.line)) {
+      return { ok: false, error: "Event line must be a positive integer" };
+    }
+    if (typeof ev.title !== "string") {
+      return { ok: false, error: "Event title must be a string" };
+    }
+    if (ev.sex !== null && (typeof ev.sex !== "string" || !Object.hasOwn(VALID_SEX, ev.sex))) {
+      return { ok: false, error: "Event sex must be 'F', 'M', 'X', or null" };
+    }
+    if (typeof ev.ageGroup !== "string") {
+      return { ok: false, error: "Event ageGroup must be a string" };
+    }
+    if (
+      ev.apparatus !== null &&
+      (typeof ev.apparatus !== "string" || !Object.hasOwn(VALID_APPARATUS, ev.apparatus))
+    ) {
+      return { ok: false, error: "Event apparatus must be a declared apparatus or null" };
+    }
+    if (
+      ev.round !== null &&
+      (typeof ev.round !== "string" || !Object.hasOwn(VALID_ROUND, ev.round))
+    ) {
+      return { ok: false, error: "Event round must be 'prelim', 'semi', 'final', or null" };
+    }
+    if (ev.judges !== null && !isPositiveInteger(ev.judges)) {
+      return { ok: false, error: "Event judges must be a positive integer or null" };
+    }
+
+    if (!Array.isArray(ev.entries)) {
+      return { ok: false, error: "Event entries must be an array" };
+    }
+
+    for (const entry of ev.entries) {
+      if (!isNonNullableObject(entry)) {
+        return { ok: false, error: "Entry record must be an object" };
+      }
+      if (!isPositiveInteger(entry.line)) {
+        return { ok: false, error: "Entry line must be a positive integer" };
+      }
+      if (!isInteger(entry.rank)) {
+        return { ok: false, error: "Entry rank must be an integer" };
+      }
+      if (typeof entry.exhibition !== "boolean") {
+        return { ok: false, error: "Entry exhibition must be a boolean" };
+      }
+      if (
+        !Array.isArray(entry.divers) ||
+        (entry.divers.length !== 1 && entry.divers.length !== 2)
+      ) {
+        return { ok: false, error: "Entry divers must contain 1 or 2 diver names" };
+      }
+      for (const diver of entry.divers) {
+        if (typeof diver !== "string" || normalizeName(diver).length === 0) {
+          return { ok: false, error: "Diver name cannot normalize to empty string" };
+        }
+      }
+      if (typeof entry.group !== "string") {
+        return { ok: false, error: "Entry group must be a string" };
+      }
+      if (typeof entry.club !== "string") {
+        return { ok: false, error: "Entry club must be a string" };
+      }
+      if (!isFiniteNumber(entry.total)) {
+        return { ok: false, error: "Entry total must be a finite number" };
+      }
+      if (!isFiniteNumber(entry.carriedTotal)) {
+        return { ok: false, error: "Entry carriedTotal must be a finite number" };
+      }
+
+      if (!Array.isArray(entry.dives)) {
+        return { ok: false, error: "Entry dives must be an array" };
+      }
+
+      for (const dive of entry.dives) {
+        if (!isNonNullableObject(dive)) {
+          return { ok: false, error: "Dive record must be an object" };
+        }
+        if (!isPositiveInteger(dive.line)) {
+          return { ok: false, error: "Dive line must be a positive integer" };
+        }
+        if (!isPositiveInteger(dive.roundNo)) {
+          return { ok: false, error: "Dive roundNo must be a positive integer" };
+        }
+        if (dive.height !== null && typeof dive.height !== "string") {
+          return { ok: false, error: "Dive height must be a string or null" };
+        }
+        if (typeof dive.code !== "string") {
+          return { ok: false, error: "Dive code must be a string" };
+        }
+        if (!isFiniteNumber(dive.dd)) {
+          return { ok: false, error: "Dive dd must be a finite number" };
+        }
+        if (
+          !Array.isArray(dive.scores) ||
+          !dive.scores.every((s) => typeof s === "number" && Number.isFinite(s))
+        ) {
+          return { ok: false, error: "Dive scores must be an array of finite numbers" };
+        }
+        if (!isFiniteNumber(dive.penalty)) {
+          return { ok: false, error: "Dive penalty must be a finite number" };
+        }
+        if (!isFiniteNumber(dive.points)) {
+          return { ok: false, error: "Dive points must be a finite number" };
+        }
+        if (!isFiniteNumber(dive.runningTotal)) {
+          return { ok: false, error: "Dive runningTotal must be a finite number" };
+        }
+        if (!isInteger(dive.rankAfter)) {
+          return { ok: false, error: "Dive rankAfter must be an integer" };
+        }
+        if (typeof dive.performed !== "boolean") {
+          return { ok: false, error: "Dive performed must be a boolean" };
+        }
+        if (typeof dive.check !== "string" || !Object.hasOwn(VALID_CHECK, dive.check)) {
+          return { ok: false, error: "Dive check must be 'ok', 'failed', or 'skipped'" };
+        }
+      }
+    }
+  }
+
+  return { ok: true, data: payload as unknown as IngestRequestBody };
+}
 
 export async function handleIngest(request: Request, env: Bindings): Promise<Response> {
   const auth = await verifyIngestAuth(request, env);
@@ -110,9 +332,9 @@ export async function handleIngest(request: Request, env: Bindings): Promise<Res
       );
     }
 
-    let payload: IngestRequestBody;
+    let rawJson: unknown;
     try {
-      payload = JSON.parse(bodyText);
+      rawJson = JSON.parse(bodyText);
     } catch {
       return Response.json(
         { error: "Invalid JSON body" },
@@ -120,103 +342,13 @@ export async function handleIngest(request: Request, env: Bindings): Promise<Res
       );
     }
 
-    const { source, booklet } = payload;
-    if (!source || !booklet) {
-      return Response.json(
-        { error: "Missing source or booklet in payload" },
-        { status: 400, headers: COMMON_HEADERS },
-      );
+    const validation = validateIngestPayload(rawJson);
+    if (!validation.ok) {
+      return Response.json({ error: validation.error }, { status: 400, headers: COMMON_HEADERS });
     }
 
-    if (!source.url || !isValidSourceUrl(source.url)) {
-      return Response.json(
-        { error: "Invalid source URL: must be HTTPS or loopback HTTP" },
-        { status: 400, headers: COMMON_HEADERS },
-      );
-    }
-
-    const sha256 = (source.sha256 || "").toLowerCase();
-    if (!/^[0-9a-f]{64}$/.test(sha256)) {
-      return Response.json(
-        { error: "Invalid sha256: must be 64-char lowercase hex" },
-        { status: 400, headers: COMMON_HEADERS },
-      );
-    }
-
-    if (
-      !booklet.meet ||
-      typeof booklet.meet.name !== "string" ||
-      !Array.isArray(booklet.events) ||
-      !Array.isArray(booklet.problems)
-    ) {
-      return Response.json(
-        { error: "Malformed booklet record" },
-        { status: 400, headers: COMMON_HEADERS },
-      );
-    }
-
-    if (booklet.events.length === 0) {
-      return Response.json(
-        { error: "Zero results events is unsupported" },
-        { status: 400, headers: COMMON_HEADERS },
-      );
-    }
-
-    // Validate entries, dives, and names
-    for (const event of booklet.events) {
-      if (!Array.isArray(event.entries)) {
-        return Response.json(
-          { error: "Malformed event entries" },
-          { status: 400, headers: COMMON_HEADERS },
-        );
-      }
-      for (const entry of event.entries) {
-        if (!Array.isArray(entry.divers) || entry.divers.length === 0) {
-          return Response.json(
-            { error: "Entry must have at least one diver" },
-            { status: 400, headers: COMMON_HEADERS },
-          );
-        }
-        for (const diver of entry.divers) {
-          if (!normalizeName(diver)) {
-            return Response.json(
-              { error: "Diver name cannot normalize to empty string" },
-              { status: 400, headers: COMMON_HEADERS },
-            );
-          }
-        }
-        if (!Number.isFinite(entry.total)) {
-          return Response.json(
-            { error: "Entry total must be a finite number" },
-            { status: 400, headers: COMMON_HEADERS },
-          );
-        }
-        if (!Array.isArray(entry.dives)) {
-          return Response.json(
-            { error: "Entry dives must be an array" },
-            { status: 400, headers: COMMON_HEADERS },
-          );
-        }
-        for (const dive of entry.dives) {
-          if (!Number.isFinite(dive.dd) || !Number.isFinite(dive.points)) {
-            return Response.json(
-              { error: "Dive dd and points must be finite numbers" },
-              { status: 400, headers: COMMON_HEADERS },
-            );
-          }
-          if (
-            !Array.isArray(dive.scores) ||
-            !dive.scores.every((s: unknown) => typeof s === "number" && Number.isFinite(s))
-          ) {
-            return Response.json(
-              { error: "Dive scores must be finite numbers" },
-              { status: 400, headers: COMMON_HEADERS },
-            );
-          }
-        }
-      }
-    }
-
+    const { source, booklet } = validation.data;
+    const sha256 = source.sha256.toLowerCase();
     const db = createDb(env.DB);
     // Check if source sha256 is already known
     const existing = await db
@@ -306,7 +438,7 @@ export async function handleIngest(request: Request, env: Bindings): Promise<Res
       });
     }
 
-    let payload: CandidatesRequestBody;
+    let payload: unknown;
     try {
       payload = await request.json();
     } catch {
@@ -316,20 +448,26 @@ export async function handleIngest(request: Request, env: Bindings): Promise<Res
       );
     }
 
-    if (!payload || !Array.isArray(payload.candidates)) {
+    if (
+      !isNonNullableObject(payload) ||
+      !("candidates" in payload) ||
+      !Array.isArray(payload.candidates)
+    ) {
       return Response.json(
         { error: "Missing candidates array" },
         { status: 400, headers: COMMON_HEADERS },
       );
     }
 
+    const candidateItems = payload.candidates;
+
     // Filter and prepare candidate records
     const validPairs: Array<{ id: string; aliasA: string; aliasB: string; score: number }> = [];
     const seenPairs = new Set<string>();
 
-    for (const item of payload.candidates) {
+    for (const item of candidateItems) {
       if (
-        !item ||
+        !isNonNullableObject(item) ||
         typeof item.aliasA !== "string" ||
         typeof item.aliasB !== "string" ||
         !Number.isFinite(item.score)
@@ -345,7 +483,7 @@ export async function handleIngest(request: Request, env: Bindings): Promise<Res
         id: crypto.randomUUID(),
         aliasA: item.aliasA,
         aliasB: item.aliasB,
-        score: item.score,
+        score: item.score as number,
       });
     }
 

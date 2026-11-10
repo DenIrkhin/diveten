@@ -253,6 +253,401 @@ describe("Worker ingest API and atomic persistence", () => {
     expect(await countTable("diver")).toBe(cDiver);
   });
 
+  test("rejects structurally invalid records with 400 and leaves database untouched", async () => {
+    const validBaseBooklet = {
+      meet: {
+        name: "Valid Meet",
+        venue: "Valid Pool",
+        startDate: "2026-01-01",
+        endDate: "2026-01-02",
+      },
+      problems: [{ line: 1, reason: "sample problem" }],
+      events: [
+        {
+          line: 1,
+          title: "Event 1",
+          sex: "F",
+          ageGroup: "Open",
+          apparatus: "1m",
+          round: "final",
+          judges: 3,
+          entries: [
+            {
+              line: 2,
+              rank: 1,
+              exhibition: false,
+              divers: ["DOE, JANE"],
+              group: "Open",
+              club: "CLUB1",
+              total: 100,
+              carriedTotal: 0,
+              dives: [
+                {
+                  line: 3,
+                  roundNo: 1,
+                  height: "1m",
+                  code: "101A",
+                  dd: 1.4,
+                  scores: [7, 7, 7],
+                  penalty: 0,
+                  points: 29.4,
+                  runningTotal: 29.4,
+                  rankAfter: 1,
+                  performed: true,
+                  check: "ok",
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+
+    const validSource = {
+      url: "https://diving.ca/results/test.pdf",
+      sha256: "9".repeat(64),
+      fetchedAt: "2026-01-01T00:00:00Z",
+      parserVersion: "1.0.0",
+    };
+
+    const invalidCases: Array<{ label: string; payload: unknown }> = [
+      { label: "top-level null", payload: null },
+      { label: "top-level array", payload: [] },
+      { label: "null source", payload: { source: null, booklet: validBaseBooklet } },
+      { label: "null booklet", payload: { source: validSource, booklet: null } },
+      {
+        label: "null meet",
+        payload: { source: validSource, booklet: { ...validBaseBooklet, meet: null } },
+      },
+      {
+        label: "non-string meet name",
+        payload: {
+          source: validSource,
+          booklet: { ...validBaseBooklet, meet: { ...validBaseBooklet.meet, name: 123 } },
+        },
+      },
+      {
+        label: "non-string sha256",
+        payload: { source: { ...validSource, sha256: 12345 }, booklet: validBaseBooklet },
+      },
+      {
+        label: "invalid sha256 format",
+        payload: { source: { ...validSource, sha256: "not-64-hex" }, booklet: validBaseBooklet },
+      },
+      {
+        label: "empty fetchedAt",
+        payload: { source: { ...validSource, fetchedAt: "   " }, booklet: validBaseBooklet },
+      },
+      {
+        label: "empty parserVersion",
+        payload: { source: { ...validSource, parserVersion: "" }, booklet: validBaseBooklet },
+      },
+      {
+        label: "null problems item",
+        payload: { source: validSource, booklet: { ...validBaseBooklet, problems: [null] } },
+      },
+      {
+        label: "null events array item",
+        payload: { source: validSource, booklet: { ...validBaseBooklet, events: [null] } },
+      },
+      {
+        label: "invalid sex enum",
+        payload: {
+          source: validSource,
+          booklet: {
+            ...validBaseBooklet,
+            events: [{ ...validBaseBooklet.events[0], sex: "FEMALE" }],
+          },
+        },
+      },
+      {
+        label: "invalid apparatus enum",
+        payload: {
+          source: validSource,
+          booklet: {
+            ...validBaseBooklet,
+            events: [{ ...validBaseBooklet.events[0], apparatus: "trampoline" }],
+          },
+        },
+      },
+      {
+        label: "invalid round enum",
+        payload: {
+          source: validSource,
+          booklet: {
+            ...validBaseBooklet,
+            events: [{ ...validBaseBooklet.events[0], round: "quarterfinal" }],
+          },
+        },
+      },
+      {
+        label: "null entries item",
+        payload: {
+          source: validSource,
+          booklet: {
+            ...validBaseBooklet,
+            events: [{ ...validBaseBooklet.events[0], entries: [null] }],
+          },
+        },
+      },
+      {
+        label: "string exhibition boolean",
+        payload: {
+          source: validSource,
+          booklet: {
+            ...validBaseBooklet,
+            events: [
+              {
+                ...validBaseBooklet.events[0],
+                entries: [{ ...validBaseBooklet.events[0].entries[0], exhibition: "false" }],
+              },
+            ],
+          },
+        },
+      },
+      {
+        label: "string total",
+        payload: {
+          source: validSource,
+          booklet: {
+            ...validBaseBooklet,
+            events: [
+              {
+                ...validBaseBooklet.events[0],
+                entries: [{ ...validBaseBooklet.events[0].entries[0], total: "bad" }],
+              },
+            ],
+          },
+        },
+      },
+      {
+        label: "three participants in divers",
+        payload: {
+          source: validSource,
+          booklet: {
+            ...validBaseBooklet,
+            events: [
+              {
+                ...validBaseBooklet.events[0],
+                entries: [
+                  { ...validBaseBooklet.events[0].entries[0], divers: ["D1, A", "D2, B", "D3, C"] },
+                ],
+              },
+            ],
+          },
+        },
+      },
+      {
+        label: "zero participants in divers",
+        payload: {
+          source: validSource,
+          booklet: {
+            ...validBaseBooklet,
+            events: [
+              {
+                ...validBaseBooklet.events[0],
+                entries: [{ ...validBaseBooklet.events[0].entries[0], divers: [] }],
+              },
+            ],
+          },
+        },
+      },
+      {
+        label: "null dives item",
+        payload: {
+          source: validSource,
+          booklet: {
+            ...validBaseBooklet,
+            events: [
+              {
+                ...validBaseBooklet.events[0],
+                entries: [{ ...validBaseBooklet.events[0].entries[0], dives: [null] }],
+              },
+            ],
+          },
+        },
+      },
+      {
+        label: "string runningTotal",
+        payload: {
+          source: validSource,
+          booklet: {
+            ...validBaseBooklet,
+            events: [
+              {
+                ...validBaseBooklet.events[0],
+                entries: [
+                  {
+                    ...validBaseBooklet.events[0].entries[0],
+                    dives: [
+                      { ...validBaseBooklet.events[0].entries[0].dives[0], runningTotal: "bad" },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      },
+      {
+        label: "string performed boolean",
+        payload: {
+          source: validSource,
+          booklet: {
+            ...validBaseBooklet,
+            events: [
+              {
+                ...validBaseBooklet.events[0],
+                entries: [
+                  {
+                    ...validBaseBooklet.events[0].entries[0],
+                    dives: [
+                      { ...validBaseBooklet.events[0].entries[0].dives[0], performed: "true" },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      },
+      {
+        label: "invalid dive check enum",
+        payload: {
+          source: validSource,
+          booklet: {
+            ...validBaseBooklet,
+            events: [
+              {
+                ...validBaseBooklet.events[0],
+                entries: [
+                  {
+                    ...validBaseBooklet.events[0].entries[0],
+                    dives: [
+                      { ...validBaseBooklet.events[0].entries[0].dives[0], check: "not_a_check" },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      },
+    ];
+
+    for (const c of invalidCases) {
+      const res = await worker.fetch("/api/ingest", {
+        method: "POST",
+        headers: {
+          authorization: "Bearer valid-secret-token",
+          "content-type": "application/json",
+        },
+        body: JSON.stringify(c.payload),
+      });
+      expect(res.status).toBe(400);
+    }
+
+    const countTable = async (table: string): Promise<number> => {
+      const r = await worker.db
+        .prepare(`SELECT count(*) AS c FROM ${table}`)
+        .first<{ c: number }>();
+      return r?.c ?? 0;
+    };
+    expect(await countTable("source_file")).toBe(0);
+    expect(await countTable("meet")).toBe(0);
+    expect(await countTable("event")).toBe(0);
+    expect(await countTable("entry")).toBe(0);
+    expect(await countTable("dive")).toBe(0);
+    expect(await countTable("diver")).toBe(0);
+  });
+
+  test("accepts valid booklet with nulls, nonzero carried total, diagnostics, and as-printed arithmetic", async () => {
+    const validBooklet = {
+      meet: { name: "Meet Nulls", venue: "Outdoor Pool", startDate: null, endDate: null },
+      problems: [{ line: 42, reason: "Printed point discrepancy on dive 1" }],
+      events: [
+        {
+          line: 10,
+          title: "Senior Mixed Platform",
+          sex: null,
+          ageGroup: "Senior",
+          apparatus: null,
+          round: null,
+          judges: null,
+          entries: [
+            {
+              line: 12,
+              rank: 1,
+              exhibition: false,
+              divers: ["LEBLANC, MARIE"],
+              group: "Senior",
+              club: "CAMO",
+              total: 250.75,
+              carriedTotal: 180.5,
+              dives: [
+                {
+                  line: 14,
+                  roundNo: 1,
+                  height: null,
+                  code: "107B",
+                  dd: 3.0,
+                  scores: [7.5, 8.0, 7.5],
+                  penalty: 0,
+                  points: 70.0,
+                  runningTotal: 250.5,
+                  rankAfter: 1,
+                  performed: true,
+                  check: "failed" as const,
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+
+    const sha = "8".repeat(64);
+    await worker.raw.put(`iss_booklet/${sha}.pdf`, "raw bytes");
+    const res = await worker.fetch("/api/ingest", {
+      method: "POST",
+      headers: {
+        authorization: "Bearer valid-secret-token",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        source: {
+          url: "https://diving.ca/results/valid-nulls.pdf",
+          sha256: sha,
+          fetchedAt: "2026-03-02T16:00:00Z",
+          parserVersion: "1.0.0",
+        },
+        booklet: validBooklet,
+      }),
+    });
+    expect(res.status).toBe(201);
+
+    const source = await worker.db
+      .prepare("SELECT problems FROM source_file WHERE sha256 = ?")
+      .bind(sha)
+      .first<{ problems: string }>();
+    expect(JSON.parse(source?.problems ?? "[]")).toEqual([
+      { line: 42, reason: "Printed point discrepancy on dive 1" },
+    ]);
+
+    const entry = await worker.db
+      .prepare("SELECT carried_total, total FROM entry")
+      .first<{ carried_total: number; total: number }>();
+    expect(entry?.carried_total).toBe(180.5);
+    expect(entry?.total).toBe(250.75);
+
+    const dive = await worker.db
+      .prepare("SELECT height, check_status, points FROM dive")
+      .first<{ height: string | null; check_status: string; points: number }>();
+    expect(dive?.height).toBeNull();
+    expect(dive?.check_status).toBe("failed");
+    expect(dive?.points).toBe(70.0);
+  });
+
   test("simultaneous duplicate requests leave one source", async () => {
     const booklet = parseIssBooklet(fixtureText);
     const sha = "c".repeat(64);
@@ -1275,6 +1670,7 @@ describe("Worker admin API and security", () => {
               exhibition: false,
               dives: [
                 {
+                  line: 3,
                   roundNo: 1,
                   code: "101A",
                   height: "1m",
@@ -1343,6 +1739,7 @@ describe("Worker admin API and security", () => {
               exhibition: false,
               dives: [
                 {
+                  line: 3,
                   roundNo: 1,
                   code: "101A",
                   height: "1m",
@@ -1412,6 +1809,7 @@ describe("Worker admin API and security", () => {
               exhibition: false,
               dives: [
                 {
+                  line: 3,
                   roundNo: 1,
                   code: "101A",
                   height: "1m",
@@ -1479,6 +1877,7 @@ describe("Worker admin API and security", () => {
               exhibition: false,
               dives: [
                 {
+                  line: 3,
                   roundNo: 1,
                   code: "101A",
                   height: "1m",
@@ -1543,6 +1942,7 @@ describe("Worker admin API and security", () => {
               exhibition: false,
               dives: [
                 {
+                  line: 3,
                   roundNo: 1,
                   code: "101A",
                   height: "1m",
@@ -1615,6 +2015,7 @@ describe("Worker admin API and security", () => {
               exhibition: false,
               dives: [
                 {
+                  line: 3,
                   roundNo: 1,
                   code: "101A",
                   height: "1m",
@@ -1714,6 +2115,7 @@ describe("Worker admin API and security", () => {
               exhibition: false,
               dives: [
                 {
+                  line: 3,
                   roundNo: 1,
                   code: "101A",
                   height: "1m",
@@ -1772,6 +2174,7 @@ describe("Worker admin API and security", () => {
               exhibition: false,
               dives: [
                 {
+                  line: 3,
                   roundNo: 1,
                   code: "101A",
                   height: "1m",
@@ -1864,6 +2267,7 @@ describe("Worker admin API and security", () => {
               exhibition: false,
               dives: [
                 {
+                  line: 3,
                   roundNo: 1,
                   code: "101A",
                   height: "1m",
@@ -1927,5 +2331,65 @@ describe("Worker admin API and security", () => {
       .bind(unkAlias.diver_id)
       .first<{ id: string; sex: string }>();
     expect(mergedDiver2?.sex).toBe("X");
+  });
+
+  test("rejects malformed merge and club-merge request bodies with 400", async () => {
+    const validToken = await jwtIssuer.signToken();
+    const headers = {
+      "cf-access-jwt-assertion": validToken,
+      "content-type": "application/json",
+      origin: worker.url.origin,
+    };
+
+    // Candidate merge malformed inputs
+    const badMerge1 = await worker.fetch("/admin/api/candidates/c1/merge", {
+      method: "POST",
+      headers,
+      body: JSON.stringify(null),
+    });
+    expect(badMerge1.status).toBe(400);
+
+    const badMerge2 = await worker.fetch("/admin/api/candidates/c1/merge", {
+      method: "POST",
+      headers,
+      body: JSON.stringify([]),
+    });
+    expect(badMerge2.status).toBe(400);
+
+    const badMerge3 = await worker.fetch("/admin/api/candidates/c1/merge", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ keepDiverId: "" }),
+    });
+    expect(badMerge3.status).toBe(400);
+
+    const badMerge4 = await worker.fetch("/admin/api/candidates/c1/merge", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ keepDiverId: 12345 }),
+    });
+    expect(badMerge4.status).toBe(400);
+
+    // Club merge malformed inputs
+    const badClub1 = await worker.fetch("/admin/api/clubs/merge", {
+      method: "POST",
+      headers,
+      body: JSON.stringify(null),
+    });
+    expect(badClub1.status).toBe(400);
+
+    const badClub2 = await worker.fetch("/admin/api/clubs/merge", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ fromClubId: "", toClubId: "c2" }),
+    });
+    expect(badClub2.status).toBe(400);
+
+    const badClub3 = await worker.fetch("/admin/api/clubs/merge", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ fromClubId: "same", toClubId: "same" }),
+    });
+    expect(badClub3.status).toBe(400);
   });
 });
