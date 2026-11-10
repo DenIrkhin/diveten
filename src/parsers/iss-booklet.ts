@@ -190,6 +190,29 @@ function readDive(
   return dive;
 }
 
+/** What an entry prints, line numbers left out: an entry and its reprint give the same string. */
+function printedContent(entry: BookletEntry): string {
+  const { rank, exhibition, divers, group, club, total, dives } = entry;
+  return JSON.stringify([
+    rank,
+    exhibition,
+    divers,
+    group,
+    club,
+    total,
+    dives.map(({ height, code, dd, scores, penalty, points, runningTotal, rankAfter }) => [
+      height,
+      code,
+      dd,
+      scores,
+      penalty,
+      points,
+      runningTotal,
+      rankAfter,
+    ]),
+  ]);
+}
+
 /** Reads the `pdftotext -layout` text of one ISS results booklet. */
 export function parseIssBooklet(text: string): ParsedBooklet {
   const pages = splitPages(text);
@@ -260,8 +283,16 @@ export function parseIssBooklet(text: string): ParsedBooklet {
 
   const parsed: BookletEvent[] = [];
   for (const event of events.values()) {
-    // Entries without dive lines are the standings printed after each event.
-    event.entries = event.entries.filter((candidate) => candidate.dives.length > 0);
+    // Entries without dive lines are the standings printed after each event. A booklet can also
+    // print an event's dive-by-dive pages twice: an exact repeat of an earlier entry is read once.
+    const printed = new Set<string>();
+    event.entries = event.entries.filter((candidate) => {
+      if (candidate.dives.length === 0) return false;
+      const content = printedContent(candidate);
+      if (printed.has(content)) return false;
+      printed.add(content);
+      return true;
+    });
     if (event.entries.length === 0) continue;
     for (const { line, total, dives } of event.entries) {
       const last = dives[dives.length - 1];

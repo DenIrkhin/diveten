@@ -71,7 +71,8 @@ each failing line is listed.
 Checked on 2026-11-09 against the 11 ISS booklets on the 2025–26 season page: all 13,712 readable dive
 lines pass the sum check, and 36 finals entries start from carried prelim points. The parser lists
 4 lines: 3 misprinted dive lines and 1 entry total that misses one of them. The season's 3 other
-results files are one-page Excel or Word tables, not ISS booklets.
+results files are one-page Excel or Word tables, not ISS booklets. One booklet prints the
+dive-by-dive pages of 2 events twice; their 10 repeated entries are read once.
 
 ## M2 — store, ingest, matching
 

@@ -160,6 +160,20 @@ describe("parseIssBooklet on synchro", () => {
   });
 });
 
+describe("parseIssBooklet on an event printed twice", () => {
+  test("reads the repeated pages once and keeps divers tied at a rank", async () => {
+    const { events, problems } = await fixture("iss-booklet-reprint.txt");
+    expect(problems).toEqual([]);
+    expect(events).toHaveLength(1);
+    expect(events[0].entries.map((entry) => [entry.line, entry.rank])).toEqual([
+      [7, 1],
+      [10, 2],
+      [13, 2],
+    ]);
+    expect(events[0].entries.flatMap((entry) => entry.dives)).toHaveLength(6);
+  });
+});
+
 describe("parseEventTitle", () => {
   test.each([
     [

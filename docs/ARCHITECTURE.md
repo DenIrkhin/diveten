@@ -116,6 +116,8 @@ Parser rules taken from real booklets:
   score before it (`9.510.0`) and sometimes prints a dot before the dive code.
 - Each event prints twice: dive by dive, then a standings page with only rank, name and total.
   Only the dive-by-dive pages are read; start lists, dive sheets and competitor lists are skipped.
+  A booklet can also print an event's dive-by-dive pages twice: an entry that repeats an earlier
+  one of its event exactly is read once.
 - A junior or senior final can start from the diver's prelim compulsory dives: its first running
   total is that carried amount plus the first dive's points.
 - `[EX]` before the rank marks an exhibition diver. The group is read by its shape (`B - Groupe`,

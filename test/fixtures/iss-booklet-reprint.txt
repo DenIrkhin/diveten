@@ -1,0 +1,31 @@
+                                   Filles B - Groupe 3 M Finales
+                                          Rencontre Exemple 2026
+                                            Piscine Exemple
+
+ Ex. Range Nom                                    Groupe           Club                                Total
+
+      1.   CALQUE, Léonie                          B - Groupe       CLUBX                               60.00
+                              101B 1.5             7.0 7.0 7.0 7.0 7.0      31.50     31.50 (1)
+                              201B 1.5             6.0 6.5 6.5 7.0 6.0      28.50     60.00 (1)
+      2.   ESQUISSE, Romane                        B - Groupe       CLUBY                               51.75
+                              101B 1.5             6.0 6.0 6.0 6.0 6.0      27.00     27.00 (2)
+                              201B 1.5             5.5 5.5 5.0 5.5 6.0      24.75     51.75 (2)
+      2.   CROQUIS, Anaïs                          B - Groupe       CLUBX                               51.75
+                              101B 1.5             5.5 5.5 5.5 5.5 5.5      24.75     24.75 (3)
+                              201B 1.5             6.0 6.0 6.0 6.0 6.0      27.00     51.75 (2)
+                                   Filles B - Groupe 3 M Finales
+                                          Rencontre Exemple 2026
+                                            Piscine Exemple
+
+ Ex. Range Nom                                    Groupe           Club                                Total
+
+      1.   CALQUE, Léonie                          B - Groupe       CLUBX                               60.00
+                              101B 1.5             7.0 7.0 7.0 7.0 7.0      31.50     31.50 (1)
+                              201B 1.5             6.0 6.5 6.5 7.0 6.0      28.50     60.00 (1)
+      2.   ESQUISSE, Romane                        B - Groupe       CLUBY                               51.75
+                              101B 1.5             6.0 6.0 6.0 6.0 6.0      27.00     27.00 (2)
+                              201B 1.5             5.5 5.5 5.0 5.5 6.0      24.75     51.75 (2)
+      2.   CROQUIS, Anaïs                          B - Groupe       CLUBX                               51.75
+                              101B 1.5             5.5 5.5 5.5 5.5 5.5      24.75     24.75 (3)
+                              201B 1.5             6.0 6.0 6.0 6.0 6.0      27.00     51.75 (2)
+
