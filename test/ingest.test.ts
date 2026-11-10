@@ -1,0 +1,214 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { downloadPdf, parseCliArgs } from "../ingest/index.ts";
+import {
+  extractPdfLinksFromHtml,
+  fetchWithBoundedRedirects,
+  isHostAllowed,
+} from "../ingest/sources.ts";
+
+describe("ingest sources discovery and download", () => {
+  let server: ReturnType<typeof Bun.serve>;
+  let tempDir: string;
+
+  beforeEach(async () => {
+    tempDir = await mkdtemp(join(tmpdir(), "test-ingest-"));
+  });
+
+  afterEach(async () => {
+    if (server) server.stop();
+    await rm(tempDir, { recursive: true, force: true });
+  });
+
+  test("host allowlist and loopback validation", () => {
+    expect(isHostAllowed("plongeon.qc.ca")).toBe(true);
+    expect(isHostAllowed("www.plongeon.qc.ca")).toBe(true);
+    expect(isHostAllowed("diving.ca")).toBe(true);
+    expect(isHostAllowed("www.diving.ca")).toBe(true);
+
+    // Disallowed by default
+    expect(isHostAllowed("worldaquatics.com")).toBe(false);
+    expect(isHostAllowed("example.com")).toBe(false);
+    expect(isHostAllowed("127.0.0.1")).toBe(false);
+
+    // Loopback allowed when explicitly enabled
+    expect(isHostAllowed("127.0.0.1", true)).toBe(true);
+    expect(isHostAllowed("localhost", true)).toBe(true);
+  });
+
+  test("relative and duplicate links deduplication", async () => {
+    const html = `
+      <html>
+        <body>
+          <a href="/docs/meet1.pdf">Meet 1</a>
+          <a href="docs/meet1.pdf">Duplicate Meet 1</a>
+          <a href="/docs/meet2.pdf">Meet 2</a>
+          <a href="/other/page.html">Not a PDF</a>
+        </body>
+      </html>
+    `;
+
+    const links = await extractPdfLinksFromHtml(html, "https://plongeon.qc.ca/season", false);
+    expect(links).toHaveLength(2);
+    expect(links).toContain("https://plongeon.qc.ca/docs/meet1.pdf");
+    expect(links).toContain("https://plongeon.qc.ca/docs/meet2.pdf");
+  });
+
+  test("archive year selection on diving.ca", async () => {
+    const html = `
+      <html>
+        <body>
+          <!-- 2026 in pathname -->
+          <a href="/wp-content/uploads/2026/02/provincial.pdf">Provincial Results</a>
+          <!-- 2025 in anchor text -->
+          <a href="/files/championship.pdf">Championnat 2025</a>
+          <!-- 2024 archive: skipped -->
+          <a href="/wp-content/uploads/2024/03/old.pdf">Old 2024 Meet</a>
+          <!-- No year: skipped -->
+          <a href="/files/rules.pdf">Rules</a>
+        </body>
+      </html>
+    `;
+
+    const links = await extractPdfLinksFromHtml(html, "https://diving.ca/archive", false);
+    expect(links).toHaveLength(2);
+    expect(links).toContain("https://diving.ca/wp-content/uploads/2026/02/provincial.pdf");
+    expect(links).toContain("https://diving.ca/files/championship.pdf");
+  });
+
+  test("disallowed external hosts are filtered out", async () => {
+    const html = `
+      <html>
+        <body>
+          <a href="https://worldaquatics.com/results.pdf">World Aquatics forbidden</a>
+          <a href="https://other-domain.org/meet.pdf">Untrusted domain</a>
+          <a href="https://plongeon.qc.ca/legit.pdf">Legit PQ Booklet</a>
+        </body>
+      </html>
+    `;
+
+    const links = await extractPdfLinksFromHtml(html, "https://plongeon.qc.ca/", false);
+    expect(links).toHaveLength(1);
+    expect(links[0]).toBe("https://plongeon.qc.ca/legit.pdf");
+  });
+
+  test("failed HTTP download propagates error", async () => {
+    server = Bun.serve({
+      port: 0,
+      fetch(req) {
+        const url = new URL(req.url);
+        if (url.pathname === "/not-found.pdf") {
+          return new Response("Not Found", { status: 404 });
+        }
+        return new Response("OK", { status: 200 });
+      },
+    });
+
+    const fileUrl = `http://127.0.0.1:${server.port}/not-found.pdf`;
+    const dest = join(tempDir, "failed.pdf");
+
+    await expect(downloadPdf(fileUrl, dest, true)).rejects.toThrow("HTTP 404");
+  });
+
+  test("bounded redirects follow allowlist and reject disallowed redirect targets", async () => {
+    server = Bun.serve({
+      port: 0,
+      fetch(req) {
+        const url = new URL(req.url);
+        if (url.pathname === "/start") {
+          return new Response(null, {
+            status: 302,
+            headers: { location: `http://127.0.0.1:${server.port}/final` },
+          });
+        }
+        if (url.pathname === "/redirect-to-external") {
+          return new Response(null, {
+            status: 302,
+            headers: { location: "https://worldaquatics.com/forbidden.pdf" },
+          });
+        }
+        if (url.pathname === "/final") {
+          return new Response("final destination", { status: 200 });
+        }
+        return new Response("Not Found", { status: 404 });
+      },
+    });
+
+    // 1. Follows valid redirect within loopback allowlist
+    const validRes = await fetchWithBoundedRedirects(`http://127.0.0.1:${server.port}/start`, true);
+    expect(validRes.status).toBe(200);
+    expect(await validRes.text()).toBe("final destination");
+
+    // 2. Reject redirect pointing to non-allowlisted host
+    await expect(
+      fetchWithBoundedRedirects(`http://127.0.0.1:${server.port}/redirect-to-external`, true),
+    ).rejects.toThrow("Redirect target disallowed");
+  });
+
+  test("CLI argument parsing validates local and production rules", () => {
+    // 1. Missing INGEST_TOKEN
+    expect(() => parseCliArgs([], {})).toThrow("Missing required INGEST_TOKEN");
+
+    // 2. Local mode with non-loopback API URL is rejected
+    expect(() =>
+      parseCliArgs(["--local", "--api-url", "https://remote.example.com"], {
+        INGEST_TOKEN: "tok",
+      }),
+    ).toThrow("Refusing non-loopback API URL");
+
+    // 3. Local mode with non-loopback source page is rejected
+    expect(() =>
+      parseCliArgs(
+        [
+          "--local",
+          "--api-url",
+          "http://127.0.0.1:8787",
+          "--source-page",
+          "https://remote.example.com",
+        ],
+        { INGEST_TOKEN: "tok" },
+      ),
+    ).toThrow("Refusing non-loopback source page");
+
+    // 4. Valid local flags pass
+    const localParsed = parseCliArgs(
+      [
+        "--local",
+        "--api-url",
+        "http://127.0.0.1:8787",
+        "--source-page",
+        "http://127.0.0.1:8791/season",
+        "--persist-to",
+        "/tmp/state",
+      ],
+      { INGEST_TOKEN: "tok" },
+    );
+    expect(localParsed.local).toBe(true);
+    expect(localParsed.apiUrl).toBe("http://127.0.0.1:8787");
+    expect(localParsed.sourcePages).toEqual(["http://127.0.0.1:8791/season"]);
+    expect(localParsed.persistTo).toBe("/tmp/state");
+
+    // 5. Production mode requires HTTPS and Cloudflare tokens
+    expect(() =>
+      parseCliArgs(["--api-url", "http://insecure.example.com"], {
+        INGEST_TOKEN: "tok",
+      }),
+    ).toThrow("Refusing non-HTTPS production API URL");
+
+    expect(() =>
+      parseCliArgs(["--api-url", "https://diveten.i-den.click"], {
+        INGEST_TOKEN: "tok",
+      }),
+    ).toThrow("Missing CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID");
+
+    const prodParsed = parseCliArgs(["--api-url", "https://diveten.i-den.click"], {
+      INGEST_TOKEN: "tok",
+      CLOUDFLARE_API_TOKEN: "cf-token",
+      CLOUDFLARE_ACCOUNT_ID: "cf-acc",
+    });
+    expect(prodParsed.local).toBe(false);
+    expect(prodParsed.apiUrl).toBe("https://diveten.i-den.click");
+  });
+});
