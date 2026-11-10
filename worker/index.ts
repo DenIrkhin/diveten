@@ -47,6 +47,11 @@ async function health(env: Bindings): Promise<Response> {
     headers: { "cache-control": "no-store" },
   });
 }
+const PRIVATE_ERROR_HEADERS: Record<string, string> = {
+  "content-type": "application/json",
+  "cache-control": "no-store",
+  "x-robots-tag": "noindex",
+};
 
 export default {
   async fetch(request, env: Bindings): Promise<Response> {
@@ -60,11 +65,27 @@ export default {
     }
 
     if (pathname.startsWith("/admin")) {
-      return handleAdmin(request, env);
+      try {
+        return await handleAdmin(request, env);
+      } catch {
+        console.error("Private admin handler error");
+        return Response.json(
+          { error: "Internal Server Error" },
+          { status: 500, headers: PRIVATE_ERROR_HEADERS },
+        );
+      }
     }
 
     if (pathname === "/api/ingest" || pathname.startsWith("/api/ingest/")) {
-      return handleIngest(request, env);
+      try {
+        return await handleIngest(request, env);
+      } catch {
+        console.error("Private ingest handler error");
+        return Response.json(
+          { error: "Internal Server Error" },
+          { status: 500, headers: PRIVATE_ERROR_HEADERS },
+        );
+      }
     }
 
     if (pathname.startsWith("/api/")) {

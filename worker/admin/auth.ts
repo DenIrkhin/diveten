@@ -96,14 +96,15 @@ export async function verifyAdminAuth(
 
 export function verifyMutationOrigin(request: Request): Response | null {
   if (request.method !== "POST") {
-    return new Response("Method Not Allowed", {
-      status: 405,
-      headers: { allow: "POST", ...ADMIN_HEADERS },
-    });
+    return Response.json(
+      { error: "Method Not Allowed" },
+      { status: 405, headers: { allow: "POST", ...ADMIN_HEADERS } },
+    );
   }
 
   const contentType = request.headers.get("content-type");
-  if (!contentType?.includes("application/json")) {
+  const mediaType = contentType ? contentType.split(";")[0].trim().toLowerCase() : "";
+  if (mediaType !== "application/json") {
     return Response.json(
       { error: "Unsupported Media Type: expected application/json" },
       { status: 415, headers: ADMIN_HEADERS },

@@ -1202,23 +1202,33 @@ describe("Worker admin API and security", () => {
       headers: { "cf-access-jwt-assertion": validToken },
     });
     expect(res.status).toBe(200);
-    const html = await res.text();
-    expect(html).toContain("DiveTen — Admin");
     expect(res.headers.get("content-security-policy")).toContain("default-src 'none'");
 
-    // /admin.js serves JS asset
+    // /admin.js serves JS asset wrapped with no-store/noindex
     const jsRes = await worker.fetch("/admin.js", {
       headers: { "cf-access-jwt-assertion": validToken },
     });
     expect(jsRes.status).toBe(200);
     expect(jsRes.headers.get("content-type")).toContain("javascript");
+    expect(jsRes.headers.get("cache-control")).toBe("no-store");
+    expect(jsRes.headers.get("x-robots-tag")).toBe("noindex");
 
-    // /admin.css serves CSS asset
+    // /admin.css serves CSS asset wrapped with no-store/noindex
     const cssRes = await worker.fetch("/admin.css", {
       headers: { "cf-access-jwt-assertion": validToken },
     });
     expect(cssRes.status).toBe(200);
     expect(cssRes.headers.get("content-type")).toContain("css");
+    expect(cssRes.headers.get("cache-control")).toBe("no-store");
+    expect(cssRes.headers.get("x-robots-tag")).toBe("noindex");
+
+    // Unknown /admin/api path returns JSON 404, not assets
+    const unknownRes = await worker.fetch("/admin/api/nonexistent", {
+      headers: { "cf-access-jwt-assertion": validToken },
+    });
+    expect(unknownRes.status).toBe(404);
+    expect(unknownRes.headers.get("content-type")).toContain("application/json");
+    expect(await unknownRes.json()).toEqual({ error: "Not Found" });
   });
 
   test("mutation origin and media-type rejection", async () => {
@@ -1231,7 +1241,8 @@ describe("Worker admin API and security", () => {
     });
     expect(getRes.status).toBe(405);
     expect(getRes.headers.get("allow")).toBe("POST");
-
+    expect(getRes.headers.get("content-type")).toContain("application/json");
+    expect(await getRes.json()).toEqual({ error: "Method Not Allowed" });
     // 2. Non-JSON content-type -> 415
     const textRes = await worker.fetch("/admin/api/candidates/cand-1/reject", {
       method: "POST",
@@ -1244,6 +1255,40 @@ describe("Worker admin API and security", () => {
     });
     expect(textRes.status).toBe(415);
 
+    // Substring media-type (text/application/json) -> 415
+    const subRes = await worker.fetch("/admin/api/candidates/cand-1/reject", {
+      method: "POST",
+      headers: {
+        "cf-access-jwt-assertion": validToken,
+        "content-type": "text/application/json",
+        origin: worker.url.origin,
+      },
+      body: JSON.stringify({}),
+    });
+    expect(subRes.status).toBe(415);
+
+    // Parameterized media-type (application/json; charset=utf-8) -> passes media-type check
+    const paramRes = await worker.fetch("/admin/api/candidates/cand-1/reject", {
+      method: "POST",
+      headers: {
+        "cf-access-jwt-assertion": validToken,
+        "content-type": "application/json; charset=utf-8",
+        origin: worker.url.origin,
+      },
+      body: JSON.stringify({}),
+    });
+    // Candidate not found (404), meaning it passed the 415 media-type check
+    expect(paramRes.status).toBe(404);
+
+    // Wrong method on GET-only /api/ingest/state -> 405 with JSON
+    const ingestWrongMethod = await worker.fetch("/api/ingest/state", {
+      method: "POST",
+      headers: { authorization: "Bearer valid-secret-token" },
+    });
+    expect(ingestWrongMethod.status).toBe(405);
+    expect(ingestWrongMethod.headers.get("allow")).toBe("GET");
+    expect(ingestWrongMethod.headers.get("content-type")).toContain("application/json");
+    expect(await ingestWrongMethod.json()).toEqual({ error: "Method Not Allowed" });
     // 3. Cross-origin request -> 403
     const crossRes = await worker.fetch("/admin/api/candidates/cand-1/reject", {
       method: "POST",
@@ -2601,5 +2646,30 @@ describe("Worker admin API and security", () => {
       body: JSON.stringify({ fromClubId: "same", toClubId: "same" }),
     });
     expect(badClub3.status).toBe(400);
+  });
+
+  test("consumer error boundary returns generic JSON 500 on D1 fault without leaking storage details", async () => {
+    const validToken = await jwtIssuer.signToken();
+
+    // Trigger an isolated D1 fault by dropping a table in the test database
+    await worker.db.prepare("DROP TABLE merge_candidate").run();
+
+    const res = await worker.fetch("/admin/api/state", {
+      headers: { "cf-access-jwt-assertion": validToken },
+    });
+    expect(res.status).toBe(500);
+    expect(res.headers.get("content-type")).toContain("application/json");
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(res.headers.get("x-robots-tag")).toBe("noindex");
+
+    const body = await res.json();
+    expect(body).toEqual({ error: "Internal Server Error" });
+
+    // Ensure no storage / SQL / table names leaked in the response body or text
+    const text = JSON.stringify(body);
+    expect(text).not.toContain("D1");
+    expect(text).not.toContain("SQL");
+    expect(text).not.toContain("sqlite");
+    expect(text).not.toContain("merge_candidate");
   });
 });

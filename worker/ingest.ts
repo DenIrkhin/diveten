@@ -347,10 +347,10 @@ export async function handleIngest(request: Request, env: Bindings): Promise<Res
 
   if (pathname === "/api/ingest") {
     if (request.method !== "POST") {
-      return new Response("Method Not Allowed", {
-        status: 405,
-        headers: { allow: "POST", ...COMMON_HEADERS },
-      });
+      return Response.json(
+        { error: "Method Not Allowed" },
+        { status: 405, headers: { allow: "POST", ...COMMON_HEADERS } },
+      );
     }
 
     const bodyResult = await readBodyWithCap(request, MAX_BODY_BYTES);
@@ -419,10 +419,10 @@ export async function handleIngest(request: Request, env: Bindings): Promise<Res
 
   if (pathname === "/api/ingest/state") {
     if (request.method !== "GET") {
-      return new Response("Method Not Allowed", {
-        status: 405,
-        headers: { allow: "GET", ...COMMON_HEADERS },
-      });
+      return Response.json(
+        { error: "Method Not Allowed" },
+        { status: 405, headers: { allow: "GET", ...COMMON_HEADERS } },
+      );
     }
 
     const db = createDb(env.DB);
@@ -461,10 +461,10 @@ export async function handleIngest(request: Request, env: Bindings): Promise<Res
 
   if (pathname === "/api/ingest/candidates") {
     if (request.method !== "POST") {
-      return new Response("Method Not Allowed", {
-        status: 405,
-        headers: { allow: "POST", ...COMMON_HEADERS },
-      });
+      return Response.json(
+        { error: "Method Not Allowed" },
+        { status: 405, headers: { allow: "POST", ...COMMON_HEADERS } },
+      );
     }
 
     const bodyResult = await readBodyWithCap(request, MAX_BODY_BYTES);

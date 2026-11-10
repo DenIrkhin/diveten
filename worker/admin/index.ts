@@ -12,10 +12,10 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
   const pathname = url.pathname;
   if (pathname === "/admin" || pathname === "/admin/") {
     if (request.method !== "GET") {
-      return new Response("Method Not Allowed", {
-        status: 405,
-        headers: { allow: "GET", ...ADMIN_HEADERS },
-      });
+      return Response.json(
+        { error: "Method Not Allowed" },
+        { status: 405, headers: { allow: "GET", ...ADMIN_HEADERS } },
+      );
     }
     return renderAdminPage();
   }
@@ -23,10 +23,10 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
   // 1. GET /admin/api/state
   if (pathname === "/admin/api/state") {
     if (request.method !== "GET") {
-      return new Response("Method Not Allowed", {
-        status: 405,
-        headers: { allow: "GET", ...ADMIN_HEADERS },
-      });
+      return Response.json(
+        { error: "Method Not Allowed" },
+        { status: 405, headers: { allow: "GET", ...ADMIN_HEADERS } },
+      );
     }
 
     // Counts
@@ -140,10 +140,10 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
   // 2. GET /admin/api/divers?q=<search>
   if (pathname === "/admin/api/divers") {
     if (request.method !== "GET") {
-      return new Response("Method Not Allowed", {
-        status: 405,
-        headers: { allow: "GET", ...ADMIN_HEADERS },
-      });
+      return Response.json(
+        { error: "Method Not Allowed" },
+        { status: 405, headers: { allow: "GET", ...ADMIN_HEADERS } },
+      );
     }
 
     const q = url.searchParams.get("q")?.trim() || "";
@@ -528,6 +528,17 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
     );
   }
 
-  // Other /admin* paths (e.g. static assets /admin.js, /admin.css) go to ASSETS after JWT verification
-  return env.ASSETS.fetch(request);
+  if (pathname.startsWith("/admin/api/") || pathname === "/admin/api") {
+    return Response.json({ error: "Not Found" }, { status: 404, headers: ADMIN_HEADERS });
+  }
+
+  const assetRes = await env.ASSETS.fetch(request);
+  const headers = new Headers(assetRes.headers);
+  headers.set("cache-control", "no-store");
+  headers.set("x-robots-tag", "noindex");
+  return new Response(assetRes.body, {
+    status: assetRes.status,
+    statusText: assetRes.statusText,
+    headers,
+  });
 }
