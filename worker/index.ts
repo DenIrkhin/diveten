@@ -1,6 +1,7 @@
 // DiveTen Worker. GET /api/health checks D1 and R2. Files in web/dist are served before this code
 // runs; every other path is handed back to the static assets, which answer 404.
 
+import { handleAdmin } from "./admin/index.ts";
 import { handleIngest } from "./ingest.ts";
 
 export interface Bindings extends Env {
@@ -56,6 +57,10 @@ export default {
         return new Response("Method Not Allowed", { status: 405, headers: { allow: "GET" } });
       }
       return health(env);
+    }
+
+    if (pathname.startsWith("/admin")) {
+      return handleAdmin(request, env);
     }
 
     if (pathname === "/api/ingest" || pathname.startsWith("/api/ingest/")) {

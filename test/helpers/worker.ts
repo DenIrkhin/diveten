@@ -1,7 +1,9 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { exportJWK, generateKeyPair, type KeyLike, SignJWT } from "jose";
 import { Miniflare } from "miniflare";
 import { unstable_splitSqlQuery } from "wrangler";
+import { clearRemoteJWKSetCache } from "../../worker/admin/auth.ts";
 
 export interface TestWorkerOptions {
   ingestToken?: string;
@@ -16,6 +18,73 @@ export interface TestWorker {
   raw: R2Bucket;
   fetch: (path: string, init?: RequestInit) => Promise<Response>;
   dispose: () => Promise<void>;
+}
+
+export interface TestJwtIssuer {
+  issuer: string;
+  audience: string;
+  privateKey: KeyLike;
+  signToken: (options?: {
+    sub?: string;
+    email?: string;
+    exp?: string | number;
+    aud?: string;
+    iss?: string;
+  }) => Promise<string>;
+  close: () => void;
+}
+
+export async function createTestJwtIssuer(audience = "test-aud"): Promise<TestJwtIssuer> {
+  clearRemoteJWKSetCache();
+  const { publicKey, privateKey } = await generateKeyPair("RS256");
+  const jwk = await exportJWK(publicKey);
+  jwk.kid = "test-key-id";
+  jwk.alg = "RS256";
+
+  const server = Bun.serve({
+    port: 0,
+    fetch(req) {
+      const url = new URL(req.url);
+      if (url.pathname === "/cdn-cgi/access/certs") {
+        return Response.json({ keys: [jwk] });
+      }
+      return new Response("Not Found", { status: 404 });
+    },
+  });
+
+  const issuer = `http://127.0.0.1:${server.port}`;
+
+  const signToken = async (
+    opts: { sub?: string; email?: string; exp?: string | number; aud?: string; iss?: string } = {},
+  ) => {
+    const builder = new SignJWT({
+      sub: opts.sub ?? "test-user-id",
+      email: opts.email ?? "owner@example.com",
+    })
+      .setProtectedHeader({ alg: "RS256", kid: "test-key-id" })
+      .setIssuer(opts.iss ?? issuer)
+      .setAudience(opts.aud ?? audience)
+      .setIssuedAt();
+
+    if (opts.exp !== undefined) {
+      if (typeof opts.exp === "number") builder.setExpirationTime(opts.exp);
+      else builder.setExpirationTime(opts.exp);
+    } else {
+      builder.setExpirationTime("1h");
+    }
+
+    return builder.sign(privateKey);
+  };
+
+  return {
+    issuer,
+    audience,
+    privateKey,
+    signToken,
+    close: () => {
+      server.stop();
+    },
+  };
 }
 
 let cachedWorkerCode: string | null = null;
@@ -44,12 +113,21 @@ export async function createTestWorker(options: TestWorkerOptions = {}): Promise
   const id = crypto.randomUUID();
 
   const publicHtmlPath = resolve(__dirname, "../../web/public/index.html");
+  const adminJsPath = resolve(__dirname, "../../web/public/admin.js");
+  const adminCssPath = resolve(__dirname, "../../web/public/admin.css");
+
   let indexHtml = "<h1>DiveTen</h1>";
+  let adminJs = "";
+  let adminCss = "";
   try {
     indexHtml = readFileSync(publicHtmlPath, "utf-8");
-  } catch {
-    // fallback
-  }
+  } catch {}
+  try {
+    adminJs = readFileSync(adminJsPath, "utf-8");
+  } catch {}
+  try {
+    adminCss = readFileSync(adminCssPath, "utf-8");
+  } catch {}
 
   const envBindings: Record<string, unknown> = {
     DB: { type: "d1", id: `m2-test-${id}` },
@@ -101,6 +179,18 @@ export async function createTestWorker(options: TestWorkerOptions = {}): Promise
                       return new Response(${JSON.stringify(indexHtml)}, {
                         status: 200,
                         headers: { "content-type": "text/html; charset=utf-8" }
+                      });
+                    }
+                    if (url.pathname === "/admin.js") {
+                      return new Response(${JSON.stringify(adminJs)}, {
+                        status: 200,
+                        headers: { "content-type": "application/javascript; charset=utf-8" }
+                      });
+                    }
+                    if (url.pathname === "/admin.css") {
+                      return new Response(${JSON.stringify(adminCss)}, {
+                        status: 200,
+                        headers: { "content-type": "text/css; charset=utf-8" }
                       });
                     }
                     return new Response("Not Found", { status: 404 });

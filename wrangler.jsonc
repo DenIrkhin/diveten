@@ -3,12 +3,14 @@
   "name": "diveten",
   "main": "worker/index.ts",
   "compatibility_date": "2026-10-01",
-  "workers_dev": true,
-  // Files in web/dist are served before the Worker runs. The Worker gets /api/health and unknown
-  // paths, and hands unknown paths back to the assets for their 404.
+  "workers_dev": false,
+  "preview_urls": false,
+  // The Worker runs first for /api/* and /admin* so authentication cannot be bypassed.
+  // Files in web/dist serve static assets for other paths, and the Worker delegates unknown paths back to ASSETS.
   "assets": {
     "directory": "web/dist",
-    "binding": "ASSETS"
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*", "/admin*"]
   },
   "d1_databases": [
     {

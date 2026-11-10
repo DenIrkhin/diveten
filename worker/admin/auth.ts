@@ -1,0 +1,123 @@
+import { createRemoteJWKSet, type JWTVerifyGetKey, jwtVerify } from "jose";
+import type { Bindings } from "../index.ts";
+
+export const ADMIN_HEADERS: Record<string, string> = {
+  "content-type": "application/json",
+  "cache-control": "no-store",
+  "x-robots-tag": "noindex",
+};
+
+// Cache remote JWKS per issuer URL
+const jwksCache = new Map<string, JWTVerifyGetKey>();
+
+export function getRemoteJWKSet(issuer: string): JWTVerifyGetKey {
+  let jwks = jwksCache.get(issuer);
+  if (!jwks) {
+    const certsUrl = new URL("/cdn-cgi/access/certs", issuer);
+    jwks = createRemoteJWKSet(certsUrl);
+    jwksCache.set(issuer, jwks);
+  }
+  return jwks;
+}
+
+export function clearRemoteJWKSetCache(): void {
+  jwksCache.clear();
+}
+
+export async function verifyAdminAuth(
+  request: Request,
+  env: Bindings,
+): Promise<{ ok: true; email?: string } | { ok: false; response: Response }> {
+  const issuer = env.ACCESS_ISSUER;
+  const audience = env.ACCESS_AUD;
+
+  if (!issuer || !audience) {
+    return {
+      ok: false,
+      response: Response.json(
+        { error: "Access authentication configuration missing" },
+        { status: 503, headers: ADMIN_HEADERS },
+      ),
+    };
+  }
+
+  const token = request.headers.get("cf-access-jwt-assertion");
+  if (!token) {
+    return {
+      ok: false,
+      response: Response.json(
+        { error: "Missing Cf-Access-Jwt-Assertion header" },
+        { status: 401, headers: ADMIN_HEADERS },
+      ),
+    };
+  }
+
+  try {
+    const jwks = getRemoteJWKSet(issuer);
+    const { payload } = await jwtVerify(token, jwks, {
+      issuer,
+      audience,
+      algorithms: ["RS256"],
+      requiredClaims: ["exp", "iat", "sub"],
+    });
+
+    const email = typeof payload.email === "string" ? payload.email : undefined;
+    return { ok: true, email };
+  } catch (err: unknown) {
+    const isServiceError =
+      err instanceof TypeError ||
+      (err instanceof Error &&
+        (err.name === "JWKSTimeout" ||
+          err.message.includes("Network connection lost") ||
+          err.message.includes("JSON Web Key Set HTTP response") ||
+          err.message.includes("fetch") ||
+          err.message.includes("ECONNREFUSED") ||
+          err.message.includes("Failed to fetch")));
+
+    if (isServiceError) {
+      return {
+        ok: false,
+        response: Response.json(
+          { error: "Authentication service unavailable" },
+          { status: 503, headers: ADMIN_HEADERS },
+        ),
+      };
+    }
+
+    return {
+      ok: false,
+      response: Response.json(
+        { error: "Invalid Cloudflare Access assertion" },
+        { status: 401, headers: ADMIN_HEADERS },
+      ),
+    };
+  }
+}
+
+export function verifyMutationOrigin(request: Request): Response | null {
+  if (request.method !== "POST") {
+    return new Response("Method Not Allowed", {
+      status: 405,
+      headers: { allow: "POST", ...ADMIN_HEADERS },
+    });
+  }
+
+  const contentType = request.headers.get("content-type");
+  if (!contentType?.includes("application/json")) {
+    return Response.json(
+      { error: "Unsupported Media Type: expected application/json" },
+      { status: 415, headers: ADMIN_HEADERS },
+    );
+  }
+
+  const origin = request.headers.get("origin");
+  const expectedOrigin = new URL(request.url).origin;
+  if (!origin || origin !== expectedOrigin) {
+    return Response.json(
+      { error: "Forbidden: cross-origin mutations not allowed" },
+      { status: 403, headers: ADMIN_HEADERS },
+    );
+  }
+
+  return null;
+}
