@@ -1,8 +1,9 @@
+import { type CompiledQuery, sql } from "kysely";
 import type { BookletEvent, ParsedBooklet } from "../src/domain/types.ts";
 import type { IngestResponse, IngestSource } from "../src/ingest/types.ts";
 import { isCategoryCountClub, normalizeClub } from "../src/match/clubs.ts";
 import { normalizeName } from "../src/match/names.ts";
-
+import { createDb, executeBatch } from "./db.ts";
 export class PayloadTooLargeError extends Error {
   constructor(message: string) {
     super(message);
@@ -46,46 +47,43 @@ export async function storeBookletAtomic(
   const meetId = `${sha256}:meet`;
   const rawKey = `iss_booklet/${sha256}.pdf`;
 
-  const statements: D1PreparedStatement[] = [];
+  const db = createDb(d1);
+  const queries: CompiledQuery[] = [];
 
   // 1. Unique source_file INSERT first (for atomic concurrency safety)
-  statements.push(
-    d1
-      .prepare(
-        `INSERT INTO source_file (id, url, sha256, fetched_at, kind, parser_version, status, raw_key, problems)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      )
-      .bind(
+  queries.push(
+    db
+      .insertInto("source_file")
+      .values({
+        id: sha256,
+        url: source.url,
         sha256,
-        source.url,
-        sha256,
-        source.fetchedAt,
-        "iss_booklet",
-        source.parserVersion,
-        "ingested",
-        rawKey,
-        JSON.stringify(booklet.problems),
-      ),
+        fetched_at: source.fetchedAt,
+        kind: "iss_booklet",
+        parser_version: source.parserVersion,
+        status: "ingested",
+        raw_key: rawKey,
+        problems: JSON.stringify(booklet.problems),
+      })
+      .compile(),
   );
 
   // 2. Meet record
-  statements.push(
-    d1
-      .prepare(
-        `INSERT INTO meet (id, slug, name, city, venue, start_date, end_date, level, source_file_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      )
-      .bind(
-        meetId,
-        sha256,
-        booklet.meet.name,
-        null,
-        booklet.meet.venue || null,
-        booklet.meet.startDate || null,
-        booklet.meet.endDate || null,
-        null,
-        sha256,
-      ),
+  queries.push(
+    db
+      .insertInto("meet")
+      .values({
+        id: meetId,
+        slug: sha256,
+        name: booklet.meet.name,
+        city: null,
+        venue: booklet.meet.venue || null,
+        start_date: booklet.meet.startDate || null,
+        end_date: booklet.meet.endDate || null,
+        level: null,
+        source_file_id: sha256,
+      })
+      .compile(),
   );
 
   // 3. Clubs and club aliases
@@ -117,25 +115,21 @@ export async function storeBookletAtomic(
   const clubList = Array.from(clubMap.values());
   if (clubList.length > 0) {
     for (const chunk of chunkJsonArray(clubList)) {
-      statements.push(
-        d1
-          .prepare(
-            `INSERT INTO club (id, code, name)
+      queries.push(
+        sql`INSERT INTO club (id, code, name)
              SELECT json_extract(value, '$.id'), json_extract(value, '$.code'), json_extract(value, '$.name')
-             FROM json_each(?)
-             WHERE NOT EXISTS (SELECT 1 FROM club_alias WHERE normalized = json_extract(value, '$.normalized'))`,
-          )
-          .bind(chunk),
+             FROM json_each(${chunk})
+             WHERE NOT EXISTS (SELECT 1 FROM club_alias WHERE normalized = json_extract(value, '$.normalized'))`.compile(
+          db,
+        ),
       );
-      statements.push(
-        d1
-          .prepare(
-            `INSERT INTO club_alias (club_id, raw_code, normalized)
+      queries.push(
+        sql`INSERT INTO club_alias (club_id, raw_code, normalized)
              SELECT json_extract(value, '$.id'), json_extract(value, '$.raw_code'), json_extract(value, '$.normalized')
-             FROM json_each(?)
-             WHERE NOT EXISTS (SELECT 1 FROM club_alias WHERE normalized = json_extract(value, '$.normalized'))`,
-          )
-          .bind(chunk),
+             FROM json_each(${chunk})
+             WHERE NOT EXISTS (SELECT 1 FROM club_alias WHERE normalized = json_extract(value, '$.normalized'))`.compile(
+          db,
+        ),
       );
     }
   }
@@ -192,42 +186,34 @@ export async function storeBookletAtomic(
 
   if (diverList.length > 0) {
     for (const chunk of chunkJsonArray(diverList)) {
-      statements.push(
-        d1
-          .prepare(
-            `INSERT INTO diver (id, display_name, sex, hidden)
+      queries.push(
+        sql`INSERT INTO diver (id, display_name, sex, hidden)
              SELECT json_extract(value, '$.diver_id'), json_extract(value, '$.raw_name'), json_extract(value, '$.initial_sex'), 0
-             FROM json_each(?)
-             WHERE NOT EXISTS (SELECT 1 FROM diver_alias WHERE normalized = json_extract(value, '$.normalized'))`,
-          )
-          .bind(chunk),
+             FROM json_each(${chunk})
+             WHERE NOT EXISTS (SELECT 1 FROM diver_alias WHERE normalized = json_extract(value, '$.normalized'))`.compile(
+          db,
+        ),
       );
-      statements.push(
-        d1
-          .prepare(
-            `INSERT INTO diver_alias (id, diver_id, raw_name, normalized)
+      queries.push(
+        sql`INSERT INTO diver_alias (id, diver_id, raw_name, normalized)
              SELECT json_extract(value, '$.alias_id'), json_extract(value, '$.diver_id'), json_extract(value, '$.raw_name'), json_extract(value, '$.normalized')
-             FROM json_each(?)
-             WHERE NOT EXISTS (SELECT 1 FROM diver_alias WHERE normalized = json_extract(value, '$.normalized'))`,
-          )
-          .bind(chunk),
+             FROM json_each(${chunk})
+             WHERE NOT EXISTS (SELECT 1 FROM diver_alias WHERE normalized = json_extract(value, '$.normalized'))`.compile(
+          db,
+        ),
       );
-      statements.push(
-        d1
-          .prepare(
-            `UPDATE diver
+      queries.push(
+        sql`UPDATE diver
              SET sex = 'X'
              WHERE id IN (
                SELECT da.diver_id
-               FROM json_each(?) j
+               FROM json_each(${chunk}) j
                JOIN diver_alias da ON da.normalized = json_extract(j.value, '$.normalized')
                JOIN diver d ON d.id = da.diver_id
                WHERE (d.sex = 'F' AND json_extract(j.value, '$.observed_sex') = 'M')
                   OR (d.sex = 'M' AND json_extract(j.value, '$.observed_sex') = 'F')
                   OR (d.sex IN ('F', 'M') AND json_extract(j.value, '$.observed_sex') = 'X')
-             )`,
-          )
-          .bind(chunk),
+             )`.compile(db),
       );
     }
   }
@@ -247,19 +233,15 @@ export async function storeBookletAtomic(
   }));
 
   for (const chunk of chunkJsonArray(eventRows)) {
-    statements.push(
-      d1
-        .prepare(
-          `INSERT INTO event (id, meet_id, source_ordinal, source_line, title, sex, age_group, apparatus, round, judges)
+    queries.push(
+      sql`INSERT INTO event (id, meet_id, source_ordinal, source_line, title, sex, age_group, apparatus, round, judges)
            SELECT json_extract(value, '$.id'), json_extract(value, '$.meet_id'),
                   CAST(json_extract(value, '$.source_ordinal') AS INTEGER),
                   CAST(json_extract(value, '$.source_line') AS INTEGER),
                   json_extract(value, '$.title'), json_extract(value, '$.sex'),
                   json_extract(value, '$.age_group'), json_extract(value, '$.apparatus'),
                   json_extract(value, '$.round'), CAST(json_extract(value, '$.judges') AS INTEGER)
-           FROM json_each(?)`,
-        )
-        .bind(chunk),
+           FROM json_each(${chunk})`.compile(db),
     );
   }
 
@@ -359,10 +341,8 @@ export async function storeBookletAtomic(
   }
 
   for (const chunk of chunkJsonArray(entryRows)) {
-    statements.push(
-      d1
-        .prepare(
-          `INSERT INTO entry (id, event_id, source_ordinal, source_line, group_name, club_id, raw_club, rank, carried_total, total, status)
+    queries.push(
+      sql`INSERT INTO entry (id, event_id, source_ordinal, source_line, group_name, club_id, raw_club, rank, carried_total, total, status)
            SELECT json_extract(value, '$.id'), json_extract(value, '$.event_id'),
                   CAST(json_extract(value, '$.source_ordinal') AS INTEGER),
                   CAST(json_extract(value, '$.source_line') AS INTEGER),
@@ -373,33 +353,27 @@ export async function storeBookletAtomic(
                   CAST(json_extract(value, '$.carried_total') AS REAL),
                   CAST(json_extract(value, '$.total') AS REAL),
                   json_extract(value, '$.status')
-           FROM json_each(?)`,
-        )
-        .bind(chunk),
+           FROM json_each(${chunk})`.compile(db),
     );
   }
 
   for (const chunk of chunkJsonArray(entryDiverRows)) {
-    statements.push(
-      d1
-        .prepare(
-          `INSERT INTO entry_diver (entry_id, position, diver_id, alias_id, raw_name)
+    queries.push(
+      sql`INSERT INTO entry_diver (entry_id, position, diver_id, alias_id, raw_name)
            SELECT json_extract(value, '$.entry_id'),
                   CAST(json_extract(value, '$.position') AS INTEGER),
                   da.diver_id, da.id,
                   json_extract(value, '$.raw_name')
-           FROM json_each(?) j
-           JOIN diver_alias da ON da.normalized = json_extract(j.value, '$.normalized_name')`,
-        )
-        .bind(chunk),
+           FROM json_each(${chunk}) j
+           JOIN diver_alias da ON da.normalized = json_extract(j.value, '$.normalized_name')`.compile(
+        db,
+      ),
     );
   }
 
   for (const chunk of chunkJsonArray(diveRows)) {
-    statements.push(
-      d1
-        .prepare(
-          `INSERT INTO dive (entry_id, round_no, code, height, dd, scores, penalty, points, running_total, rank_after, performed, check_status)
+    queries.push(
+      sql`INSERT INTO dive (entry_id, round_no, code, height, dd, scores, penalty, points, running_total, rank_after, performed, check_status)
            SELECT json_extract(value, '$.e'),
                   CAST(json_extract(value, '$.r') AS INTEGER),
                   json_extract(value, '$.c'),
@@ -412,25 +386,24 @@ export async function storeBookletAtomic(
                   CAST(json_extract(value, '$.ra') AS INTEGER),
                   CAST(json_extract(value, '$.pf') AS INTEGER),
                   json_extract(value, '$.cs')
-           FROM json_each(?)`,
-        )
-        .bind(chunk),
+           FROM json_each(${chunk})`.compile(db),
     );
   }
 
   // Reject prepared batch over 40 statements
-  if (statements.length > 40) {
-    throw new PayloadTooLargeError(`Prepared batch over 40 statements: ${statements.length}`);
+  if (queries.length > 40) {
+    throw new PayloadTooLargeError(`Prepared batch over 40 statements: ${queries.length}`);
   }
 
   try {
-    await d1.batch(statements);
+    await executeBatch(d1, queries);
   } catch (error) {
     // Check if source_file already exists (e.g. from a concurrent race)
-    const existing = await d1
-      .prepare("SELECT id FROM source_file WHERE sha256 = ?")
-      .bind(sha256)
-      .first<{ id: string }>();
+    const existing = await db
+      .selectFrom("source_file")
+      .select("id")
+      .where("sha256", "=", sha256)
+      .executeTakeFirst();
     if (existing?.id) {
       return { status: "skipped", sha256 };
     }

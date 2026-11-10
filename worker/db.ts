@@ -124,6 +124,10 @@ export interface Database {
   merge_candidate: MergeCandidateTable;
 }
 
+/**
+ * Adapter for Cloudflare D1: raw prepare/bind belongs only here;
+ * application reads and writes execute through Kysely.
+ */
 export function createDb(d1: D1Database): Kysely<Database> {
   return new Kysely<Database>({
     dialect: new D1Dialect({ database: d1 }),

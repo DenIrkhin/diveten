@@ -1,3 +1,4 @@
+import { sql } from "kysely";
 import type {
   CandidatesRequestBody,
   DiverObservation,
@@ -5,6 +6,7 @@ import type {
   IngestStateResponse,
 } from "../src/ingest/types.ts";
 import { normalizeName } from "../src/match/names.ts";
+import { createDb, executeBatch } from "./db.ts";
 import type { Bindings } from "./index.ts";
 import { chunkJsonArray, PayloadTooLargeError, storeBookletAtomic } from "./store.ts";
 
@@ -215,10 +217,13 @@ export async function handleIngest(request: Request, env: Bindings): Promise<Res
       }
     }
 
+    const db = createDb(env.DB);
     // Check if source sha256 is already known
-    const existing = await env.DB.prepare("SELECT id FROM source_file WHERE sha256 = ?")
-      .bind(sha256)
-      .first<{ id: string }>();
+    const existing = await db
+      .selectFrom("source_file")
+      .select("id")
+      .where("sha256", "=", sha256)
+      .executeTakeFirst();
     if (existing?.id) {
       return Response.json({ status: "skipped", sha256 }, { status: 200, headers: COMMON_HEADERS });
     }
@@ -259,30 +264,36 @@ export async function handleIngest(request: Request, env: Bindings): Promise<Res
       });
     }
 
-    const filesRes = await env.DB.prepare(
-      "SELECT sha256, url FROM source_file ORDER BY sha256",
-    ).all<{ sha256: string; url: string }>();
+    const db = createDb(env.DB);
+    const files = await db
+      .selectFrom("source_file")
+      .select(["sha256", "url"])
+      .orderBy("sha256")
+      .execute();
 
-    const obsRes = await env.DB.prepare(
-      `SELECT DISTINCT
-         m.source_file_id AS sourceFileId,
-         ed.alias_id AS aliasId,
-         da.normalized AS normalized,
-         ed.diver_id AS diverId,
-         d.sex AS sex,
-         e.club_id AS clubId
-       FROM entry_diver ed
-       JOIN entry e ON e.id = ed.entry_id
-       JOIN event ev ON ev.id = e.event_id
-       JOIN meet m ON m.id = ev.meet_id
-       JOIN diver_alias da ON da.id = ed.alias_id
-       JOIN diver d ON d.id = ed.diver_id
-       ORDER BY sourceFileId, aliasId`,
-    ).all<DiverObservation>();
+    const obsRes = await db
+      .selectFrom("entry_diver as ed")
+      .innerJoin("entry as e", "e.id", "ed.entry_id")
+      .innerJoin("event as ev", "ev.id", "e.event_id")
+      .innerJoin("meet as m", "m.id", "ev.meet_id")
+      .innerJoin("diver_alias as da", "da.id", "ed.alias_id")
+      .innerJoin("diver as d", "d.id", "ed.diver_id")
+      .select([
+        "m.source_file_id as sourceFileId",
+        "ed.alias_id as aliasId",
+        "da.normalized as normalized",
+        "ed.diver_id as diverId",
+        "d.sex as sex",
+        "e.club_id as clubId",
+      ])
+      .distinct()
+      .orderBy("sourceFileId")
+      .orderBy("aliasId")
+      .execute();
 
     const body: IngestStateResponse = {
-      files: filesRes.results ?? [],
-      observations: obsRes.results ?? [],
+      files,
+      observations: obsRes as DiverObservation[],
     };
     return Response.json(body, { status: 200, headers: COMMON_HEADERS });
   }
@@ -342,10 +353,10 @@ export async function handleIngest(request: Request, env: Bindings): Promise<Res
       return Response.json({ inserted: 0 }, { status: 200, headers: COMMON_HEADERS });
     }
 
+    const db = createDb(env.DB);
     const chunks = chunkJsonArray(validPairs);
-    const statements = chunks.map((chunk) =>
-      env.DB.prepare(
-        `INSERT INTO merge_candidate (id, alias_a, alias_b, score, status, resolution_key)
+    const queries = chunks.map((chunk) =>
+      sql`INSERT INTO merge_candidate (id, alias_a, alias_b, score, status, resolution_key)
          SELECT
            json_extract(value, '$.id'),
            json_extract(value, '$.aliasA'),
@@ -353,17 +364,16 @@ export async function handleIngest(request: Request, env: Bindings): Promise<Res
            CAST(json_extract(value, '$.score') AS REAL),
            'open',
            NULL
-         FROM json_each(?)
+         FROM json_each(${chunk})
          WHERE json_extract(value, '$.aliasA') < json_extract(value, '$.aliasB')
            AND (SELECT diver_id FROM diver_alias WHERE id = json_extract(value, '$.aliasA')) IS NOT NULL
            AND (SELECT diver_id FROM diver_alias WHERE id = json_extract(value, '$.aliasB')) IS NOT NULL
            AND (SELECT diver_id FROM diver_alias WHERE id = json_extract(value, '$.aliasA')) != (SELECT diver_id FROM diver_alias WHERE id = json_extract(value, '$.aliasB'))
-         ON CONFLICT (alias_a, alias_b) DO NOTHING`,
-      ).bind(chunk),
+         ON CONFLICT (alias_a, alias_b) DO NOTHING`.compile(db),
     );
 
     try {
-      const results = await env.DB.batch(statements);
+      const results = await executeBatch(env.DB, queries);
       let inserted = 0;
       for (const res of results) {
         inserted += res.meta.changes ?? 0;

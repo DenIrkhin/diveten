@@ -1,16 +1,15 @@
+import { type CompiledQuery, sql } from "kysely";
 import { normalizeName } from "../../src/match/names.ts";
+import { createDb, executeBatch } from "../db.ts";
 import type { Bindings } from "../index.ts";
 import { ADMIN_HEADERS, verifyAdminAuth, verifyMutationOrigin } from "./auth.ts";
 import { renderAdminPage } from "./page.ts";
-
 export async function handleAdmin(request: Request, env: Bindings): Promise<Response> {
   const auth = await verifyAdminAuth(request, env);
   if (!auth.ok) return auth.response;
-
+  const db = createDb(env.DB);
   const url = new URL(request.url);
   const pathname = url.pathname;
-
-  // Static admin shell
   if (pathname === "/admin" || pathname === "/admin/") {
     if (request.method !== "GET") {
       return new Response("Method Not Allowed", {
@@ -31,71 +30,65 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
     }
 
     // Counts
-    const countsRes = await env.DB.prepare(
-      "SELECT status, count(*) AS count FROM merge_candidate GROUP BY status",
-    ).all<{ status: string; count: number }>();
+    const countsRes = await db
+      .selectFrom("merge_candidate")
+      .select(["status", sql<number>`count(*)`.as("count")])
+      .groupBy("status")
+      .execute();
 
     const counts = { open: 0, merged: 0, rejected: 0 };
-    for (const row of countsRes.results ?? []) {
-      if (row.status === "open") counts.open = row.count;
-      if (row.status === "merged") counts.merged = row.count;
-      if (row.status === "rejected") counts.rejected = row.count;
+    for (const row of countsRes) {
+      if (row.status === "open") counts.open = Number(row.count);
+      if (row.status === "merged") counts.merged = Number(row.count);
+      if (row.status === "rejected") counts.rejected = Number(row.count);
     }
 
     // Open candidates
-    const openCandidates = await env.DB.prepare(
-      `SELECT
-         c.id AS candidateId,
-         c.score,
-         da.id AS aliasA_id,
-         da.raw_name AS aliasA_name,
-         da.diver_id AS aliasA_diverId,
-         da.normalized AS aliasA_normalized,
-         d_a.sex AS diverA_sex,
-         db.id AS aliasB_id,
-         db.raw_name AS aliasB_name,
-         db.diver_id AS aliasB_diverId,
-         db.normalized AS aliasB_normalized,
-         d_b.sex AS diverB_sex
-       FROM merge_candidate c
-       JOIN diver_alias da ON da.id = c.alias_a
-       JOIN diver d_a ON d_a.id = da.diver_id
-       JOIN diver_alias db ON db.id = c.alias_b
-       JOIN diver d_b ON d_b.id = db.diver_id
-       WHERE c.status = 'open'
-       ORDER BY c.score DESC, c.id`,
-    ).all<{
-      candidateId: string;
-      score: number;
-      aliasA_id: string;
-      aliasA_name: string;
-      aliasA_diverId: string;
-      aliasA_normalized: string;
-      diverA_sex: string;
-      aliasB_id: string;
-      aliasB_name: string;
-      aliasB_diverId: string;
-      aliasB_normalized: string;
-      diverB_sex: string;
-    }>();
+    const openCandidates = await db
+      .selectFrom("merge_candidate as c")
+      .innerJoin("diver_alias as da", "da.id", "c.alias_a")
+      .innerJoin("diver as d_a", "d_a.id", "da.diver_id")
+      .innerJoin("diver_alias as db_alias", "db_alias.id", "c.alias_b")
+      .innerJoin("diver as d_b", "d_b.id", "db_alias.diver_id")
+      .where("c.status", "=", "open")
+      .select([
+        "c.id as candidateId",
+        "c.score",
+        "da.id as aliasA_id",
+        "da.raw_name as aliasA_name",
+        "da.diver_id as aliasA_diverId",
+        "da.normalized as aliasA_normalized",
+        "d_a.sex as diverA_sex",
+        "db_alias.id as aliasB_id",
+        "db_alias.raw_name as aliasB_name",
+        "db_alias.diver_id as aliasB_diverId",
+        "db_alias.normalized as aliasB_normalized",
+        "d_b.sex as diverB_sex",
+      ])
+      .orderBy("c.score", "desc")
+      .orderBy("c.id", "asc")
+      .execute();
 
     // Clubs for aliases
     const clubMap = new Map<string, string[]>();
-    const aliasClubs = await env.DB.prepare(
-      `SELECT DISTINCT ed.alias_id, c.name AS club_name
-       FROM entry_diver ed
-       JOIN entry e ON e.id = ed.entry_id
-       JOIN club c ON c.id = e.club_id
-       WHERE c.name IS NOT NULL`,
-    ).all<{ alias_id: string; club_name: string }>();
+    const aliasClubs = await db
+      .selectFrom("entry_diver as ed")
+      .innerJoin("entry as e", "e.id", "ed.entry_id")
+      .innerJoin("club as c", "c.id", "e.club_id")
+      .where("c.name", "is not", null)
+      .select(["ed.alias_id", "c.name as club_name"])
+      .distinct()
+      .execute();
 
-    for (const row of aliasClubs.results ?? []) {
-      const list = clubMap.get(row.alias_id) ?? [];
-      list.push(row.club_name);
-      clubMap.set(row.alias_id, list);
+    for (const row of aliasClubs) {
+      if (row.club_name) {
+        const list = clubMap.get(row.alias_id) ?? [];
+        list.push(row.club_name);
+        clubMap.set(row.alias_id, list);
+      }
     }
 
-    const candidates = (openCandidates.results ?? []).map((row) => ({
+    const candidates = openCandidates.map((row) => ({
       id: row.candidateId,
       score: row.score,
       aliasA: {
@@ -115,24 +108,26 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
     }));
 
     // Canonical clubs and their aliases
-    const clubsList = await env.DB.prepare("SELECT id, code, name FROM club ORDER BY name").all<{
-      id: string;
-      code: string;
-      name: string;
-    }>();
+    const clubsList = await db
+      .selectFrom("club")
+      .select(["id", "code", "name"])
+      .orderBy("name", "asc")
+      .execute();
 
-    const aliasesList = await env.DB.prepare(
-      "SELECT club_id, raw_code, normalized FROM club_alias ORDER BY normalized",
-    ).all<{ club_id: string; raw_code: string; normalized: string }>();
+    const aliasesList = await db
+      .selectFrom("club_alias")
+      .select(["club_id", "raw_code", "normalized"])
+      .orderBy("normalized", "asc")
+      .execute();
 
     const aliasesByClub = new Map<string, Array<{ raw_code: string; normalized: string }>>();
-    for (const a of aliasesList.results ?? []) {
+    for (const a of aliasesList) {
       const list = aliasesByClub.get(a.club_id) ?? [];
       list.push({ raw_code: a.raw_code, normalized: a.normalized });
       aliasesByClub.set(a.club_id, list);
     }
 
-    const clubs = (clubsList.results ?? []).map((c) => ({
+    const clubs = clubsList.map((c) => ({
       id: c.id,
       code: c.code,
       name: c.name,
@@ -159,26 +154,29 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
     const normQ = normalizeName(q);
     const likePattern = `%${normQ}%`;
 
-    const res = await env.DB.prepare(
-      `SELECT DISTINCT d.id, d.display_name, d.sex, d.hidden
-       FROM diver d
-       JOIN diver_alias da ON da.diver_id = d.id
-       WHERE d.id = ? OR da.normalized LIKE ? OR d.display_name LIKE ?
-       ORDER BY d.display_name
-       LIMIT 51`,
-    )
-      .bind(q, likePattern, `%${q}%`)
-      .all<{ id: string; display_name: string; sex: string; hidden: number }>();
+    const res = await db
+      .selectFrom("diver as d")
+      .innerJoin("diver_alias as da", "da.diver_id", "d.id")
+      .where((eb) =>
+        eb.or([
+          eb("d.id", "=", q),
+          eb("da.normalized", "like", likePattern),
+          eb("d.display_name", "like", `%${q}%`),
+        ]),
+      )
+      .select(["d.id", "d.display_name", "d.sex", "d.hidden"])
+      .distinct()
+      .orderBy("d.display_name", "asc")
+      .limit(51)
+      .execute();
 
-    const rows = res.results ?? [];
-    const hasMore = rows.length > 50;
-    const items = rows.slice(0, 50).map((r) => ({
+    const hasMore = res.length > 50;
+    const items = res.slice(0, 50).map((r) => ({
       id: r.id,
       displayName: r.display_name,
       sex: r.sex,
       hidden: r.hidden === 1,
     }));
-
     return Response.json({ divers: items, hasMore }, { status: 200, headers: ADMIN_HEADERS });
   }
 
@@ -189,19 +187,17 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
     if (originErr) return originErr;
 
     const candidateId = rejectMatch[1];
-    const candidate = await env.DB.prepare(
-      "SELECT id, status, resolution_key FROM merge_candidate WHERE id = ?",
-    )
-      .bind(candidateId)
-      .first<{ id: string; status: string; resolution_key: string | null }>();
-
+    const candidate = await db
+      .selectFrom("merge_candidate")
+      .select(["id", "status", "resolution_key"])
+      .where("id", "=", candidateId)
+      .executeTakeFirst();
     if (!candidate) {
       return Response.json(
         { error: "Candidate not found" },
         { status: 404, headers: ADMIN_HEADERS },
       );
     }
-
     if (candidate.status === "rejected") {
       return Response.json({ status: "rejected" }, { status: 200, headers: ADMIN_HEADERS });
     }
@@ -214,22 +210,23 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
     }
 
     const resKey = crypto.randomUUID();
-    const updateRes = await env.DB.prepare(
-      `UPDATE merge_candidate
-       SET status = 'rejected', resolution_key = ?
-       WHERE id = ? AND status = 'open'`,
-    )
-      .bind(resKey, candidateId)
-      .run();
+    const updateRes = await db
+      .updateTable("merge_candidate")
+      .set({ status: "rejected", resolution_key: resKey })
+      .where("id", "=", candidateId)
+      .where("status", "=", "open")
+      .executeTakeFirst();
 
-    if ((updateRes.meta.changes ?? 0) > 0) {
+    if (Number(updateRes.numUpdatedRows) > 0) {
       return Response.json({ status: "rejected" }, { status: 200, headers: ADMIN_HEADERS });
     }
 
     // Re-check in case of concurrent update
-    const recheck = await env.DB.prepare("SELECT status FROM merge_candidate WHERE id = ?")
-      .bind(candidateId)
-      .first<{ status: string }>();
+    const recheck = await db
+      .selectFrom("merge_candidate")
+      .select("status")
+      .where("id", "=", candidateId)
+      .executeTakeFirst();
 
     if (recheck?.status === "rejected") {
       return Response.json({ status: "rejected" }, { status: 200, headers: ADMIN_HEADERS });
@@ -262,24 +259,19 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
       );
     }
 
-    const candidate = await env.DB.prepare(
-      `SELECT
-         c.id, c.status, c.resolution_key,
-         da.diver_id AS diverA,
-         db.diver_id AS diverB
-       FROM merge_candidate c
-       JOIN diver_alias da ON da.id = c.alias_a
-       JOIN diver_alias db ON db.id = c.alias_b
-       WHERE c.id = ?`,
-    )
-      .bind(candidateId)
-      .first<{
-        id: string;
-        status: string;
-        resolution_key: string | null;
-        diverA: string;
-        diverB: string;
-      }>();
+    const candidate = await db
+      .selectFrom("merge_candidate as c")
+      .innerJoin("diver_alias as da", "da.id", "c.alias_a")
+      .innerJoin("diver_alias as db_alias", "db_alias.id", "c.alias_b")
+      .select([
+        "c.id",
+        "c.status",
+        "c.resolution_key",
+        "da.diver_id as diverA",
+        "db_alias.diver_id as diverB",
+      ])
+      .where("c.id", "=", candidateId)
+      .executeTakeFirst();
 
     if (!candidate) {
       return Response.json(
@@ -315,15 +307,16 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
     }
 
     // Refuse with 409 if the two divers already occupy the same synchro entry
-    const synchroConflict = await env.DB.prepare(
-      `SELECT 1
-       FROM entry_diver ed1
-       JOIN entry_diver ed2 ON ed1.entry_id = ed2.entry_id AND ed1.position != ed2.position
-       WHERE ed1.diver_id = ? AND ed2.diver_id = ?
-       LIMIT 1`,
-    )
-      .bind(diverA, diverB)
-      .first();
+    const synchroConflict = await db
+      .selectFrom("entry_diver as ed1")
+      .innerJoin("entry_diver as ed2", (join) =>
+        join.onRef("ed1.entry_id", "=", "ed2.entry_id").onRef("ed1.position", "!=", "ed2.position"),
+      )
+      .where("ed1.diver_id", "=", diverA)
+      .where("ed2.diver_id", "=", diverB)
+      .select(sql<number>`1`.as("val"))
+      .limit(1)
+      .executeTakeFirst();
 
     if (synchroConflict) {
       return Response.json(
@@ -335,79 +328,64 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
     const discardDiverId = diverA === keepDiverId ? diverB : diverA;
     const resKey = crypto.randomUUID();
 
-    const statements: D1PreparedStatement[] = [
+    const statements: CompiledQuery[] = [
       // 1. Claim candidate
-      env.DB.prepare(
-        `UPDATE merge_candidate
-         SET status = 'merged', resolution_key = ?
-         WHERE id = ? AND status = 'open'
-           AND (SELECT diver_id FROM diver_alias WHERE id = alias_a) = ?
-           AND (SELECT diver_id FROM diver_alias WHERE id = alias_b) = ?`,
-      ).bind(resKey, candidateId, diverA, diverB),
+      sql`UPDATE merge_candidate
+         SET status = 'merged', resolution_key = ${resKey}
+         WHERE id = ${candidateId} AND status = 'open'
+           AND (SELECT diver_id FROM diver_alias WHERE id = alias_a) = ${diverA}
+           AND (SELECT diver_id FROM diver_alias WHERE id = alias_b) = ${diverB}`.compile(db),
 
       // 2. Auto-close other open candidates that point between aliases of keepDiverId and discardDiverId
-      env.DB.prepare(
-        `UPDATE merge_candidate
-         SET status = 'merged', resolution_key = ?
+      sql`UPDATE merge_candidate
+         SET status = 'merged', resolution_key = ${resKey}
          WHERE status = 'open'
-           AND (SELECT resolution_key FROM merge_candidate WHERE id = ?) = ?
+           AND (SELECT resolution_key FROM merge_candidate WHERE id = ${candidateId}) = ${resKey}
            AND (
-             ((SELECT diver_id FROM diver_alias WHERE id = alias_a) = ? AND (SELECT diver_id FROM diver_alias WHERE id = alias_b) = ?)
-             OR ((SELECT diver_id FROM diver_alias WHERE id = alias_a) = ? AND (SELECT diver_id FROM diver_alias WHERE id = alias_b) = ?)
-           )`,
-      ).bind(resKey, candidateId, resKey, keepDiverId, discardDiverId, discardDiverId, keepDiverId),
+             ((SELECT diver_id FROM diver_alias WHERE id = alias_a) = ${keepDiverId} AND (SELECT diver_id FROM diver_alias WHERE id = alias_b) = ${discardDiverId})
+             OR ((SELECT diver_id FROM diver_alias WHERE id = alias_a) = ${discardDiverId} AND (SELECT diver_id FROM diver_alias WHERE id = alias_b) = ${keepDiverId})
+           )`.compile(db),
 
       // 3. Move aliases from discard to keep
-      env.DB.prepare(
-        `UPDATE diver_alias
-         SET diver_id = ?
-         WHERE diver_id = ?
-           AND (SELECT resolution_key FROM merge_candidate WHERE id = ?) = ?`,
-      ).bind(keepDiverId, discardDiverId, candidateId, resKey),
+      sql`UPDATE diver_alias
+         SET diver_id = ${keepDiverId}
+         WHERE diver_id = ${discardDiverId}
+           AND (SELECT resolution_key FROM merge_candidate WHERE id = ${candidateId}) = ${resKey}`.compile(
+        db,
+      ),
 
       // 4. Move entry_diver links from discard to keep
-      env.DB.prepare(
-        `UPDATE entry_diver
-         SET diver_id = ?
-         WHERE diver_id = ?
-           AND (SELECT resolution_key FROM merge_candidate WHERE id = ?) = ?`,
-      ).bind(keepDiverId, discardDiverId, candidateId, resKey),
+      sql`UPDATE entry_diver
+         SET diver_id = ${keepDiverId}
+         WHERE diver_id = ${discardDiverId}
+           AND (SELECT resolution_key FROM merge_candidate WHERE id = ${candidateId}) = ${resKey}`.compile(
+        db,
+      ),
 
       // 5. Update keep diver: OR hidden flags and combine sex conservatively
-      env.DB.prepare(
-        `UPDATE diver
+      sql`UPDATE diver
          SET
-           hidden = CASE WHEN (SELECT count(*) FROM diver WHERE id IN (?, ?) AND hidden = 1) > 0 THEN 1 ELSE 0 END,
+           hidden = CASE WHEN (SELECT count(*) FROM diver WHERE id IN (${keepDiverId}, ${discardDiverId}) AND hidden = 1) > 0 THEN 1 ELSE 0 END,
            sex = CASE
-             WHEN (SELECT count(DISTINCT sex) FROM diver WHERE id IN (?, ?) AND sex IN ('F', 'M')) > 1 THEN 'X'
-             WHEN (SELECT count(*) FROM diver WHERE id IN (?, ?) AND sex = 'X') > 0 THEN 'X'
-             ELSE (SELECT sex FROM diver WHERE id = ?)
+             WHEN (SELECT count(DISTINCT sex) FROM diver WHERE id IN (${keepDiverId}, ${discardDiverId}) AND sex IN ('F', 'M')) > 1 THEN 'X'
+             WHEN (SELECT count(*) FROM diver WHERE id IN (${keepDiverId}, ${discardDiverId}) AND sex = 'X') > 0 THEN 'X'
+             ELSE (SELECT sex FROM diver WHERE id = ${keepDiverId})
            END
-         WHERE id = ?
-           AND (SELECT resolution_key FROM merge_candidate WHERE id = ?) = ?`,
-      ).bind(
-        keepDiverId,
-        discardDiverId,
-        keepDiverId,
-        discardDiverId,
-        keepDiverId,
-        discardDiverId,
-        keepDiverId,
-        keepDiverId,
-        candidateId,
-        resKey,
+         WHERE id = ${keepDiverId}
+           AND (SELECT resolution_key FROM merge_candidate WHERE id = ${candidateId}) = ${resKey}`.compile(
+        db,
       ),
 
       // 6. Delete discard diver identity
-      env.DB.prepare(
-        `DELETE FROM diver
-         WHERE id = ?
-           AND (SELECT resolution_key FROM merge_candidate WHERE id = ?) = ?`,
-      ).bind(discardDiverId, candidateId, resKey),
+      sql`DELETE FROM diver
+         WHERE id = ${discardDiverId}
+           AND (SELECT resolution_key FROM merge_candidate WHERE id = ${candidateId}) = ${resKey}`.compile(
+        db,
+      ),
     ];
 
     try {
-      await env.DB.batch(statements);
+      await executeBatch(env.DB, statements);
     } catch (err) {
       console.error("Batch merge failed:", err);
       return Response.json(
@@ -417,11 +395,11 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
     }
 
     // Verify claim succeeded
-    const updated = await env.DB.prepare(
-      "SELECT status, resolution_key FROM merge_candidate WHERE id = ?",
-    )
-      .bind(candidateId)
-      .first<{ status: string; resolution_key: string | null }>();
+    const updated = await db
+      .selectFrom("merge_candidate")
+      .select(["status", "resolution_key"])
+      .where("id", "=", candidateId)
+      .executeTakeFirst();
 
     if (updated?.resolution_key === resKey || updated?.status === "merged") {
       return Response.json({ status: "merged" }, { status: 200, headers: ADMIN_HEADERS });
@@ -455,8 +433,8 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
 
     // Verify both clubs exist
     const [cFrom, cTo] = await Promise.all([
-      env.DB.prepare("SELECT id FROM club WHERE id = ?").bind(fromClubId).first(),
-      env.DB.prepare("SELECT id FROM club WHERE id = ?").bind(toClubId).first(),
+      db.selectFrom("club").select("id").where("id", "=", fromClubId).executeTakeFirst(),
+      db.selectFrom("club").select("id").where("id", "=", toClubId).executeTakeFirst(),
     ]);
 
     if (!cFrom || !cTo) {
@@ -466,17 +444,22 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
       );
     }
 
-    const statements = [
-      env.DB.prepare("UPDATE club_alias SET club_id = ? WHERE club_id = ?").bind(
-        toClubId,
-        fromClubId,
-      ),
-      env.DB.prepare("UPDATE entry SET club_id = ? WHERE club_id = ?").bind(toClubId, fromClubId),
-      env.DB.prepare("DELETE FROM club WHERE id = ?").bind(fromClubId),
+    const statements: CompiledQuery[] = [
+      db
+        .updateTable("club_alias")
+        .set({ club_id: toClubId })
+        .where("club_id", "=", fromClubId)
+        .compile(),
+      db
+        .updateTable("entry")
+        .set({ club_id: toClubId })
+        .where("club_id", "=", fromClubId)
+        .compile(),
+      db.deleteFrom("club").where("id", "=", fromClubId).compile(),
     ];
 
     try {
-      await env.DB.batch(statements);
+      await executeBatch(env.DB, statements);
       return Response.json(
         { status: "merged", fromClubId, toClubId },
         { status: 200, headers: ADMIN_HEADERS },
@@ -497,15 +480,17 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
     if (originErr) return originErr;
 
     const diverId = hideMatch[1];
-    const diver = await env.DB.prepare("SELECT id FROM diver WHERE id = ?")
-      .bind(diverId)
-      .first<{ id: string }>();
+    const diver = await db
+      .selectFrom("diver")
+      .select("id")
+      .where("id", "=", diverId)
+      .executeTakeFirst();
 
     if (!diver) {
       return Response.json({ error: "Diver not found" }, { status: 404, headers: ADMIN_HEADERS });
     }
 
-    await env.DB.prepare("UPDATE diver SET hidden = 1 WHERE id = ?").bind(diverId).run();
+    await db.updateTable("diver").set({ hidden: 1 }).where("id", "=", diverId).executeTakeFirst();
     return Response.json(
       { status: "hidden", id: diverId },
       { status: 200, headers: ADMIN_HEADERS },
