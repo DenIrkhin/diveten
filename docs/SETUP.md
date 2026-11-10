@@ -133,6 +133,9 @@ Migrations live in `db/migrations/*.sql` and are applied before running code:
   for the same diver in an event both survive with their respective line numbers and scores.
 - **Batch limits**: Maximum envelope size is 8 MiB and prepared statements are capped at 40 statements
   per batch. Large tables use compact JSON parameterization with `json_each` chunks under 256 KiB.
+  Both `/api/ingest` and `/api/ingest/candidates` return 413 Payload Too Large when an envelope exceeds
+  8 MiB (enforced with or without Content-Length), when a prepared batch exceeds 40 statements, or when
+  an indivisible row exceeds the 256 KiB JSON parameter bound.
 - **Acquisition modes**: Production mode enforces HTTPS and approved hosts (`plongeon.qc.ca`, `diving.ca`) for all API, source page, discovered PDF, and redirect targets. Discovered HTTP PDF links on approved hosts are upgraded to HTTPS and stripped of fragments before deduplication. Local mode (`--local`) requires at least one `--source-page`; all API, page, and link targets must be HTTP loopback (`127.0.0.1` or `localhost`).
 - **Local command**:
 

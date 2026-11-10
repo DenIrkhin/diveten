@@ -20,11 +20,17 @@ export function chunkJsonArray<T>(items: T[], maxBytes = 256 * 1024): string[] {
 
   for (const item of items) {
     const itemStr = JSON.stringify(item);
-    const itemBytes = encoder.encode(itemStr).length + 1;
+    const itemRawBytes = encoder.encode(itemStr).length;
+    if (itemRawBytes + 2 > maxBytes) {
+      throw new PayloadTooLargeError(
+        `Indivisible item exceeds maximum JSON parameter size of ${maxBytes} bytes: ${itemRawBytes + 2} bytes`,
+      );
+    }
+    const itemBytes = itemRawBytes + 1;
     if (current.length > 0 && currentBytes + itemBytes > maxBytes) {
       chunks.push(JSON.stringify(current));
       current = [item];
-      currentBytes = 2 + encoder.encode(itemStr).length;
+      currentBytes = 2 + itemRawBytes;
     } else {
       current.push(item);
       currentBytes += itemBytes;
@@ -50,6 +56,13 @@ export async function storeBookletAtomic(
   const db = createDb(d1);
   const queries: CompiledQuery[] = [];
 
+  const problemsJson = JSON.stringify(booklet.problems);
+  if (new TextEncoder().encode(problemsJson).length > 256 * 1024) {
+    throw new PayloadTooLargeError(
+      `Source problems JSON parameter exceeds 256 KiB limit: ${new TextEncoder().encode(problemsJson).length} bytes`,
+    );
+  }
+
   // 1. Unique source_file INSERT first (for atomic concurrency safety)
   queries.push(
     db
@@ -63,7 +76,7 @@ export async function storeBookletAtomic(
         parser_version: source.parserVersion,
         status: "ingested",
         raw_key: rawKey,
-        problems: JSON.stringify(booklet.problems),
+        problems: problemsJson,
       })
       .compile(),
   );

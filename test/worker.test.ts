@@ -648,6 +648,216 @@ describe("Worker ingest API and atomic persistence", () => {
     expect(dive?.points).toBe(70.0);
   });
 
+  test("enforces 413 limits on oversized rows, missing content-length envelopes, and statement bounds", async () => {
+    // 1. Under-8-MiB request with one oversized multibyte row (> 256 KiB)
+    const bigString = "é".repeat(150_000); // 300,000 UTF-8 bytes
+    const bookletWithBigRow = {
+      meet: { name: "Big Meet", venue: "Pool", startDate: null, endDate: null },
+      problems: [],
+      events: [
+        {
+          line: 1,
+          title: "Event",
+          sex: "F" as const,
+          ageGroup: "Open",
+          apparatus: "1m" as const,
+          round: "final" as const,
+          judges: 3,
+          entries: [
+            {
+              line: 2,
+              rank: 1,
+              exhibition: false,
+              divers: ["DOE, JANE"],
+              group: "Open",
+              club: bigString,
+              total: 100,
+              carriedTotal: 0,
+              dives: [
+                {
+                  line: 3,
+                  roundNo: 1,
+                  code: "101A",
+                  height: "1m",
+                  dd: 1.4,
+                  scores: [7, 7, 7],
+                  penalty: 0,
+                  points: 29.4,
+                  runningTotal: 29.4,
+                  rankAfter: 1,
+                  performed: true,
+                  check: "ok" as const,
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+
+    const shaBigRow = "31".repeat(32);
+    await worker.raw.put(`iss_booklet/${shaBigRow}.pdf`, "bytes");
+    const resBigRow = await worker.fetch("/api/ingest", {
+      method: "POST",
+      headers: {
+        authorization: "Bearer valid-secret-token",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        source: {
+          url: "https://diving.ca/results/bigrow.pdf",
+          sha256: shaBigRow,
+          fetchedAt: "2026-03-02T16:00:00Z",
+          parserVersion: "1.0.0",
+        },
+        booklet: bookletWithBigRow,
+      }),
+    });
+    expect(resBigRow.status).toBe(413);
+
+    // 2. Oversized body without Content-Length (> 8 MiB)
+    const stream = new ReadableStream({
+      start(controller) {
+        const chunk = new Uint8Array(1024 * 1024);
+        chunk.fill(32);
+        for (let i = 0; i < 9; i++) {
+          controller.enqueue(chunk);
+        }
+        controller.close();
+      },
+    });
+
+    const resStream = await worker.fetch("/api/ingest", {
+      method: "POST",
+      headers: {
+        authorization: "Bearer valid-secret-token",
+        "content-type": "application/json",
+      },
+      body: stream,
+      duplex: "half",
+    } as RequestInit);
+    expect(resStream.status).toBe(413);
+
+    // 3. Prepared source exceeding 40 statements
+    const manyEntries: BookletEntry[] = [];
+    for (let i = 0; i < 21; i++) {
+      manyEntries.push({
+        line: i + 10,
+        rank: 1,
+        exhibition: false,
+        divers: [`DIVER, ${i}`],
+        group: "Open",
+        club: `CLUB_${i}_${"X".repeat(80_000)}`,
+        total: 100,
+        carriedTotal: 0,
+        dives: [
+          {
+            line: i + 200,
+            roundNo: 1,
+            code: "101A",
+            height: "1m",
+            dd: 1.4,
+            scores: [7, 7, 7],
+            penalty: 0,
+            points: 29.4,
+            runningTotal: 29.4,
+            rankAfter: 1,
+            performed: true,
+            check: "ok" as const,
+          },
+        ],
+      });
+    }
+
+    const shaManyEvents = "32".repeat(32);
+    await worker.raw.put(`iss_booklet/${shaManyEvents}.pdf`, "bytes");
+    const resManyEvents = await worker.fetch("/api/ingest", {
+      method: "POST",
+      headers: {
+        authorization: "Bearer valid-secret-token",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        source: {
+          url: "https://diving.ca/results/manyevents.pdf",
+          sha256: shaManyEvents,
+          fetchedAt: "2026-03-02T16:00:00Z",
+          parserVersion: "1.0.0",
+        },
+        booklet: {
+          meet: { name: "Many Events", venue: "Pool", startDate: null, endDate: null },
+          problems: [],
+          events: [
+            {
+              line: 1,
+              title: "Many Clubs Event",
+              sex: "F" as const,
+              ageGroup: "Open",
+              apparatus: "1m" as const,
+              round: "final" as const,
+              judges: 3,
+              entries: manyEntries,
+            },
+          ],
+        },
+      }),
+    });
+    expect(resManyEvents.status).toBe(413);
+
+    const countTable = async (table: string): Promise<number> => {
+      const r = await worker.db
+        .prepare(`SELECT count(*) AS c FROM ${table}`)
+        .first<{ c: number }>();
+      return r?.c ?? 0;
+    };
+    expect(await countTable("source_file")).toBe(0);
+
+    // 4. Candidate POST limits:
+    // a) Oversized candidate body (> 8 MiB stream without Content-Length)
+    const candStream = new ReadableStream({
+      start(controller) {
+        const chunk = new Uint8Array(1024 * 1024);
+        chunk.fill(32);
+        for (let i = 0; i < 9; i++) {
+          controller.enqueue(chunk);
+        }
+        controller.close();
+      },
+    });
+    const candStreamRes = await worker.fetch("/api/ingest/candidates", {
+      method: "POST",
+      headers: {
+        authorization: "Bearer valid-secret-token",
+        "content-type": "application/json",
+      },
+      body: candStream,
+      duplex: "half",
+    } as RequestInit);
+    expect(candStreamRes.status).toBe(413);
+
+    // b) Indivisible oversized candidate row (> 256 KiB)
+    const bigCandRow = {
+      candidates: [
+        {
+          aliasA: "a",
+          aliasB: "b".repeat(300_000),
+          score: 1.0,
+        },
+      ],
+    };
+    const candBigRowRes = await worker.fetch("/api/ingest/candidates", {
+      method: "POST",
+      headers: {
+        authorization: "Bearer valid-secret-token",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify(bigCandRow),
+    });
+    expect(candBigRowRes.status).toBe(413);
+
+    expect(await countTable("merge_candidate")).toBe(0);
+  });
+
   test("simultaneous duplicate requests leave one source", async () => {
     const booklet = parseIssBooklet(fixtureText);
     const sha = "c".repeat(64);

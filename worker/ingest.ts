@@ -74,6 +74,46 @@ function isValidSourceUrl(urlStr: string): boolean {
     return false;
   }
 }
+async function readBodyWithCap(
+  request: Request,
+  maxBytes: number,
+): Promise<{ ok: true; text: string } | { ok: false; status: 413 }> {
+  const contentLength = request.headers.get("content-length");
+  if (contentLength && Number.parseInt(contentLength, 10) > maxBytes) {
+    return { ok: false, status: 413 };
+  }
+  if (!request.body) {
+    return { ok: true, text: "" };
+  }
+
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let totalBytes = 0;
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      totalBytes += value.byteLength;
+      if (totalBytes > maxBytes) {
+        await reader.cancel();
+        return { ok: false, status: 413 };
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  const merged = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const c of chunks) {
+    merged.set(c, offset);
+    offset += c.byteLength;
+  }
+  return { ok: true, text: new TextDecoder().decode(merged) };
+}
+
 function isNonNullableObject(val: unknown): val is Record<string, unknown> {
   return typeof val === "object" && val !== null && !Array.isArray(val);
 }
@@ -313,25 +353,14 @@ export async function handleIngest(request: Request, env: Bindings): Promise<Res
       });
     }
 
-    // Check Content-Length if provided
-    const contentLength = request.headers.get("content-length");
-    if (contentLength && Number.parseInt(contentLength, 10) > MAX_BODY_BYTES) {
+    const bodyResult = await readBodyWithCap(request, MAX_BODY_BYTES);
+    if (!bodyResult.ok) {
       return Response.json(
         { error: "Payload Too Large: envelope exceeds 8 MiB" },
         { status: 413, headers: COMMON_HEADERS },
       );
     }
-
-    // Read body text and check length
-    const bodyText = await request.text();
-    const bodyBytes = new TextEncoder().encode(bodyText).length;
-    if (bodyBytes > MAX_BODY_BYTES) {
-      return Response.json(
-        { error: "Payload Too Large: envelope exceeds 8 MiB" },
-        { status: 413, headers: COMMON_HEADERS },
-      );
-    }
-
+    const bodyText = bodyResult.text;
     let rawJson: unknown;
     try {
       rawJson = JSON.parse(bodyText);
@@ -438,16 +467,23 @@ export async function handleIngest(request: Request, env: Bindings): Promise<Res
       });
     }
 
+    const bodyResult = await readBodyWithCap(request, MAX_BODY_BYTES);
+    if (!bodyResult.ok) {
+      return Response.json(
+        { error: "Payload Too Large: envelope exceeds 8 MiB" },
+        { status: 413, headers: COMMON_HEADERS },
+      );
+    }
+
     let payload: unknown;
     try {
-      payload = await request.json();
+      payload = JSON.parse(bodyResult.text);
     } catch {
       return Response.json(
         { error: "Invalid JSON body" },
         { status: 400, headers: COMMON_HEADERS },
       );
     }
-
     if (
       !isNonNullableObject(payload) ||
       !("candidates" in payload) ||
@@ -492,7 +528,23 @@ export async function handleIngest(request: Request, env: Bindings): Promise<Res
     }
 
     const db = createDb(env.DB);
-    const chunks = chunkJsonArray(validPairs);
+    let chunks: string[];
+    try {
+      chunks = chunkJsonArray(validPairs);
+    } catch (err) {
+      if (err instanceof PayloadTooLargeError) {
+        return Response.json({ error: err.message }, { status: 413, headers: COMMON_HEADERS });
+      }
+      throw err;
+    }
+
+    if (chunks.length > 40) {
+      return Response.json(
+        { error: `Prepared batch over 40 statements: ${chunks.length}` },
+        { status: 413, headers: COMMON_HEADERS },
+      );
+    }
+
     const queries = chunks.map((chunk) =>
       sql`INSERT INTO merge_candidate (id, alias_a, alias_b, score, status, resolution_key)
          SELECT
@@ -518,6 +570,9 @@ export async function handleIngest(request: Request, env: Bindings): Promise<Res
       }
       return Response.json({ inserted }, { status: 200, headers: COMMON_HEADERS });
     } catch (err) {
+      if (err instanceof PayloadTooLargeError) {
+        return Response.json({ error: err.message }, { status: 413, headers: COMMON_HEADERS });
+      }
       console.error("Failed to insert candidates:", err);
       return Response.json(
         { error: "Internal Server Error" },
