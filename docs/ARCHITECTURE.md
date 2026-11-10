@@ -5,7 +5,7 @@ springboard and platform diving, Quebec first, then Canada. It collects publishe
 them as structured data and shows them on a phone, including meets in progress. Sport data only: no
 accounts, comments, photos or feeds.
 
-- **Status:** design. Nothing built yet.
+- **Status:** M2 implemented. Store, ingest, job-side reconciliation and Access-protected administration are in place; live meets and public app remain planned.
 - **Folder:** `725perfect10` in `005ultra` (private). Domain `diveten.i-den.click`.
 - **Plan:** [PLAN.md](PLAN.md). Research notes stay local in `../temp/` (gitignored).
 
@@ -56,13 +56,13 @@ That is one deploy unit and one `wrangler.jsonc`.
 | Part | Job | Tech |
 |---|---|---|
 | `src/parsers/` | Turn one source file into typed records. No network or disk access. | TypeScript |
-| `src/match/` | Normalize diver and club names, score possible duplicates | TypeScript |
-| `ingest/` | Find new files, download each once (keyed by SHA-256), store the original in R2, parse, send a batch to `/api/ingest` | Bun CLI in GitHub Actions, `pdftotext -layout` (poppler) |
-| `worker/` API | Public read endpoints (cached JSON), token-checked `/api/ingest`, admin endpoints | Cloudflare Worker, Kysely on D1 |
-| `worker/` LiveMeet | One per live meet: fetch ISS-Live every 10 s, parse, write changes to D1, keep a snapshot for phones. Stops when the meet ends. | Durable Object with an alarm |
-| `worker/` cron | Every 5 min: read the ISS-Live schedule and wake the LiveMeet for an active meet | Cron Trigger |
-| `web/` | Installable app, French and English, offline copy of viewed meets | Vite + Preact, service worker |
-| `/admin` | Merge duplicate divers and clubs, hide a diver on request | Same Worker, behind Cloudflare Access |
+| `src/match/` | Normalize diver and club names, score candidate duplicates | TypeScript |
+| `ingest/` | Discover 2025–26 results PDFs, skip known SHA-256 hashes, upload originals to private R2, parse, POST to `/api/ingest`, run matching | Bun CLI in GitHub Actions, `pdftotext -layout` (poppler) |
+| `worker/` API | Token-checked `/api/ingest`, `/api/ingest/state`, `/api/ingest/candidates`, health probe | Cloudflare Worker, Kysely on D1 |
+| `worker/` LiveMeet | One per live meet: fetch ISS-Live every 10 s, parse, write changes to D1, keep a snapshot for phones. Stops when the meet ends. | Durable Object with an alarm (planned) |
+| `worker/` cron | Every 5 min: read the ISS-Live schedule and wake the LiveMeet for an active meet | Cron Trigger (planned) |
+| `web/` | Installable app, French and English, offline copy of viewed meets | Vite + Preact, service worker (planned) |
+| `/admin` | Review merge candidates, merge clubs, hide divers | Same Worker, behind Cloudflare Access |
 | Alerts | The ingest job and the live poller ping Healthchecks.io; silence sends a Telegram message | Same pattern as `503infra/formik-cam` |
 
 ## Data model
@@ -70,21 +70,17 @@ That is one deploy unit and one `wrangler.jsonc`.
 D1 (SQLite). Migrations in `db/migrations/*.sql`, applied with `wrangler d1 migrations apply`.
 
 ```text
-source_file      id, url, sha256, fetched_at, kind (iss_booklet | rezman_html | iss_live),
-                 parser_version, status
-meet             id, slug, name, city, start_date, end_date, level, source_file_id
-event            id, meet_id, sex (F | M | X), age_group,
-                 apparatus (1m | 3m | platform | synchro_3m | synchro_10m | team),
-                 round (prelim | semi | final), judges
+source_file      id (sha256), url, sha256, fetched_at, kind, parser_version, status, raw_key, problems
+meet             id, slug (sha256), name, city, venue, start_date, end_date, level, source_file_id
+event            id, meet_id, source_ordinal, source_line, title, sex, age_group, apparatus, round, judges
 club             id, code, name
-club_alias       club_id, raw_code            -- e.g. CLUBX and ESPCLUBX are one club
+club_alias       club_id, raw_code, normalized
 diver            id, display_name, sex, hidden
-diver_alias      diver_id, raw_name, normalized
-entry            id, event_id, club_id, rank, total, status
-entry_diver      entry_id, diver_id           -- one row, or two for synchro
-dive             entry_id, round_no, code, dd, scores (JSON array), penalty, points,
-                 running_total, rank_after, performed
-merge_candidate  id, alias_a, alias_b, score, status (open | merged | rejected)
+diver_alias      id, diver_id, raw_name, normalized
+entry            id, event_id, source_ordinal, source_line, group_name, club_id, raw_club, rank, carried_total, total, status
+entry_diver      entry_id, position (0|1), diver_id, alias_id, raw_name
+dive             entry_id, round_no, code, height, dd, scores (JSON text), penalty, points, running_total, rank_after, performed, check_status
+merge_candidate  id, alias_a, alias_b, score, status (open | merged | rejected), resolution_key
 ```
 
 One booklet entry, with a made-up diver and made-up scores:
@@ -124,8 +120,18 @@ Parser rules taken from real booklets:
   `C - Group T2`, `Senior`, `12-14 ESP`): one space can separate it from the name or the club, and
   the club can be two words or empty.
 - The same diver can appear twice in one booklet with a different spelling or club code (with and
-  without an accent, `CLUBX` and `ESPCLUBX`). Matching writes `merge_candidate` rows; a person
-  decides in `/admin`.
+  without an accent, `CLUBX` and `ESPCLUBX`). One source file is one immutable transaction identified
+  by its lowercase SHA-256. Nonempty normalized names (`Unicode NFKD`, stripped combining marks, upper-cased,
+  trimmed, collapsed spaces) establish identity across booklets; clubs do not partition diver identity.
+- Category/count tokens in the club column (`FB 5`, `ME 3`, `MOpen 5`, `GOpen 5`) are detected by group
+  letter/Open and dive count, preserved as `raw_club` with a null `club_id` rather than inventing bogus clubs.
+- Matching runs in the Bun ingest job, comparing observations in the same source file, known F/M sex and
+  canonical club. Candidates with distance 1 (substitutions, insertions, deletions) are created; transpositions
+  count as two edits. Admin decides merges and rejections in `/admin`.
+- Admin access is gated behind Cloudflare Access JWT assertion verification (RS256 via `/cdn-cgi/access/certs`).
+  Mutations are restricted to same-origin JSON POST requests. Responses are marked `no-store` with `X-Robots-Tag: noindex`.
+- Ingest envelope size is capped at 8 MiB and prepared batches at 40 statements.
+  Raw original PDFs are stored in private bucket `diveten-raw/iss_booklet/<sha256>.pdf` and never re-hosted.
 
 ## Live meets
 

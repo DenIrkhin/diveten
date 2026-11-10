@@ -79,19 +79,19 @@ dive-by-dive pages of 2 events twice; their 10 repeated entries are read once.
 Done when re-running ingest on the same files changes nothing, and spelling duplicates inside one
 booklet show up as merge candidates.
 
-- [ ] Migrations for the data model in ARCHITECTURE.md.
-- [ ] `/api/ingest`: token check; a file already stored (same SHA-256) is skipped.
-- [ ] Matching: strip accents, upper-case, collapse spaces. An exact match is the same diver. A close
+- [x] Migrations for the data model in ARCHITECTURE.md.
+- [x] `/api/ingest`: token check; a file already stored (same SHA-256) is skipped.
+- [x] Matching: strip accents, upper-case, collapse spaces. An exact match is the same diver. A close
   match (one edit apart, same sex, same club after aliases) becomes a `merge_candidate`.
-- [ ] `/admin`: list candidates, merge or reject, hide a diver.
-- [ ] Migrations on a local D1 in `725perfect10-ci.yml`; remote migrations before `wrangler deploy`
+- [x] `/admin`: list candidates, merge or reject, hide a diver.
+- [x] Migrations on a local D1 in `725perfect10-ci.yml`; remote migrations before `wrangler deploy`
   in `725perfect10-deploy.yml`.
 - [ ] Worker secret `INGEST_TOKEN`; GitHub secrets `DIVETEN_INGEST_TOKEN` and
-  `DIVETEN_HC_INGEST_URL`.
-- [ ] `725perfect10-ingest.yml`, nightly and manual: install `poppler-utils`, `bun run ingest`, ping
+  `DIVETEN_HC_INGEST_URL`. (Owner setup prerequisite; see SETUP.md and cycle plan §8)
+- [x] `725perfect10-ingest.yml`, nightly and manual: install `poppler-utils`, `bun run ingest`, ping
   Healthchecks.io.
-- [ ] Healthchecks.io check `diveten-ingest`, daily.
-- [ ] Cloudflare Access application on `diveten.i-den.click/admin*`, allowing only your email.
+- [ ] Healthchecks.io check `diveten-ingest`, daily. (Owner setup prerequisite; see SETUP.md and cycle plan §8)
+- [ ] Cloudflare Access application on `diveten.i-den.click/admin*`, allowing only your email. (Owner setup prerequisite; see SETUP.md and cycle plan §8)
 
 ## M3 — app
 

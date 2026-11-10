@@ -37,10 +37,10 @@ gh secret set DIVETEN_CF_API_TOKEN -R DenIrkhin/005ultra
 ```
 
 `CF_ACCOUNT_ID` already exists. From then on, every push to `main` that touches `725perfect10/`
-runs `725perfect10-deploy.yml`. The Worker's URL, `https://diveten.<subdomain>.workers.dev`, is in
-that run's log.
+runs `725perfect10-deploy.yml`. The Worker serves the custom domain `diveten.i-den.click`.
+Alternate URLs `workers_dev` and `preview_urls` are disabled to avoid admin authentication bypasses.
 
-Check: `curl -s https://diveten.<subdomain>.workers.dev/api/health` prints `"ok":true`.
+Check: `curl -s https://diveten.i-den.click/api/health` prints `"ok":true`.
 
 ## 5. Custom domain
 
@@ -56,4 +56,100 @@ there is no Route 53 step.
 
 Check: `curl -s https://diveten.i-den.click/api/health` prints `"ok":true`.
 
-Undo: remove the custom domain on the same dashboard page. The `workers.dev` URL keeps working.
+## 6. Ingest authentication token
+
+Ingestion endpoints (`/api/ingest`, `/api/ingest/state`, `/api/ingest/candidates`) require
+`Authorization: Bearer <INGEST_TOKEN>`. Generate a strong random token (at least 32 bytes)
+and configure it in both locations from the exact same value:
+
+1. Worker secret on Cloudflare:
+
+   ```bash
+   bunx wrangler secret put INGEST_TOKEN
+   ```
+
+2. GitHub Actions repository secret:
+
+   ```bash
+   gh secret set DIVETEN_INGEST_TOKEN -R DenIrkhin/005ultra
+   ```
+
+Check: `bunx wrangler secret list` displays `INGEST_TOKEN`; `gh secret list -R DenIrkhin/005ultra`
+displays `DIVETEN_INGEST_TOKEN`.
+
+## 7. Cloudflare Access for `/admin*`
+
+All routes starting with `/admin` (including `/admin.js` and `/admin.css`) are protected by
+Cloudflare Access and verified by the Worker via `Cf-Access-Jwt-Assertion` (RS256).
+
+1. Dashboard → Zero Trust → Access → Applications → Add an application → Self-hosted:
+   - Application name: `DiveTen Admin`
+   - Application domain: `diveten.i-den.click`, path `admin*`
+   - Policy: Action `Allow`, Rule includes only the owner's email address. No service tokens,
+     no Everyone rule.
+2. Configure repository variables in GitHub for CI deployment:
+   - `DIVETEN_ACCESS_ISSUER`: `https://<team>.cloudflareaccess.com` (no trailing slash)
+   - `DIVETEN_ACCESS_AUD`: the Application Audience (AUD) tag from the application overview
+
+   ```bash
+   gh variable set DIVETEN_ACCESS_ISSUER --body "https://<team>.cloudflareaccess.com" -R DenIrkhin/005ultra
+   gh variable set DIVETEN_ACCESS_AUD --body "<audience-tag>" -R DenIrkhin/005ultra
+   ```
+
+Check: `curl -I https://diveten.i-den.click/admin` returns a `302` redirect to Cloudflare Access login.
+
+## 8. Healthchecks.io monitoring
+
+The nightly ingestion workflow pings Healthchecks.io at start and completion:
+
+1. Create check `diveten-ingest` on Healthchecks.io:
+   - Period: 86400 seconds (1 day)
+   - Grace time: 7200 seconds (2 hours)
+   - Connected channel: Owner Telegram notifications
+2. Add secret to GitHub:
+
+   ```bash
+   gh secret set DIVETEN_HC_INGEST_URL -R DenIrkhin/005ultra
+   ```
+
+## 9. Migration and deployment order
+
+Migrations live in `db/migrations/*.sql` and are applied before running code:
+
+- **Local development / CI**:
+  `bunx wrangler d1 migrations apply diveten --local`
+  Applies migrations to local D1 SQLite before `bun test` runs.
+- **Production deploy**:
+  `725perfect10-deploy.yml` applies remote migrations (`--remote`) before running
+  `wrangler deploy`. If a migration fails, deployment halts. Deployments do not cancel in-progress runs.
+
+## 10. Ingest semantics and limits
+
+- **Immutable sources**: A PDF's lowercase SHA-256 is its unique identifier and `source_file.id`.
+  Re-ingesting an existing hash returns `{ "status": "skipped" }` with no database modifications.
+  A modified PDF or reprint with a new hash is a separate source.
+- **Provenance & divergent entries**: Original raw PDFs are uploaded to private bucket
+  `diveten-raw/iss_booklet/<sha256>.pdf` before calling `/api/ingest`. Different printed results
+  for the same diver in an event both survive with their respective line numbers and scores.
+- **Batch limits**: Maximum envelope size is 8 MiB and prepared statements are capped at 40 statements
+  per batch. Large tables use compact JSON parameterization with `json_each` chunks under 256 KiB.
+- **Local command**:
+
+  ```bash
+  INGEST_TOKEN=m2-local-token bun run ingest --local --api-url http://127.0.0.1:8787 --source-page http://127.0.0.1:8791/season --persist-to <dir>
+  ```
+
+- **Nightly workflow**: Runs at 08:23 UTC via `.github/workflows/725perfect10-ingest.yml`.
+
+## 11. Admin decisions
+
+Access the admin interface at `https://diveten.i-den.click/admin`.
+
+- **Merge candidate**: Generated when two distinct diver aliases have distance 1 (1 insertion,
+  deletion, or substitution), same F/M sex, and the same canonical club. Transpositions count as 2 edits.
+- **Merge action**: Atomically moves all aliases and entry links to the selected retained diver,
+  unions hidden flags, and deletes the source identity. Auto-closes other open candidates between the pair.
+- **Reject action**: Marks candidate `rejected`. Preserved across all future nightly ingestion runs.
+- **Club merge**: Reassigns all aliases and entries to the target club and deletes the source club.
+  New matching candidate pairs are produced on the next ingestion run.
+- **Hide diver**: Idempotently sets `hidden = 1` for a diver. The public view excludes hidden divers.
