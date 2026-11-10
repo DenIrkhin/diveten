@@ -136,6 +136,7 @@ Parser rules taken from real booklets:
 - Parser diagnostics (printed point/total arithmetic discrepancies or unrecognized lines) are stored
   in `source_file.problems` and reported to stderr as structured summaries (`{sha256, problems, lines}`)
   without diver names, problem reasons, or raw source text.
+- Private handler failures log fixed operation context only, omitting exception objects, stack traces, database diagnostics, and personal data. Handled failures return generic error payloads marked `no-store` with `X-Robots-Tag: noindex`.
 
 ## Live meets
 

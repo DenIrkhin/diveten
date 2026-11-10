@@ -409,7 +409,7 @@ export async function handleIngest(request: Request, env: Bindings): Promise<Res
       if (err instanceof PayloadTooLargeError) {
         return Response.json({ error: err.message }, { status: 413, headers: COMMON_HEADERS });
       }
-      console.error("Failed to store booklet atomically:", err);
+      console.error("Failed to store booklet atomically");
       return Response.json(
         { error: "Internal Server Error" },
         { status: 500, headers: COMMON_HEADERS },
@@ -573,7 +573,7 @@ export async function handleIngest(request: Request, env: Bindings): Promise<Res
       if (err instanceof PayloadTooLargeError) {
         return Response.json({ error: err.message }, { status: 413, headers: COMMON_HEADERS });
       }
-      console.error("Failed to insert candidates:", err);
+      console.error("Failed to insert candidates");
       return Response.json(
         { error: "Internal Server Error" },
         { status: 500, headers: COMMON_HEADERS },

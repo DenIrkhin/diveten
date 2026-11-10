@@ -926,6 +926,10 @@ describe("Worker ingest API and atomic persistence", () => {
       }),
     });
     expect(res.status).toBe(500);
+    expect(res.headers.get("content-type")).toContain("application/json");
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(res.headers.get("x-robots-tag")).toBe("noindex");
+    expect(await res.json()).toEqual({ error: "Internal Server Error" });
 
     // Entire transaction rolled back: source, meet, event, entry, dive all absent
     const sf = await worker.db

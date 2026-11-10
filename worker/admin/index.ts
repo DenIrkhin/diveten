@@ -390,8 +390,8 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
 
     try {
       await executeBatch(env.DB, statements);
-    } catch (err) {
-      console.error("Batch merge failed:", err);
+    } catch {
+      console.error("Batch merge failed");
       return Response.json(
         { error: "Conflict resolving merge" },
         { status: 409, headers: ADMIN_HEADERS },
@@ -495,8 +495,8 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
         { status: "merged", fromClubId, toClubId },
         { status: 200, headers: ADMIN_HEADERS },
       );
-    } catch (err) {
-      console.error("Failed to merge clubs:", err);
+    } catch {
+      console.error("Failed to merge clubs");
       return Response.json(
         { error: "Internal Server Error" },
         { status: 500, headers: ADMIN_HEADERS },
