@@ -425,6 +425,192 @@ describe("ingest sources discovery and download", () => {
     }
   });
 
+  test("runIngest rejects when initial state GET redirects", async () => {
+    let destHits = 0;
+    server = Bun.serve({
+      port: 0,
+      fetch(req) {
+        const url = new URL(req.url);
+        if (url.pathname === "/api/ingest/state") {
+          return new Response(null, {
+            status: 302,
+            headers: { location: `http://127.0.0.1:${server.port}/destination` },
+          });
+        }
+        if (url.pathname === "/destination") {
+          destHits++;
+          return Response.json({ files: [], observations: [] });
+        }
+        return new Response("Not Found", { status: 404 });
+      },
+    });
+
+    const origEnv = process.env.INGEST_TOKEN;
+    process.env.INGEST_TOKEN = "test-token";
+    try {
+      await expect(
+        runIngest([
+          "--local",
+          "--api-url",
+          `http://127.0.0.1:${server.port}`,
+          "--source-page",
+          `http://127.0.0.1:${server.port}/source-page`,
+        ]),
+      ).rejects.toThrow();
+      expect(destHits).toBe(0);
+    } finally {
+      if (origEnv !== undefined) process.env.INGEST_TOKEN = origEnv;
+      else delete process.env.INGEST_TOKEN;
+    }
+  });
+
+  test("runIngest rejects when fresh-state GET redirects after known-hash skip", async () => {
+    const pdfBytes = Buffer.from("%PDF-1.4\n%synthetic\n%%EOF");
+    const hasher = new Bun.CryptoHasher("sha256");
+    hasher.update(pdfBytes);
+    const pdfSha = hasher.digest("hex").toLowerCase();
+
+    let stateCallCount = 0;
+    let destHits = 0;
+    server = Bun.serve({
+      port: 0,
+      fetch(req) {
+        const url = new URL(req.url);
+        if (url.pathname === "/source-page") {
+          return new Response(`<a href="/test.pdf">PDF</a>`, {
+            headers: { "content-type": "text/html" },
+          });
+        }
+        if (url.pathname === "/test.pdf") {
+          return new Response(pdfBytes, {
+            headers: { "content-type": "application/pdf" },
+          });
+        }
+        if (url.pathname === "/api/ingest/state") {
+          stateCallCount++;
+          if (stateCallCount === 1) {
+            return Response.json({
+              files: [{ sha256: pdfSha, url: `http://127.0.0.1:${server.port}/test.pdf` }],
+              observations: [],
+            });
+          }
+          return new Response(null, {
+            status: 302,
+            headers: { location: `http://127.0.0.1:${server.port}/destination` },
+          });
+        }
+        if (url.pathname === "/destination") {
+          destHits++;
+          return Response.json({ files: [], observations: [] });
+        }
+        return new Response("Not Found", { status: 404 });
+      },
+    });
+
+    const origEnv = process.env.INGEST_TOKEN;
+    process.env.INGEST_TOKEN = "test-token";
+    try {
+      await expect(
+        runIngest([
+          "--local",
+          "--api-url",
+          `http://127.0.0.1:${server.port}`,
+          "--source-page",
+          `http://127.0.0.1:${server.port}/source-page`,
+        ]),
+      ).rejects.toThrow();
+      expect(destHits).toBe(0);
+    } finally {
+      if (origEnv !== undefined) process.env.INGEST_TOKEN = origEnv;
+      else delete process.env.INGEST_TOKEN;
+    }
+  });
+
+  test("runIngest rejects when candidate POST redirects with 307 after known-hash skip", async () => {
+    const pdfBytes = Buffer.from("%PDF-1.4\n%synthetic\n%%EOF");
+    const hasher = new Bun.CryptoHasher("sha256");
+    hasher.update(pdfBytes);
+    const pdfSha = hasher.digest("hex").toLowerCase();
+
+    let stateCallCount = 0;
+    let destHits = 0;
+    server = Bun.serve({
+      port: 0,
+      fetch(req) {
+        const url = new URL(req.url);
+        if (url.pathname === "/source-page") {
+          return new Response(`<a href="/test.pdf">PDF</a>`, {
+            headers: { "content-type": "text/html" },
+          });
+        }
+        if (url.pathname === "/test.pdf") {
+          return new Response(pdfBytes, {
+            headers: { "content-type": "application/pdf" },
+          });
+        }
+        if (url.pathname === "/api/ingest/state") {
+          stateCallCount++;
+          if (stateCallCount === 1) {
+            return Response.json({
+              files: [{ sha256: pdfSha, url: `http://127.0.0.1:${server.port}/test.pdf` }],
+              observations: [],
+            });
+          }
+          return Response.json({
+            files: [{ sha256: pdfSha, url: `http://127.0.0.1:${server.port}/test.pdf` }],
+            observations: [
+              {
+                sourceFileId: "s1",
+                aliasId: "a1",
+                normalized: "ZOE, CALQUE",
+                diverId: "d1",
+                sex: "F",
+                clubId: "c1",
+              },
+              {
+                sourceFileId: "s1",
+                aliasId: "a2",
+                normalized: "ZO, CALQUE",
+                diverId: "d2",
+                sex: "F",
+                clubId: "c1",
+              },
+            ],
+          });
+        }
+        if (url.pathname === "/api/ingest/candidates") {
+          return new Response(null, {
+            status: 307,
+            headers: { location: `http://127.0.0.1:${server.port}/destination` },
+          });
+        }
+        if (url.pathname === "/destination") {
+          destHits++;
+          return Response.json({ inserted: 1 });
+        }
+        return new Response("Not Found", { status: 404 });
+      },
+    });
+
+    const origEnv = process.env.INGEST_TOKEN;
+    process.env.INGEST_TOKEN = "test-token";
+    try {
+      await expect(
+        runIngest([
+          "--local",
+          "--api-url",
+          `http://127.0.0.1:${server.port}`,
+          "--source-page",
+          `http://127.0.0.1:${server.port}/source-page`,
+        ]),
+      ).rejects.toThrow();
+      expect(destHits).toBe(0);
+    } finally {
+      if (origEnv !== undefined) process.env.INGEST_TOKEN = origEnv;
+      else delete process.env.INGEST_TOKEN;
+    }
+  });
+
   test("runIngest all-skipped positive reconciliation with real Worker and D1", async () => {
     resetWorkerBundleCache();
     const worker = await createTestWorker({ ingestToken: "test-token" });

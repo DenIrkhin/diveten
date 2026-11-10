@@ -211,6 +211,7 @@ export async function runIngest(cliArgs: string[]): Promise<{
     // 1. Fetch current known state from API
     const stateUrl = new URL("/api/ingest/state", opts.apiUrl).href;
     const stateRes = await fetch(stateUrl, {
+      redirect: "error",
       headers: {
         authorization: `Bearer ${opts.token}`,
         accept: "application/json",
@@ -288,6 +289,7 @@ export async function runIngest(cliArgs: string[]): Promise<{
 
         const postRes = await fetch(ingestUrl, {
           method: "POST",
+          redirect: "error",
           headers: {
             authorization: `Bearer ${opts.token}`,
             "content-type": "application/json",
@@ -319,6 +321,7 @@ export async function runIngest(cliArgs: string[]): Promise<{
 
     // 4. Reconciliation: fetch fresh observations and generate candidate pairs
     const freshStateRes = await fetch(stateUrl, {
+      redirect: "error",
       headers: {
         authorization: `Bearer ${opts.token}`,
         accept: "application/json",
@@ -337,6 +340,7 @@ export async function runIngest(cliArgs: string[]): Promise<{
       const candReq: CandidatesRequestBody = { candidates };
       const candRes = await fetch(candUrl, {
         method: "POST",
+        redirect: "error",
         headers: {
           authorization: `Bearer ${opts.token}`,
           "content-type": "application/json",
