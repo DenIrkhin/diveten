@@ -16,7 +16,7 @@ Aquatics.
 
 | Source | Covers | Format | Fetched by | Rules found |
 |---|---|---|---|---|
-| plongeon.qc.ca season pages (`/s/*.pdf`) | Quebec provincial and regional meets | ISS MMS results booklet (PDF), dive by dive | Nightly ingest job | No terms page. `robots.txt` allows `/s/`. |
+| plongeon.qc.ca season pages (`/s/*.pdf`, each redirecting to Squarespace's file host `static1.squarespace.com`) | Quebec provincial and regional meets | ISS MMS results booklet (PDF), dive by dive | Nightly ingest job | No terms page. `robots.txt` allows `/s/`; `static1.squarespace.com` has no `robots.txt` (404). |
 | diving.ca results page | National and international meets since 2017 | PDF links, mostly ISS booklets | Nightly ingest job | No terms page. `robots.txt` allows everything. |
 | ISS RezMan archive (`integratedsports.net/diving/results.asp`) | International meets 2014–2025 | Framed HTML, one page per event (rank, name, nation, round scores, total) | Backfill once, then nightly | No terms page. `robots.txt` blocks only `/oca/`. |
 | ISS-Live (`integratedsports.net/diving/live/`) | National meets in progress | One PDF per event (start list, dive list, results), plus an HTML fragment that its own page re-fetches every 10 s | Live poller | Same as above. Poll no faster than every 10 s. |
