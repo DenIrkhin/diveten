@@ -1,6 +1,14 @@
 // DiveTen Worker. GET /api/health checks D1 and R2. Files in web/dist are served before this code
 // runs; every other path is handed back to the static assets, which answer 404.
 
+import { handleIngest } from "./ingest.ts";
+
+export interface Bindings extends Env {
+  INGEST_TOKEN?: string;
+  ACCESS_ISSUER?: string;
+  ACCESS_AUD?: string;
+}
+
 type Part = "d1" | "r2";
 type Probe<T> = { ok: true; value: T } | { ok: false };
 
@@ -13,7 +21,7 @@ async function probe<T>(part: Part, run: () => Promise<T>): Promise<Probe<T>> {
   }
 }
 
-async function health(env: Env): Promise<Response> {
+async function health(env: Bindings): Promise<Response> {
   const [d1, r2] = await Promise.all([
     probe("d1", async () => {
       const row = await env.DB.prepare("SELECT 1 AS one").first<{ one: number }>();
@@ -40,14 +48,34 @@ async function health(env: Env): Promise<Response> {
 }
 
 export default {
-  async fetch(request, env): Promise<Response> {
+  async fetch(request, env: Bindings): Promise<Response> {
     const { pathname } = new URL(request.url);
+
     if (pathname === "/api/health") {
       if (request.method !== "GET") {
         return new Response("Method Not Allowed", { status: 405, headers: { allow: "GET" } });
       }
       return health(env);
     }
+
+    if (pathname === "/api/ingest" || pathname.startsWith("/api/ingest/")) {
+      return handleIngest(request, env);
+    }
+
+    if (pathname.startsWith("/api/")) {
+      return Response.json(
+        { error: "Not Found" },
+        {
+          status: 404,
+          headers: {
+            "content-type": "application/json",
+            "cache-control": "no-store",
+            "x-robots-tag": "noindex",
+          },
+        },
+      );
+    }
+
     return env.ASSETS.fetch(request);
   },
-} satisfies ExportedHandler<Env>;
+} satisfies ExportedHandler<Bindings>;
