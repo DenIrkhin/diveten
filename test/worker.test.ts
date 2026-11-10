@@ -743,7 +743,12 @@ describe("Worker admin API and security", () => {
       .first<{ c: number }>();
     expect(links?.c).toBe(7);
 
-    // Repeating same merge is a no-op -> 200
+    const candRow1 = await worker.db
+      .prepare("SELECT resolution_key FROM merge_candidate WHERE id = ?")
+      .bind(candId)
+      .first<{ resolution_key: string }>();
+
+    // Repeating same merge is a no-op -> 200 with unchanged resolution_key
     const repeatMerge = await worker.fetch(`/admin/api/candidates/${candId}/merge`, {
       method: "POST",
       headers,
@@ -751,6 +756,27 @@ describe("Worker admin API and security", () => {
     });
     expect(repeatMerge.status).toBe(200);
 
+    const candRow2 = await worker.db
+      .prepare("SELECT resolution_key FROM merge_candidate WHERE id = ?")
+      .bind(candId)
+      .first<{ resolution_key: string }>();
+    expect(candRow2?.resolution_key).toBe(candRow1?.resolution_key);
+
+    // Contradictory retry keeping discarded diver -> 409
+    const oppositeRetry = await worker.fetch(`/admin/api/candidates/${candId}/merge`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ keepDiverId: diverB }),
+    });
+    expect(oppositeRetry.status).toBe(409);
+
+    // Retry keeping unrelated diver ID -> 409
+    const unrelatedRetry = await worker.fetch(`/admin/api/candidates/${candId}/merge`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ keepDiverId: "nonexistent-diver-id" }),
+    });
+    expect(unrelatedRetry.status).toBe(409);
     // Rejecting already merged candidate -> 409
     const rejectMerged = await worker.fetch(`/admin/api/candidates/${candId}/reject`, {
       method: "POST",
@@ -1047,5 +1073,180 @@ describe("Worker admin API and security", () => {
       expect(storedCand?.status).toBe("rejected");
       expect(divers?.c).toBe(4);
     }
+  });
+
+  test("concurrent opposite merge choices resolve with one 200 and one 409", async () => {
+    const validToken = await jwtIssuer.signToken();
+    const headers = {
+      "cf-access-jwt-assertion": validToken,
+      "content-type": "application/json",
+      origin: worker.url.origin,
+    };
+
+    const booklet = parseIssBooklet(fixtureText);
+    const sha = "e1".repeat(32);
+    await worker.raw.put(`iss_booklet/${sha}.pdf`, "bytes");
+    await worker.fetch("/api/ingest", {
+      method: "POST",
+      headers: {
+        authorization: "Bearer valid-secret-token",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        source: {
+          url: "https://diving.ca/results/concurrent-opposite.pdf",
+          sha256: sha,
+          fetchedAt: "2026-03-02T16:00:00Z",
+          parserVersion: "1.0.0",
+        },
+        booklet,
+      }),
+    });
+
+    const stateRes = await worker.fetch("/api/ingest/state", {
+      headers: { authorization: "Bearer valid-secret-token" },
+    });
+    const stateData = (await stateRes.json()) as { observations: DiverObservation[] };
+    const candidates = generateCandidates(stateData.observations);
+    await worker.fetch("/api/ingest/candidates", {
+      method: "POST",
+      headers: {
+        authorization: "Bearer valid-secret-token",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ candidates }),
+    });
+
+    const adminStateRes = await worker.fetch("/admin/api/state", {
+      headers: { "cf-access-jwt-assertion": validToken },
+    });
+    const adminState = (await adminStateRes.json()) as {
+      candidates: Array<{
+        id: string;
+        aliasA: { id: string; name: string; diverId: string };
+        aliasB: { id: string; name: string; diverId: string };
+      }>;
+    };
+    const cand = adminState.candidates[0];
+
+    const mergeA = worker.fetch(`/admin/api/candidates/${cand.id}/merge`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ keepDiverId: cand.aliasA.diverId }),
+    });
+    const mergeB = worker.fetch(`/admin/api/candidates/${cand.id}/merge`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ keepDiverId: cand.aliasB.diverId }),
+    });
+
+    const [resA, resB] = await Promise.all([mergeA, mergeB]);
+    const statuses = [resA.status, resB.status].sort();
+    expect(statuses).toEqual([200, 409]);
+
+    // Retained diver consistency
+    const candRow = await worker.db
+      .prepare("SELECT status, resolution_key FROM merge_candidate WHERE id = ?")
+      .bind(cand.id)
+      .first<{ status: string; resolution_key: string }>();
+    expect(candRow?.status).toBe("merged");
+
+    const divers = await worker.db
+      .prepare("SELECT count(*) as c FROM diver")
+      .first<{ c: number }>();
+    expect(divers?.c).toBe(3);
+
+    const links = await worker.db
+      .prepare("SELECT count(*) as c FROM entry_diver")
+      .first<{ c: number }>();
+    expect(links?.c).toBe(7);
+  });
+
+  test("identical concurrent merge choices both return 200 with one committed resolution", async () => {
+    const validToken = await jwtIssuer.signToken();
+    const headers = {
+      "cf-access-jwt-assertion": validToken,
+      "content-type": "application/json",
+      origin: worker.url.origin,
+    };
+
+    const booklet = parseIssBooklet(fixtureText);
+    const sha = "e2".repeat(32);
+    await worker.raw.put(`iss_booklet/${sha}.pdf`, "bytes");
+    await worker.fetch("/api/ingest", {
+      method: "POST",
+      headers: {
+        authorization: "Bearer valid-secret-token",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        source: {
+          url: "https://diving.ca/results/concurrent-identical.pdf",
+          sha256: sha,
+          fetchedAt: "2026-03-02T16:00:00Z",
+          parserVersion: "1.0.0",
+        },
+        booklet,
+      }),
+    });
+
+    const stateRes = await worker.fetch("/api/ingest/state", {
+      headers: { authorization: "Bearer valid-secret-token" },
+    });
+    const stateData = (await stateRes.json()) as { observations: DiverObservation[] };
+    const candidates = generateCandidates(stateData.observations);
+    await worker.fetch("/api/ingest/candidates", {
+      method: "POST",
+      headers: {
+        authorization: "Bearer valid-secret-token",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ candidates }),
+    });
+
+    const adminStateRes = await worker.fetch("/admin/api/state", {
+      headers: { "cf-access-jwt-assertion": validToken },
+    });
+    const adminState = (await adminStateRes.json()) as {
+      candidates: Array<{
+        id: string;
+        aliasA: { id: string; name: string; diverId: string };
+        aliasB: { id: string; name: string; diverId: string };
+      }>;
+    };
+    const cand = adminState.candidates[0];
+
+    const merge1 = worker.fetch(`/admin/api/candidates/${cand.id}/merge`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ keepDiverId: cand.aliasA.diverId }),
+    });
+    const merge2 = worker.fetch(`/admin/api/candidates/${cand.id}/merge`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ keepDiverId: cand.aliasA.diverId }),
+    });
+
+    const [res1, res2] = await Promise.all([merge1, merge2]);
+    expect(res1.status).toBe(200);
+    expect(res2.status).toBe(200);
+
+    // One committed resolution in D1
+    const candRow = await worker.db
+      .prepare("SELECT status, resolution_key FROM merge_candidate WHERE id = ?")
+      .bind(cand.id)
+      .first<{ status: string; resolution_key: string }>();
+    expect(candRow?.status).toBe("merged");
+    expect(candRow?.resolution_key).toBeTruthy();
+
+    const divers = await worker.db
+      .prepare("SELECT count(*) as c FROM diver")
+      .first<{ c: number }>();
+    expect(divers?.c).toBe(3);
+
+    const links = await worker.db
+      .prepare("SELECT count(*) as c FROM entry_diver")
+      .first<{ c: number }>();
+    expect(links?.c).toBe(7);
   });
 });

@@ -287,9 +287,9 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
       );
     }
 
-    // Idempotent retry: already merged and aliases point to same diver
+    // Idempotent retry: already merged and both aliases now resolve to requested keepDiverId
     if (candidate.status === "merged") {
-      if (candidate.diverA === candidate.diverB) {
+      if (candidate.diverA === candidate.diverB && candidate.diverA === keepDiverId) {
         return Response.json({ status: "merged" }, { status: 200, headers: ADMIN_HEADERS });
       }
       return Response.json(
@@ -302,7 +302,7 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
     if (keepDiverId !== diverA && keepDiverId !== diverB) {
       return Response.json(
         { error: "keepDiverId must match one of the candidate divers" },
-        { status: 400, headers: ADMIN_HEADERS },
+        { status: 409, headers: ADMIN_HEADERS },
       );
     }
 
@@ -401,7 +401,24 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
       .where("id", "=", candidateId)
       .executeTakeFirst();
 
-    if (updated?.resolution_key === resKey || updated?.status === "merged") {
+    if (updated?.resolution_key === resKey) {
+      return Response.json({ status: "merged" }, { status: 200, headers: ADMIN_HEADERS });
+    }
+
+    // A lost claim may return 200 only after re-reading both aliases and confirming an identical completed result
+    const recheck = await db
+      .selectFrom("merge_candidate as c")
+      .innerJoin("diver_alias as da", "da.id", "c.alias_a")
+      .innerJoin("diver_alias as db_alias", "db_alias.id", "c.alias_b")
+      .select(["c.status", "da.diver_id as diverA", "db_alias.diver_id as diverB"])
+      .where("c.id", "=", candidateId)
+      .executeTakeFirst();
+
+    if (
+      recheck?.status === "merged" &&
+      recheck.diverA === keepDiverId &&
+      recheck.diverB === keepDiverId
+    ) {
       return Response.json({ status: "merged" }, { status: 200, headers: ADMIN_HEADERS });
     }
 

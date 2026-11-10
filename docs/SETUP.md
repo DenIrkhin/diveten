@@ -150,7 +150,6 @@ Access the admin interface at `https://diveten.i-den.click/admin`.
   deletion, or substitution), same F/M sex, and the same canonical club. Transpositions count as 2 edits.
 - **Merge action**: Atomically moves all aliases and entry links to the selected retained diver,
   unions hidden flags, and deletes the source identity. Auto-closes other open candidates between the pair.
+- **Conflict and retry semantics**: Retrying a completed merge returns 200 only if both aliases currently resolve to the requested `keepDiverId`. A retry with a discarded, unrelated, or stale diver ID returns 409 Conflict. Concurrent opposite merge choices resolve with one winner (200) and one conflict (409); identical concurrent choices both return 200 with a single committed resolution.
 - **Reject action**: Marks candidate `rejected`. Preserved across all future nightly ingestion runs.
-- **Club merge**: Reassigns all aliases and entries to the target club and deletes the source club.
-  New matching candidate pairs are produced on the next ingestion run.
 - **Hide diver**: Idempotently sets `hidden = 1` for a diver. The public view excludes hidden divers.
