@@ -33,11 +33,13 @@ Keep it separate from `CF_API_TOKEN`, which deploys the Pages projects.
 ## 4. GitHub secret
 
 ```bash
-gh secret set DIVETEN_CF_API_TOKEN -R DenIrkhin/005ultra
+gh secret set DIVETEN_CF_API_TOKEN -R DenIrkhin/diveten
+gh secret set CF_ACCOUNT_ID -R DenIrkhin/diveten
 ```
 
-`CF_ACCOUNT_ID` already exists. From then on, every push to `main` that touches `725perfect10/`
-runs `725perfect10-deploy.yml`. The Worker serves the custom domain `diveten.i-den.click`.
+`CF_ACCOUNT_ID` is the personal Cloudflare account ID (the same value `005ultra` holds). From then
+on, every push to `main` runs `.github/workflows/deploy.yml`. The Worker serves the custom domain
+`diveten.i-den.click`.
 Alternate URLs `workers_dev` and `preview_urls` are disabled to avoid admin authentication bypasses.
 
 Check: `curl -s https://diveten.i-den.click/api/health` prints `"ok":true`.
@@ -71,10 +73,10 @@ and configure it in both locations from the exact same value:
 2. GitHub Actions repository secret:
 
    ```bash
-   gh secret set DIVETEN_INGEST_TOKEN -R DenIrkhin/005ultra
+   gh secret set DIVETEN_INGEST_TOKEN -R DenIrkhin/diveten
    ```
 
-Check: `bunx wrangler secret list` displays `INGEST_TOKEN`; `gh secret list -R DenIrkhin/005ultra`
+Check: `bunx wrangler secret list` displays `INGEST_TOKEN`; `gh secret list -R DenIrkhin/diveten`
 displays `DIVETEN_INGEST_TOKEN`.
 
 ## 7. Cloudflare Access for the whole site
@@ -95,9 +97,9 @@ The whole prototype site sits behind Cloudflare Access, while `/api/health` and 
    - `DIVETEN_OWNER_EMAIL`: repository secret holding the owner's Access login email
 
    ```bash
-   gh variable set DIVETEN_ACCESS_ISSUER --body "https://<team>.cloudflareaccess.com" -R DenIrkhin/005ultra
-   gh variable set DIVETEN_ACCESS_AUD --body "<audience-tag>" -R DenIrkhin/005ultra
-   gh secret set DIVETEN_OWNER_EMAIL -R DenIrkhin/005ultra
+   gh variable set DIVETEN_ACCESS_ISSUER --body "https://<team>.cloudflareaccess.com" -R DenIrkhin/diveten
+   gh variable set DIVETEN_ACCESS_AUD --body "<audience-tag>" -R DenIrkhin/diveten
+   gh secret set DIVETEN_OWNER_EMAIL -R DenIrkhin/diveten
    ```
 
 Check (logged out): `/`, `/meets`, and `/admin` each return `302` to Cloudflare Access login with `kid=<DIVETEN_ACCESS_AUD>`, `/api/health` returns `200` JSON, and `GET /api/ingest/state` without a token returns `401` JSON from the Worker.
@@ -113,7 +115,7 @@ The nightly ingestion workflow requires Healthchecks.io monitoring to succeed. T
 2. Add secret to GitHub:
 
    ```bash
-   gh secret set DIVETEN_HC_INGEST_URL -R DenIrkhin/005ultra
+   gh secret set DIVETEN_HC_INGEST_URL -R DenIrkhin/diveten
    ```
 
 ## 9. Migration and deployment order
@@ -124,7 +126,7 @@ Migrations live in `db/migrations/*.sql` and are applied before running code:
   `bunx wrangler d1 migrations apply diveten --local`
   Applies migrations to local D1 SQLite before `bun test` runs.
 - **Production deploy**:
-  `725perfect10-deploy.yml` applies remote migrations (`--remote`) before running
+  `deploy.yml` applies remote migrations (`--remote`) before running
   `wrangler deploy`. If a migration fails, deployment halts. Deployments do not cancel in-progress runs.
 
 ## 10. Ingest semantics and limits
@@ -148,7 +150,7 @@ Migrations live in `db/migrations/*.sql` and are applied before running code:
   INGEST_TOKEN=m2-local-token bun run ingest --local --api-url http://127.0.0.1:8787 --source-page http://127.0.0.1:8791/season --persist-to <dir>
   ```
 
-- **Nightly workflow**: Runs at 08:23 UTC via `.github/workflows/725perfect10-ingest.yml`.
+- **Nightly workflow**: Runs at 08:23 UTC via `.github/workflows/ingest.yml`.
 - **Default source and per-run cap**: `DEFAULT_SOURCE_PAGES` defaults to `https://www.plongeon.qc.ca/saison-2025-2026` until R2–R4 add diving.ca pages back. `runIngest` caps new booklets at `MAX_NEW_BOOKLETS_PER_RUN = 5` per run to stay inside Workers Free's 100,000 D1 row writes per day; once five new booklets are ingested in a run, additional unseen PDFs are counted as `deferred` before PDF text extraction or R2 upload and wait for the next night.
 
 ## 11. Admin decisions

@@ -1,0 +1,437 @@
+name: PR Claude Reviewer
+
+# Claude (Opus 5.5) reviews a pull request against .github/PR_REVIEW.md and posts one PR comment
+# per review cycle, ending in a machine-readable MODE / REVIEWED-HEAD / VERDICT footer. Modeled on
+# Sepay's PR Claude Reviewer.
+#
+# Two triggers:
+# - pull_request: an automatic full review when the pull request changes a file that is not
+#   Markdown. Skipped: drafts, forks, Renovate branches (`renovate/`; Renovate pushes with the
+#   owner's token, so the owner is the author) and Dependabot.
+# - issue_comment: the owner comments `/claude-review` for a full review, or
+#   `/claude-review delta-since <sha>` for a delta review of the commits after <sha>. GitHub runs
+#   issue_comment workflows from `main` only: a change to this file reaches the comment trigger
+#   after its merge.
+#   Forks are refused for comment-triggered reviews too.
+#
+# The review covers the whole repository: `paths` below and REVIEW_PATHS in the "Resolve review
+# scope" step must stay in step.
+#
+# Authentication is the Claude subscription token (secret CLAUDE_CODE_OAUTH_TOKEN), not a metered
+# API key: every cycle spends the plan's quota and Actions minutes, and the rate guard bounds both.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - '**'
+      - '!**/*.md'
+  issue_comment:
+    types: [created]
+
+jobs:
+  # Own job, no concurrency group: a refused run must not join `claude-review-<pr>` (that group
+  # cancels in progress) or it would kill a review in flight and then fail itself. The review job
+  # needs this one, so when this job is skipped or fails, the review is skipped too.
+  rate_guard:
+    name: Review rate guard
+    # issue_comment: prefix match, not equality (GitHub sends CRLF bodies and a trigger may carry
+    # notes on later lines); the author_association allowlist is the trust gate.
+    if: >-
+      ${{
+        (github.event_name == 'pull_request' &&
+          !github.event.pull_request.draft &&
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          !startsWith(github.event.pull_request.head.ref, 'renovate/') &&
+          github.actor != 'dependabot[bot]' &&
+          github.event.pull_request.user.login != 'dependabot[bot]') ||
+        (github.event_name == 'issue_comment' &&
+          github.event.sender.type != 'Bot' &&
+          github.event.issue.pull_request &&
+          contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association) &&
+          startsWith(github.event.comment.body, '/claude-review'))
+      }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      issues: write
+      pull-requests: write
+    steps:
+      # Only the numeric PR number reaches GITHUB_OUTPUT: titles, branch names and comment bodies
+      # are user-controlled.
+      - name: Resolve PR number
+        id: pr_info
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
+        run: |
+          set -euo pipefail
+          echo "number=$PR_NUMBER" >> "$GITHUB_OUTPUT"
+
+      # Comment events carry an issue, not the PR head repository. Refuse forks before any
+      # checkout, prompt assembly or Claude token use, just as the pull_request path does.
+      - name: Verify comment PR source
+        if: github.event_name == 'issue_comment'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ steps.pr_info.outputs.number }}
+        run: |
+          set -euo pipefail
+          HEAD_REPO=$(gh api "repos/${REPO}/pulls/${PR_NUMBER}" --jq .head.repo.full_name)
+          if [ "$HEAD_REPO" != "$REPO" ]; then
+            echo "::error::Refusing Claude review: the PR head must belong to this repository."
+            exit 1
+          fi
+
+      # Reviews of this PR count against 6 per hour and 20 per 24 h, this run included: automatic
+      # ones are this workflow's pull_request runs for the PR (skipped runs left out), manual ones
+      # the owner's `/claude-review` comments. A person iterating hard sustains 4-5 cycles an hour,
+      # so more is a loop. On refusal: at most one marker comment per hour, then a failed job with
+      # no model spend. The marker cannot re-trigger the workflow: the job `if` drops Bot senders.
+      # `created` and `since` select a superset of the window; jq re-filters on created_at.
+      # `--paginate` emits one JSON value per page or item, so `jq -s` merges them.
+      - name: Review rate guard
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ steps.pr_info.outputs.number }}
+          MAX_REVIEWS_PER_HOUR: "6"
+          MAX_REVIEWS_PER_DAY: "20"
+        run: |
+          set -euo pipefail
+          NOW=$(date -u +%s)
+          DAY_AGO=$(date -u -d "@$((NOW - 86400))" +%Y-%m-%dT%H:%M:%SZ)
+          HOUR_AGO=$(date -u -d "@$((NOW - 3600))" +%Y-%m-%dT%H:%M:%SZ)
+
+          RUNS=$(gh api -X GET --paginate "repos/${REPO}/actions/workflows/pr-claude-reviewer.yml/runs" \
+            -f event=pull_request -f "created=>=${DAY_AGO}" -f per_page=100 --jq '.workflow_runs[]' | jq -s '.')
+          RUN_TIMES=$(jq --argjson pr "$PR_NUMBER" '[.[] | select(.conclusion != "skipped") | select(any(.pull_requests[]?; .number == $pr)) | .created_at]' <<< "$RUNS")
+
+          COMMENTS=$(gh api --paginate "repos/${REPO}/issues/${PR_NUMBER}/comments?since=${DAY_AGO}&per_page=100" | jq -s 'add // []')
+          BODY='(.body // "")'
+          TRIGGERS="[.[] | select(.user.type != \"Bot\") | select(.author_association == \"OWNER\" or .author_association == \"MEMBER\" or .author_association == \"COLLABORATOR\") | select(${BODY} | startswith(\"/claude-review\")) | .created_at]"
+          COMMENT_TIMES=$(jq "$TRIGGERS" <<< "$COMMENTS")
+
+          DAY_COUNT=$(jq -n --arg t "$DAY_AGO" --argjson a "$RUN_TIMES" --argjson b "$COMMENT_TIMES" '[$a[], $b[] | select(. >= $t)] | length')
+          HOUR_COUNT=$(jq -n --arg t "$HOUR_AGO" --argjson a "$RUN_TIMES" --argjson b "$COMMENT_TIMES" '[$a[], $b[] | select(. >= $t)] | length')
+          echo "::notice::Rate guard: ${HOUR_COUNT} review(s) in the last hour (cap ${MAX_REVIEWS_PER_HOUR}), ${DAY_COUNT} in 24 h (cap ${MAX_REVIEWS_PER_DAY})."
+          if [ "$HOUR_COUNT" -le "$MAX_REVIEWS_PER_HOUR" ] && [ "$DAY_COUNT" -le "$MAX_REVIEWS_PER_DAY" ]; then
+            exit 0
+          fi
+          RECENT_MARKER=$(jq --arg t "$HOUR_AGO" "[.[] | select(.created_at >= \$t) | select(.user.login == \"github-actions[bot]\") | select(${BODY} | startswith(\"<!-- claude-review-rate-guard -->\"))] | length" <<< "$COMMENTS")
+          if [ "$RECENT_MARKER" -eq 0 ]; then
+            BODY_FILE="$RUNNER_TEMP/rate-guard.md"
+            {
+              echo '<!-- claude-review-rate-guard -->'
+              echo "**Claude review rate guard**: this PR had ${HOUR_COUNT} reviews in the last hour (cap ${MAX_REVIEWS_PER_HOUR}) and ${DAY_COUNT} in 24 h (cap ${MAX_REVIEWS_PER_DAY}), counting pushes and \`/claude-review\` comments. This run was refused before any review started."
+              echo ''
+              echo 'Do NOT re-trigger: further pushes and triggers are refused until the window clears. A rate-guard refusal is a quota stop, not a reviewer failure; never retry it.'
+            } > "$BODY_FILE"
+            gh pr comment "$PR_NUMBER" -R "$REPO" --body-file "$BODY_FILE"
+          fi
+          echo "::warning::Rate guard refused this run: ${HOUR_COUNT}/h (cap ${MAX_REVIEWS_PER_HOUR}), ${DAY_COUNT}/24h (cap ${MAX_REVIEWS_PER_DAY})."
+          exit 1
+
+  pr_claude_reviewer_job:
+    name: Claude review (Opus 5.5)
+    needs: rate_guard
+    runs-on: ubuntu-latest
+    # Opus at `xhigh` takes 7-11 minutes on a typical diff (Sepay's runs). 25 sits above the worst
+    # observed run and is the only spend ceiling here (`--max-turns` is unset). A cycle that
+    # approaches it calls for a smaller PR, not a bigger number.
+    timeout-minutes: 25
+    concurrency:
+      group: claude-review-${{ github.repository }}-${{ github.event.pull_request.number || github.event.issue.number }}
+      cancel-in-progress: true
+    # `actions: read` installs the action's CI-status tools. `id-token: write` stays although the
+    # `github_token` override below skips the OIDC exchange: if the override is ever dropped, the
+    # action fails with Anthropic's clear "workflow validation failed" error.
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+      issues: write
+      pull-requests: write
+
+    steps:
+      - name: Resolve PR number
+        id: pr_info
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
+        run: |
+          set -euo pipefail
+          echo "number=$PR_NUMBER" >> "$GITHUB_OUTPUT"
+
+      # A pull_request run is a full review. A trigger comment's first line picks the mode (a
+      # bare trigger followed by notes is normal usage, so later lines never count):
+      #   "/claude-review"                        -> full  (xhigh)
+      #   "/claude-review delta-since <hex sha>"  -> delta (high)
+      # A malformed suffix falls back to FULL: more coverage, never less. "Resolve review scope"
+      # can still turn a delta into a full review once it sees the git history.
+      - name: Resolve review mode
+        id: review_mode
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          COMMENT_BODY: ${{ github.event.comment.body }}
+        run: |
+          set -euo pipefail
+          MODE=full EFFORT=xhigh BASE_SHA=""
+          if [ "$EVENT_NAME" = "issue_comment" ]; then
+            FIRST_LINE="${COMMENT_BODY%%$'\n'*}"
+            if [[ "$FIRST_LINE" =~ ^/claude-review[[:space:]]+delta-since[[:space:]]+([0-9a-f]{7,40})([^0-9a-f]|$) ]]; then
+              MODE=delta EFFORT=high BASE_SHA="${BASH_REMATCH[1]}"
+            elif [[ ! "$FIRST_LINE" =~ ^/claude-review[[:space:]]*$ ]]; then
+              echo "::warning::Trigger suffix did not parse as 'delta-since <7-40 lowercase hex sha>'; running a FULL review."
+            fi
+          fi
+          {
+            echo "mode=$MODE"
+            echo "effort=$EFFORT"
+            echo "base_sha=$BASE_SHA"
+          } >> "$GITHUB_OUTPUT"
+
+      # `/head`, not `/merge`. Full history: a full review diffs against `origin/<base>` and a delta
+      # runs `git merge-base` against the trigger's sha.
+      - name: Checkout PR head
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/pull/${{ steps.pr_info.outputs.number }}/head
+          fetch-depth: 0
+
+      # The reviewer runs with Bash disallowed, so every git-shaped input is resolved here and
+      # handed over as files it opens with Read: the head sha for the footer, the patch
+      # (`origin/<base>...HEAD` for a full review, `<base-sha>..HEAD` for a delta), its
+      # `--name-status` list, and the commit log in between (fix commits carry rebuttals). The patch
+      # covers REVIEW_PATHS, the whole repository. A delta whose base sha is missing, not an
+      # ancestor of HEAD (force push, rebase), or more than MAX_DELTA_LINES of patch turns back
+      # into a full `xhigh` review.
+      - name: Resolve review scope
+        id: scope
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ steps.pr_info.outputs.number }}
+          REQUESTED_MODE: ${{ steps.review_mode.outputs.mode }}
+          REQUESTED_EFFORT: ${{ steps.review_mode.outputs.effort }}
+          BASE_SHA: ${{ steps.review_mode.outputs.base_sha }}
+          MAX_DELTA_LINES: "2000"
+        run: |
+          set -euo pipefail
+          # The whole repository; same scope as `paths` at the top of this file.
+          REVIEW_PATHS=(.)
+          MODE="$REQUESTED_MODE"
+          EFFORT="$REQUESTED_EFFORT"
+          PATCH="" FILES="" LOG="" DIFF_SPEC=""
+          HEAD_SHA=$(git rev-parse HEAD)
+          OUT_DIR=.claude-review
+          mkdir -p "$OUT_DIR"
+          # Keep generated files out of the reviewer's repo-wide searches.
+          echo "${OUT_DIR}/" >> .git/info/exclude
+
+          if [ "$MODE" = "delta" ]; then
+            if ! git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
+              echo "::warning::delta-since ${BASE_SHA} is not a commit in this clone; running a FULL review."
+              MODE=full EFFORT=xhigh BASE_SHA=""
+            elif ! git merge-base --is-ancestor "$BASE_SHA" "$HEAD_SHA"; then
+              echo "::warning::delta-since ${BASE_SHA} is not an ancestor of ${HEAD_SHA} (force push or rebase?); running a FULL review."
+              MODE=full EFFORT=xhigh BASE_SHA=""
+            elif ! grep -q '<!-- PR-AGENT-REREVIEW-START -->' .github/PR_REVIEW.md; then
+              echo "::warning::This PR's .github/PR_REVIEW.md has no PR-AGENT-REREVIEW section; running a FULL review."
+              MODE=full EFFORT=xhigh BASE_SHA=""
+            else
+              git diff "$BASE_SHA" "$HEAD_SHA" -- "${REVIEW_PATHS[@]}" > "$OUT_DIR/delta.patch"
+              PATCH_LINES=$(wc -l < "$OUT_DIR/delta.patch")
+              if [ "$PATCH_LINES" -gt "$MAX_DELTA_LINES" ]; then
+                echo "::warning::Delta since ${BASE_SHA} is ${PATCH_LINES} patch lines (> ${MAX_DELTA_LINES}); that is no longer a delta. Running a FULL review."
+                rm -f "$OUT_DIR/delta.patch"
+                MODE=full EFFORT=xhigh BASE_SHA=""
+              else
+                git diff --name-status "$BASE_SHA" "$HEAD_SHA" -- "${REVIEW_PATHS[@]}" > "$OUT_DIR/delta.files"
+                git log --no-decorate "${BASE_SHA}..${HEAD_SHA}" > "$OUT_DIR/delta.log"
+                PATCH="$OUT_DIR/delta.patch" FILES="$OUT_DIR/delta.files" LOG="$OUT_DIR/delta.log"
+                DIFF_SPEC="git diff ${BASE_SHA} ${HEAD_SHA}"
+                echo "::notice::Delta review: base ${BASE_SHA}, $(wc -l < "$FILES") changed path(s), ${PATCH_LINES} patch lines."
+              fi
+            fi
+          fi
+
+          if [ "$MODE" = "full" ]; then
+            BASE_REF=$(gh api "repos/${REPO}/pulls/${PR_NUMBER}" --jq .base.ref)
+            if git rev-parse --verify -q "refs/remotes/origin/${BASE_REF}" > /dev/null; then
+              git diff "origin/${BASE_REF}...${HEAD_SHA}" -- "${REVIEW_PATHS[@]}" > "$OUT_DIR/full.patch"
+              git diff --name-status "origin/${BASE_REF}...${HEAD_SHA}" -- "${REVIEW_PATHS[@]}" > "$OUT_DIR/full.files"
+              git log --no-decorate "origin/${BASE_REF}..${HEAD_SHA}" > "$OUT_DIR/full.log"
+              PATCH="$OUT_DIR/full.patch" FILES="$OUT_DIR/full.files" LOG="$OUT_DIR/full.log"
+              DIFF_SPEC="git diff origin/${BASE_REF}...HEAD"
+              echo "::notice::Full review: base origin/${BASE_REF}, $(wc -l < "$FILES") changed path(s), $(wc -l < "$PATCH") patch lines."
+            else
+              echo "::warning::origin/${BASE_REF} is not in this clone; the reviewer gets no precomputed patch and reads the changed files at HEAD."
+            fi
+          fi
+          [ -n "$PATCH" ] || rmdir "$OUT_DIR"
+
+          {
+            echo "mode=$MODE"
+            echo "effort=$EFFORT"
+            echo "base_sha=$BASE_SHA"
+            echo "head_sha=$HEAD_SHA"
+            echo "patch_path=$PATCH"
+            echo "files_path=$FILES"
+            echo "log_path=$LOG"
+            echo "diff_spec=$DIFF_SPEC"
+          } >> "$GITHUB_OUTPUT"
+
+      # Human-visible cycle number for the comment heading. Count completed reviews (bot comments
+      # with a MODE: footer), then +1 for this run. Rate-guard markers carry no MODE: line.
+      - name: Resolve review cycle
+        id: cycle
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ steps.pr_info.outputs.number }}
+        run: |
+          set -euo pipefail
+          COMMENTS=$(gh api --paginate "repos/${REPO}/issues/${PR_NUMBER}/comments?per_page=100" | jq -s 'add // []')
+          PREV=$(jq '[.[] | select(.user.login == "github-actions[bot]") | select((.body // "") | test("(^|\\n)MODE: (full|delta)(\\n|$)"))] | length' <<< "$COMMENTS")
+          echo "number=$((PREV + 1))" >> "$GITHUB_OUTPUT"
+          echo "::notice::This comment is review cycle $((PREV + 1)) (previous completed reviews: ${PREV})."
+
+      # The PR-AGENT-* HTML-comment markers in .github/PR_REVIEW.md bound the sections assembled
+      # into the prompt; do not strip or rename them. The checklist is read from the PR head, so a
+      # pull request that changes its own review rules is reviewed under them.
+      - name: Assemble review prompt from .github/PR_REVIEW.md
+        env:
+          PROVIDER_NAME: "anthropic-opus-5-5"
+          PROVIDER_MODEL: "claude-opus-5-5"
+          PROVIDER_EFFORT: ${{ steps.scope.outputs.effort }}
+          REVIEW_MODE: ${{ steps.scope.outputs.mode }}
+          REVIEW_BASE_SHA: ${{ steps.scope.outputs.base_sha }}
+          REVIEW_HEAD_SHA: ${{ steps.scope.outputs.head_sha }}
+          REVIEW_PATCH: ${{ steps.scope.outputs.patch_path }}
+          REVIEW_FILES: ${{ steps.scope.outputs.files_path }}
+          REVIEW_LOG: ${{ steps.scope.outputs.log_path }}
+          REVIEW_DIFF_SPEC: ${{ steps.scope.outputs.diff_spec }}
+          REVIEW_CYCLE: ${{ steps.cycle.outputs.number }}
+        run: |
+          set -euo pipefail
+
+          CHECKLIST=".github/PR_REVIEW.md"
+          if [ ! -s "$CHECKLIST" ]; then
+            echo "::error::$CHECKLIST is missing or empty in the PR working tree."
+            exit 1
+          fi
+
+          extract_marker() {
+            local marker="$1" out="$2"
+            awk "/<!-- PR-AGENT-${marker}-START -->/{flag=1; next} /<!-- PR-AGENT-${marker}-END -->/{flag=0} flag" "$CHECKLIST" > "$out"
+            if [ ! -s "$out" ]; then
+              echo "::error::$CHECKLIST marker pair PR-AGENT-${marker}-{START,END} extracted no content: the markers were renamed or removed, or the section between them is empty. Restore the HTML-comment markers and retry."
+              exit 1
+            fi
+          }
+
+          # Optional markers describe the runner, not the review; an older PR head may lack them.
+          extract_optional() {
+            local marker="$1" out="$2"
+            awk "/<!-- PR-AGENT-${marker}-START -->/{flag=1; next} /<!-- PR-AGENT-${marker}-END -->/{flag=0} flag" "$CHECKLIST" > "$out"
+            [ -s "$out" ]
+          }
+
+          ORIENTATION=$(mktemp)
+          PROTOCOL=$(mktemp)
+          REREVIEW=$(mktemp)
+          CONFIGPATHS=$(mktemp)
+          INSTRUCTIONS=$(mktemp)
+          RULES=$(mktemp)
+          RUBRIC=$(mktemp)
+          extract_marker ORIENTATION  "$ORIENTATION"
+          extract_marker PROTOCOL     "$PROTOCOL"
+          extract_marker INSTRUCTIONS "$INSTRUCTIONS"
+          extract_marker RULES        "$RULES"
+          extract_marker RUBRIC       "$RUBRIC"
+          extract_optional CONFIGPATHS "$CONFIGPATHS" || CONFIGPATHS=""
+          if [ "$REVIEW_MODE" = "delta" ]; then
+            extract_marker REREVIEW "$REREVIEW"
+            PATCH_LABEL="DELTA PATCH"
+          else
+            PATCH_LABEL="PR PATCH"
+          fi
+
+          # Randomized delimiter: checklist content cannot close the multiline GITHUB_ENV value
+          # early and inject further environment variables.
+          DELIM="EOF_CLAUDE_REVIEW_PROMPT_$(openssl rand -hex 16)"
+          {
+            echo "CLAUDE_REVIEW_PROMPT<<${DELIM}"
+            echo 'You are reviewing a DiveTen pull request using the project checklist below.'
+            echo ''
+            echo 'BEGIN YOUR REVIEW WITH THIS HEADER (verbatim, including the backticks):'
+            echo "# Review cycle ${REVIEW_CYCLE:-?} (${REVIEW_MODE})"
+            echo "## Review by \`${PROVIDER_NAME}\` (model: \`${PROVIDER_MODEL}\`, effort: \`${PROVIDER_EFFORT}\`)"
+            echo ''
+            echo 'You have no shell: Bash is disallowed, so never attempt to run git, bun or any other command. Read, Grep and Glob are your tools, and the workflow has precomputed every git-shaped input below.'
+            echo "REVIEW MODE: ${REVIEW_MODE}${REVIEW_BASE_SHA:+ (delta since ${REVIEW_BASE_SHA})}"
+            echo "REVIEWED-HEAD SHA (copy verbatim into your footer): ${REVIEW_HEAD_SHA}"
+            if [ -n "$REVIEW_PATCH" ]; then
+              echo "${PATCH_LABEL}: \`${REVIEW_PATCH}\` is \`${REVIEW_DIFF_SPEC}\`, already computed for you; \`${REVIEW_FILES}\` is the matching --name-status list and \`${REVIEW_LOG}\` the matching git log (commit messages carry the author's rebuttals). Read those files. \`.claude-review/\` is generated by the workflow, not authored by the PR: never review or flag it."
+            fi
+            if [ "$REVIEW_MODE" = "delta" ]; then
+              echo "Apply the checklist sections to the DELTA only, as defined by the Delta Re-review Protocol below. Cite findings as \`path:LINE\`. Where anything further down conflicts with that protocol, the protocol wins, including the Checklist Coverage table rule, which does not apply in delta mode."
+            else
+              echo "Apply EVERY section of the checklist to this PR. For each section, either confirm it passed or cite findings as \`path:LINE\`. Skip nothing."
+            fi
+            echo 'Label findings with the severity rubric at the end (🔴 CRITICAL / 🟡 MODERATE / 🟢 NIT).'
+            echo 'Post your final review as a single PR comment. Do not edit, commit, or push code: this is a review-only run.'
+            echo 'END YOUR REVIEW WITH THE THREE-LINE FOOTER REQUIRED BY THE RULES SECTION (MODE / REVIEWED-HEAD / VERDICT).'
+            echo ''
+            cat "$ORIENTATION"
+            echo ''
+            if [ "$REVIEW_MODE" = "delta" ]; then
+              echo '## Delta Re-review Protocol'
+              echo ''
+              cat "$REREVIEW"
+            else
+              echo '## Review Protocol'
+              echo ''
+              cat "$PROTOCOL"
+            fi
+            if [ -n "$CONFIGPATHS" ]; then
+              echo ''
+              cat "$CONFIGPATHS"
+            fi
+            echo ''
+            echo '## Checklist'
+            echo ''
+            cat "$INSTRUCTIONS"
+            echo ''
+            cat "$RULES"
+            echo ''
+            cat "$RUBRIC"
+            echo "${DELIM}"
+          } >> "$GITHUB_ENV"
+
+      # Pinned by commit SHA with the release in a comment. v1.0.269 locks
+      # @anthropic-ai/claude-agent-sdk 0.3.319, which bundles Claude Code 2.1.319; 2.1.280 is the
+      # first CLI that knows `claude-opus-5-5`. `claude_code_oauth_token` is the long-lived token
+      # from `claude setup-token`. `github_token` makes the action use the runner token and skip
+      # the Anthropic GitHub App OIDC exchange, which refuses to mint unless this file matches
+      # `main`'s byte for byte (that would leave every PR touching this workflow unreviewable);
+      # comments post as `github-actions[bot]`. `track_progress` forces tag mode, the one that
+      # publishes the review as the tracking comment, for pull_request and issue_comment events
+      # alike. `--model claude-opus-5-5`, not `opus`: the alias moves. `display_report` off keeps
+      # the review in the PR thread only.
+      - name: PR Reviewer (Claude opus-5-5, ${{ steps.scope.outputs.effort }} effort)
+        uses: anthropics/claude-code-action@61a9c274fa7110a66dfafc1bbbced03833eb25fe # v1.0.269
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          trigger_phrase: "/claude-review"
+          prompt: ${{ env.CLAUDE_REVIEW_PROMPT }}
+          claude_args: |
+            --model claude-opus-5-5
+            --effort ${{ steps.scope.outputs.effort }}
+            --disallowedTools "Edit,MultiEdit,Write,NotebookEdit,Bash"
+          track_progress: "true"
+          use_sticky_comment: "false"
+          use_commit_signing: "false"
+          display_report: "false"

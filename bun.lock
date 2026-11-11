@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "725perfect10",
+      "name": "diveten",
       "dependencies": {
         "jose": "^6.2.17",
         "kysely": "^0.29.8",

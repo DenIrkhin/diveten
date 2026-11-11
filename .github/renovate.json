@@ -1,0 +1,47 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Self-hosted from .github/workflows/renovate.yml every Monday and on demand. One pull request for minor and patch dependency updates, one for the Bun runtime pin, one for GitHub Actions; majors wait for approval on the Dependency Dashboard; nothing opens before a release is 3 days old. Carried over from 005ultra's config.",
+  "extends": ["config:recommended", ":semanticCommitTypeAll(chore)"],
+  "enabledManagers": ["bun", "github-actions"],
+  "semanticCommits": "enabled",
+  "prHourlyLimit": 0,
+  "prConcurrentLimit": 5,
+  "rebaseWhen": "conflicted",
+  "rangeStrategy": "bump",
+  "minimumReleaseAge": "3 days",
+  "internalChecksFilter": "strict",
+  "osvVulnerabilityAlerts": true,
+  "platformAutomerge": false,
+  "automergeStrategy": "merge-commit",
+  "major": {
+    "dependencyDashboardApproval": true
+  },
+  "packageRules": [
+    {
+      "description": "Minor and patch updates share one pull request.",
+      "matchFileNames": ["package.json"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "dependencies"
+    },
+    {
+      "description": "GitHub Actions minor, patch and digest updates share one pull request; commits read chore(ci).",
+      "matchManagers": ["github-actions"],
+      "matchUpdateTypes": ["minor", "patch", "digest"],
+      "groupName": "github-actions",
+      "semanticCommitScope": "ci"
+    },
+    {
+      "description": "Minor and patch dependency updates merge on Renovate's next run: pull-request CI runs the build, typecheck and tests. Every branch check must pass.",
+      "matchFileNames": ["package.json"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "automerge": true
+    },
+    {
+      "description": "The Bun runtime pin (package.json packageManager, which setup-bun reads in every workflow) gets its own pull request and never merges by itself.",
+      "matchFileNames": ["package.json"],
+      "matchDepNames": ["bun"],
+      "groupName": "bun runtime",
+      "automerge": false
+    }
+  ]
+}

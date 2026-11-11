@@ -1,0 +1,70 @@
+# DiveTen — agent notes
+
+Private repository for DiveTen, springboard and platform diving results: a Cloudflare Worker with
+D1 and R2, plus a nightly ingest that reads published results booklets. It was the `725perfect10`
+folder of `005ultra` until 2026-11-11 and keeps that history.
+
+Agent skills and commands (`/ultra-cycle`, `/ultra-ship`) are symlinked in from the
+`725diveten-settings` store and are missing on a fresh clone. Relink them with:
+
+```bash
+/Users/Shared/01dev/501agent-config/725diveten-settings/relink-clone.sh /abs/path/to/clone
+```
+
+It links `.agents`, `.claude/skills`, `.claude/commands/ultra-*.md` and `.omp/agents`. These
+links are gitignored; never commit them.
+
+## Checks before a commit
+
+Read `package.json` scripts before running anything; never assume a script exists. Run checks
+from the repo root.
+
+| Folder    | What it is                                        | Checks                                                                                  |
+| --------- | ------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| repo root | DiveTen diving results: Cloudflare Worker, D1, R2 | `bun run build`, `bun run lint`, `bun run typecheck`, `bun run test`, `bunx biome ci .` |
+
+DiveTen deploys from GitHub Actions only (`.github/workflows/deploy.yml`). Never deploy it with
+`wrangler` locally.
+
+## Check the rendered result
+
+Green checks are not enough. Exercise what the change produces and keep timestamped evidence.
+
+- **Worker.** Run `bun run dev` (`wrangler dev`), hit the local endpoint, and read the log. On the
+  live site, `wrangler tail` shows the Worker's log.
+- **UI.** Drive it with Playwright, map what you see to the acceptance criteria, save a screenshot.
+
+## Pull request descriptions
+
+Written for a non-engineer teammate. Reviewers read the code; this is for everyone else.
+
+- Describe only changes you read in `git diff origin/main...HEAD`.
+- Open with one plain sentence: what changed and why.
+- Group by area (`## Results pages`, `## Ingest`, `## Tooling`). Only areas that changed.
+- 1–3 bullets per area, each an outcome in plain words. Say why when it is not obvious: cost,
+  safety, speed, or what it unblocks.
+- No function names, file paths, class names, SQL or flag keys. "Behind a flag, off by default" is
+  fine.
+- Good: "The admin pages now fit phones and tablets, so a meet can be published from the pool deck."
+  Bad: "Added a drawer to `renderAdminPage()` in `page.ts` below the `1280 px` breakpoint."
+- Title: `<type>(<scope>): <imperative summary>`, under 72 characters. No issue tracker here; never
+  invent a ticket ID.
+
+## Next cycle command
+
+When Den asks for the next cycle's command, put the work in a brief and keep the command to one line
+that links to it.
+
+1. Write the items to `temp/ultra-cycle/<slug>/brief.md` in the format of the "Brief" section of
+   `.claude/commands/ultra-cycle.md`: a title line, base SHA and sources, `## In scope` as a
+   `# | Item | Decided change` table with `path:line` citations, `## Not in this cycle` with
+   reasons, and `## Constraints`.
+2. Pick a slug that has no folder under `temp/ultra-cycle/` and no branch on origin.
+3. Give the command with the brief's path:
+
+   ```text
+   /ultra-cycle <slug> temp/ultra-cycle/<slug>/brief.md
+   ```
+
+The brief carries the scope and the decisions; never paste them into the command. `temp/` is
+gitignored, so the brief exists only in this checkout: run the command here.

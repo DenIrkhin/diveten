@@ -1,0 +1,31 @@
+name: biome · lint + format
+
+# `biome ci` fails on lint errors AND on any file that isn't formatted. Config: ./biome.json.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: biome-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  biome:
+    name: lint + format (Biome)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    if: github.actor != 'dependabot[bot]'
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Install bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Install dependencies (provides @biomejs/biome)
+        run: bun install --frozen-lockfile
+
+      - name: Biome CI (lint + format check)
+        run: bunx biome ci

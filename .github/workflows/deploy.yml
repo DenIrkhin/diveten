@@ -1,0 +1,63 @@
+name: deploy (diveten Worker)
+
+# Builds the placeholder page (web/public -> web/dist), applies remote D1 migrations,
+# and deploys the `diveten` Worker with its static assets and bindings.
+# Runs on every push to main, or by hand. Deploy from CI only, never locally.
+# Needs repo secrets DIVETEN_CF_API_TOKEN, CF_ACCOUNT_ID, DIVETEN_OWNER_EMAIL, and repository
+# variables DIVETEN_ACCESS_ISSUER and DIVETEN_ACCESS_AUD; see docs/SETUP.md.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Build & deploy the diveten Worker
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Install bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Build (web/public -> web/dist)
+        run: bun run build
+
+      - name: Validate Cloudflare Access variables
+        env:
+          ACCESS_ISSUER: ${{ vars.DIVETEN_ACCESS_ISSUER }}
+          ACCESS_AUD: ${{ vars.DIVETEN_ACCESS_AUD }}
+          OWNER_EMAIL: ${{ secrets.DIVETEN_OWNER_EMAIL }}
+        run: |
+          if [ -z "$ACCESS_ISSUER" ] || [ -z "$ACCESS_AUD" ] || [ -z "$OWNER_EMAIL" ]; then
+            echo "::error::Repository variables DIVETEN_ACCESS_ISSUER and DIVETEN_ACCESS_AUD and secret DIVETEN_OWNER_EMAIL must be set before deploy."
+            exit 1
+          fi
+
+      - name: Apply remote D1 migrations
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.DIVETEN_CF_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+          WRANGLER_SEND_METRICS: 'false'
+        run: bunx wrangler d1 migrations apply diveten --remote
+
+      - name: Deploy the Worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.DIVETEN_CF_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+          DIVETEN_ACCESS_ISSUER: ${{ vars.DIVETEN_ACCESS_ISSUER }}
+          DIVETEN_ACCESS_AUD: ${{ vars.DIVETEN_ACCESS_AUD }}
+          DIVETEN_OWNER_EMAIL: ${{ secrets.DIVETEN_OWNER_EMAIL }}
+          WRANGLER_SEND_METRICS: 'false'
+        run: bunx wrangler deploy --var "ACCESS_ISSUER:$DIVETEN_ACCESS_ISSUER" --var "ACCESS_AUD:$DIVETEN_ACCESS_AUD" --var "OWNER_EMAIL:$DIVETEN_OWNER_EMAIL"

@@ -5,11 +5,11 @@ choice are in [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Repo layout
 
-`725perfect10` has its own `package.json` and `bun.lock`, like `721probe` and `723atlas`. It is not a
-root workspace.
+DiveTen is its own repository, `DenIrkhin/diveten`, with one `package.json` and `bun.lock` at the
+root. Until 2026-11-11 it was the folder `725perfect10` in `005ultra`, not a root workspace there.
 
 ```text
-725perfect10/
+diveten/
   package.json         bun scripts: dev, build, typecheck, test, ingest, db:migrate:local
   tsconfig.json        root baseline (ESNext, NodeNext, strict)
   wrangler.jsonc       Worker "diveten": static assets, D1, R2, Durable Object, cron
@@ -49,11 +49,11 @@ Cloudflare (the personal account used by `721probe`; steps in [SETUP.md](SETUP.m
 - [x] Custom domain `diveten.i-den.click`, added in the Cloudflare dashboard. `i-den.click` uses
   Cloudflare name servers, so Cloudflare creates the DNS record; no Route 53 step.
 
-GitHub (in `005ultra`):
+GitHub (in `005ultra` at the time; since the split the workflows are in `.github/workflows/` here):
 
-- [x] `725perfect10-ci.yml`, on pull requests and pushes to `main` touching `725perfect10/**`:
+- [x] `ci.yml`, on pull requests and pushes to `main`:
   install, build, Biome, typecheck.
-- [x] `725perfect10-deploy.yml`, on push to `main` (path filter) or manual: build, then
+- [x] `deploy.yml`, on push to `main` or manual: build, then
   `wrangler deploy`. Deploy from CI only, never locally, as for `717ai-prod`.
 - [x] Secret `DIVETEN_CF_API_TOKEN`. `CF_ACCOUNT_ID` already exists.
 
@@ -66,7 +66,7 @@ each failing line is listed.
 - [x] Sum check on every dive line: 3, 5 and 7 judges, penalties, dives not performed.
 - [x] Synchro pairs (`LAST1;LAST2,FIRST1;FIRST2`) into two divers per entry.
 - [x] Fixtures copy the real layout with made-up names and scores. Real PDFs stay in R2 or `temp/`.
-- [x] A `test` script, and a `bun test` step in `725perfect10-ci.yml`.
+- [x] A `test` script, and a `bun test` step in `ci.yml`.
 
 Checked on 2026-11-09 against the 11 ISS booklets on the 2025–26 season page: all 13,712 readable dive
 lines pass the sum check, and 36 finals entries start from carried prelim points. The parser lists
@@ -84,11 +84,11 @@ booklet show up as merge candidates.
 - [x] Matching: strip accents, upper-case, collapse spaces. An exact match is the same diver. A close
   match (one edit apart, same sex, same club after aliases) becomes a `merge_candidate`.
 - [x] `/admin`: list candidates, merge or reject, hide a diver.
-- [x] Migrations on a local D1 in `725perfect10-ci.yml`; remote migrations before `wrangler deploy`
-  in `725perfect10-deploy.yml`.
+- [x] Migrations on a local D1 in `ci.yml`; remote migrations before `wrangler deploy`
+  in `deploy.yml`.
 - [ ] Worker secret `INGEST_TOKEN`; GitHub secrets `DIVETEN_INGEST_TOKEN` and
   `DIVETEN_HC_INGEST_URL`. (Owner setup prerequisite; see SETUP.md and cycle plan §8)
-- [x] `725perfect10-ingest.yml`, nightly and manual: install `poppler-utils`, `bun run ingest`, ping
+- [x] `ingest.yml`, nightly and manual: install `poppler-utils`, `bun run ingest`, ping
   Healthchecks.io.
 - [ ] Healthchecks.io check `diveten-ingest`, daily. (Owner setup prerequisite; see SETUP.md and cycle plan §8)
 - [ ] Cloudflare Access application on `diveten.i-den.click/admin*`, allowing only your email. (Owner setup prerequisite; see SETUP.md and cycle plan §8)
@@ -146,11 +146,11 @@ Done when, at a real meet, a dive reaches the phone within 20 s of appearing on 
   were unregistered, and no app or brand used the name. "Perfect 10" was dropped: Perfect 10, Inc.
   was an adult magazine known for copyright and trademark suits, and the name says nothing about
   diving. "Dive" also means scuba, so the app shows the subtitle "Springboard & platform results"
-  next to the name. The folder stays `725perfect10` for now; it can be renamed later, for example
-  to `725diveten`.
+  next to the name. The folder was `725perfect10` until 2026-11-11, when DiveTen moved to its own
+  repository `diveten`, cloned locally as `725diveten`.
 - **ISS-Live URLs** are unknown until a meet runs.
 - **Format changes or blocking.** ISS or Plongeon Québec can change layouts or block the fetcher. A
   short note to both (open project, link, removal contact) lowers that risk.
-- **Going open source.** `005ultra` is private. Publishing later means extracting `725perfect10` with
-  its history, as `505side-proj` was extracted from `500mono`. Keeping data out of git keeps that
-  history safe to publish.
+- **Going open source.** `diveten` is private. It was extracted from `005ultra` with its history,
+  as `505side-proj` was extracted from `500mono`, so publishing later means making this repository
+  public. Keeping data out of git keeps that history safe to publish.

@@ -3,3 +3,20 @@ node_modules/
 dist/
 worker-configuration.d.ts
 .dev.vars
+
+# Secrets and OS files (were covered by the 005ultra root .gitignore before the split)
+.env
+.DS_Store
+
+# Local scratch: research notes, real booklets, /ultra-cycle work dirs
+temp/
+
+# Agent tooling, symlinked in from 501agent-config/725diveten-settings by its relink-clone.sh
+/.agents
+/.claude/skills
+/.omp/agents
+/.claude/commands/ultra-cycle-escalate.md
+/.claude/commands/ultra-cycle-implement.md
+/.claude/commands/ultra-cycle-review.md
+/.claude/commands/ultra-cycle.md
+/.claude/commands/ultra-ship.md

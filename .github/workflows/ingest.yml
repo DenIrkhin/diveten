@@ -1,0 +1,91 @@
+name: ingest (nightly)
+
+# Nightly and manual acquisition of 2025–26 diving results booklets.
+# Discovers PDFs, extracts text with poppler, uploads originals to R2,
+# posts parsed data to DiveTen Worker, and pings Healthchecks.io.
+
+on:
+  schedule:
+    - cron: '23 8 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ingest
+  cancel-in-progress: false
+
+jobs:
+  ingest:
+    name: Ingest results booklets
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Install bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Install poppler-utils
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends poppler-utils
+
+      - name: Validate monitoring configuration
+        env:
+          HC_URL: ${{ secrets.DIVETEN_HC_INGEST_URL }}
+        run: |
+          if [ -z "$HC_URL" ]; then
+            echo "::error::Missing required secret: DIVETEN_HC_INGEST_URL"
+            exit 1
+          fi
+
+      - name: Wait for Worker health (at most 120s)
+        run: |
+          # shellcheck disable=SC2016
+          timeout 120s bash -c '
+            while true; do
+              status=$(curl -s -o /dev/null -w "%{http_code}" --max-time 10 https://diveten.i-den.click/api/health || true)
+              if [ "$status" = "200" ]; then
+                echo "Worker health OK (200)."
+                exit 0
+              fi
+              echo "Waiting for https://diveten.i-den.click/api/health (got $status)..."
+              sleep 5
+            done
+          ' || {
+            echo "::error::Worker health check failed within 120 seconds."
+            exit 1
+          }
+      - name: Ping Healthchecks start
+        env:
+          HC_URL: ${{ secrets.DIVETEN_HC_INGEST_URL }}
+        run: curl -fsS -m 10 --retry 3 "${HC_URL}/start" > /dev/null
+
+      - name: Ingest booklets
+        id: ingest
+        env:
+          INGEST_TOKEN: ${{ secrets.DIVETEN_INGEST_TOKEN }}
+          INGEST_API_URL: https://diveten.i-den.click
+          CLOUDFLARE_API_TOKEN: ${{ secrets.DIVETEN_CF_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+          WRANGLER_SEND_METRICS: 'false'
+        run: bun run ingest
+
+      - name: Ping Healthchecks success
+        if: success()
+        env:
+          HC_URL: ${{ secrets.DIVETEN_HC_INGEST_URL }}
+        run: curl -fsS -m 10 --retry 3 "$HC_URL" > /dev/null
+
+      - name: Ping Healthchecks failure
+        if: failure()
+        env:
+          HC_URL: ${{ secrets.DIVETEN_HC_INGEST_URL }}
+        run: curl -fsS -m 10 --retry 3 "${HC_URL}/fail" > /dev/null

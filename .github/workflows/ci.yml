@@ -1,0 +1,44 @@
+name: ci
+
+# DiveTen: the web build, Biome, the typecheck (wrangler types + tsc), migrations, and tests.
+# The deploy is deploy.yml.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: build · lint · typecheck · migrations · test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    if: github.actor != 'dependabot[bot]'
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Install bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Build (web/public -> web/dist)
+        run: bun run build
+
+      - name: Lint (Biome, biome.json)
+        run: bun run lint
+
+      - name: Typecheck (wrangler types + tsc)
+        run: bun run typecheck
+
+      - name: Apply local D1 migrations
+        run: bunx wrangler d1 migrations apply diveten --local
+
+      - name: Test (bun test)
+        run: bun run test

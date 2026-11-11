@@ -6,7 +6,7 @@ them as structured data and shows them on a phone, including meets in progress. 
 accounts, comments, photos or feeds.
 
 - **Status:** M2 implemented. Store, ingest, job-side reconciliation and Access-protected administration are in place; live meets and public app remain planned.
-- **Folder:** `725perfect10` in `005ultra` (private). Domain `diveten.i-den.click`.
+- **Repository:** `DenIrkhin/diveten` (private), split on 2026-11-11 from the `725perfect10` folder of `005ultra` with its history. Domain `diveten.i-den.click`.
 - **Plan:** [PLAN.md](PLAN.md). Research notes stay local in `../temp/` (gitignored).
 
 ## Sources
@@ -186,7 +186,7 @@ sequenceDiagram
 | D1 | Free: 500 MB per database, daily row read and write caps (enforced since 2026-09-01). Paid: 10 GB per database. | A Quebec season is roughly 70k dive rows (estimate). |
 | R2 | Free: 10 GB storage | Original PDFs and HTML only. |
 | Durable Objects | Available on Free and Paid | One object per live meet. |
-| GitHub Actions | `005ultra` is private, so runs use the account's included minutes | Nightly job of a few minutes. |
+| GitHub Actions | `diveten` is private, so runs use the account's included minutes | Nightly job of a few minutes. |
 
 Pilot: $0. From the first live meet: $5/month (Workers Paid).
 
