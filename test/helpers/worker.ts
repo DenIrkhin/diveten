@@ -9,6 +9,7 @@ export interface TestWorkerOptions {
   ingestToken?: string;
   accessIssuer?: string;
   accessAud?: string;
+  ownerEmail?: string;
 }
 
 export interface TestWorker {
@@ -143,6 +144,9 @@ export async function createTestWorker(options: TestWorkerOptions = {}): Promise
   }
   if (options.accessAud !== undefined) {
     envBindings.ACCESS_AUD = { type: "text", value: options.accessAud };
+  }
+  if (options.ownerEmail !== undefined) {
+    envBindings.OWNER_EMAIL = { type: "text", value: options.ownerEmail };
   }
 
   const mf = new Miniflare({

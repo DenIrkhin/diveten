@@ -1122,6 +1122,7 @@ describe("Worker admin API and security", () => {
       ingestToken: "valid-secret-token",
       accessIssuer: jwtIssuer.issuer,
       accessAud: jwtIssuer.audience,
+      ownerEmail: "owner@example.com",
     });
   });
 
@@ -2675,5 +2676,46 @@ describe("Worker admin API and security", () => {
     expect(text).not.toContain("SQL");
     expect(text).not.toContain("sqlite");
     expect(text).not.toContain("merge_candidate");
+  });
+
+  test("only the owner's Access email may use /admin", async () => {
+    const viewerToken = await jwtIssuer.signToken({ email: "viewer@example.com" });
+    const ownerToken = await jwtIssuer.signToken({ email: "owner@example.com" });
+
+    const viewerGetRes = await worker.fetch("/admin", {
+      headers: { "cf-access-jwt-assertion": viewerToken },
+    });
+    expect(viewerGetRes.status).toBe(403);
+    expect(await viewerGetRes.json()).toEqual({ error: "Forbidden" });
+
+    const viewerPostRes = await worker.fetch("/admin/api/divers/x/hide", {
+      method: "POST",
+      headers: {
+        "cf-access-jwt-assertion": viewerToken,
+        "content-type": "application/json",
+        origin: worker.url.origin,
+      },
+      body: JSON.stringify({}),
+    });
+    expect(viewerPostRes.status).toBe(403);
+    expect(await viewerPostRes.json()).toEqual({ error: "Forbidden" });
+
+    const ownerGetRes = await worker.fetch("/admin", {
+      headers: { "cf-access-jwt-assertion": ownerToken },
+    });
+    expect(ownerGetRes.status).toBe(200);
+
+    const missingOwnerWorker = await createTestWorker({
+      accessIssuer: jwtIssuer.issuer,
+      accessAud: jwtIssuer.audience,
+    });
+    try {
+      const missingOwnerRes = await missingOwnerWorker.fetch("/admin", {
+        headers: { "cf-access-jwt-assertion": ownerToken },
+      });
+      expect(missingOwnerRes.status).toBe(503);
+    } finally {
+      await missingOwnerWorker.dispose();
+    }
   });
 });

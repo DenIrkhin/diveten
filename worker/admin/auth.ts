@@ -24,7 +24,7 @@ export function clearRemoteJWKSetCache(): void {
   jwksCache.clear();
 }
 
-export async function verifyAdminAuth(
+export async function verifyAccessAssertion(
   request: Request,
   env: Bindings,
 ): Promise<{ ok: true; email?: string } | { ok: false; response: Response }> {
@@ -92,6 +92,34 @@ export async function verifyAdminAuth(
       ),
     };
   }
+}
+
+export async function verifyAdminAuth(
+  request: Request,
+  env: Bindings,
+): Promise<{ ok: true; email?: string } | { ok: false; response: Response }> {
+  const auth = await verifyAccessAssertion(request, env);
+  if (!auth.ok) return auth;
+
+  const owner = env.OWNER_EMAIL?.trim().toLowerCase();
+  if (!owner) {
+    return {
+      ok: false,
+      response: Response.json(
+        { error: "Access authentication configuration missing" },
+        { status: 503, headers: ADMIN_HEADERS },
+      ),
+    };
+  }
+
+  if (auth.email?.trim().toLowerCase() !== owner) {
+    return {
+      ok: false,
+      response: Response.json({ error: "Forbidden" }, { status: 403, headers: ADMIN_HEADERS }),
+    };
+  }
+
+  return auth;
 }
 
 export function verifyMutationOrigin(request: Request): Response | null {

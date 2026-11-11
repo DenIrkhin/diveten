@@ -8,6 +8,7 @@ export interface Bindings extends Env {
   INGEST_TOKEN?: string;
   ACCESS_ISSUER?: string;
   ACCESS_AUD?: string;
+  OWNER_EMAIL?: string;
 }
 
 type Part = "d1" | "r2";
