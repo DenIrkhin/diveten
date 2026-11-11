@@ -200,10 +200,17 @@ export async function uploadRawToR2(
   }
 }
 
-export async function runIngest(cliArgs: string[]): Promise<{
+// Workers Free allows 100,000 D1 rows written a day, and one booklet writes up to about 9,000.
+export const MAX_NEW_BOOKLETS_PER_RUN = 5;
+
+export async function runIngest(
+  cliArgs: string[],
+  limits: { maxNewBooklets: number } = { maxNewBooklets: MAX_NEW_BOOKLETS_PER_RUN },
+): Promise<{
   ingested: number;
   skipped: number;
   unsupported: number;
+  deferred: number;
   candidatesInserted: number;
 }> {
   const opts = parseCliArgs(cliArgs);
@@ -235,6 +242,7 @@ export async function runIngest(cliArgs: string[]): Promise<{
     let ingestedCount = 0;
     let skippedCount = 0;
     let unsupportedCount = 0;
+    let deferredCount = 0;
 
     // 3. Process each PDF
     for (let i = 0; i < pdfUrls.length; i++) {
@@ -246,6 +254,11 @@ export async function runIngest(cliArgs: string[]): Promise<{
 
         if (knownShas.has(sha256)) {
           skippedCount++;
+          continue;
+        }
+
+        if (ingestedCount >= limits.maxNewBooklets) {
+          deferredCount++;
           continue;
         }
 
@@ -317,7 +330,7 @@ export async function runIngest(cliArgs: string[]): Promise<{
     }
 
     // Guard: zero readable/previously ingested booklets
-    if (ingestedCount === 0 && skippedCount === 0) {
+    if (ingestedCount === 0 && skippedCount === 0 && deferredCount === 0) {
       throw new Error("no supported booklets: zero readable or previously ingested booklets");
     }
 
@@ -363,6 +376,7 @@ export async function runIngest(cliArgs: string[]): Promise<{
       ingested: ingestedCount,
       skipped: skippedCount,
       unsupported: unsupportedCount,
+      deferred: deferredCount,
       candidatesInserted,
     };
 

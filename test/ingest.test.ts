@@ -835,4 +835,101 @@ describe("ingest sources discovery and download", () => {
       await worker.dispose();
     }
   });
+
+  test("runIngest defers new booklets beyond the per-run cap", async () => {
+    resetWorkerBundleCache();
+    const worker = await createTestWorker({ ingestToken: "test-token" });
+
+    const fixturePath = resolve(__dirname, "fixtures/iss-booklet-ingest.txt");
+    const fixtureText = readFileSync(fixturePath, "utf-8");
+    const booklet = parseIssBooklet(fixtureText);
+
+    const knownPdfBytes = Buffer.from("%PDF-1.4\n%synthetic-known\n%%EOF");
+    const newPdfBytes = Buffer.from("%PDF-1.4\n%synthetic-new\n%%EOF");
+    const hasher = new Bun.CryptoHasher("sha256");
+    hasher.update(knownPdfBytes);
+    const pdfSha = hasher.digest("hex").toLowerCase();
+
+    await worker.raw.put(`iss_booklet/${pdfSha}.pdf`, knownPdfBytes);
+    const seedRes = await worker.fetch("/api/ingest", {
+      method: "POST",
+      headers: {
+        authorization: "Bearer test-token",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        source: {
+          url: "http://127.0.0.1/booklet.pdf",
+          sha256: pdfSha,
+          fetchedAt: "2026-03-02T16:00:00Z",
+          parserVersion: "1.0.0",
+        },
+        booklet,
+      }),
+    });
+    expect(seedRes.status).toBe(201);
+
+    server = Bun.serve({
+      port: 0,
+      async fetch(req) {
+        const url = new URL(req.url);
+        if (url.pathname === "/source-page") {
+          return new Response(
+            `<a href="/booklet.pdf">Known</a><a href="/new-booklet.pdf">New</a>`,
+            { headers: { "content-type": "text/html" } },
+          );
+        }
+        if (url.pathname === "/booklet.pdf") {
+          return new Response(knownPdfBytes, {
+            headers: { "content-type": "application/pdf" },
+          });
+        }
+        if (url.pathname === "/new-booklet.pdf") {
+          return new Response(newPdfBytes, {
+            headers: { "content-type": "application/pdf" },
+          });
+        }
+        if (url.pathname.startsWith("/api/")) {
+          return worker.fetch(url.pathname + url.search, {
+            method: req.method,
+            headers: req.headers,
+            body: req.body,
+          });
+        }
+        return new Response("Not Found", { status: 404 });
+      },
+    });
+
+    const origEnv = process.env.INGEST_TOKEN;
+    process.env.INGEST_TOKEN = "test-token";
+    const spawnSpy = spyOn(Bun, "spawn");
+    try {
+      const summary = await runIngest(
+        [
+          "--local",
+          "--api-url",
+          `http://127.0.0.1:${server.port}`,
+          "--source-page",
+          `http://127.0.0.1:${server.port}/source-page`,
+        ],
+        { maxNewBooklets: 0 },
+      );
+
+      expect(summary.ingested).toBe(0);
+      expect(summary.skipped).toBe(1);
+      expect(summary.unsupported).toBe(0);
+      expect(summary.deferred).toBe(1);
+      expect(spawnSpy).not.toHaveBeenCalled();
+
+      const sourceCount = await worker.db
+        .prepare("SELECT count(*) AS c FROM source_file")
+        .first<{ c: number }>();
+      expect(sourceCount?.c).toBe(1);
+    } finally {
+      spawnSpy.mockRestore();
+      if (origEnv !== undefined) process.env.INGEST_TOKEN = origEnv;
+      else delete process.env.INGEST_TOKEN;
+      await worker.dispose();
+    }
+  });
 });

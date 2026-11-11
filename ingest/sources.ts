@@ -1,8 +1,5 @@
-export const DEFAULT_SOURCE_PAGES = [
-  "https://www.plongeon.qc.ca/saison-2025-2026",
-  "https://diving.ca/international-and-national-event-results/",
-  "https://diving.ca/provincial-and-local-events/",
-];
+// Rounds 2–4 add the diving.ca pages back (see 725perfect10/docs/PLAN.md "Rounds").
+export const DEFAULT_SOURCE_PAGES = ["https://www.plongeon.qc.ca/saison-2025-2026"];
 
 export const ALLOWED_HOSTS: Record<string, true> = {
   "plongeon.qc.ca": true,
