@@ -4,14 +4,15 @@ import { buildSexRefreshQuery, createDb, executeBatch } from "../db.ts";
 import { resolveLang } from "../i18n.ts";
 import type { Bindings } from "../index.ts";
 import { ADMIN_HEADERS, verifyAdminAuth, verifyMutationOrigin } from "./auth.ts";
-import { renderAdminPage } from "./page.ts";
+import { adminPageForPath, renderAdminPage } from "./page.ts";
 export async function handleAdmin(request: Request, env: Bindings): Promise<Response> {
   const auth = await verifyAdminAuth(request, env);
   if (!auth.ok) return auth.response;
   const db = createDb(env.DB);
   const url = new URL(request.url);
   const pathname = url.pathname;
-  if (pathname === "/admin" || pathname === "/admin/") {
+  const page = adminPageForPath(pathname);
+  if (page) {
     if (request.method !== "GET") {
       return Response.json(
         { error: "Method Not Allowed" },
@@ -19,7 +20,7 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
       );
     }
     const { lang, setCookie } = resolveLang(request);
-    const res = renderAdminPage(lang, url);
+    const res = renderAdminPage(lang, url, page, auth.email as string);
     if (setCookie) res.headers.append("set-cookie", setCookie);
     return res;
   }
@@ -629,6 +630,10 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
   }
 
   if (pathname.startsWith("/admin/api/") || pathname === "/admin/api") {
+    return Response.json({ error: "Not Found" }, { status: 404, headers: ADMIN_HEADERS });
+  }
+
+  if (pathname.startsWith("/admin/")) {
     return Response.json({ error: "Not Found" }, { status: 404, headers: ADMIN_HEADERS });
   }
 

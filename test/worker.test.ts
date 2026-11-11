@@ -2720,6 +2720,46 @@ describe("Worker admin API and security", () => {
     }
   });
 
+  test("admin sections retain owner, method and unknown-page boundaries", async () => {
+    const viewerToken = await jwtIssuer.signToken({ email: "viewer@example.com" });
+    const ownerToken = await jwtIssuer.signToken({ email: "owner@example.com" });
+
+    for (const path of ["/admin/matches", "/admin/clubs", "/admin/divers"]) {
+      const noTokenRes = await worker.fetch(path);
+      expect(noTokenRes.status).toBe(401);
+
+      const viewerRes = await worker.fetch(path, {
+        headers: { "cf-access-jwt-assertion": viewerToken },
+      });
+      expect(viewerRes.status).toBe(403);
+      expect(await viewerRes.json()).toEqual({ error: "Forbidden" });
+
+      const ownerGetRes = await worker.fetch(path, {
+        headers: { "cf-access-jwt-assertion": ownerToken },
+      });
+      expect(ownerGetRes.status).toBe(200);
+      expect(ownerGetRes.headers.get("content-type")).toContain("text/html");
+
+      const ownerPostRes = await worker.fetch(path, {
+        method: "POST",
+        headers: {
+          "cf-access-jwt-assertion": ownerToken,
+          "content-type": "application/json",
+          origin: worker.url.origin,
+        },
+        body: JSON.stringify({}),
+      });
+      expect(ownerPostRes.status).toBe(405);
+      expect(ownerPostRes.headers.get("allow")).toBe("GET");
+    }
+
+    const unknownRes = await worker.fetch("/admin/nope", {
+      headers: { "cf-access-jwt-assertion": ownerToken },
+    });
+    expect(unknownRes.status).toBe(404);
+    expect(await unknownRes.json()).toEqual({ error: "Not Found" });
+  });
+
   test("owner lists stored meets and publishes one", async () => {
     const ownerToken = await jwtIssuer.signToken({ email: "owner@example.com" });
     const headers = {

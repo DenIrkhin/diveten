@@ -234,9 +234,12 @@ async function loadMeets() {
 
     const table = document.createElement("table");
     table.className = "meets-table";
+    table.setAttribute("role", "table");
 
     const thead = document.createElement("thead");
+    thead.setAttribute("role", "rowgroup");
     const trHead = document.createElement("tr");
+    trHead.setAttribute("role", "row");
     for (const title of [
       T.colMeet,
       T.colSource,
@@ -248,6 +251,8 @@ async function loadMeets() {
       T.colAction,
     ]) {
       const th = document.createElement("th");
+      th.setAttribute("scope", "col");
+      th.setAttribute("role", "columnheader");
       th.textContent = title;
       trHead.appendChild(th);
     }
@@ -255,10 +260,15 @@ async function loadMeets() {
     table.appendChild(thead);
 
     const tbody = document.createElement("tbody");
+    tbody.setAttribute("role", "rowgroup");
     for (const m of data.meets) {
       const tr = document.createElement("tr");
+      tr.setAttribute("role", "row");
 
       const tdMeet = document.createElement("td");
+      tdMeet.className = "cell-primary";
+      tdMeet.setAttribute("role", "cell");
+      tdMeet.setAttribute("data-label", T.colMeet);
       const nameDiv = document.createElement("div");
       nameDiv.className = "meet-name";
       nameDiv.textContent = m.name;
@@ -272,26 +282,38 @@ async function loadMeets() {
       tr.appendChild(tdMeet);
 
       const tdSource = document.createElement("td");
+      tdSource.setAttribute("role", "cell");
+      tdSource.setAttribute("data-label", T.colSource);
       tdSource.textContent = m.source;
       tr.appendChild(tdSource);
 
       const tdDates = document.createElement("td");
+      tdDates.setAttribute("role", "cell");
+      tdDates.setAttribute("data-label", T.colDates);
       tdDates.textContent = formatMeetDates(m.startDate, m.endDate);
       tr.appendChild(tdDates);
 
       const tdEvents = document.createElement("td");
+      tdEvents.setAttribute("role", "cell");
+      tdEvents.setAttribute("data-label", T.colEvents);
       tdEvents.textContent = String(m.events);
       tr.appendChild(tdEvents);
 
       const tdDives = document.createElement("td");
+      tdDives.setAttribute("role", "cell");
+      tdDives.setAttribute("data-label", T.colDives);
       tdDives.textContent = String(m.dives);
       tr.appendChild(tdDives);
 
       const tdProblems = document.createElement("td");
+      tdProblems.setAttribute("role", "cell");
+      tdProblems.setAttribute("data-label", T.colProblems);
       tdProblems.textContent = String(m.problems);
       tr.appendChild(tdProblems);
 
       const tdStatus = document.createElement("td");
+      tdStatus.setAttribute("role", "cell");
+      tdStatus.setAttribute("data-label", T.colStatus);
       const badge = document.createElement("span");
       badge.className = m.published ? "badge badge-published" : "badge badge-unpublished";
       badge.textContent = m.published ? T.published : T.unpublished;
@@ -299,6 +321,9 @@ async function loadMeets() {
       tr.appendChild(tdStatus);
 
       const tdAction = document.createElement("td");
+      tdAction.className = "cell-action";
+      tdAction.setAttribute("role", "cell");
+      tdAction.setAttribute("data-label", T.colAction);
       const toggleBtn = document.createElement("button");
       toggleBtn.type = "button";
       toggleBtn.className = m.published ? "btn btn-secondary btn-sm" : "btn btn-primary btn-sm";
@@ -356,11 +381,16 @@ async function searchDivers() {
 
     const table = document.createElement("table");
     table.className = "divers-table";
+    table.setAttribute("role", "table");
 
     const thead = document.createElement("thead");
+    thead.setAttribute("role", "rowgroup");
     const trHead = document.createElement("tr");
+    trHead.setAttribute("role", "row");
     for (const title of [T.colName, T.colSex, T.colStatus, T.colAction]) {
       const th = document.createElement("th");
+      th.setAttribute("scope", "col");
+      th.setAttribute("role", "columnheader");
       th.textContent = title;
       trHead.appendChild(th);
     }
@@ -368,18 +398,27 @@ async function searchDivers() {
     table.appendChild(thead);
 
     const tbody = document.createElement("tbody");
+    tbody.setAttribute("role", "rowgroup");
     for (const d of data.divers) {
       const tr = document.createElement("tr");
+      tr.setAttribute("role", "row");
 
       const tdName = document.createElement("td");
+      tdName.className = "cell-primary";
+      tdName.setAttribute("role", "cell");
+      tdName.setAttribute("data-label", T.colName);
       tdName.textContent = d.displayName;
       tr.appendChild(tdName);
 
       const tdSex = document.createElement("td");
+      tdSex.setAttribute("role", "cell");
+      tdSex.setAttribute("data-label", T.colSex);
       tdSex.textContent = d.sex;
       tr.appendChild(tdSex);
 
       const tdStatus = document.createElement("td");
+      tdStatus.setAttribute("role", "cell");
+      tdStatus.setAttribute("data-label", T.colStatus);
       if (d.hidden) {
         const badge = document.createElement("span");
         badge.className = "badge badge-hidden";
@@ -391,6 +430,9 @@ async function searchDivers() {
       tr.appendChild(tdStatus);
 
       const tdAction = document.createElement("td");
+      tdAction.className = "cell-action";
+      tdAction.setAttribute("role", "cell");
+      tdAction.setAttribute("data-label", T.colAction);
       if (!d.hidden) {
         const hideBtn = document.createElement("button");
         hideBtn.type = "button";
@@ -458,9 +500,24 @@ async function searchDivers() {
 }
 
 document.addEventListener("DOMContentLoaded", () => {
-  loadMeets();
-  loadState();
+  if (document.getElementById("meets-list")) {
+    loadMeets();
+  }
+  if (document.getElementById("candidates-list") || document.getElementById("merge-clubs-form")) {
+    loadState();
+  }
 
+  const adminMenu = document.getElementById("admin-menu");
+  if (adminMenu && typeof adminMenu.hidePopover === "function") {
+    const desktopMq = window.matchMedia("(min-width: 1280px)");
+    const closeOnDesktop = (matches) => {
+      if (matches && adminMenu.matches(":popover-open")) {
+        adminMenu.hidePopover();
+      }
+    };
+    desktopMq.addEventListener("change", (e) => closeOnDesktop(e.matches));
+    closeOnDesktop(desktopMq.matches);
+  }
   const clubForm = document.getElementById("merge-clubs-form");
   if (clubForm) {
     clubForm.addEventListener("submit", async (e) => {

@@ -33,7 +33,17 @@ export function fmt(template: string, vars: Record<string, string | number>): st
 }
 
 export type AdminKey =
-  | "subtitle"
+  | "navMeets"
+  | "navMatches"
+  | "navClubs"
+  | "navDivers"
+  | "navigation"
+  | "menu"
+  | "viewResults"
+  | "skipContent"
+  | "openMenu"
+  | "closeMenu"
+  | "signOut"
   | "language"
   | "meetsTitle"
   | "meetsDesc"
@@ -96,7 +106,17 @@ export type AdminKey =
 
 export const ADMIN_TEXT: Record<Lang, Record<AdminKey, string>> = {
   fr: {
-    subtitle: "Compétitions publiées, correspondances, clubs et plongeurs masqués",
+    navMeets: "Compétitions",
+    navMatches: "Doublons",
+    navClubs: "Clubs",
+    navDivers: "Plongeurs",
+    navigation: "Navigation de l’administration",
+    menu: "Menu d’administration",
+    viewResults: "Voir les résultats",
+    skipContent: "Aller au contenu",
+    openMenu: "Ouvrir le menu",
+    closeMenu: "Fermer le menu",
+    signOut: "Se déconnecter",
     language: "Langue",
     meetsTitle: "Compétitions",
     meetsDesc: "Seules les compétitions publiées apparaissent dans l'application.",
@@ -161,7 +181,17 @@ export const ADMIN_TEXT: Record<Lang, Record<AdminKey, string>> = {
     close: "Fermer",
   },
   en: {
-    subtitle: "Published meets, name matches, clubs and hidden divers",
+    navMeets: "Meets",
+    navMatches: "Duplicates",
+    navClubs: "Clubs",
+    navDivers: "Divers",
+    navigation: "Admin navigation",
+    menu: "Admin menu",
+    viewResults: "View results",
+    skipContent: "Skip to content",
+    openMenu: "Open menu",
+    closeMenu: "Close menu",
+    signOut: "Sign out",
     language: "Language",
     meetsTitle: "Meets",
     meetsDesc: "Only published meets appear in the app.",
