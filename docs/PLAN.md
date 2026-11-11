@@ -93,6 +93,15 @@ booklet show up as merge candidates.
 - [ ] Healthchecks.io check `diveten-ingest`, daily. (Owner setup prerequisite; see SETUP.md and cycle plan §8)
 - [ ] Cloudflare Access application on `diveten.i-den.click/admin*`, allowing only your email. (Owner setup prerequisite; see SETUP.md and cycle plan §8)
 
+## Rounds
+
+Meet results are published in four rounds after M2, keeping daily D1 writes within Workers Free limits and exposing only reliably parsed meets:
+
+- **R1, this cycle.** The 13 fully read Québec meets (`meet.published = 0` by default until published in `/admin`), the private Worker-rendered HTML app behind Cloudflare Access, French default with English toggle, and nightly ingest limited to Plongeon Québec with a five-new-booklet cap per run. Gate: Den publishes the 13 meets and reads them in the app.
+- **R2.** Diving Canada bilingual titles (`Mens-Hommes` / `Womens-Femmes`), a re-read of stored booklets when the parser version rises, and one meet per set of results; then publish the 6 bilingual meets that are already almost fully read (2025 and 2026 Summer Senior Nationals, 2026 Winter Nationals, 2025 Junior Development Nationals, 2026 Speedo Junior Elite, and BC Summer Provincials 2025).
+- **R3.** Entries without an age group, `[V]`, and points-only dive lines (the 6 partly read meets and 4 dropped ones: QC Espoir 2 and 3, the 2024 Winter Festival, and the 2025 Canada Games).
+- **R4.** The 22 English-only booklets, five a night or on Workers Paid.
+
 ## M3 — app
 
 Done when a parent on a phone reaches a diver's last result in three taps, the viewed meet opens

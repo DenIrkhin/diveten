@@ -61,8 +61,8 @@ That is one deploy unit and one `wrangler.jsonc`.
 | `worker/` API | Token-checked `/api/ingest`, `/api/ingest/state`, `/api/ingest/candidates`, health probe | Cloudflare Worker, Kysely on D1 |
 | `worker/` LiveMeet | One per live meet: fetch ISS-Live every 10 s, parse, write changes to D1, keep a snapshot for phones. Stops when the meet ends. | Durable Object with an alarm (planned) |
 | `worker/` cron | Every 5 min: read the ISS-Live schedule and wake the LiveMeet for an active meet | Cron Trigger (planned) |
-| `web/` | Installable app, French and English, offline copy of viewed meets | Vite + Preact, service worker (planned) |
-| `/admin` | Review merge candidates, merge clubs, hide divers | Same Worker, behind Cloudflare Access |
+| `worker/app/` | Published meets as Worker-rendered HTML in French and English, behind Cloudflare Access | Same Worker, `lang` cookie + `worker/i18n.ts` |
+| `/admin` | Publish meets, review merge candidates, merge clubs, hide divers (owner email only) | Same Worker, behind Cloudflare Access + `OWNER_EMAIL` |
 | Alerts | The ingest job and the live poller ping Healthchecks.io; silence sends a Telegram message | Same pattern as `503infra/formik-cam` |
 
 ## Data model
@@ -71,7 +71,7 @@ D1 (SQLite). Migrations in `db/migrations/*.sql`, applied with `wrangler d1 migr
 
 ```text
 source_file      id (sha256), url, sha256, fetched_at, kind, parser_version, status, raw_key, problems
-meet             id, slug (sha256), name, city, venue, start_date, end_date, level, source_file_id
+meet             id, slug (sha256), name, city, venue, start_date, end_date, level, source_file_id, published (0|1)
 event            id, meet_id, source_ordinal, source_line, title, sex, age_group, apparatus, round, judges
 club             id, code, name
 club_alias       club_id, raw_code, normalized
@@ -129,8 +129,9 @@ Parser rules taken from real booklets:
 - Matching runs in the Bun ingest job, comparing observations in the same source file, known F/M sex and
   canonical club. Candidates with distance 1 (substitutions, insertions, deletions) are created; transpositions
   count as two edits. Admin decides merges and rejections in `/admin`.
-- Admin access is gated behind Cloudflare Access JWT assertion verification (RS256 via `/cdn-cgi/access/certs`).
-  Mutations are restricted to same-origin JSON POST requests. Responses are marked `no-store` with `X-Robots-Tag: noindex`.
+- The whole site sits behind one Cloudflare Access application (`DiveTen`), with a second Bypass application covering `/api/health` and `/api/ingest*` so the nightly ingest workflow runs without a login. Every page and asset checks the Cloudflare Access JWT assertion (RS256 via `/cdn-cgi/access/certs`), and `/admin*` additionally requires the JWT `email` claim to match `OWNER_EMAIL` (returning 403 for other signed-in viewers, or 503 if unset).
+- Language defaults to French, controlled by `?lang=fr|en` and stored in an `HttpOnly` `lang` cookie, with one French/English dictionary per surface (`APP_TEXT` and `ADMIN_TEXT` in `worker/i18n.ts`).
+- Admin mutations are restricted to same-origin JSON POST requests. HTML and JSON responses are marked `no-store` with `X-Robots-Tag: noindex`.
 - Ingest envelope size is capped at 8 MiB and prepared batches at 40 statements.
   Raw original PDFs are stored in private bucket `diveten-raw/iss_booklet/<sha256>.pdf` and never re-hosted.
 - Parser diagnostics (printed point/total arithmetic discrepancies or unrecognized lines) are stored
@@ -168,10 +169,9 @@ sequenceDiagram
 
 ## Data rules
 
-- Show only what the booklet shows: name, club, age group, scores. No birth dates, photos or accounts.
+- Only published meets (`meet.published = 1`) appear on any results page. Show only what the booklet shows: name, club, age group, scores. No birth dates, photos or accounts.
 - Diver pages and API responses send `X-Robots-Tag: noindex`.
-- Every diver page links to a "hide this diver" request (email). A hidden diver drops out of every
-  API response.
+- Every diver page links to a "hide this diver" `mailto:` request addressed to `OWNER_EMAIL` when configured. A hidden diver (`diver.hidden = 1`), or a diver seen only in unpublished meets, appears nowhere in the app or search.
 - Original files and parsed data live in R2 and D1, never in git. Tests and docs use made-up names.
 - Link to the original PDF; do not re-host it.
 - No World Aquatics data (its terms forbid collection).

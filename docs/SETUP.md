@@ -77,26 +77,30 @@ and configure it in both locations from the exact same value:
 Check: `bunx wrangler secret list` displays `INGEST_TOKEN`; `gh secret list -R DenIrkhin/005ultra`
 displays `DIVETEN_INGEST_TOKEN`.
 
-## 7. Cloudflare Access for `/admin*`
+## 7. Cloudflare Access for the whole site
 
-All routes starting with `/admin` (including `/admin.js` and `/admin.css`) are protected by
-Cloudflare Access and verified by the Worker via `Cf-Access-Jwt-Assertion` (RS256).
+The whole prototype site sits behind Cloudflare Access, while `/api/health` and `/api/ingest*` remain reachable to the nightly ingest workflow via a dedicated Bypass application. The Worker verifies the Access JWT (`Cf-Access-Jwt-Assertion`, RS256) on every page and asset, and restricts `/admin*` to `OWNER_EMAIL` (returning `403` to other signed-in viewers).
 
-1. Dashboard → Zero Trust → Access → Applications → Add an application → Self-hosted:
-   - Application name: `DiveTen Admin`
-   - Application domain: `diveten.i-den.click`, path `admin*`
-   - Policy: Action `Allow`, Rule includes only the owner's email address. No service tokens,
-     no Everyone rule.
-2. Configure repository variables in GitHub for CI deployment:
+1. **Add the bypass application first** (Zero Trust → Access controls → Applications → Add an application → Self-hosted):
+   - Application name: `DiveTen API bypass`
+   - Destinations: `diveten.i-den.click` path `api/health`, and `diveten.i-den.click` path `api/ingest*`
+   - Policy: Action `Bypass`, include `Everyone`.
+2. **Widen the main application** (do not delete and recreate it, so its Audience tag stays unchanged):
+   - Rename `DiveTen Admin` to `DiveTen`.
+   - Clear the `admin*` destination path so it covers the whole hostname `diveten.i-den.click`.
+   - Keep its `Allow` policy restricted to the owner's email until the Worker deploy with `OWNER_EMAIL` is live, then add viewer emails to the `DiveTen` Allow policy.
+3. **Configure GitHub variables and owner secret**:
    - `DIVETEN_ACCESS_ISSUER`: `https://<team>.cloudflareaccess.com` (no trailing slash)
-   - `DIVETEN_ACCESS_AUD`: the Application Audience (AUD) tag from the application overview
+   - `DIVETEN_ACCESS_AUD`: the Application Audience (AUD) tag from the `DiveTen` application
+   - `DIVETEN_OWNER_EMAIL`: repository secret holding the owner's Access login email
 
    ```bash
    gh variable set DIVETEN_ACCESS_ISSUER --body "https://<team>.cloudflareaccess.com" -R DenIrkhin/005ultra
    gh variable set DIVETEN_ACCESS_AUD --body "<audience-tag>" -R DenIrkhin/005ultra
+   gh secret set DIVETEN_OWNER_EMAIL -R DenIrkhin/005ultra
    ```
 
-Check: `curl -I https://diveten.i-den.click/admin` returns a `302` redirect to Cloudflare Access login.
+Check (logged out): `/`, `/meets`, and `/admin` each return `302` to Cloudflare Access login with `kid=<DIVETEN_ACCESS_AUD>`, `/api/health` returns `200` JSON, and `GET /api/ingest/state` without a token returns `401` JSON from the Worker.
 
 ## 8. Healthchecks.io monitoring
 
@@ -145,6 +149,7 @@ Migrations live in `db/migrations/*.sql` and are applied before running code:
   ```
 
 - **Nightly workflow**: Runs at 08:23 UTC via `.github/workflows/725perfect10-ingest.yml`.
+- **Default source and per-run cap**: `DEFAULT_SOURCE_PAGES` defaults to `https://www.plongeon.qc.ca/saison-2025-2026` until R2–R4 add diving.ca pages back. `runIngest` caps new booklets at `MAX_NEW_BOOKLETS_PER_RUN = 5` per run to stay inside Workers Free's 100,000 D1 row writes per day; once five new booklets are ingested in a run, additional unseen PDFs are counted as `deferred` before PDF text extraction or R2 upload and wait for the next night.
 
 ## 11. Admin decisions
 
@@ -157,3 +162,4 @@ Access the admin interface at `https://diveten.i-den.click/admin`.
 - **Conflict and retry semantics**: Retrying a completed merge returns 200 only if both aliases currently resolve to the requested `keepDiverId`. A retry with a discarded, unrelated, or stale diver ID returns 409 Conflict. Concurrent opposite merge choices resolve with one winner (200) and one conflict (409); identical concurrent choices both return 200 with a single committed resolution.
 - **Reject action**: Marks candidate `rejected`. Preserved across all future nightly ingestion runs.
 - **Hide diver**: Idempotently sets `hidden = 1` for a diver. The public view excludes hidden divers.
+- **Publish a meet**: New meets arrive with `published = 0` and remain hidden from the results pages until published. In `/admin` → Compétitions, each stored meet lists its source, dates, event/dive/problem counts, status, and a Publish / Unpublish toggle (`POST /admin/api/meets/<slug>/publish`).
