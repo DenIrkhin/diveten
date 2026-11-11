@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { splitDiverNames } from "../src/domain/names.ts";
-import { expectedPoints } from "../src/domain/scoring.ts";
+import { droppedScoreIndexes, expectedPoints } from "../src/domain/scoring.ts";
 
 describe("expectedPoints (hundredths)", () => {
   test("7 judges: the two highest and the two lowest scores are dropped", () => {
@@ -42,5 +42,17 @@ describe("splitDiverNames", () => {
       "ESQUISSE, Léa",
       "CROQUIS, Maude",
     ]);
+  });
+});
+
+describe("droppedScoreIndexes", () => {
+  test("7 judges: returns the sorted indexes of the two lowest and two highest scores", () => {
+    const dropped = droppedScoreIndexes([7.0, 6.5, 7.0, 6.5, 7.0, 6.5, 7.0]);
+    expect(dropped).not.toBeNull();
+    expect([...(dropped ?? [])].sort((a, b) => a - b)).toEqual([1, 3, 4, 6]);
+  });
+
+  test("panel size without a rule returns null", () => {
+    expect(droppedScoreIndexes([6.0, 6.0, 6.0, 6.0])).toBeNull();
   });
 });

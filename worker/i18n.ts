@@ -1,3 +1,5 @@
+import type { EventTable } from "./db.ts";
+
 export type Lang = "fr" | "en";
 
 export function resolveLang(request: Request): { lang: Lang; setCookie: string | null } {
@@ -223,3 +225,210 @@ export const ADMIN_TEXT: Record<Lang, Record<AdminKey, string>> = {
     close: "Close",
   },
 };
+
+export type AppKey =
+  | "navMeets"
+  | "navDivers"
+  | "language"
+  | "noMeets"
+  | "noDate"
+  | "originalPdf"
+  | "colRank"
+  | "colDiver"
+  | "colClub"
+  | "colTotal"
+  | "exhibition"
+  | "exhibitionTitle"
+  | "colRound"
+  | "colCode"
+  | "colDd"
+  | "colScores"
+  | "colPenalty"
+  | "colPoints"
+  | "colRunning"
+  | "colRankAfter"
+  | "notPerformed"
+  | "carried"
+  | "droppedNote"
+  | "finalRank"
+  | "searchLabel"
+  | "search"
+  | "searchHint"
+  | "noDivers"
+  | "tooMany"
+  | "clubs"
+  | "results"
+  | "hideRequest"
+  | "hideSubject"
+  | "hideBody"
+  | "notFound";
+
+export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
+  fr: {
+    navMeets: "Compétitions",
+    navDivers: "Plongeurs",
+    language: "Langue",
+    noMeets: "Aucune compétition publiée.",
+    noDate: "Date inconnue",
+    originalPdf: "Résultats originaux (PDF)",
+    colRank: "Rang",
+    colDiver: "Plongeur",
+    colClub: "Club",
+    colTotal: "Total",
+    exhibition: "HC",
+    exhibitionTitle: "Hors concours",
+    colRound: "#",
+    colCode: "Plongeon",
+    colDd: "DD",
+    colScores: "Notes des juges",
+    colPenalty: "Pénalité",
+    colPoints: "Points",
+    colRunning: "Cumul",
+    colRankAfter: "Rang",
+    notPerformed: "Non exécuté",
+    carried: "Points reportés : {points}",
+    droppedNote: "Les notes grisées ne comptent pas.",
+    finalRank: "Rang final : {rank}",
+    searchLabel: "Nom du plongeur",
+    search: "Rechercher",
+    searchHint: "Au moins 2 lettres.",
+    noDivers: "Aucun plongeur trouvé.",
+    tooMany: "Plus de 50 résultats; précisez la recherche.",
+    clubs: "Club(s)",
+    results: "Résultats",
+    hideRequest: "Demander le masquage de ce plongeur",
+    hideSubject: "DiveTen : masquer un plongeur",
+    hideBody: "Plongeur : {name} ({id})",
+    notFound: "Page introuvable.",
+  },
+  en: {
+    navMeets: "Meets",
+    navDivers: "Divers",
+    language: "Language",
+    noMeets: "No published meets.",
+    noDate: "Date unknown",
+    originalPdf: "Original results (PDF)",
+    colRank: "Rank",
+    colDiver: "Diver",
+    colClub: "Club",
+    colTotal: "Total",
+    exhibition: "EX",
+    exhibitionTitle: "Exhibition",
+    colRound: "#",
+    colCode: "Dive",
+    colDd: "DD",
+    colScores: "Judges' scores",
+    colPenalty: "Penalty",
+    colPoints: "Points",
+    colRunning: "Running total",
+    colRankAfter: "Rank",
+    notPerformed: "Not performed",
+    carried: "Carried points: {points}",
+    droppedNote: "Greyed scores do not count.",
+    finalRank: "Final rank: {rank}",
+    searchLabel: "Diver name",
+    search: "Search",
+    searchHint: "At least 2 letters.",
+    noDivers: "No diver found.",
+    tooMany: "More than 50 results; narrow the search.",
+    clubs: "Club(s)",
+    results: "Results",
+    hideRequest: "Ask to hide this diver",
+    hideSubject: "DiveTen: hide a diver",
+    hideBody: "Diver: {name} ({id})",
+    notFound: "Page not found.",
+  },
+};
+
+const SEX_PREFIXES: Array<{ re: RegExp; fr: string; en: string }> = [
+  { re: /^(?:filles|girls)\b/i, fr: "Filles", en: "Girls" },
+  { re: /^(?:garçons|garcons|boys)\b/i, fr: "Garçons", en: "Boys" },
+  { re: /^(?:femmes|womens|women)\b/i, fr: "Femmes", en: "Women" },
+  { re: /^(?:hommes|mens|men)\b/i, fr: "Hommes", en: "Men" },
+  { re: /^(?:mixte|mixed)\b/i, fr: "Mixte", en: "Mixed" },
+  { re: /^gender\s+inclusive\b/i, fr: "Inclusif", en: "Gender inclusive" },
+];
+
+const SEX_FALLBACK: Record<"F" | "M" | "X", { fr: string; en: string }> = {
+  F: { fr: "Femmes", en: "Women" },
+  M: { fr: "Hommes", en: "Men" },
+  X: { fr: "Mixte", en: "Mixed" },
+};
+
+const ROUND_LABELS: Record<NonNullable<EventTable["round"]>, { fr: string; en: string }> = {
+  prelim: { fr: "Préliminaires", en: "Prelims" },
+  semi: { fr: "Demi-finale", en: "Semifinal" },
+  final: { fr: "Finale", en: "Final" },
+};
+
+export function boardLabel(apparatus: EventTable["apparatus"], lang: Lang): string {
+  switch (apparatus) {
+    case "1m":
+      return "1 m";
+    case "3m":
+      return "3 m";
+    case "platform":
+      return lang === "fr" ? "Plate-forme" : "Platform";
+    case "synchro_3m":
+      return "Synchro 3 m";
+    case "synchro_10m":
+      return "Synchro 10 m";
+    case "team":
+      return lang === "fr" ? "Équipe" : "Team";
+    case null:
+      return lang === "fr" ? "Autres" : "Other";
+  }
+}
+
+export function eventLabel(
+  e: {
+    title: string;
+    sex: "F" | "M" | "X" | null;
+    age_group: string;
+    apparatus: EventTable["apparatus"];
+    round: EventTable["round"];
+  },
+  lang: Lang,
+): string {
+  if (e.apparatus === null || e.round === null) return e.title;
+
+  const trimmedTitle = e.title.trimStart();
+  let sexWord = "";
+  for (const entry of SEX_PREFIXES) {
+    if (entry.re.test(trimmedTitle)) {
+      sexWord = entry[lang];
+      break;
+    }
+  }
+  if (!sexWord && e.sex !== null) {
+    sexWord = SEX_FALLBACK[e.sex][lang];
+  }
+
+  const ageGroup = e.age_group
+    .replace(/\s*-\s*Groupe?\b/i, "")
+    .replace(/\b(?:Other|Autre)\b/gi, lang === "fr" ? "Autre" : "Other")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  const board = boardLabel(e.apparatus, lang);
+  const roundWord = ROUND_LABELS[e.round][lang];
+
+  return [sexWord, ageGroup, board, roundWord].filter(Boolean).join(" ");
+}
+
+export function formatDateRange(start: string | null, end: string | null, lang: Lang): string {
+  if (!start && !end) return APP_TEXT[lang].noDate;
+  const formatter = new Intl.DateTimeFormat(lang === "fr" ? "fr-CA" : "en-CA", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+  if (start && (!end || start === end)) {
+    return formatter.format(new Date(`${start}T00:00:00Z`));
+  }
+  if (!start && end) {
+    return formatter.format(new Date(`${end}T00:00:00Z`));
+  }
+  return formatter.formatRange(new Date(`${start}T00:00:00Z`), new Date(`${end}T00:00:00Z`));
+}

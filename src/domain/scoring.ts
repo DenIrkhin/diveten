@@ -34,3 +34,19 @@ export function expectedPoints(
   );
   return sum * tenths(dd);
 }
+
+/** Indexes of the scores the sum check drops at each end; null when the panel size has no rule. */
+export function droppedScoreIndexes(scores: readonly number[]): Set<number> | null {
+  const drop = DROPPED_EACH_END.get(scores.length);
+  if (drop === undefined) return null;
+  if (drop === 0) return new Set();
+  const order = scores
+    .map((score, index) => ({ score, index }))
+    .sort((a, b) => (a.score !== b.score ? a.score - b.score : a.index - b.index));
+  const dropped = new Set<number>();
+  for (let i = 0; i < drop; i++) {
+    dropped.add(order[i].index);
+    dropped.add(order[order.length - 1 - i].index);
+  }
+  return dropped;
+}

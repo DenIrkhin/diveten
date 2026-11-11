@@ -5,12 +5,12 @@
   "compatibility_date": "2026-10-01",
   "workers_dev": false,
   "preview_urls": false,
-  // The Worker runs first for /api/* and /admin* so authentication cannot be bypassed.
-  // Files in web/dist serve static assets for other paths, and the Worker delegates unknown paths back to ASSETS.
+  // The Worker runs first for every path: it checks the Access token before any page or asset
+  // is served and reads static assets from web/dist through the ASSETS binding.
   "assets": {
     "directory": "web/dist",
     "binding": "ASSETS",
-    "run_worker_first": ["/api/*", "/admin*"]
+    "run_worker_first": true
   },
   "d1_databases": [
     {

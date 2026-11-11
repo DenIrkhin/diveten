@@ -1,9 +1,10 @@
-// DiveTen Worker. GET /api/health checks D1 and R2. Files in web/dist are served before this code
-// runs; every other path is handed back to the static assets, which answer 404.
+// DiveTen Worker. Runs first for every path: GET /api/health and /api/ingest* sit behind the
+// Access bypass app, /admin* requires the owner's Access token, and every other path checks
+// Access and serves published results or static assets through handleApp.
 
 import { handleAdmin } from "./admin/index.ts";
+import { handleApp } from "./app/index.ts";
 import { handleIngest } from "./ingest.ts";
-
 export interface Bindings extends Env {
   INGEST_TOKEN?: string;
   ACCESS_ISSUER?: string;
@@ -103,6 +104,14 @@ export default {
       );
     }
 
-    return env.ASSETS.fetch(request);
+    try {
+      return await handleApp(request, env);
+    } catch {
+      console.error("Private app handler error");
+      return Response.json(
+        { error: "Internal Server Error" },
+        { status: 500, headers: PRIVATE_ERROR_HEADERS },
+      );
+    }
   },
 } satisfies ExportedHandler<Bindings>;

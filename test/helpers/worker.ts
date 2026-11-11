@@ -113,15 +113,15 @@ export async function createTestWorker(options: TestWorkerOptions = {}): Promise
   const workerCode = await getWorkerBundle();
   const id = crypto.randomUUID();
 
-  const publicHtmlPath = resolve(__dirname, "../../web/public/index.html");
+  const appCssPath = resolve(__dirname, "../../web/public/app.css");
   const adminJsPath = resolve(__dirname, "../../web/public/admin.js");
   const adminCssPath = resolve(__dirname, "../../web/public/admin.css");
 
-  let indexHtml = "<h1>DiveTen</h1>";
+  let appCss = "";
   let adminJs = "";
   let adminCss = "";
   try {
-    indexHtml = readFileSync(publicHtmlPath, "utf-8");
+    appCss = readFileSync(appCssPath, "utf-8");
   } catch {}
   try {
     adminJs = readFileSync(adminJsPath, "utf-8");
@@ -179,10 +179,10 @@ export async function createTestWorker(options: TestWorkerOptions = {}): Promise
                 contents: `export default {
                   fetch(req) {
                     const url = new URL(req.url);
-                    if (url.pathname === "/" || url.pathname === "/index.html") {
-                      return new Response(${JSON.stringify(indexHtml)}, {
+                    if (url.pathname === "/app.css") {
+                      return new Response(${JSON.stringify(appCss)}, {
                         status: 200,
-                        headers: { "content-type": "text/html; charset=utf-8" }
+                        headers: { "content-type": "text/css; charset=utf-8" }
                       });
                     }
                     if (url.pathname === "/admin.js") {

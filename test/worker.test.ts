@@ -2816,3 +2816,188 @@ describe("Worker admin API and security", () => {
     expect(enHtml).toContain('<html lang="en">');
   });
 });
+
+describe("Worker results pages behind Cloudflare Access", () => {
+  let jwtIssuer: TestJwtIssuer;
+  let worker: TestWorker;
+
+  beforeEach(async () => {
+    resetWorkerBundleCache();
+    jwtIssuer = await createTestJwtIssuer("r1-test-aud");
+    worker = await createTestWorker({
+      ingestToken: "r1-ingest-token",
+      accessIssuer: jwtIssuer.issuer,
+      accessAud: jwtIssuer.audience,
+      ownerEmail: "owner@example.com",
+    });
+  });
+
+  afterEach(async () => {
+    jwtIssuer.close();
+    await worker.dispose();
+  });
+
+  const ingest = async (text: string, sha: string) => {
+    const booklet = parseIssBooklet(text);
+    await worker.raw.put(`iss_booklet/${sha}.pdf`, "synthetic pdf bytes");
+    const res = await worker.fetch("/api/ingest", {
+      method: "POST",
+      headers: {
+        authorization: "Bearer r1-ingest-token",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        source: {
+          url: `https://www.plongeon.qc.ca/s/${sha.slice(0, 8)}.pdf`,
+          sha256: sha,
+          fetchedAt: "2026-03-02T16:00:00Z",
+          parserVersion: "1.0.0",
+        },
+        booklet,
+      }),
+    });
+    expect(res.status).toBe(201);
+  };
+
+  const publish = async (sha: string, published: boolean) => {
+    const ownerToken = await jwtIssuer.signToken({ email: "owner@example.com" });
+    const res = await worker.fetch(`/admin/api/meets/${sha}/publish`, {
+      method: "POST",
+      headers: {
+        "cf-access-jwt-assertion": ownerToken,
+        "content-type": "application/json",
+        origin: worker.url.origin,
+      },
+      body: JSON.stringify({ published }),
+    });
+    expect(res.status).toBe(200);
+  };
+
+  const viewerHeaders = async (extra: Record<string, string> = {}) => ({
+    "cf-access-jwt-assertion": await jwtIssuer.signToken({ email: "viewer@example.com" }),
+    ...extra,
+  });
+
+  test("pages need an Access token for this application", async () => {
+    expect((await worker.fetch("/meets")).status).toBe(401);
+
+    const wrongAudToken = await jwtIssuer.signToken({
+      aud: "wrong-aud",
+      email: "viewer@example.com",
+    });
+    expect(
+      (
+        await worker.fetch("/meets", {
+          headers: { "cf-access-jwt-assertion": wrongAudToken },
+        })
+      ).status,
+    ).toBe(401);
+
+    const headers = await viewerHeaders();
+    const meetsRes = await worker.fetch("/meets", { headers });
+    expect(meetsRes.status).toBe(200);
+    expect(meetsRes.headers.get("x-robots-tag")).toBe("noindex");
+    expect(meetsRes.headers.get("content-security-policy")).toContain("default-src 'none'");
+
+    const rootRes = await worker.fetch("/", { headers, redirect: "manual" });
+    expect(rootRes.status).toBe(302);
+    expect(rootRes.headers.get("location")).toBe("/meets");
+
+    const cssRes = await worker.fetch("/app.css", { headers });
+    expect(cssRes.status).toBe(200);
+    expect(cssRes.headers.get("content-type")).toContain("css");
+
+    const healthRes = await worker.fetch("/api/health");
+    expect(healthRes.status).toBe(200);
+  });
+
+  test("only published meets and visible divers appear", async () => {
+    const shaA = "a".repeat(64);
+    const shaB = "b".repeat(64);
+    await ingest(meetFixtureText, shaA);
+    await ingest(fixtureText, shaB);
+
+    const headers = await viewerHeaders();
+    const unpubMeetsHtml = await (await worker.fetch("/meets", { headers })).text();
+    expect(unpubMeetsHtml).not.toContain("Rencontre Exemple 2026");
+    expect(unpubMeetsHtml).not.toContain("Rencontre Test 2026");
+
+    await publish(shaA, true);
+
+    const pubMeetsHtml = await (await worker.fetch("/meets", { headers })).text();
+    expect(pubMeetsHtml).toContain("Rencontre Exemple 2026");
+    expect(pubMeetsHtml).not.toContain("Rencontre Test 2026");
+    expect((await worker.fetch(`/meets/${shaA}`, { headers })).status).toBe(200);
+    expect((await worker.fetch(`/meets/${shaB}`, { headers })).status).toBe(404);
+
+    const calqueSearchHtml = await (await worker.fetch("/divers?q=calque", { headers })).text();
+    expect(calqueSearchHtml).not.toContain("CALQUE");
+    const calque = await worker.db
+      .prepare("SELECT diver_id FROM diver_alias WHERE normalized = 'CALQUE, ZOE'")
+      .first<{ diver_id: string }>();
+    expect(calque).not.toBeNull();
+    expect((await worker.fetch(`/divers/${calque?.diver_id}`, { headers })).status).toBe(404);
+
+    const alice = await worker.db
+      .prepare("SELECT diver_id FROM diver_alias WHERE normalized = 'EXEMPLE, ALICE'")
+      .first<{ diver_id: string }>();
+    expect(alice).not.toBeNull();
+    const aliceId = alice?.diver_id ?? "";
+
+    const aliceSearchHtml = await (await worker.fetch("/divers?q=exemple", { headers })).text();
+    expect(aliceSearchHtml).toContain(`/divers/${aliceId}`);
+
+    const aliceRes = await worker.fetch(`/divers/${aliceId}`, { headers });
+    expect(aliceRes.status).toBe(200);
+    expect(await aliceRes.text()).toContain("Rencontre Exemple 2026");
+
+    const ownerToken = await jwtIssuer.signToken({ email: "owner@example.com" });
+    const hideRes = await worker.fetch(`/admin/api/divers/${aliceId}/hide`, {
+      method: "POST",
+      headers: {
+        "cf-access-jwt-assertion": ownerToken,
+        "content-type": "application/json",
+        origin: worker.url.origin,
+      },
+      body: JSON.stringify({}),
+    });
+    expect(hideRes.status).toBe(200);
+
+    expect((await worker.fetch(`/divers/${aliceId}`, { headers })).status).toBe(404);
+
+    const eventRes = await worker.fetch(`/meets/${shaA}/0`, { headers });
+    expect(eventRes.status).toBe(200);
+    expect(await eventRes.text()).not.toContain("EXEMPLE");
+
+    const aliceSearchAfterHide = await (
+      await worker.fetch("/divers?q=exemple", { headers })
+    ).text();
+    expect(aliceSearchAfterHide).not.toContain(`/divers/${aliceId}`);
+  });
+
+  test("language choice is kept in a cookie", async () => {
+    const shaA = "a".repeat(64);
+    await ingest(meetFixtureText, shaA);
+    await publish(shaA, true);
+
+    const headers = await viewerHeaders();
+    const frEventRes = await worker.fetch(`/meets/${shaA}/0`, { headers });
+    expect(frEventRes.status).toBe(200);
+    const frHtml = await frEventRes.text();
+    expect(frHtml).toContain('<html lang="fr">');
+    expect(frHtml).toContain("Filles A 1 m Finale");
+
+    const switchRes = await worker.fetch("/meets?lang=en", { headers });
+    expect(switchRes.status).toBe(200);
+    expect(switchRes.headers.get("set-cookie")).toContain("lang=en");
+    expect(await switchRes.text()).toContain('<html lang="en">');
+
+    const enEventRes = await worker.fetch(`/meets/${shaA}/0`, {
+      headers: await viewerHeaders({ cookie: "lang=en" }),
+    });
+    expect(enEventRes.status).toBe(200);
+    const enHtml = await enEventRes.text();
+    expect(enHtml).toContain('<html lang="en">');
+    expect(enHtml).toContain("Girls A 1 m Final");
+  });
+});
