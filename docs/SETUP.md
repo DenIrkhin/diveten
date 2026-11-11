@@ -153,7 +153,14 @@ Migrations live in `db/migrations/*.sql` and are applied before running code:
 
 ## 11. Admin decisions
 
-Access the admin interface at `https://diveten.i-den.click/admin`.
+Access the owner-only admin interface across four pages under `https://diveten.i-den.click`:
+
+- **Compétitions / Meets** (`/admin`, also `/admin/`): publish or unpublish stored meets.
+- **Doublons / Duplicates** (`/admin/matches`): review, merge, or reject open duplicate-diver candidates.
+- **Clubs** (`/admin/clubs`): merge a source club into a target club.
+- **Plongeurs / Divers** (`/admin/divers`): search divers and hide a diver from public results.
+
+On desktop screens (`1280 px` and wider), a sticky `240 px` left sidebar lists the four pages, `View results` (`/meets`), and an account footer with the signed-in email, FR/EN switch, and **Sign out** (`/cdn-cgi/access/logout`). On phone (`< 640 px`) and tablet (`640–1279 px`) widths, all four page links stay visible as tabs in the sticky top bar, and the menu button opens a left drawer holding those destinations, `View results`, the FR/EN switch, and **Sign out**.
 
 - **Merge candidate**: Generated when two distinct diver aliases have distance 1 (1 insertion,
   deletion, or substitution), same F/M sex, and the same canonical club. Transpositions count as 2 edits.
@@ -162,4 +169,4 @@ Access the admin interface at `https://diveten.i-den.click/admin`.
 - **Conflict and retry semantics**: Retrying a completed merge returns 200 only if both aliases currently resolve to the requested `keepDiverId`. A retry with a discarded, unrelated, or stale diver ID returns 409 Conflict. Concurrent opposite merge choices resolve with one winner (200) and one conflict (409); identical concurrent choices both return 200 with a single committed resolution.
 - **Reject action**: Marks candidate `rejected`. Preserved across all future nightly ingestion runs.
 - **Hide diver**: Idempotently sets `hidden = 1` for a diver. The public view excludes hidden divers.
-- **Publish a meet**: New meets arrive with `published = 0` and remain hidden from the results pages until published. In `/admin` → Compétitions, each stored meet lists its source, dates, event/dive/problem counts, status, and a Publish / Unpublish toggle (`POST /admin/api/meets/<slug>/publish`).
+- **Publish a meet**: New meets arrive with `published = 0` and remain hidden from the results pages until published. On Compétitions / Meets (`/admin`), each stored meet lists its source, dates, event/dive/problem counts, status, and a Publish / Unpublish toggle (`POST /admin/api/meets/<slug>/publish`).

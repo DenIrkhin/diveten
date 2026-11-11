@@ -45,7 +45,7 @@ flowchart LR
   LIVE --> D1
   PHONE["Phone: installable web app"] --> WEB
   PHONE --> API
-  ADMIN["/admin merge screen<br/>behind Cloudflare Access"] --> API
+  ADMIN["/admin* four owner pages<br/>behind Cloudflare Access"] --> API
 ```
 
 One Worker holds the API, the cron handler, the Durable Object class and the web app's static files.
@@ -62,7 +62,7 @@ That is one deploy unit and one `wrangler.jsonc`.
 | `worker/` LiveMeet | One per live meet: fetch ISS-Live every 10 s, parse, write changes to D1, keep a snapshot for phones. Stops when the meet ends. | Durable Object with an alarm (planned) |
 | `worker/` cron | Every 5 min: read the ISS-Live schedule and wake the LiveMeet for an active meet | Cron Trigger (planned) |
 | `worker/app/` | Published meets as Worker-rendered HTML in French and English, behind Cloudflare Access | Same Worker, `lang` cookie + `worker/i18n.ts` |
-| `/admin` | Publish meets, review merge candidates, merge clubs, hide divers (owner email only) | Same Worker, behind Cloudflare Access + `OWNER_EMAIL` |
+| `/admin`, `/admin/matches`, `/admin/clubs`, `/admin/divers` | Owner-only admin pages: Compétitions / Meets, Doublons / Duplicates, Clubs, Plongeurs / Divers | Same Worker, behind Cloudflare Access + `OWNER_EMAIL` |
 | Alerts | The ingest job and the live poller ping Healthchecks.io; silence sends a Telegram message | Same pattern as `503infra/formik-cam` |
 
 ## Data model
@@ -132,6 +132,7 @@ Parser rules taken from real booklets:
 - The whole site sits behind one Cloudflare Access application (`DiveTen`), with a second Bypass application covering `/api/health` and `/api/ingest*` so the nightly ingest workflow runs without a login. Every page and asset checks the Cloudflare Access JWT assertion (RS256 via `/cdn-cgi/access/certs`), and `/admin*` additionally requires the JWT `email` claim to match `OWNER_EMAIL` (returning 403 for other signed-in viewers, or 503 if unset).
 - Language defaults to French, controlled by `?lang=fr|en` and stored in an `HttpOnly` `lang` cookie, with one French/English dictionary per surface (`APP_TEXT` and `ADMIN_TEXT` in `worker/i18n.ts`).
 - Admin mutations are restricted to same-origin JSON POST requests. HTML and JSON responses are marked `no-store` with `X-Robots-Tag: noindex`.
+- Admin UI routes serve four owner-only pages (`/admin` and `/admin/` for Compétitions / Meets, `/admin/matches` for Doublons / Duplicates, `/admin/clubs` for Clubs, and `/admin/divers` for Plongeurs / Divers; non-GET page requests return `405` and other `/admin/*` paths return `404` JSON). Breakpoints sit at `640 px` and `1280 px`: below `640 px` a sticky top bar pairs with a scrollable row of visible tabs and card-formatted meet/diver lists; from `640` to `1279 px` the menu button, brand, and visible tabs share one sticky top bar above tables; from `1280 px` a sticky `240 px` left rail replaces the top bar. Below `1280 px` the menu button opens a native `popover="auto"` left drawer holding the four links, View results (`/meets`), and the account footer (email, initials tile, FR/EN language switch, and Sign out linking to `/cdn-cgi/access/logout`).
 - Ingest envelope size is capped at 8 MiB and prepared batches at 40 statements.
   Raw original PDFs are stored in private bucket `diveten-raw/iss_booklet/<sha256>.pdf` and never re-hosted.
 - Parser diagnostics (printed point/total arithmetic discrepancies or unrecognized lines) are stored
