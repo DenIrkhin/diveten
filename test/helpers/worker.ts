@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { exportJWK, generateKeyPair, type KeyLike, SignJWT } from "jose";
 import { Miniflare } from "miniflare";
@@ -208,10 +208,15 @@ export async function createTestWorker(options: TestWorkerOptions = {}): Promise
   const db = (await mf.getD1Database("DB")) as unknown as D1Database;
   const raw = (await mf.getR2Bucket("RAW")) as unknown as R2Bucket;
 
-  const migrationSqlPath = resolve(__dirname, "../../db/migrations/0001_booklet_store.sql");
-  const migrationSql = readFileSync(migrationSqlPath, "utf-8");
-  for (const statement of unstable_splitSqlQuery(migrationSql)) {
-    await db.prepare(statement).run();
+  const migrationsDir = resolve(__dirname, "../../db/migrations");
+  const migrationFiles = readdirSync(migrationsDir)
+    .filter((name) => name.endsWith(".sql"))
+    .sort();
+  for (const file of migrationFiles) {
+    const migrationSql = readFileSync(resolve(migrationsDir, file), "utf-8");
+    for (const statement of unstable_splitSqlQuery(migrationSql)) {
+      await db.prepare(statement).run();
+    }
   }
 
   const fetchFn = async (path: string, init?: RequestInit): Promise<Response> => {

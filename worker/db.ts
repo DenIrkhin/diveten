@@ -1,4 +1,4 @@
-import { type CompiledQuery, Kysely, type RawBuilder, sql } from "kysely";
+import { type CompiledQuery, type Generated, Kysely, type RawBuilder, sql } from "kysely";
 import { D1Dialect } from "kysely-d1";
 
 export interface SourceFileTable {
@@ -23,6 +23,7 @@ export interface MeetTable {
   end_date: string | null;
   level: string | null;
   source_file_id: string;
+  published: Generated<number>; // 0 | 1
 }
 
 export interface EventTable {
