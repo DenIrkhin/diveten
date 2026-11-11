@@ -19,6 +19,7 @@ const variantFixtureText = readFileSync(
   resolve(__dirname, "fixtures/iss-booklet-variant.txt"),
   "utf-8",
 );
+const meetFixtureText = readFileSync(resolve(__dirname, "fixtures/iss-booklet-meet.txt"), "utf-8");
 
 describe("Worker ingest API and atomic persistence", () => {
   let worker: TestWorker;
@@ -2717,5 +2718,101 @@ describe("Worker admin API and security", () => {
     } finally {
       await missingOwnerWorker.dispose();
     }
+  });
+
+  test("owner lists stored meets and publishes one", async () => {
+    const ownerToken = await jwtIssuer.signToken({ email: "owner@example.com" });
+    const headers = {
+      "cf-access-jwt-assertion": ownerToken,
+      "content-type": "application/json",
+      origin: worker.url.origin,
+    };
+
+    const booklet = parseIssBooklet(meetFixtureText);
+    const sha = "c1".repeat(32);
+    await worker.raw.put(`iss_booklet/${sha}.pdf`, "synthetic meet pdf bytes");
+
+    const ingestRes = await worker.fetch("/api/ingest", {
+      method: "POST",
+      headers: {
+        authorization: "Bearer valid-secret-token",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        source: {
+          url: "https://www.plongeon.qc.ca/s/r1-test.pdf",
+          sha256: sha,
+          fetchedAt: "2026-03-02T16:00:00Z",
+          parserVersion: "1.0.0",
+        },
+        booklet,
+      }),
+    });
+    expect(ingestRes.status).toBe(201);
+
+    const expectedDives = booklet.events.reduce(
+      (sum, ev) => sum + ev.entries.reduce((es, en) => es + en.dives.length, 0),
+      0,
+    );
+
+    const listRes1 = await worker.fetch("/admin/api/meets", {
+      headers: { "cf-access-jwt-assertion": ownerToken },
+    });
+    expect(listRes1.status).toBe(200);
+    const listBody1 = (await listRes1.json()) as {
+      meets: Array<{
+        slug: string;
+        source: string;
+        events: number;
+        dives: number;
+        problems: number;
+        published: boolean;
+      }>;
+    };
+    expect(listBody1.meets).toHaveLength(1);
+    expect(listBody1.meets[0]).toMatchObject({
+      slug: sha,
+      source: "plongeon.qc.ca",
+      events: booklet.events.length,
+      dives: expectedDives,
+      problems: booklet.problems.length,
+      published: false,
+    });
+
+    const publishRes = await worker.fetch(`/admin/api/meets/${sha}/publish`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ published: true }),
+    });
+    expect(publishRes.status).toBe(200);
+    expect(await publishRes.json()).toEqual({ status: "published", slug: sha });
+
+    const listRes2 = await worker.fetch("/admin/api/meets", {
+      headers: { "cf-access-jwt-assertion": ownerToken },
+    });
+    const listBody2 = (await listRes2.json()) as { meets: Array<{ published: boolean }> };
+    expect(listBody2.meets[0]?.published).toBe(true);
+
+    const badBodyRes = await worker.fetch(`/admin/api/meets/${sha}/publish`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ published: "yes" }),
+    });
+    expect(badBodyRes.status).toBe(400);
+
+    const unknownRes = await worker.fetch(`/admin/api/meets/${"0".repeat(64)}/publish`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ published: true }),
+    });
+    expect(unknownRes.status).toBe(404);
+
+    const enAdminRes = await worker.fetch("/admin?lang=en", {
+      headers: { "cf-access-jwt-assertion": ownerToken },
+    });
+    expect(enAdminRes.status).toBe(200);
+    expect(enAdminRes.headers.get("set-cookie")).toContain("lang=en");
+    const enHtml = await enAdminRes.text();
+    expect(enHtml).toContain('<html lang="en">');
   });
 });

@@ -41,6 +41,29 @@ body {
   padding-bottom: 1rem;
 }
 
+.admin-header-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.lang-switch {
+  display: inline-flex;
+  gap: 0.6rem;
+  font-size: 0.9rem;
+}
+
+.lang-switch a {
+  color: var(--primary);
+  text-decoration: none;
+}
+
+.lang-switch a[aria-current="true"] {
+  font-weight: 700;
+  color: var(--text);
+}
+
 .admin-header h1 {
   font-size: 1.75rem;
   font-weight: 700;
@@ -258,23 +281,36 @@ select:focus, input:focus {
   cursor: not-allowed;
 }
 
-/* Divers table */
-.divers-table {
+/* Meets and divers tables */
+#meets-list, .divers-results {
+  overflow-x: auto;
+}
+
+.meets-table, .divers-table {
   width: 100%;
   border-collapse: collapse;
   margin-top: 1rem;
   font-size: 0.9rem;
 }
 
-.divers-table th, .divers-table td {
+.meets-table th, .meets-table td, .divers-table th, .divers-table td {
   padding: 0.6rem 0.75rem;
   text-align: left;
   border-bottom: 1px solid var(--border);
 }
 
-.divers-table th {
+.meets-table th, .divers-table th {
   background-color: #f1f5f9;
   font-weight: 600;
+}
+
+.meet-name {
+  font-weight: 500;
+}
+
+.meet-venue {
+  color: var(--text-muted);
+  font-size: 0.8rem;
 }
 
 .badge {
@@ -289,6 +325,18 @@ select:focus, input:focus {
   background-color: #fee2e2;
   color: #991b1b;
   border: 1px solid #fecaca;
+}
+
+.badge-published {
+  background-color: var(--success-bg);
+  color: var(--success-text);
+  border: 1px solid #a7f3d0;
+}
+
+.badge-unpublished {
+  background-color: #f1f5f9;
+  color: #475569;
+  border: 1px solid var(--border);
 }
 
 .confirm-group {

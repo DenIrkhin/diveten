@@ -1,6 +1,7 @@
 import { type CompiledQuery, sql } from "kysely";
 import { normalizeName } from "../../src/match/names.ts";
 import { buildSexRefreshQuery, createDb, executeBatch } from "../db.ts";
+import { resolveLang } from "../i18n.ts";
 import type { Bindings } from "../index.ts";
 import { ADMIN_HEADERS, verifyAdminAuth, verifyMutationOrigin } from "./auth.ts";
 import { renderAdminPage } from "./page.ts";
@@ -17,7 +18,10 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
         { status: 405, headers: { allow: "GET", ...ADMIN_HEADERS } },
       );
     }
-    return renderAdminPage();
+    const { lang, setCookie } = resolveLang(request);
+    const res = renderAdminPage(lang, url);
+    if (setCookie) res.headers.append("set-cookie", setCookie);
+    return res;
   }
 
   // 1. GET /admin/api/state
@@ -524,6 +528,102 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
     await db.updateTable("diver").set({ hidden: 1 }).where("id", "=", diverId).executeTakeFirst();
     return Response.json(
       { status: "hidden", id: diverId },
+      { status: 200, headers: ADMIN_HEADERS },
+    );
+  }
+
+  // 7. GET /admin/api/meets
+  if (pathname === "/admin/api/meets") {
+    if (request.method !== "GET") {
+      return Response.json(
+        { error: "Method Not Allowed" },
+        { status: 405, headers: { allow: "GET", ...ADMIN_HEADERS } },
+      );
+    }
+
+    interface MeetRow {
+      slug: string;
+      name: string;
+      venue: string | null;
+      start_date: string | null;
+      end_date: string | null;
+      published: number;
+      url: string;
+      problems: number | null;
+      events: number;
+      dives: number;
+    }
+
+    const result = await env.DB.prepare(
+      `SELECT m.slug, m.name, m.venue, m.start_date, m.end_date, m.published, sf.url,
+              json_array_length(sf.problems) AS problems,
+              (SELECT count(*) FROM event e WHERE e.meet_id = m.id) AS events,
+              (SELECT count(*) FROM dive dv JOIN entry en ON en.id = dv.entry_id
+                 JOIN event e ON e.id = en.event_id WHERE e.meet_id = m.id) AS dives
+       FROM meet m JOIN source_file sf ON sf.id = m.source_file_id
+       ORDER BY m.start_date IS NULL, m.start_date DESC, m.name`,
+    ).all<MeetRow>();
+
+    const meets = result.results.map((row) => {
+      let source = "";
+      try {
+        source = new URL(row.url).hostname.replace(/^www\./, "");
+      } catch {
+        source = "";
+      }
+      return {
+        slug: row.slug,
+        name: row.name,
+        venue: row.venue,
+        startDate: row.start_date,
+        endDate: row.end_date,
+        source,
+        events: Number(row.events),
+        dives: Number(row.dives),
+        problems: Number(row.problems ?? 0),
+        published: row.published === 1,
+      };
+    });
+
+    return Response.json({ meets }, { status: 200, headers: ADMIN_HEADERS });
+  }
+
+  // 8. POST /admin/api/meets/<slug>/publish
+  const publishMatch = pathname.match(/^\/admin\/api\/meets\/([0-9a-f]{64})\/publish$/);
+  if (publishMatch) {
+    const originErr = verifyMutationOrigin(request);
+    if (originErr) return originErr;
+
+    const slug = publishMatch[1];
+    let body: unknown;
+    try {
+      body = await request.json();
+    } catch {
+      return Response.json({ error: "Invalid JSON body" }, { status: 400, headers: ADMIN_HEADERS });
+    }
+
+    if (typeof body !== "object" || body === null || Array.isArray(body)) {
+      return Response.json({ error: "Invalid JSON body" }, { status: 400, headers: ADMIN_HEADERS });
+    }
+
+    const published = (body as Record<string, unknown>).published;
+    if (typeof published !== "boolean") {
+      return Response.json(
+        { error: "published must be a boolean" },
+        { status: 400, headers: ADMIN_HEADERS },
+      );
+    }
+
+    const updateRes = await env.DB.prepare("UPDATE meet SET published = ?1 WHERE slug = ?2")
+      .bind(published ? 1 : 0, slug)
+      .run();
+
+    if ((updateRes.meta?.changes ?? 0) === 0) {
+      return Response.json({ error: "Meet not found" }, { status: 404, headers: ADMIN_HEADERS });
+    }
+
+    return Response.json(
+      { status: published ? "published" : "unpublished", slug },
       { status: 200, headers: ADMIN_HEADERS },
     );
   }

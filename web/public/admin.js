@@ -1,6 +1,21 @@
 // DiveTen — Admin Client
 // Vanilla DOM manipulation without inline HTML or stored tokens.
 
+const T = JSON.parse(document.getElementById("admin-text")?.textContent ?? "{}");
+
+function fmt(template, vars) {
+  return String(template ?? "").replace(/\{(\w+)\}/g, (match, key) =>
+    key in vars ? String(vars[key]) : match,
+  );
+}
+
+function formatMeetDates(startDate, endDate) {
+  if (!startDate && !endDate) return T.noDate;
+  if (startDate && (!endDate || startDate === endDate)) return startDate;
+  if (!startDate && endDate) return endDate;
+  return `${startDate}–${endDate}`;
+}
+
 function showNotice(message, isError = false) {
   const container = document.getElementById("notice-container");
   if (!container) return;
@@ -14,7 +29,7 @@ function showNotice(message, isError = false) {
   closeBtn.type = "button";
   closeBtn.className = "notice-close";
   closeBtn.textContent = "✕";
-  closeBtn.setAttribute("aria-label", "Fermer");
+  closeBtn.setAttribute("aria-label", T.close);
   closeBtn.addEventListener("click", () => notice.remove());
 
   notice.appendChild(closeBtn);
@@ -32,7 +47,7 @@ async function postJson(url, data = {}) {
   });
 
   if (!res.ok) {
-    let msg = `Erreur HTTP ${res.status}`;
+    let msg = fmt(T.httpError, { status: res.status });
     try {
       const errJson = await res.json();
       if (errJson.error) msg = errJson.error;
@@ -53,7 +68,7 @@ async function loadState() {
 
   try {
     const res = await fetch("/admin/api/state", { credentials: "same-origin" });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    if (!res.ok) throw new Error(fmt(T.httpError, { status: res.status }));
     const state = await res.json();
 
     // 1. Render candidates
@@ -63,7 +78,7 @@ async function loadState() {
       if (state.candidates.length === 0) {
         const emptyMsg = document.createElement("p");
         emptyMsg.className = "empty-state";
-        emptyMsg.textContent = "Aucun candidat en attente de révision.";
+        emptyMsg.textContent = T.noCandidates;
         listEl.appendChild(emptyMsg);
       } else {
         for (const c of state.candidates) {
@@ -74,7 +89,7 @@ async function loadState() {
           header.className = "candidate-header";
           const scoreSpan = document.createElement("span");
           scoreSpan.className = "candidate-score";
-          scoreSpan.textContent = `Score de similarité : ${(c.score * 100).toFixed(1)}%`;
+          scoreSpan.textContent = fmt(T.similarity, { score: (c.score * 100).toFixed(1) });
           header.appendChild(scoreSpan);
           card.appendChild(header);
 
@@ -90,7 +105,11 @@ async function loadState() {
           radioA.checked = true;
           const labelA = document.createElement("span");
           labelA.className = "choice-label";
-          labelA.textContent = `${c.aliasA.name} (${c.aliasA.sex}, Clubs: ${c.aliasA.clubs.join(", ") || "Aucun"})`;
+          labelA.textContent = fmt(T.aliasLine, {
+            name: c.aliasA.name,
+            sex: c.aliasA.sex,
+            clubs: c.aliasA.clubs.join(", ") || T.none,
+          });
           optA.appendChild(radioA);
           optA.appendChild(labelA);
 
@@ -102,7 +121,11 @@ async function loadState() {
           radioB.value = c.aliasB.diverId;
           const labelB = document.createElement("span");
           labelB.className = "choice-label";
-          labelB.textContent = `${c.aliasB.name} (${c.aliasB.sex}, Clubs: ${c.aliasB.clubs.join(", ") || "Aucun"})`;
+          labelB.textContent = fmt(T.aliasLine, {
+            name: c.aliasB.name,
+            sex: c.aliasB.sex,
+            clubs: c.aliasB.clubs.join(", ") || T.none,
+          });
           optB.appendChild(radioB);
           optB.appendChild(labelB);
 
@@ -116,14 +139,14 @@ async function loadState() {
           const mergeBtn = document.createElement("button");
           mergeBtn.type = "button";
           mergeBtn.className = "btn btn-primary";
-          mergeBtn.textContent = "Fusionner";
+          mergeBtn.textContent = T.merge;
           mergeBtn.addEventListener("click", async () => {
             mergeBtn.disabled = true;
             rejectBtn.disabled = true;
             try {
               const keepDiverId = radioA.checked ? c.aliasA.diverId : c.aliasB.diverId;
               await postJson(`/admin/api/candidates/${c.id}/merge`, { keepDiverId });
-              showNotice("Candidat fusionné avec succès.");
+              showNotice(T.merged);
               await loadState();
             } catch (err) {
               showNotice(err instanceof Error ? err.message : String(err), true);
@@ -135,13 +158,13 @@ async function loadState() {
           const rejectBtn = document.createElement("button");
           rejectBtn.type = "button";
           rejectBtn.className = "btn btn-secondary";
-          rejectBtn.textContent = "Rejeter";
+          rejectBtn.textContent = T.reject;
           rejectBtn.addEventListener("click", async () => {
             mergeBtn.disabled = true;
             rejectBtn.disabled = true;
             try {
               await postJson(`/admin/api/candidates/${c.id}/reject`, {});
-              showNotice("Candidat rejeté.");
+              showNotice(T.rejected);
               await loadState();
             } catch (err) {
               showNotice(err instanceof Error ? err.message : String(err), true);
@@ -166,12 +189,12 @@ async function loadState() {
 
       const defaultOpt1 = document.createElement("option");
       defaultOpt1.value = "";
-      defaultOpt1.textContent = "-- Choisir le club source --";
+      defaultOpt1.textContent = T.chooseSource;
       fromSelect.appendChild(defaultOpt1);
 
       const defaultOpt2 = document.createElement("option");
       defaultOpt2.value = "";
-      defaultOpt2.textContent = "-- Choisir le club cible --";
+      defaultOpt2.textContent = T.chooseTarget;
       toSelect.appendChild(defaultOpt2);
 
       for (const club of state.clubs) {
@@ -191,6 +214,119 @@ async function loadState() {
   }
 }
 
+async function loadMeets() {
+  const listEl = document.getElementById("meets-list");
+  if (!listEl) return;
+
+  try {
+    const res = await fetch("/admin/api/meets", { credentials: "same-origin" });
+    if (!res.ok) throw new Error(fmt(T.httpError, { status: res.status }));
+    const data = await res.json();
+
+    listEl.textContent = "";
+    if (!data.meets || data.meets.length === 0) {
+      const emptyMsg = document.createElement("p");
+      emptyMsg.className = "empty-state";
+      emptyMsg.textContent = T.noMeets;
+      listEl.appendChild(emptyMsg);
+      return;
+    }
+
+    const table = document.createElement("table");
+    table.className = "meets-table";
+
+    const thead = document.createElement("thead");
+    const trHead = document.createElement("tr");
+    for (const title of [
+      T.colMeet,
+      T.colSource,
+      T.colDates,
+      T.colEvents,
+      T.colDives,
+      T.colProblems,
+      T.colStatus,
+      T.colAction,
+    ]) {
+      const th = document.createElement("th");
+      th.textContent = title;
+      trHead.appendChild(th);
+    }
+    thead.appendChild(trHead);
+    table.appendChild(thead);
+
+    const tbody = document.createElement("tbody");
+    for (const m of data.meets) {
+      const tr = document.createElement("tr");
+
+      const tdMeet = document.createElement("td");
+      const nameDiv = document.createElement("div");
+      nameDiv.className = "meet-name";
+      nameDiv.textContent = m.name;
+      tdMeet.appendChild(nameDiv);
+      if (m.venue) {
+        const venueDiv = document.createElement("div");
+        venueDiv.className = "meet-venue";
+        venueDiv.textContent = m.venue;
+        tdMeet.appendChild(venueDiv);
+      }
+      tr.appendChild(tdMeet);
+
+      const tdSource = document.createElement("td");
+      tdSource.textContent = m.source;
+      tr.appendChild(tdSource);
+
+      const tdDates = document.createElement("td");
+      tdDates.textContent = formatMeetDates(m.startDate, m.endDate);
+      tr.appendChild(tdDates);
+
+      const tdEvents = document.createElement("td");
+      tdEvents.textContent = String(m.events);
+      tr.appendChild(tdEvents);
+
+      const tdDives = document.createElement("td");
+      tdDives.textContent = String(m.dives);
+      tr.appendChild(tdDives);
+
+      const tdProblems = document.createElement("td");
+      tdProblems.textContent = String(m.problems);
+      tr.appendChild(tdProblems);
+
+      const tdStatus = document.createElement("td");
+      const badge = document.createElement("span");
+      badge.className = m.published ? "badge badge-published" : "badge badge-unpublished";
+      badge.textContent = m.published ? T.published : T.unpublished;
+      tdStatus.appendChild(badge);
+      tr.appendChild(tdStatus);
+
+      const tdAction = document.createElement("td");
+      const toggleBtn = document.createElement("button");
+      toggleBtn.type = "button";
+      toggleBtn.className = m.published ? "btn btn-secondary btn-sm" : "btn btn-primary btn-sm";
+      toggleBtn.textContent = m.published ? T.unpublish : T.publish;
+      toggleBtn.addEventListener("click", async () => {
+        toggleBtn.disabled = true;
+        try {
+          await postJson(`/admin/api/meets/${m.slug}/publish`, { published: !m.published });
+          showNotice(m.published ? T.meetUnpublished : T.meetPublished);
+          await loadMeets();
+        } catch (err) {
+          showNotice(err instanceof Error ? err.message : String(err), true);
+          toggleBtn.disabled = false;
+        }
+      });
+      tdAction.appendChild(toggleBtn);
+      tr.appendChild(tdAction);
+
+      tbody.appendChild(tr);
+    }
+    table.appendChild(tbody);
+    listEl.appendChild(table);
+  } catch (err) {
+    listEl.textContent = "";
+    showNotice(err instanceof Error ? err.message : String(err), true);
+  }
+}
+
 async function searchDivers() {
   const input = document.getElementById("diver-search-input");
   const resultsContainer = document.getElementById("divers-results");
@@ -202,18 +338,18 @@ async function searchDivers() {
     return;
   }
 
-  resultsContainer.textContent = "Recherche en cours...";
+  resultsContainer.textContent = T.searching;
 
   try {
     const res = await fetch(`/admin/api/divers?q=${encodeURIComponent(query)}`);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    if (!res.ok) throw new Error(fmt(T.httpError, { status: res.status }));
     const data = await res.json();
 
     resultsContainer.textContent = "";
     if (data.divers.length === 0) {
       const p = document.createElement("p");
       p.className = "empty-state";
-      p.textContent = "Aucun plongeur trouvé.";
+      p.textContent = T.noDivers;
       resultsContainer.appendChild(p);
       return;
     }
@@ -223,7 +359,7 @@ async function searchDivers() {
 
     const thead = document.createElement("thead");
     const trHead = document.createElement("tr");
-    for (const title of ["Nom", "Sexe", "Statut", "Action"]) {
+    for (const title of [T.colName, T.colSex, T.colStatus, T.colAction]) {
       const th = document.createElement("th");
       th.textContent = title;
       trHead.appendChild(th);
@@ -247,10 +383,10 @@ async function searchDivers() {
       if (d.hidden) {
         const badge = document.createElement("span");
         badge.className = "badge badge-hidden";
-        badge.textContent = "Masqué";
+        badge.textContent = T.hidden;
         tdStatus.appendChild(badge);
       } else {
-        tdStatus.textContent = "Visible";
+        tdStatus.textContent = T.visible;
       }
       tr.appendChild(tdStatus);
 
@@ -259,7 +395,7 @@ async function searchDivers() {
         const hideBtn = document.createElement("button");
         hideBtn.type = "button";
         hideBtn.className = "btn btn-secondary btn-sm";
-        hideBtn.textContent = "Masquer";
+        hideBtn.textContent = T.hide;
 
         hideBtn.addEventListener("click", () => {
           hideBtn.remove();
@@ -268,17 +404,17 @@ async function searchDivers() {
           confirmSpan.className = "confirm-group";
 
           const promptText = document.createElement("span");
-          promptText.textContent = "Confirmer ? ";
+          promptText.textContent = `${T.confirm} `;
 
           const yesBtn = document.createElement("button");
           yesBtn.type = "button";
           yesBtn.className = "btn btn-danger btn-sm";
-          yesBtn.textContent = "Oui, masquer";
+          yesBtn.textContent = T.yesHide;
           yesBtn.addEventListener("click", async () => {
             yesBtn.disabled = true;
             try {
               await postJson(`/admin/api/divers/${d.id}/hide`, {});
-              showNotice(`Le plongeur ${d.displayName} est maintenant masqué.`);
+              showNotice(fmt(T.diverHidden, { name: d.displayName }));
               await searchDivers();
             } catch (err) {
               showNotice(err instanceof Error ? err.message : String(err), true);
@@ -288,7 +424,7 @@ async function searchDivers() {
           const cancelBtn = document.createElement("button");
           cancelBtn.type = "button";
           cancelBtn.className = "btn btn-secondary btn-sm";
-          cancelBtn.textContent = "Annuler";
+          cancelBtn.textContent = T.cancel;
           cancelBtn.addEventListener("click", () => {
             confirmSpan.remove();
             tdAction.appendChild(hideBtn);
@@ -312,7 +448,7 @@ async function searchDivers() {
     if (data.hasMore) {
       const moreMsg = document.createElement("p");
       moreMsg.className = "has-more-msg";
-      moreMsg.textContent = "Plus de 50 résultats. Veuillez affiner votre recherche.";
+      moreMsg.textContent = T.tooMany;
       resultsContainer.appendChild(moreMsg);
     }
   } catch (err) {
@@ -322,6 +458,7 @@ async function searchDivers() {
 }
 
 document.addEventListener("DOMContentLoaded", () => {
+  loadMeets();
   loadState();
 
   const clubForm = document.getElementById("merge-clubs-form");
@@ -334,11 +471,11 @@ document.addEventListener("DOMContentLoaded", () => {
       const toClubId = toSelect ? toSelect.value : "";
 
       if (!fromClubId || !toClubId) {
-        showNotice("Veuillez sélectionner deux clubs distincts.", true);
+        showNotice(T.pickTwo, true);
         return;
       }
       if (fromClubId === toClubId) {
-        showNotice("Le club source et le club cible doivent être différents.", true);
+        showNotice(T.sameClub, true);
         return;
       }
 
@@ -347,9 +484,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
       try {
         await postJson("/admin/api/clubs/merge", { fromClubId, toClubId });
-        showNotice(
-          "Clubs fusionnés avec succès. Les nouvelles correspondances seront calculées au prochain passage.",
-        );
+        showNotice(T.clubsMerged);
         await loadState();
       } catch (err) {
         showNotice(err instanceof Error ? err.message : String(err), true);
