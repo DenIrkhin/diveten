@@ -5,6 +5,19 @@ import { resolveLang } from "../i18n.ts";
 import type { Bindings } from "../index.ts";
 import { ADMIN_HEADERS, verifyAdminAuth, verifyMutationOrigin } from "./auth.ts";
 import { adminPageForPath, renderAdminPage } from "./page.ts";
+
+function parseRailCollapsed(request: Request): boolean {
+  const cookieHeader = request.headers.get("cookie") ?? "";
+  for (const part of cookieHeader.split(";")) {
+    const eq = part.indexOf("=");
+    if (eq === -1) continue;
+    if (part.slice(0, eq).trim() === "diveten-admin-rail") {
+      return part.slice(eq + 1).trim() === "collapsed";
+    }
+  }
+  return false;
+}
+
 export async function handleAdmin(request: Request, env: Bindings): Promise<Response> {
   const auth = await verifyAdminAuth(request, env);
   if (!auth.ok) return auth.response;
@@ -20,7 +33,8 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
       );
     }
     const { lang, setCookie } = resolveLang(request);
-    const res = renderAdminPage(lang, url, page, auth.email as string);
+    const railCollapsed = parseRailCollapsed(request);
+    const res = renderAdminPage(lang, url, page, auth.email as string, railCollapsed);
     if (setCookie) res.headers.append("set-cookie", setCookie);
     return res;
   }

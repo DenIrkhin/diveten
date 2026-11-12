@@ -9,31 +9,193 @@ function fmt(template, vars) {
   );
 }
 
-function formatMeetDates(startDate, endDate) {
-  if (!startDate && !endDate) return T.noDate;
-  if (startDate && (!endDate || startDate === endDate)) return startDate;
-  if (!startDate && endDate) return endDate;
-  return `${startDate}–${endDate}`;
+const PAGE_LANG = document.documentElement.lang === "fr" ? "fr" : "en";
+const PAGE_LOCALE = PAGE_LANG === "fr" ? "fr-CA" : "en-CA";
+const MEET_DATE_FORMATTER = new Intl.DateTimeFormat(PAGE_LOCALE, {
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+  timeZone: "UTC",
+});
+const TEXT_COLLATOR = new Intl.Collator(PAGE_LOCALE);
+
+function parseUtcDate(iso) {
+  if (!iso) return null;
+  const parsed = new Date(`${iso}T00:00:00Z`);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
 }
 
-function showNotice(message, isError = false) {
+function formatMeetDates(startDate, endDate) {
+  if (!startDate && !endDate) return T.noDate;
+  const startObj = parseUtcDate(startDate);
+  const endObj = parseUtcDate(endDate);
+  if (startObj && (!endObj || startDate === endDate)) {
+    return MEET_DATE_FORMATTER.format(startObj);
+  }
+  if (!startObj && endObj) {
+    return MEET_DATE_FORMATTER.format(endObj);
+  }
+  if (startObj && endObj) {
+    return MEET_DATE_FORMATTER.formatRange(startObj, endObj);
+  }
+  return startDate ?? endDate ?? T.noDate;
+}
+
+function foldSearchText(value) {
+  return String(value ?? "")
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase();
+}
+
+const TOAST_MAX_VISIBLE = 3;
+const TOAST_DURATION_MS = 10000;
+const pendingToasts = [];
+const activeToasts = [];
+
+function flushToastQueue() {
   const container = document.getElementById("notice-container");
   if (!container) return;
-  container.textContent = "";
+  while (activeToasts.length < TOAST_MAX_VISIBLE && pendingToasts.length > 0) {
+    const entry = pendingToasts.shift();
+    if (entry) mountToast(container, entry);
+  }
+}
 
-  const notice = document.createElement("div");
-  notice.className = isError ? "notice notice-error" : "notice notice-success";
-  notice.textContent = message;
+function mountToast(container, { message, isError }) {
+  const toast = document.createElement("div");
+  toast.className = isError ? "toast toast-error" : "toast toast-success";
+  toast.setAttribute("role", isError ? "alert" : "status");
+
+  const body = document.createElement("div");
+  body.className = "toast-body";
+
+  const msgEl = document.createElement("span");
+  msgEl.className = "toast-message";
+  msgEl.textContent = message;
 
   const closeBtn = document.createElement("button");
   closeBtn.type = "button";
   closeBtn.className = "notice-close";
   closeBtn.textContent = "✕";
   closeBtn.setAttribute("aria-label", T.close);
-  closeBtn.addEventListener("click", () => notice.remove());
 
-  notice.appendChild(closeBtn);
-  container.appendChild(notice);
+  body.appendChild(msgEl);
+  body.appendChild(closeBtn);
+  toast.appendChild(body);
+
+  if (!isError) {
+    const lifeEl = document.createElement("div");
+    lifeEl.className = "toast-life";
+    lifeEl.setAttribute("aria-hidden", "true");
+    toast.appendChild(lifeEl);
+  }
+
+  const record = {
+    el: toast,
+    timerId: null,
+    remainingMs: isError ? Number.POSITIVE_INFINITY : TOAST_DURATION_MS,
+    startedAt: null,
+    hovered: false,
+    focused: false,
+    dismissed: false,
+  };
+
+  const dismiss = () => {
+    if (record.dismissed) return;
+    record.dismissed = true;
+    if (record.timerId !== null) {
+      clearTimeout(record.timerId);
+      record.timerId = null;
+    }
+    record.startedAt = null;
+    toast.removeEventListener("pointerenter", onPointerEnter);
+    toast.removeEventListener("pointerleave", onPointerLeave);
+    toast.removeEventListener("focusin", onFocusIn);
+    toast.removeEventListener("focusout", onFocusOut);
+    closeBtn.removeEventListener("click", dismiss);
+    toast.remove();
+    const idx = activeToasts.indexOf(record);
+    if (idx !== -1) activeToasts.splice(idx, 1);
+    flushToastQueue();
+  };
+
+  const updatePauseState = () => {
+    if (record.dismissed) return;
+    const paused = record.hovered || record.focused;
+    if (paused) {
+      if (record.startedAt !== null) {
+        const elapsed = Math.max(0, performance.now() - record.startedAt);
+        record.remainingMs = Math.max(0, record.remainingMs - elapsed);
+        record.startedAt = null;
+      }
+      if (record.timerId !== null) {
+        clearTimeout(record.timerId);
+        record.timerId = null;
+      }
+      toast.classList.add("is-paused");
+      return;
+    }
+
+    toast.classList.remove("is-paused");
+    if (!isError && record.timerId === null) {
+      if (record.remainingMs <= 0) {
+        dismiss();
+        return;
+      }
+      record.startedAt = performance.now();
+      record.timerId = setTimeout(() => {
+        record.timerId = null;
+        record.startedAt = null;
+        record.remainingMs = 0;
+        dismiss();
+      }, record.remainingMs);
+    }
+  };
+
+  const onPointerEnter = (e) => {
+    if (e.pointerType === "touch") return;
+    record.hovered = true;
+    updatePauseState();
+  };
+
+  const onPointerLeave = (e) => {
+    if (e.pointerType === "touch") return;
+    record.hovered = false;
+    updatePauseState();
+  };
+
+  const onFocusIn = () => {
+    record.focused = true;
+    updatePauseState();
+  };
+
+  const onFocusOut = (e) => {
+    if (e.relatedTarget instanceof Node && toast.contains(e.relatedTarget)) {
+      return;
+    }
+    record.focused = false;
+    updatePauseState();
+  };
+
+  toast.addEventListener("pointerenter", onPointerEnter);
+  toast.addEventListener("pointerleave", onPointerLeave);
+  toast.addEventListener("focusin", onFocusIn);
+  toast.addEventListener("focusout", onFocusOut);
+  closeBtn.addEventListener("click", dismiss);
+
+  activeToasts.push(record);
+  container.appendChild(toast);
+  if (!isError) {
+    updatePauseState();
+  }
+}
+
+function showNotice(message, isError = false) {
+  const container = document.getElementById("notice-container");
+  if (!container) return;
+  pendingToasts.push({ message: String(message), isError: Boolean(isError) });
+  flushToastQueue();
 }
 
 async function postJson(url, data = {}) {
@@ -214,6 +376,440 @@ async function loadState() {
   }
 }
 
+function updateLangSwitchLinks() {
+  const current = new URL(location.href);
+  const links = document.querySelectorAll(".lang-switch a[href], .rail-lang-btn[href]");
+  for (const link of links) {
+    const rawHref = link.getAttribute("href");
+    if (!rawHref) continue;
+    const parsed = new URL(rawHref, location.href);
+    const targetLang = parsed.searchParams.get("lang");
+    const next = new URL(current.href);
+    if (targetLang === "fr" || targetLang === "en") {
+      next.searchParams.set("lang", targetLang);
+    }
+    link.setAttribute("href", `${next.pathname}${next.search}`);
+  }
+}
+
+function readTableStateFromUrl(defaults, columns) {
+  const url = new URL(location.href);
+  const q = url.searchParams.get("q") ?? "";
+  const rawSort = url.searchParams.get("sort");
+  const rawDir = url.searchParams.get("dir");
+  const validCol = columns.find((c) => c.sortable && c.key === rawSort);
+  const validDir = rawDir === "asc" || rawDir === "desc" ? rawDir : null;
+  if (validCol && validDir) {
+    return { q, sort: validCol.key, dir: validDir, explicitSort: true };
+  }
+  if (validCol && rawDir === null) {
+    return { q, sort: validCol.key, dir: defaults.dir, explicitSort: true };
+  }
+  return { q, sort: defaults.sort, dir: defaults.dir, explicitSort: false };
+}
+
+function syncTableUrl(state) {
+  const url = new URL(location.href);
+  const trimmed = state.q.trim();
+  if (trimmed) {
+    url.searchParams.set("q", trimmed);
+  } else {
+    url.searchParams.delete("q");
+  }
+  if (state.explicitSort) {
+    url.searchParams.set("sort", state.sort);
+    url.searchParams.set("dir", state.dir);
+  } else {
+    url.searchParams.delete("sort");
+    url.searchParams.delete("dir");
+  }
+  history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+  updateLangSwitchLinks();
+}
+
+function sortRows(rows, columns, sortKey, dir) {
+  const col = columns.find((c) => c.sortable && c.key === sortKey);
+  if (!col) return rows.slice();
+  const factor = dir === "desc" ? -1 : 1;
+  return rows
+    .map((row, index) => ({ row, index }))
+    .sort((a, b) => {
+      if (col.isMissing) {
+        const aMissing = col.isMissing(a.row);
+        const bMissing = col.isMissing(b.row);
+        if (aMissing !== bMissing) return aMissing ? 1 : -1;
+        if (aMissing && bMissing) return a.index - b.index;
+      }
+      const cmp = col.compare(a.row, b.row);
+      if (cmp !== 0) return cmp * factor;
+      return a.index - b.index;
+    })
+    .map((item) => item.row);
+}
+
+function createSortableHead(columns, onSort) {
+  const thead = document.createElement("thead");
+  thead.setAttribute("role", "rowgroup");
+  const trHead = document.createElement("tr");
+  trHead.setAttribute("role", "row");
+  for (const col of columns) {
+    const th = document.createElement("th");
+    th.setAttribute("scope", "col");
+    th.setAttribute("role", "columnheader");
+    th.setAttribute("data-col-key", col.key);
+    if (col.sortable) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "sort-header-btn";
+      const labelSpan = document.createElement("span");
+      labelSpan.className = "sort-header-label";
+      labelSpan.textContent = col.label;
+      const arrowSpan = document.createElement("span");
+      arrowSpan.className = "sort-arrow";
+      arrowSpan.setAttribute("aria-hidden", "true");
+      btn.appendChild(labelSpan);
+      btn.appendChild(arrowSpan);
+      btn.addEventListener("click", () => onSort(col.key));
+      th.appendChild(btn);
+    } else {
+      th.textContent = col.label;
+    }
+    trHead.appendChild(th);
+  }
+  thead.appendChild(trHead);
+  return thead;
+}
+
+function updateTableHeadSort(thead, columns, state) {
+  for (const th of thead.querySelectorAll("th[data-col-key]")) {
+    const key = th.getAttribute("data-col-key");
+    const col = columns.find((c) => c.key === key);
+    if (!col?.sortable) continue;
+    const arrowSpan = th.querySelector(".sort-arrow");
+    if (col.key === state.sort) {
+      th.setAttribute("aria-sort", state.dir === "asc" ? "ascending" : "descending");
+      if (arrowSpan) arrowSpan.textContent = state.dir === "asc" ? "↑" : "↓";
+    } else {
+      th.removeAttribute("aria-sort");
+      if (arrowSpan) arrowSpan.textContent = "";
+    }
+  }
+}
+
+function initMobileSortControls(slotId, prefix, columns, state, onSelectCol, onToggleDir) {
+  const slot = document.getElementById(slotId);
+  if (!slot) return null;
+  slot.textContent = "";
+
+  const wrap = document.createElement("div");
+  wrap.className = "mobile-sort-controls";
+
+  const label = document.createElement("label");
+  label.className = "mobile-sort-label";
+  const selectId = `${prefix}-sort-select`;
+  label.setAttribute("for", selectId);
+  label.textContent = T.sortBy;
+
+  const select = document.createElement("select");
+  select.id = selectId;
+  select.className = "mobile-sort-select";
+  for (const col of columns) {
+    if (!col.sortable) continue;
+    const opt = document.createElement("option");
+    opt.value = col.key;
+    opt.textContent = col.label;
+    select.appendChild(opt);
+  }
+  select.addEventListener("change", () => onSelectCol(select.value));
+
+  const dirBtn = document.createElement("button");
+  dirBtn.type = "button";
+  dirBtn.id = `${prefix}-sort-dir-btn`;
+  dirBtn.className = "btn btn-secondary mobile-sort-dir";
+
+  const dirLabel = document.createElement("span");
+  const dirArrow = document.createElement("span");
+  dirArrow.setAttribute("aria-hidden", "true");
+  dirBtn.appendChild(dirLabel);
+  dirBtn.appendChild(document.createTextNode(" "));
+  dirBtn.appendChild(dirArrow);
+  dirBtn.addEventListener("click", onToggleDir);
+
+  wrap.appendChild(label);
+  wrap.appendChild(select);
+  wrap.appendChild(dirBtn);
+  slot.appendChild(wrap);
+
+  return () => {
+    select.value = state.sort;
+    dirLabel.textContent = state.dir === "asc" ? T.sortAscending : T.sortDescending;
+    dirArrow.textContent = state.dir === "asc" ? "↑" : "↓";
+  };
+}
+
+function handleHeaderSortClick(state, colKey, syncMobile, render) {
+  if (!state.explicitSort || state.sort !== colKey) {
+    state.sort = colKey;
+    state.dir = "asc";
+    state.explicitSort = true;
+  } else {
+    state.dir = state.dir === "asc" ? "desc" : "asc";
+  }
+  syncTableUrl(state);
+  syncMobile?.();
+  render();
+}
+
+function handleMobileSortSelect(state, colKey, syncMobile, render) {
+  state.sort = colKey;
+  state.dir = "asc";
+  state.explicitSort = true;
+  syncTableUrl(state);
+  syncMobile?.();
+  render();
+}
+
+function handleMobileDirToggle(state, syncMobile, render) {
+  state.dir = state.dir === "asc" ? "desc" : "asc";
+  state.explicitSort = true;
+  syncTableUrl(state);
+  syncMobile?.();
+  render();
+}
+
+const MEETS_DEFAULTS = { sort: "dates", dir: "desc" };
+
+const MEET_COLUMNS = [
+  {
+    key: "meet",
+    label: T.colMeet,
+    sortable: true,
+    compare: (a, b) =>
+      TEXT_COLLATOR.compare(a.name, b.name) || TEXT_COLLATOR.compare(a.venue ?? "", b.venue ?? ""),
+  },
+  {
+    key: "source",
+    label: T.colSource,
+    sortable: true,
+    compare: (a, b) => TEXT_COLLATOR.compare(a.source ?? "", b.source ?? ""),
+  },
+  {
+    key: "dates",
+    label: T.colDates,
+    sortable: true,
+    isMissing: (row) => !row.startDate,
+    compare: (a, b) => (a.startDate < b.startDate ? -1 : a.startDate > b.startDate ? 1 : 0),
+  },
+  {
+    key: "events",
+    label: T.colEvents,
+    sortable: true,
+    compare: (a, b) => a.events - b.events,
+  },
+  {
+    key: "dives",
+    label: T.colDives,
+    sortable: true,
+    compare: (a, b) => a.dives - b.dives,
+  },
+  {
+    key: "problems",
+    label: T.colProblems,
+    sortable: true,
+    compare: (a, b) => a.problems - b.problems,
+  },
+  {
+    key: "status",
+    label: T.colStatus,
+    sortable: true,
+    compare: (a, b) =>
+      TEXT_COLLATOR.compare(
+        a.published ? T.published : T.unpublished,
+        b.published ? T.published : T.unpublished,
+      ),
+  },
+  {
+    key: "action",
+    label: T.colAction,
+    sortable: false,
+  },
+];
+
+const meetsState = {
+  q: "",
+  sort: MEETS_DEFAULTS.sort,
+  dir: MEETS_DEFAULTS.dir,
+  explicitSort: false,
+  records: [],
+  loaded: false,
+  syncMobile: null,
+};
+
+function meetSearchText(m, formattedDates) {
+  return [m.name, m.venue, m.source, m.startDate, m.endDate, formattedDates]
+    .filter(Boolean)
+    .map(foldSearchText)
+    .join(" ");
+}
+
+function buildMeetRow(m, formattedDates) {
+  const tr = document.createElement("tr");
+  tr.setAttribute("role", "row");
+  tr.setAttribute("data-slug", m.slug);
+
+  const tdMeet = document.createElement("td");
+  tdMeet.className = "cell-primary";
+  tdMeet.setAttribute("role", "cell");
+  tdMeet.setAttribute("data-label", T.colMeet);
+  const nameDiv = document.createElement("div");
+  nameDiv.className = "meet-name";
+  nameDiv.textContent = m.name;
+  tdMeet.appendChild(nameDiv);
+  if (m.venue) {
+    const venueDiv = document.createElement("div");
+    venueDiv.className = "meet-venue";
+    venueDiv.textContent = m.venue;
+    tdMeet.appendChild(venueDiv);
+  }
+  tr.appendChild(tdMeet);
+
+  const tdSource = document.createElement("td");
+  tdSource.setAttribute("role", "cell");
+  tdSource.setAttribute("data-label", T.colSource);
+  tdSource.textContent = m.source;
+  tr.appendChild(tdSource);
+
+  const tdDates = document.createElement("td");
+  tdDates.setAttribute("role", "cell");
+  tdDates.setAttribute("data-label", T.colDates);
+  tdDates.textContent = formattedDates;
+  tr.appendChild(tdDates);
+
+  const tdEvents = document.createElement("td");
+  tdEvents.setAttribute("role", "cell");
+  tdEvents.setAttribute("data-label", T.colEvents);
+  tdEvents.textContent = String(m.events);
+  tr.appendChild(tdEvents);
+
+  const tdDives = document.createElement("td");
+  tdDives.setAttribute("role", "cell");
+  tdDives.setAttribute("data-label", T.colDives);
+  tdDives.textContent = String(m.dives);
+  tr.appendChild(tdDives);
+
+  const tdProblems = document.createElement("td");
+  tdProblems.setAttribute("role", "cell");
+  tdProblems.setAttribute("data-label", T.colProblems);
+  tdProblems.textContent = String(m.problems);
+  tr.appendChild(tdProblems);
+
+  const tdStatus = document.createElement("td");
+  tdStatus.setAttribute("role", "cell");
+  tdStatus.setAttribute("data-label", T.colStatus);
+  const badge = document.createElement("span");
+  badge.className = m.published ? "badge badge-published" : "badge badge-unpublished";
+  badge.textContent = m.published ? T.published : T.unpublished;
+  tdStatus.appendChild(badge);
+  tr.appendChild(tdStatus);
+
+  const tdAction = document.createElement("td");
+  tdAction.className = "cell-action";
+  tdAction.setAttribute("role", "cell");
+  tdAction.setAttribute("data-label", T.colAction);
+  const toggleBtn = document.createElement("button");
+  toggleBtn.type = "button";
+  toggleBtn.className = m.published ? "btn btn-secondary btn-sm" : "btn btn-primary btn-sm";
+  toggleBtn.textContent = m.published ? T.unpublish : T.publish;
+  toggleBtn.addEventListener("click", async () => {
+    toggleBtn.disabled = true;
+    try {
+      await postJson(`/admin/api/meets/${m.slug}/publish`, { published: !m.published });
+      showNotice(m.published ? T.meetUnpublished : T.meetPublished);
+      await loadMeets();
+    } catch (err) {
+      showNotice(err instanceof Error ? err.message : String(err), true);
+      toggleBtn.disabled = false;
+    }
+  });
+  tdAction.appendChild(toggleBtn);
+  tr.appendChild(tdAction);
+
+  return tr;
+}
+
+function renderMeets() {
+  const listEl = document.getElementById("meets-list");
+  if (!listEl || !meetsState.loaded) return;
+
+  const countEl = document.getElementById("meets-result-count");
+  const total = meetsState.records.length;
+
+  if (total === 0) {
+    if (countEl) countEl.textContent = fmt(T.meetsResultCount, { count: 0, total: 0 });
+    listEl.textContent = "";
+    const emptyMsg = document.createElement("p");
+    emptyMsg.className = "empty-state";
+    emptyMsg.textContent = T.noMeets;
+    listEl.appendChild(emptyMsg);
+    return;
+  }
+
+  const foldedQuery = foldSearchText(meetsState.q.trim());
+  const filtered = foldedQuery
+    ? meetsState.records.filter((m) => {
+        const formattedDates = formatMeetDates(m.startDate, m.endDate);
+        return meetSearchText(m, formattedDates).includes(foldedQuery);
+      })
+    : meetsState.records;
+
+  if (countEl) {
+    countEl.textContent = fmt(T.meetsResultCount, { count: filtered.length, total });
+  }
+
+  const sorted = sortRows(filtered, MEET_COLUMNS, meetsState.sort, meetsState.dir);
+
+  let table = listEl.querySelector("table.meets-table");
+  let thead = table?.querySelector("thead");
+  let tbody = table?.querySelector("tbody");
+
+  if (!table || !thead || !tbody) {
+    listEl.textContent = "";
+    table = document.createElement("table");
+    table.className = "meets-table";
+    table.setAttribute("role", "table");
+    thead = createSortableHead(MEET_COLUMNS, (colKey) =>
+      handleHeaderSortClick(meetsState, colKey, meetsState.syncMobile, renderMeets),
+    );
+    tbody = document.createElement("tbody");
+    tbody.setAttribute("role", "rowgroup");
+    table.appendChild(thead);
+    table.appendChild(tbody);
+    listEl.appendChild(table);
+  }
+
+  updateTableHeadSort(thead, MEET_COLUMNS, meetsState);
+  tbody.textContent = "";
+
+  if (sorted.length === 0) {
+    const tr = document.createElement("tr");
+    tr.className = "empty-match-row";
+    tr.setAttribute("role", "row");
+    const td = document.createElement("td");
+    td.className = "empty-match-cell";
+    td.setAttribute("role", "cell");
+    td.colSpan = MEET_COLUMNS.length;
+    td.textContent = T.noMatchingMeets;
+    tr.appendChild(td);
+    tbody.appendChild(tr);
+    return;
+  }
+
+  for (const m of sorted) {
+    const formattedDates = formatMeetDates(m.startDate, m.endDate);
+    tbody.appendChild(buildMeetRow(m, formattedDates));
+  }
+}
+
 async function loadMeets() {
   const listEl = document.getElementById("meets-list");
   if (!listEl) return;
@@ -222,143 +818,216 @@ async function loadMeets() {
     const res = await fetch("/admin/api/meets", { credentials: "same-origin" });
     if (!res.ok) throw new Error(fmt(T.httpError, { status: res.status }));
     const data = await res.json();
-
-    listEl.textContent = "";
-    if (!data.meets || data.meets.length === 0) {
-      const emptyMsg = document.createElement("p");
-      emptyMsg.className = "empty-state";
-      emptyMsg.textContent = T.noMeets;
-      listEl.appendChild(emptyMsg);
-      return;
-    }
-
-    const table = document.createElement("table");
-    table.className = "meets-table";
-    table.setAttribute("role", "table");
-
-    const thead = document.createElement("thead");
-    thead.setAttribute("role", "rowgroup");
-    const trHead = document.createElement("tr");
-    trHead.setAttribute("role", "row");
-    for (const title of [
-      T.colMeet,
-      T.colSource,
-      T.colDates,
-      T.colEvents,
-      T.colDives,
-      T.colProblems,
-      T.colStatus,
-      T.colAction,
-    ]) {
-      const th = document.createElement("th");
-      th.setAttribute("scope", "col");
-      th.setAttribute("role", "columnheader");
-      th.textContent = title;
-      trHead.appendChild(th);
-    }
-    thead.appendChild(trHead);
-    table.appendChild(thead);
-
-    const tbody = document.createElement("tbody");
-    tbody.setAttribute("role", "rowgroup");
-    for (const m of data.meets) {
-      const tr = document.createElement("tr");
-      tr.setAttribute("role", "row");
-
-      const tdMeet = document.createElement("td");
-      tdMeet.className = "cell-primary";
-      tdMeet.setAttribute("role", "cell");
-      tdMeet.setAttribute("data-label", T.colMeet);
-      const nameDiv = document.createElement("div");
-      nameDiv.className = "meet-name";
-      nameDiv.textContent = m.name;
-      tdMeet.appendChild(nameDiv);
-      if (m.venue) {
-        const venueDiv = document.createElement("div");
-        venueDiv.className = "meet-venue";
-        venueDiv.textContent = m.venue;
-        tdMeet.appendChild(venueDiv);
-      }
-      tr.appendChild(tdMeet);
-
-      const tdSource = document.createElement("td");
-      tdSource.setAttribute("role", "cell");
-      tdSource.setAttribute("data-label", T.colSource);
-      tdSource.textContent = m.source;
-      tr.appendChild(tdSource);
-
-      const tdDates = document.createElement("td");
-      tdDates.setAttribute("role", "cell");
-      tdDates.setAttribute("data-label", T.colDates);
-      tdDates.textContent = formatMeetDates(m.startDate, m.endDate);
-      tr.appendChild(tdDates);
-
-      const tdEvents = document.createElement("td");
-      tdEvents.setAttribute("role", "cell");
-      tdEvents.setAttribute("data-label", T.colEvents);
-      tdEvents.textContent = String(m.events);
-      tr.appendChild(tdEvents);
-
-      const tdDives = document.createElement("td");
-      tdDives.setAttribute("role", "cell");
-      tdDives.setAttribute("data-label", T.colDives);
-      tdDives.textContent = String(m.dives);
-      tr.appendChild(tdDives);
-
-      const tdProblems = document.createElement("td");
-      tdProblems.setAttribute("role", "cell");
-      tdProblems.setAttribute("data-label", T.colProblems);
-      tdProblems.textContent = String(m.problems);
-      tr.appendChild(tdProblems);
-
-      const tdStatus = document.createElement("td");
-      tdStatus.setAttribute("role", "cell");
-      tdStatus.setAttribute("data-label", T.colStatus);
-      const badge = document.createElement("span");
-      badge.className = m.published ? "badge badge-published" : "badge badge-unpublished";
-      badge.textContent = m.published ? T.published : T.unpublished;
-      tdStatus.appendChild(badge);
-      tr.appendChild(tdStatus);
-
-      const tdAction = document.createElement("td");
-      tdAction.className = "cell-action";
-      tdAction.setAttribute("role", "cell");
-      tdAction.setAttribute("data-label", T.colAction);
-      const toggleBtn = document.createElement("button");
-      toggleBtn.type = "button";
-      toggleBtn.className = m.published ? "btn btn-secondary btn-sm" : "btn btn-primary btn-sm";
-      toggleBtn.textContent = m.published ? T.unpublish : T.publish;
-      toggleBtn.addEventListener("click", async () => {
-        toggleBtn.disabled = true;
-        try {
-          await postJson(`/admin/api/meets/${m.slug}/publish`, { published: !m.published });
-          showNotice(m.published ? T.meetUnpublished : T.meetPublished);
-          await loadMeets();
-        } catch (err) {
-          showNotice(err instanceof Error ? err.message : String(err), true);
-          toggleBtn.disabled = false;
-        }
-      });
-      tdAction.appendChild(toggleBtn);
-      tr.appendChild(tdAction);
-
-      tbody.appendChild(tr);
-    }
-    table.appendChild(tbody);
-    listEl.appendChild(table);
+    meetsState.records = Array.isArray(data.meets) ? data.meets : [];
+    meetsState.loaded = true;
+    renderMeets();
   } catch (err) {
+    meetsState.loaded = false;
     listEl.textContent = "";
     showNotice(err instanceof Error ? err.message : String(err), true);
   }
 }
 
-async function searchDivers() {
+const DIVERS_DEFAULTS = { sort: "name", dir: "asc" };
+
+const DIVER_COLUMNS = [
+  {
+    key: "name",
+    label: T.colName,
+    sortable: true,
+    compare: (a, b) => TEXT_COLLATOR.compare(a.displayName, b.displayName),
+  },
+  {
+    key: "sex",
+    label: T.colSex,
+    sortable: true,
+    compare: (a, b) => TEXT_COLLATOR.compare(a.sex ?? "", b.sex ?? ""),
+  },
+  {
+    key: "status",
+    label: T.colStatus,
+    sortable: true,
+    compare: (a, b) =>
+      TEXT_COLLATOR.compare(a.hidden ? T.hidden : T.visible, b.hidden ? T.hidden : T.visible),
+  },
+  {
+    key: "action",
+    label: T.colAction,
+    sortable: false,
+  },
+];
+
+const diversState = {
+  q: "",
+  sort: DIVERS_DEFAULTS.sort,
+  dir: DIVERS_DEFAULTS.dir,
+  explicitSort: false,
+  records: [],
+  hasMore: false,
+  loaded: false,
+  lastFetchedQuery: "",
+  requestSeq: 0,
+  syncMobile: null,
+};
+
+function buildDiverRow(d) {
+  const tr = document.createElement("tr");
+  tr.setAttribute("role", "row");
+  tr.setAttribute("data-diver-id", d.id);
+
+  const tdName = document.createElement("td");
+  tdName.className = "cell-primary";
+  tdName.setAttribute("role", "cell");
+  tdName.setAttribute("data-label", T.colName);
+  tdName.textContent = d.displayName;
+  tr.appendChild(tdName);
+
+  const tdSex = document.createElement("td");
+  tdSex.setAttribute("role", "cell");
+  tdSex.setAttribute("data-label", T.colSex);
+  tdSex.textContent = d.sex;
+  tr.appendChild(tdSex);
+
+  const tdStatus = document.createElement("td");
+  tdStatus.setAttribute("role", "cell");
+  tdStatus.setAttribute("data-label", T.colStatus);
+  if (d.hidden) {
+    const badge = document.createElement("span");
+    badge.className = "badge badge-hidden";
+    badge.textContent = T.hidden;
+    tdStatus.appendChild(badge);
+  } else {
+    tdStatus.textContent = T.visible;
+  }
+  tr.appendChild(tdStatus);
+
+  const tdAction = document.createElement("td");
+  tdAction.className = "cell-action";
+  tdAction.setAttribute("role", "cell");
+  tdAction.setAttribute("data-label", T.colAction);
+  if (!d.hidden) {
+    const hideBtn = document.createElement("button");
+    hideBtn.type = "button";
+    hideBtn.className = "btn btn-secondary btn-sm";
+    hideBtn.textContent = T.hide;
+
+    hideBtn.addEventListener("click", () => {
+      hideBtn.remove();
+
+      const confirmSpan = document.createElement("span");
+      confirmSpan.className = "confirm-group";
+
+      const promptText = document.createElement("span");
+      promptText.textContent = `${T.confirm} `;
+
+      const yesBtn = document.createElement("button");
+      yesBtn.type = "button";
+      yesBtn.className = "btn btn-danger btn-sm";
+      yesBtn.textContent = T.yesHide;
+      yesBtn.addEventListener("click", async () => {
+        yesBtn.disabled = true;
+        try {
+          await postJson(`/admin/api/divers/${d.id}/hide`, {});
+          showNotice(fmt(T.diverHidden, { name: d.displayName }));
+          await searchDivers({ commitUrl: false });
+        } catch (err) {
+          showNotice(err instanceof Error ? err.message : String(err), true);
+          yesBtn.disabled = false;
+        }
+      });
+
+      const cancelBtn = document.createElement("button");
+      cancelBtn.type = "button";
+      cancelBtn.className = "btn btn-secondary btn-sm";
+      cancelBtn.textContent = T.cancel;
+      cancelBtn.addEventListener("click", () => {
+        confirmSpan.remove();
+        tdAction.appendChild(hideBtn);
+      });
+
+      confirmSpan.appendChild(promptText);
+      confirmSpan.appendChild(yesBtn);
+      confirmSpan.appendChild(cancelBtn);
+      tdAction.appendChild(confirmSpan);
+    });
+
+    tdAction.appendChild(hideBtn);
+  }
+  tr.appendChild(tdAction);
+
+  return tr;
+}
+
+function renderDivers() {
+  const resultsContainer = document.getElementById("divers-results");
+  if (!resultsContainer || !diversState.loaded) return;
+
+  if (diversState.records.length === 0) {
+    resultsContainer.textContent = "";
+    const p = document.createElement("p");
+    p.className = "empty-state";
+    p.textContent = T.noDivers;
+    resultsContainer.appendChild(p);
+    return;
+  }
+
+  const sorted = sortRows(diversState.records, DIVER_COLUMNS, diversState.sort, diversState.dir);
+
+  let table = resultsContainer.querySelector("table.divers-table");
+  let thead = table?.querySelector("thead");
+  let tbody = table?.querySelector("tbody");
+
+  if (!table || !thead || !tbody) {
+    resultsContainer.textContent = "";
+    table = document.createElement("table");
+    table.className = "divers-table";
+    table.setAttribute("role", "table");
+    thead = createSortableHead(DIVER_COLUMNS, (colKey) =>
+      handleHeaderSortClick(diversState, colKey, diversState.syncMobile, renderDivers),
+    );
+    tbody = document.createElement("tbody");
+    tbody.setAttribute("role", "rowgroup");
+    table.appendChild(thead);
+    table.appendChild(tbody);
+    resultsContainer.appendChild(table);
+  }
+
+  updateTableHeadSort(thead, DIVER_COLUMNS, diversState);
+  tbody.textContent = "";
+
+  for (const d of sorted) {
+    tbody.appendChild(buildDiverRow(d));
+  }
+
+  const existingMore = resultsContainer.querySelector(".has-more-msg");
+  if (diversState.hasMore && !existingMore) {
+    const moreMsg = document.createElement("p");
+    moreMsg.className = "has-more-msg";
+    moreMsg.textContent = T.tooMany;
+    resultsContainer.appendChild(moreMsg);
+  } else if (!diversState.hasMore && existingMore) {
+    existingMore.remove();
+  }
+}
+
+async function searchDivers({ commitUrl = true } = {}) {
   const input = document.getElementById("diver-search-input");
   const resultsContainer = document.getElementById("divers-results");
   if (!input || !resultsContainer) return;
 
-  const query = input.value.trim();
+  const query = (commitUrl ? input.value : diversState.q).trim();
+  diversState.q = query;
+  if (commitUrl) {
+    syncTableUrl(diversState);
+  }
+
+  const reqId = ++diversState.requestSeq;
+
   if (!query) {
+    diversState.lastFetchedQuery = "";
+    diversState.records = [];
+    diversState.hasMore = false;
+    diversState.loaded = false;
     resultsContainer.textContent = "";
     return;
   }
@@ -367,142 +1036,130 @@ async function searchDivers() {
 
   try {
     const res = await fetch(`/admin/api/divers?q=${encodeURIComponent(query)}`);
+    if (reqId !== diversState.requestSeq) return;
     if (!res.ok) throw new Error(fmt(T.httpError, { status: res.status }));
     const data = await res.json();
+    if (reqId !== diversState.requestSeq) return;
 
-    resultsContainer.textContent = "";
-    if (data.divers.length === 0) {
-      const p = document.createElement("p");
-      p.className = "empty-state";
-      p.textContent = T.noDivers;
-      resultsContainer.appendChild(p);
-      return;
-    }
-
-    const table = document.createElement("table");
-    table.className = "divers-table";
-    table.setAttribute("role", "table");
-
-    const thead = document.createElement("thead");
-    thead.setAttribute("role", "rowgroup");
-    const trHead = document.createElement("tr");
-    trHead.setAttribute("role", "row");
-    for (const title of [T.colName, T.colSex, T.colStatus, T.colAction]) {
-      const th = document.createElement("th");
-      th.setAttribute("scope", "col");
-      th.setAttribute("role", "columnheader");
-      th.textContent = title;
-      trHead.appendChild(th);
-    }
-    thead.appendChild(trHead);
-    table.appendChild(thead);
-
-    const tbody = document.createElement("tbody");
-    tbody.setAttribute("role", "rowgroup");
-    for (const d of data.divers) {
-      const tr = document.createElement("tr");
-      tr.setAttribute("role", "row");
-
-      const tdName = document.createElement("td");
-      tdName.className = "cell-primary";
-      tdName.setAttribute("role", "cell");
-      tdName.setAttribute("data-label", T.colName);
-      tdName.textContent = d.displayName;
-      tr.appendChild(tdName);
-
-      const tdSex = document.createElement("td");
-      tdSex.setAttribute("role", "cell");
-      tdSex.setAttribute("data-label", T.colSex);
-      tdSex.textContent = d.sex;
-      tr.appendChild(tdSex);
-
-      const tdStatus = document.createElement("td");
-      tdStatus.setAttribute("role", "cell");
-      tdStatus.setAttribute("data-label", T.colStatus);
-      if (d.hidden) {
-        const badge = document.createElement("span");
-        badge.className = "badge badge-hidden";
-        badge.textContent = T.hidden;
-        tdStatus.appendChild(badge);
-      } else {
-        tdStatus.textContent = T.visible;
-      }
-      tr.appendChild(tdStatus);
-
-      const tdAction = document.createElement("td");
-      tdAction.className = "cell-action";
-      tdAction.setAttribute("role", "cell");
-      tdAction.setAttribute("data-label", T.colAction);
-      if (!d.hidden) {
-        const hideBtn = document.createElement("button");
-        hideBtn.type = "button";
-        hideBtn.className = "btn btn-secondary btn-sm";
-        hideBtn.textContent = T.hide;
-
-        hideBtn.addEventListener("click", () => {
-          hideBtn.remove();
-
-          const confirmSpan = document.createElement("span");
-          confirmSpan.className = "confirm-group";
-
-          const promptText = document.createElement("span");
-          promptText.textContent = `${T.confirm} `;
-
-          const yesBtn = document.createElement("button");
-          yesBtn.type = "button";
-          yesBtn.className = "btn btn-danger btn-sm";
-          yesBtn.textContent = T.yesHide;
-          yesBtn.addEventListener("click", async () => {
-            yesBtn.disabled = true;
-            try {
-              await postJson(`/admin/api/divers/${d.id}/hide`, {});
-              showNotice(fmt(T.diverHidden, { name: d.displayName }));
-              await searchDivers();
-            } catch (err) {
-              showNotice(err instanceof Error ? err.message : String(err), true);
-            }
-          });
-
-          const cancelBtn = document.createElement("button");
-          cancelBtn.type = "button";
-          cancelBtn.className = "btn btn-secondary btn-sm";
-          cancelBtn.textContent = T.cancel;
-          cancelBtn.addEventListener("click", () => {
-            confirmSpan.remove();
-            tdAction.appendChild(hideBtn);
-          });
-
-          confirmSpan.appendChild(promptText);
-          confirmSpan.appendChild(yesBtn);
-          confirmSpan.appendChild(cancelBtn);
-          tdAction.appendChild(confirmSpan);
-        });
-
-        tdAction.appendChild(hideBtn);
-      }
-      tr.appendChild(tdAction);
-
-      tbody.appendChild(tr);
-    }
-    table.appendChild(tbody);
-    resultsContainer.appendChild(table);
-
-    if (data.hasMore) {
-      const moreMsg = document.createElement("p");
-      moreMsg.className = "has-more-msg";
-      moreMsg.textContent = T.tooMany;
-      resultsContainer.appendChild(moreMsg);
-    }
+    diversState.lastFetchedQuery = query;
+    diversState.records = Array.isArray(data.divers) ? data.divers : [];
+    diversState.hasMore = Boolean(data.hasMore);
+    diversState.loaded = true;
+    renderDivers();
   } catch (err) {
+    if (reqId !== diversState.requestSeq) return;
+    diversState.loaded = false;
     resultsContainer.textContent = "";
     showNotice(err instanceof Error ? err.message : String(err), true);
   }
 }
 
+function reconcileMeetsFromLocation() {
+  const input = document.getElementById("meets-search-input");
+  if (!input) return;
+  const restored = readTableStateFromUrl(MEETS_DEFAULTS, MEET_COLUMNS);
+  meetsState.q = restored.q;
+  meetsState.sort = restored.sort;
+  meetsState.dir = restored.dir;
+  meetsState.explicitSort = restored.explicitSort;
+  input.value = restored.q;
+  meetsState.syncMobile?.();
+  updateLangSwitchLinks();
+  if (meetsState.loaded) {
+    renderMeets();
+  }
+}
+
+function reconcileDiversFromLocation() {
+  const input = document.getElementById("diver-search-input");
+  const resultsContainer = document.getElementById("divers-results");
+  if (!input || !resultsContainer) return;
+  diversState.requestSeq++;
+  const restored = readTableStateFromUrl(DIVERS_DEFAULTS, DIVER_COLUMNS);
+  diversState.q = restored.q;
+  diversState.sort = restored.sort;
+  diversState.dir = restored.dir;
+  diversState.explicitSort = restored.explicitSort;
+  input.value = restored.q;
+  diversState.syncMobile?.();
+  updateLangSwitchLinks();
+
+  const trimmed = restored.q.trim();
+  if (!trimmed) {
+    diversState.lastFetchedQuery = "";
+    diversState.records = [];
+    diversState.hasMore = false;
+    diversState.loaded = false;
+    resultsContainer.textContent = "";
+    return;
+  }
+  if (diversState.loaded && trimmed === diversState.lastFetchedQuery) {
+    renderDivers();
+  } else {
+    searchDivers({ commitUrl: false });
+  }
+}
+
 document.addEventListener("DOMContentLoaded", () => {
+  const shell = document.querySelector(".admin-shell");
+  const toggleBtn = document.getElementById("rail-toggle-btn");
+  const initialsBtn = document.getElementById("rail-initials-expand");
+
+  const setRailCollapsed = (collapsed, { persist = false } = {}) => {
+    if (!shell) return;
+    const mode = collapsed ? "collapsed" : "expanded";
+    shell.setAttribute("data-rail", mode);
+    if (toggleBtn) {
+      const label = collapsed ? T.expandRail : T.collapseRail;
+      toggleBtn.setAttribute("aria-expanded", collapsed ? "false" : "true");
+      toggleBtn.setAttribute("aria-label", label);
+      const tip = toggleBtn.querySelector(".rail-tooltip");
+      if (tip) tip.textContent = label;
+    }
+    if (persist) {
+      const secure = location.protocol === "https:" ? "; Secure" : "";
+      // biome-ignore lint/suspicious/noDocumentCookie: synchronous cookie write keeps SSR first-paint in sync on immediate navigation
+      document.cookie = `diveten-admin-rail=${mode}; Path=/admin; Max-Age=31536000; SameSite=Lax${secure}`;
+    }
+  };
+
+  if (toggleBtn) {
+    toggleBtn.addEventListener("click", () => {
+      const isCollapsed = shell?.getAttribute("data-rail") === "collapsed";
+      setRailCollapsed(!isCollapsed, { persist: true });
+    });
+  }
+
+  if (initialsBtn) {
+    initialsBtn.addEventListener("click", (e) => {
+      setRailCollapsed(false, { persist: true });
+      if (e.detail === 0) {
+        toggleBtn?.focus();
+      }
+    });
+  }
+
   if (document.getElementById("meets-list")) {
+    meetsState.syncMobile = initMobileSortControls(
+      "meets-mobile-sort",
+      "meets",
+      MEET_COLUMNS,
+      meetsState,
+      (colKey) => handleMobileSortSelect(meetsState, colKey, meetsState.syncMobile, renderMeets),
+      () => handleMobileDirToggle(meetsState, meetsState.syncMobile, renderMeets),
+    );
+    reconcileMeetsFromLocation();
+    const meetsSearchInput = document.getElementById("meets-search-input");
+    if (meetsSearchInput) {
+      meetsSearchInput.addEventListener("input", () => {
+        meetsState.q = meetsSearchInput.value;
+        syncTableUrl(meetsState);
+        renderMeets();
+      });
+    }
     loadMeets();
   }
+
   if (document.getElementById("candidates-list") || document.getElementById("merge-clubs-form")) {
     loadState();
   }
@@ -518,6 +1175,7 @@ document.addEventListener("DOMContentLoaded", () => {
     desktopMq.addEventListener("change", (e) => closeOnDesktop(e.matches));
     closeOnDesktop(desktopMq.matches);
   }
+
   const clubForm = document.getElementById("merge-clubs-form");
   if (clubForm) {
     clubForm.addEventListener("submit", async (e) => {
@@ -551,18 +1209,41 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   }
 
-  const searchBtn = document.getElementById("diver-search-button");
-  if (searchBtn) {
-    searchBtn.addEventListener("click", searchDivers);
+  if (document.getElementById("divers-results")) {
+    diversState.syncMobile = initMobileSortControls(
+      "divers-mobile-sort",
+      "divers",
+      DIVER_COLUMNS,
+      diversState,
+      (colKey) => handleMobileSortSelect(diversState, colKey, diversState.syncMobile, renderDivers),
+      () => handleMobileDirToggle(diversState, diversState.syncMobile, renderDivers),
+    );
+    reconcileDiversFromLocation();
+
+    const searchBtn = document.getElementById("diver-search-button");
+    if (searchBtn) {
+      searchBtn.addEventListener("click", () => searchDivers({ commitUrl: true }));
+    }
+
+    const searchInput = document.getElementById("diver-search-input");
+    if (searchInput) {
+      searchInput.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          searchDivers({ commitUrl: true });
+        }
+      });
+    }
   }
 
-  const searchInput = document.getElementById("diver-search-input");
-  if (searchInput) {
-    searchInput.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") {
-        e.preventDefault();
-        searchDivers();
-      }
-    });
-  }
+  window.addEventListener("popstate", () => {
+    if (document.getElementById("meets-list")) reconcileMeetsFromLocation();
+    if (document.getElementById("divers-results")) reconcileDiversFromLocation();
+  });
+
+  window.addEventListener("pageshow", (e) => {
+    if (!e.persisted) return;
+    if (document.getElementById("meets-list")) reconcileMeetsFromLocation();
+    if (document.getElementById("divers-results")) reconcileDiversFromLocation();
+  });
 });

@@ -64,7 +64,10 @@ export function layout({
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <meta name="robots" content="noindex">
-  <title>${escapeHtml(title)}</title>
+  <title>${escapeHtml(title)} · DiveTen</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="icon" type="image/png" sizes="32x32" href="/favicon.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
   <link rel="stylesheet" href="/app.css">
 </head>
 <body>
@@ -104,7 +107,7 @@ export function renderMeetsPage(lang: Lang, url: URL, meets: PublishedMeetRow[])
   return layout({
     lang,
     url,
-    title: `${t.navMeets} — DiveTen`,
+    title: t.navMeets,
     activeNav: "meets",
     body: `<h1>${escapeHtml(t.navMeets)}</h1>${listHtml}`,
   });
@@ -153,7 +156,7 @@ export function renderMeetPage(
   return layout({
     lang,
     url,
-    title: `${meet.name} — DiveTen`,
+    title: meet.name,
     activeNav: "meets",
     body: `<h1>${escapeHtml(meet.name)}</h1><p class="meta">${escapeHtml(meta)}</p>${pdfLink}${groupsHtml}`,
   });
@@ -208,7 +211,7 @@ export function renderEventPage(
   return layout({
     lang,
     url,
-    title: `${label} — ${meet.name} — DiveTen`,
+    title: `${label} — ${meet.name}`,
     activeNav: "meets",
     body,
   });
@@ -284,7 +287,7 @@ ${carriedHtml}
   return layout({
     lang,
     url,
-    title: `${titleNames} — ${label} — DiveTen`,
+    title: `${titleNames} — ${label}`,
     activeNav: "meets",
     body,
   });
@@ -328,7 +331,7 @@ ${resultsHtml}`;
   return layout({
     lang,
     url,
-    title: `${t.navDivers} — DiveTen`,
+    title: t.navDivers,
     activeNav: "divers",
     body,
   });
@@ -420,7 +423,7 @@ export function renderDiverPage(
   return layout({
     lang,
     url,
-    title: `${diver.display_name} — DiveTen`,
+    title: diver.display_name,
     activeNav: "divers",
     body: `<h1>${escapeHtml(diver.display_name)}</h1>${clubsHtml}${meetsHtml}${hideHtml}`,
   });
@@ -431,7 +434,7 @@ export function renderNotFoundPage(lang: Lang, url: URL): string {
   return layout({
     lang,
     url,
-    title: `${t.notFound} — DiveTen`,
+    title: t.notFound,
     body: `<h1>${escapeHtml(t.notFound)}</h1>`,
   });
 }

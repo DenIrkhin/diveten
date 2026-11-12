@@ -102,7 +102,16 @@ export type AdminKey =
   | "diverHidden"
   | "tooMany"
   | "httpError"
-  | "close";
+  | "close"
+  | "collapseRail"
+  | "expandRail"
+  | "meetsSearchLabel"
+  | "meetsSearchPlaceholder"
+  | "meetsResultCount"
+  | "noMatchingMeets"
+  | "sortBy"
+  | "sortAscending"
+  | "sortDescending";
 
 export const ADMIN_TEXT: Record<Lang, Record<AdminKey, string>> = {
   fr: {
@@ -179,6 +188,15 @@ export const ADMIN_TEXT: Record<Lang, Record<AdminKey, string>> = {
     tooMany: "Plus de 50 résultats. Veuillez affiner votre recherche.",
     httpError: "Erreur HTTP {status}",
     close: "Fermer",
+    collapseRail: "Réduire la barre latérale",
+    expandRail: "Développer la barre latérale",
+    meetsSearchLabel: "Rechercher des compétitions",
+    meetsSearchPlaceholder: "Nom, lieu, source ou dates…",
+    meetsResultCount: "{count} sur {total}",
+    noMatchingMeets: "Aucune compétition ne correspond à la recherche.",
+    sortBy: "Trier par",
+    sortAscending: "Croissant",
+    sortDescending: "Décroissant",
   },
   en: {
     navMeets: "Meets",
@@ -253,6 +271,15 @@ export const ADMIN_TEXT: Record<Lang, Record<AdminKey, string>> = {
     tooMany: "More than 50 results. Narrow your search.",
     httpError: "HTTP error {status}",
     close: "Close",
+    collapseRail: "Collapse sidebar",
+    expandRail: "Expand sidebar",
+    meetsSearchLabel: "Search meets",
+    meetsSearchPlaceholder: "Name, venue, source, or dates…",
+    meetsResultCount: "{count} of {total}",
+    noMatchingMeets: "No meets match your search.",
+    sortBy: "Sort by",
+    sortAscending: "Ascending",
+    sortDescending: "Descending",
   },
 };
 

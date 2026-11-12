@@ -70,13 +70,21 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
     return new Response(null, { status: 302, headers });
   }
 
-  if (pathname === "/app.css") {
+  if (
+    pathname === "/app.css" ||
+    pathname === "/favicon.svg" ||
+    pathname === "/favicon.png" ||
+    pathname === "/apple-touch-icon.png"
+  ) {
     const assetRes = await env.ASSETS.fetch(request);
     const headers = new Headers(assetRes.headers);
     headers.set("cache-control", "no-store");
     headers.set("x-robots-tag", "noindex");
     if (setCookie) headers.append("set-cookie", setCookie);
-    return new Response(assetRes.body, {
+    if (request.method === "HEAD") {
+      await assetRes.body?.cancel();
+    }
+    return new Response(request.method === "HEAD" ? null : assetRes.body, {
       status: assetRes.status,
       statusText: assetRes.statusText,
       headers,

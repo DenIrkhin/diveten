@@ -29,7 +29,8 @@ function escapeHtml(value: string): string {
 
 /*
  * Inline SVG icon geometry copied from lucide-react v1.70.0
- * (calendar-days, git-merge, building-complex [Building2], users, menu, x, log-out).
+ * (calendar-days, git-merge, building-complex [Building2], users, menu, x, log-out,
+ *  panel-left-close, panel-left-open, external-link).
  *
  * ISC License
  *
@@ -115,6 +116,24 @@ const ICON_LOG_OUT = svgIcon(
   '<path d="m16 17 5-5-5-5"/><path d="M21 12H9"/><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>',
 );
 
+const ICON_PANEL_LEFT_CLOSE = svgIcon(
+  16,
+  "nav-icon rail-toggle-icon-collapse",
+  '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path d="m16 15-3-3 3-3"/>',
+);
+
+const ICON_PANEL_LEFT_OPEN = svgIcon(
+  16,
+  "nav-icon rail-toggle-icon-expand",
+  '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path d="m14 9 3 3-3 3"/>',
+);
+
+const ICON_EXTERNAL_LINK = svgIcon(
+  16,
+  "nav-icon",
+  '<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
+);
+
 interface AdminNavDescriptor {
   readonly page: AdminPage;
   readonly href: string;
@@ -153,24 +172,35 @@ function renderRailLinks(
   activePage: AdminPage,
   linkClass: string,
   withIcons: boolean,
+  withTooltips = false,
 ): string {
   return ADMIN_NAV_ITEMS.map((item) => {
     const current = item.page === activePage ? ' aria-current="page"' : "";
     const iconHtml = withIcons ? item.icon : "";
-    return `<a class="${linkClass}" href="${item.href}"${current}>${iconHtml}<span>${escapeHtml(t[item.key])}</span></a>`;
+    const labelHtml = withTooltips
+      ? `<span class="rail-label">${escapeHtml(t[item.key])}</span><span class="rail-tooltip" aria-hidden="true">${escapeHtml(t[item.key])}</span>`
+      : `<span>${escapeHtml(t[item.key])}</span>`;
+    return `<a class="${linkClass}" href="${item.href}"${current}>${iconHtml}${labelHtml}</a>`;
   }).join("");
 }
 
-function renderAccountBlock(lang: Lang, url: URL, email: string): string {
+function renderAccountBlock(
+  lang: Lang,
+  url: URL,
+  email: string,
+  variant: "desktop" | "drawer",
+): string {
   const t = ADMIN_TEXT[lang];
   const frHref = escapeHtml(langSwitchHref(url, "fr"));
   const enHref = escapeHtml(langSwitchHref(url, "en"));
   const initials = escapeHtml(identityInitials(email));
+  const emailHtml = renderEmailLines(email);
 
-  return `<div class="account-block">
+  const expandedFoot = `<a class="rail-results" href="/meets">${escapeHtml(t.viewResults)}</a>
+        <div class="account-block">
           <div class="account-identity-row">
             <div class="account-tile" aria-hidden="true">${initials}</div>
-            <p class="account-email">${renderEmailLines(email)}</p>
+            <p class="account-email">${emailHtml}</p>
           </div>
           <nav class="lang-switch" aria-label="${escapeHtml(t.language)}">
             <a href="${frHref}"${lang === "fr" ? ' aria-current="true"' : ""}>FR</a>
@@ -178,6 +208,41 @@ function renderAccountBlock(lang: Lang, url: URL, email: string): string {
           </nav>
           <a class="sign-out-link" href="/cdn-cgi/access/logout">${ICON_LOG_OUT}<span>${escapeHtml(t.signOut)}</span></a>
         </div>`;
+
+  if (variant === "drawer") {
+    return `<div class="rail-foot">
+        ${expandedFoot}
+      </div>`;
+  }
+
+  const otherLang: Lang = lang === "fr" ? "en" : "fr";
+  const otherLabel = otherLang.toUpperCase();
+  const otherHref = escapeHtml(langSwitchHref(url, otherLang));
+  const langLabel = `${t.language}: ${otherLabel}`;
+
+  return `<div class="rail-foot">
+        <div class="rail-foot-expanded">
+          ${expandedFoot}
+        </div>
+        <div class="rail-foot-collapsed">
+          <button type="button" id="rail-initials-expand" class="rail-collapsed-btn account-tile-btn" aria-label="${escapeHtml(t.expandRail)}">
+            <span class="account-tile" aria-hidden="true">${initials}</span>
+            <span class="rail-tooltip" aria-hidden="true">${escapeHtml(t.expandRail)}</span>
+          </button>
+          <a class="rail-collapsed-link rail-results-icon" href="/meets" aria-label="${escapeHtml(t.viewResults)}">
+            ${ICON_EXTERNAL_LINK}
+            <span class="rail-tooltip" aria-hidden="true">${escapeHtml(t.viewResults)}</span>
+          </a>
+          <a class="rail-collapsed-link rail-lang-btn" href="${otherHref}" aria-label="${escapeHtml(langLabel)}" data-lang="${otherLang}">
+            <span>${otherLabel}</span>
+            <span class="rail-tooltip" aria-hidden="true">${escapeHtml(langLabel)}</span>
+          </a>
+          <a class="rail-collapsed-link sign-out-icon-link" href="/cdn-cgi/access/logout" aria-label="${escapeHtml(t.signOut)}">
+            ${ICON_LOG_OUT}
+            <span class="rail-tooltip" aria-hidden="true">${escapeHtml(t.signOut)}</span>
+          </a>
+        </div>
+      </div>`;
 }
 
 function renderSection(t: (typeof ADMIN_TEXT)[Lang], page: AdminPage): string {
@@ -185,6 +250,16 @@ function renderSection(t: (typeof ADMIN_TEXT)[Lang], page: AdminPage): string {
     case "meets":
       return `<section class="admin-card" id="meets-section">
           <p class="section-desc">${escapeHtml(t.meetsDesc)}</p>
+          <div class="table-toolbar" id="meets-toolbar">
+            <div class="table-search-field">
+              <label for="meets-search-input">${escapeHtml(t.meetsSearchLabel)}</label>
+              <input type="search" id="meets-search-input" placeholder="${escapeHtml(t.meetsSearchPlaceholder)}" autocomplete="off">
+            </div>
+            <div class="table-toolbar-meta">
+              <p id="meets-result-count" class="result-count" aria-live="polite"></p>
+              <div id="meets-mobile-sort" class="mobile-sort-slot"></div>
+            </div>
+          </div>
           <div id="meets-list"><p class="loading-state">${escapeHtml(t.loading)}</p></div>
         </section>`;
     case "matches":
@@ -219,46 +294,65 @@ function renderSection(t: (typeof ADMIN_TEXT)[Lang], page: AdminPage): string {
             <input type="search" id="diver-search-input" placeholder="${escapeHtml(t.searchPlaceholder)}" autocomplete="off">
             <button type="button" id="diver-search-button" class="btn btn-secondary">${escapeHtml(t.search)}</button>
           </div>
+          <div id="divers-mobile-sort" class="mobile-sort-slot"></div>
           <div id="divers-results" class="divers-results"></div>
         </section>`;
   }
 }
 
 export const CSP_HEADER =
-  "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+  "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 
-export function renderAdminPage(lang: Lang, url: URL, page: AdminPage, email: string): Response {
+export function renderAdminPage(
+  lang: Lang,
+  url: URL,
+  page: AdminPage,
+  email: string,
+  railCollapsed: boolean,
+): Response {
   const t = ADMIN_TEXT[lang];
   const activeDescriptor = ADMIN_NAV_ITEMS.find((item) => item.page === page) ?? ADMIN_NAV_ITEMS[0];
   const sectionTitle = t[activeDescriptor.key];
   const textJson = JSON.stringify(t).replace(/</g, "\\u003c");
-  const railLinks = renderRailLinks(t, page, "rail-link", true);
-  const tabLinks = renderRailLinks(t, page, "tab-link", false);
-  const accountBlock = renderAccountBlock(lang, url, email);
+  const railLinks = renderRailLinks(t, page, "rail-link", true, true);
+  const drawerLinks = renderRailLinks(t, page, "rail-link", true, false);
+  const tabLinks = renderRailLinks(t, page, "tab-link", false, false);
+  const desktopFooter = renderAccountBlock(lang, url, email, "desktop");
+  const drawerFooter = renderAccountBlock(lang, url, email, "drawer");
   const frameClass = page === "meets" ? "page-frame" : "page-frame page-frame-compact";
+  const railState = railCollapsed ? "collapsed" : "expanded";
+  const toggleLabel = railCollapsed ? t.expandRail : t.collapseRail;
 
   const html = `<!doctype html>
 <html lang="${lang}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>${escapeHtml(sectionTitle)} — DiveTen Admin</title>
+  <title>${escapeHtml(sectionTitle)} · DiveTen Admin</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="icon" type="image/png" sizes="32x32" href="/favicon.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
   <link rel="stylesheet" href="/admin.css">
 </head>
 <body>
   <a href="#main" class="skip-link">${escapeHtml(t.skipContent)}</a>
-  <div class="admin-shell">
-    <aside class="admin-sidebar">
+  <div class="admin-shell" data-rail="${railState}">
+    <aside id="admin-sidebar" class="admin-sidebar">
       <div class="rail-header">
-        <a class="rail-brand" href="/admin">DiveTen Admin</a>
+        <a class="rail-brand" href="/admin">
+          <img class="rail-brand-mark" src="/favicon.svg" width="32" height="32" alt="">
+          <span class="rail-brand-text">DiveTen Admin</span>
+          <span class="rail-tooltip" aria-hidden="true">DiveTen Admin</span>
+        </a>
+        <button type="button" id="rail-toggle-btn" class="rail-toggle" aria-controls="admin-sidebar" aria-expanded="${railCollapsed ? "false" : "true"}" aria-label="${escapeHtml(toggleLabel)}">
+          ${ICON_PANEL_LEFT_CLOSE}${ICON_PANEL_LEFT_OPEN}
+          <span class="rail-tooltip" aria-hidden="true">${escapeHtml(toggleLabel)}</span>
+        </button>
       </div>
       <nav class="rail-nav" aria-label="${escapeHtml(t.navigation)}">
         ${railLinks}
       </nav>
-      <div class="rail-foot">
-        <a class="rail-results" href="/meets">${escapeHtml(t.viewResults)}</a>
-        ${accountBlock}
-      </div>
+      ${desktopFooter}
     </aside>
 
     <header class="mobile-header">
@@ -277,22 +371,19 @@ export function renderAdminPage(lang: Lang, url: URL, page: AdminPage, email: st
         <button type="button" class="menu-btn" popovertarget="admin-menu" popovertargetaction="hide" autofocus aria-label="${escapeHtml(t.closeMenu)}">${ICON_X}</button>
       </div>
       <nav class="drawer-nav" aria-label="${escapeHtml(t.menu)}">
-        ${railLinks}
+        ${drawerLinks}
       </nav>
-      <div class="rail-foot">
-        <a class="rail-results" href="/meets">${escapeHtml(t.viewResults)}</a>
-        ${accountBlock}
-      </div>
+      ${drawerFooter}
     </div>
 
     <main id="main" tabindex="-1" class="admin-main">
       <div class="${frameClass}">
         <h1 class="page-title">${escapeHtml(sectionTitle)}</h1>
-        <div id="notice-container" class="admin-notice-container" role="status" aria-live="polite"></div>
         ${renderSection(t, page)}
       </div>
     </main>
   </div>
+  <div id="notice-container" class="toast-stack"></div>
   <script type="application/json" id="admin-text">${textJson}</script>
   <script src="/admin.js" type="module"></script>
 </body>
