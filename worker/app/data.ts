@@ -125,15 +125,25 @@ export async function listPublishedMeets(db: D1Database): Promise<PublishedMeetR
   return res.results;
 }
 
+/**
+ * A published meet by canonical slug or by the hash of any source file it holds, so the link of a
+ * source whose own meet was merged away still finds its results. Compare `slug` with the requested
+ * value to tell whether the request used a former URL.
+ */
 export async function getPublishedMeet(
   db: D1Database,
-  slug: string,
+  slugOrSourceHash: string,
 ): Promise<PublishedMeetDetail | null> {
   return db
     .prepare(
-      "SELECT m.id, m.slug, m.name, m.venue, m.start_date, m.end_date, sf.url AS source_url FROM meet m JOIN source_file sf ON sf.id = m.source_file_id WHERE m.slug = ?1 AND m.published = 1",
+      `SELECT m.id, m.slug, m.name, m.venue, m.start_date, m.end_date, sf.url AS source_url
+       FROM meet m JOIN source_file sf ON sf.id = m.source_file_id
+       WHERE m.published = 1
+         AND (m.slug = ?1 OR m.id IN (SELECT ms.meet_id FROM meet_source ms WHERE ms.source_file_id = ?1))
+       ORDER BY m.slug = ?1 DESC
+       LIMIT 1`,
     )
-    .bind(slug)
+    .bind(slugOrSourceHash)
     .first<PublishedMeetDetail>();
 }
 

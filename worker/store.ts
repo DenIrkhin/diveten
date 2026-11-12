@@ -1,9 +1,16 @@
-import { type CompiledQuery, sql } from "kysely";
+import { type CompiledQuery, type Kysely, sql } from "kysely";
 import type { BookletEvent, ParsedBooklet } from "../src/domain/types.ts";
+import { compareParserVersions, resultsFingerprint } from "../src/ingest/booklet.ts";
 import type { IngestResponse, IngestSource } from "../src/ingest/types.ts";
 import { isCategoryCountClub, normalizeClub } from "../src/match/clubs.ts";
 import { normalizeName } from "../src/match/names.ts";
-import { buildSexRefreshQuery, createDb, executeBatch } from "./db.ts";
+import {
+  buildSexRefreshQuery,
+  createDb,
+  type Database,
+  executeBatch,
+  sumRowsWritten,
+} from "./db.ts";
 export class PayloadTooLargeError extends Error {
   constructor(message: string) {
     super(message);
@@ -44,60 +51,40 @@ export function chunkJsonArray<T>(items: T[], maxBytes = 256 * 1024): string[] {
   return chunks;
 }
 
-export async function storeBookletAtomic(
-  d1: D1Database,
-  source: IngestSource,
-  booklet: ParsedBooklet,
-): Promise<IngestResponse> {
-  const sha256 = source.sha256.toLowerCase();
-  const meetId = `${sha256}:meet`;
-  const rawKey = `iss_booklet/${sha256}.pdf`;
-
-  const db = createDb(d1);
-  const queries: CompiledQuery[] = [];
-
-  const problemsJson = JSON.stringify(booklet.problems);
-  if (new TextEncoder().encode(problemsJson).length > 256 * 1024) {
-    throw new PayloadTooLargeError(
-      `Source problems JSON parameter exceeds 256 KiB limit: ${new TextEncoder().encode(problemsJson).length} bytes`,
-    );
+/** The stored state no longer matches what the request read first; nothing was written. */
+export class StoreConflictError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "StoreConflictError";
   }
+}
 
-  // 1. Unique source_file INSERT first (for atomic concurrency safety)
-  queries.push(
-    db
-      .insertInto("source_file")
-      .values({
-        id: sha256,
-        url: source.url,
-        sha256,
-        fetched_at: source.fetchedAt,
-        kind: "iss_booklet",
-        parser_version: source.parserVersion,
-        status: "ingested",
-        raw_key: rawKey,
-        problems: problemsJson,
-      })
-      .compile(),
-  );
+export interface StoreOptions {
+  /** The caller asks to re-read a stored file: only an older stored parser version is replaced. */
+  reread?: boolean;
+}
 
-  // 2. Meet record
-  queries.push(
-    db
-      .insertInto("meet")
-      .values({
-        id: meetId,
-        slug: sha256,
-        name: booklet.meet.name,
-        city: null,
-        venue: booklet.meet.venue || null,
-        start_date: booklet.meet.startDate || null,
-        end_date: booklet.meet.endDate || null,
-        level: null,
-        source_file_id: sha256,
-      })
-      .compile(),
-  );
+const MAX_BATCH_STATEMENTS = 40;
+
+interface ResultStatements {
+  queries: CompiledQuery[];
+  /** Normalized names whose divers get a sex refresh. */
+  normalizedNames: string[];
+  entries: number;
+  dives: number;
+}
+
+/**
+ * Club, diver, event, entry, entry-diver and dive inserts for one parsed booklet. Result ids start
+ * with `slug`; divers and clubs are matched through their current aliases, never recreated.
+ */
+function buildResultStatements(
+  db: Kysely<Database>,
+  booklet: ParsedBooklet,
+  slug: string,
+  meetId: string,
+): ResultStatements {
+  const queries: CompiledQuery[] = [];
 
   // 3. Clubs and club aliases
   const clubMap = new Map<
@@ -220,7 +207,7 @@ export async function storeBookletAtomic(
 
   // 5. Events
   const eventRows = booklet.events.map((ev: BookletEvent, i: number) => ({
-    id: `${sha256}:event:${i}`,
+    id: `${slug}:event:${i}`,
     meet_id: meetId,
     source_ordinal: i,
     source_line: ev.line,
@@ -289,7 +276,7 @@ export async function storeBookletAtomic(
 
   for (let i = 0; i < booklet.events.length; i++) {
     const event = booklet.events[i];
-    const eventId = `${sha256}:event:${i}`;
+    const eventId = `${slug}:event:${i}`;
     for (let j = 0; j < event.entries.length; j++) {
       const entry = event.entries[j];
       const entryId = `${eventId}:entry:${j}`;
@@ -390,31 +377,277 @@ export async function storeBookletAtomic(
     );
   }
 
-  // 9. Refresh sex of affected canonical divers from preserved evidence
-  const affectedNormalized = diverList.map((d) => d.normalized);
-  if (affectedNormalized.length > 0) {
-    for (const chunk of chunkJsonArray(affectedNormalized)) {
+  return {
+    queries,
+    normalizedNames: diverList.map((d) => d.normalized),
+    entries: entryRows.length,
+    dives: diveRows.length,
+  };
+}
+
+interface MeetState {
+  id: string;
+  slug: string;
+  published: number;
+  results_fingerprint: string | null;
+}
+
+/** Earliest original fetch time among the files a meet holds, then its slug, decides the survivor. */
+function earlierMeet(
+  a: { meet: MeetState; firstFetchedAt: string },
+  b: { meet: MeetState; firstFetchedAt: string },
+): MeetState {
+  const left = Date.parse(a.firstFetchedAt);
+  const right = Date.parse(b.firstFetchedAt);
+  let order = 0;
+  if (Number.isFinite(left) && Number.isFinite(right)) order = left - right;
+  else if (a.firstFetchedAt !== b.firstFetchedAt)
+    order = a.firstFetchedAt < b.firstFetchedAt ? -1 : 1;
+  if (order === 0) order = a.meet.slug < b.meet.slug ? -1 : a.meet.slug > b.meet.slug ? 1 : 0;
+  return order <= 0 ? a.meet : b.meet;
+}
+
+function isStaleStateError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return (
+    message.includes("NOT NULL constraint failed: source_file.parser_version") ||
+    message.includes("NOT NULL constraint failed: meet_source.meet_id") ||
+    message.includes("UNIQUE constraint failed: meet.results_fingerprint") ||
+    message.includes("UNIQUE constraint failed: meet_source.source_file_id") ||
+    message.includes("UNIQUE constraint failed: source_file.")
+  );
+}
+
+export async function storeBookletAtomic(
+  d1: D1Database,
+  source: IngestSource,
+  booklet: ParsedBooklet,
+  options: StoreOptions = {},
+): Promise<IngestResponse> {
+  const sha256 = source.sha256.toLowerCase();
+  const reread = options.reread === true;
+  const rawKey = `iss_booklet/${sha256}.pdf`;
+  const db = createDb(d1);
+
+  const problemsJson = JSON.stringify(booklet.problems);
+  if (new TextEncoder().encode(problemsJson).length > 256 * 1024) {
+    throw new PayloadTooLargeError(
+      `Source problems JSON parameter exceeds 256 KiB limit: ${new TextEncoder().encode(problemsJson).length} bytes`,
+    );
+  }
+
+  const fingerprint = await resultsFingerprint(booklet);
+  const stored = await db
+    .selectFrom("source_file")
+    .select("parser_version")
+    .where("sha256", "=", sha256)
+    .executeTakeFirst();
+
+  if (stored !== undefined) {
+    if (!reread || compareParserVersions(stored.parser_version, source.parserVersion) >= 0) {
+      return { status: "skipped", sha256, rowsWritten: 0 };
+    }
+  } else if (reread) {
+    throw new StoreConflictError("Cannot re-read a source that is not stored");
+  }
+
+  const matching = await db
+    .selectFrom("meet")
+    .select(["id", "slug", "published", "results_fingerprint"])
+    .where("results_fingerprint", "=", fingerprint)
+    .executeTakeFirst();
+
+  const queries: CompiledQuery[] = [];
+  let slug = sha256;
+  let meetId = `${sha256}:meet`;
+  let operation: "inserted" | "reread" | "linked" = "inserted";
+  let results: ResultStatements | null = null;
+  let oldDiverIds: string[] = [];
+
+  if (stored === undefined && matching !== undefined) {
+    // 2. New file, results already stored: record the file against that meet and stop.
+    operation = "linked";
+    queries.push(
+      db
+        .insertInto("source_file")
+        .values({
+          id: sha256,
+          url: source.url,
+          sha256,
+          fetched_at: source.fetchedAt,
+          kind: "iss_booklet",
+          parser_version: source.parserVersion,
+          status: "ingested",
+          raw_key: rawKey,
+          problems: problemsJson,
+        })
+        .compile(),
+      // A NULL meet_id aborts the batch when the matching meet is gone or changed.
+      sql`INSERT INTO meet_source (meet_id, source_file_id)
+          VALUES ((SELECT id FROM meet WHERE id = ${matching.id} AND results_fingerprint = ${fingerprint}), ${sha256})`.compile(
+        db,
+      ),
+    );
+  } else if (stored === undefined) {
+    // 1. New file, new results.
+    results = buildResultStatements(db, booklet, slug, meetId);
+    queries.push(
+      db
+        .insertInto("source_file")
+        .values({
+          id: sha256,
+          url: source.url,
+          sha256,
+          fetched_at: source.fetchedAt,
+          kind: "iss_booklet",
+          parser_version: source.parserVersion,
+          status: "ingested",
+          raw_key: rawKey,
+          problems: problemsJson,
+        })
+        .compile(),
+      db
+        .insertInto("meet")
+        .values({
+          id: meetId,
+          slug,
+          name: booklet.meet.name,
+          city: null,
+          venue: booklet.meet.venue || null,
+          start_date: booklet.meet.startDate || null,
+          end_date: booklet.meet.endDate || null,
+          level: null,
+          source_file_id: sha256,
+          results_fingerprint: fingerprint,
+        })
+        .compile(),
+      db.insertInto("meet_source").values({ meet_id: meetId, source_file_id: sha256 }).compile(),
+      ...results.queries,
+    );
+  } else {
+    // 3-5. Stored file, older parser version, explicit re-read.
+    operation = "reread";
+    const own = await db
+      .selectFrom("meet_source as ms")
+      .innerJoin("meet as m", "m.id", "ms.meet_id")
+      .select(["m.id", "m.slug", "m.published", "m.results_fingerprint"])
+      .where("ms.source_file_id", "=", sha256)
+      .executeTakeFirst();
+    if (own === undefined) {
+      throw new StoreConflictError("Stored source has no meet association");
+    }
+    const other = matching !== undefined && matching.id !== own.id ? matching : undefined;
+    const guard = sql`UPDATE source_file
+      SET parser_version = CASE WHEN
+            parser_version = ${stored.parser_version}
+            AND (SELECT meet_id FROM meet_source WHERE source_file_id = ${sha256}) IS ${own.id}
+            AND (SELECT results_fingerprint FROM meet WHERE id = ${own.id}) IS ${own.results_fingerprint}
+            AND (SELECT id FROM meet WHERE results_fingerprint = ${fingerprint}) IS ${matching?.id ?? null}
+          THEN ${source.parserVersion} ELSE NULL END,
+          problems = ${problemsJson}
+      WHERE id = ${sha256}`.compile(db);
+    queries.push(guard);
+
+    if (matching?.id === own.id) {
+      // 5. The meet already holds this exact result set: only the file's parse record changes.
+    } else {
+      let survivor = own;
+      let loser: MeetState | undefined;
+      if (other !== undefined) {
+        const first = async (meet: MeetState) => {
+          const row = await db
+            .selectFrom("meet_source as ms")
+            .innerJoin("source_file as sf", "sf.id", "ms.source_file_id")
+            .select(sql<string>`MIN(sf.fetched_at)`.as("first"))
+            .where("ms.meet_id", "=", meet.id)
+            .executeTakeFirst();
+          return { meet, firstFetchedAt: row?.first ?? "" };
+        };
+        const winner = earlierMeet(await first(own), await first(other));
+        survivor = winner.id === own.id ? own : other;
+        loser = winner.id === own.id ? other : own;
+      }
+      const affected = loser === undefined ? [survivor.id] : [survivor.id, loser.id];
+      slug = survivor.slug;
+      meetId = survivor.id;
+      oldDiverIds = (
+        await db
+          .selectFrom("entry_diver as ed")
+          .innerJoin("entry as en", "en.id", "ed.entry_id")
+          .innerJoin("event as ev", "ev.id", "en.event_id")
+          .select("ed.diver_id")
+          .distinct()
+          .where("ev.meet_id", "in", affected)
+          .execute()
+      ).map((row) => row.diver_id);
+      // The guard also pins the loser's fingerprint through the matching-meet check above.
+      const entryIds = sql`SELECT en.id FROM entry en JOIN event ev ON ev.id = en.event_id WHERE ev.meet_id IN (${sql.join(affected)})`;
+      queries.push(
+        sql`DELETE FROM dive WHERE entry_id IN (${entryIds})`.compile(db),
+        sql`DELETE FROM entry_diver WHERE entry_id IN (${entryIds})`.compile(db),
+        sql`DELETE FROM entry WHERE event_id IN (SELECT id FROM event WHERE meet_id IN (${sql.join(affected)}))`.compile(
+          db,
+        ),
+        sql`DELETE FROM event WHERE meet_id IN (${sql.join(affected)})`.compile(db),
+      );
+      if (loser !== undefined) {
+        queries.push(
+          // Publication is read here, inside the batch, so a concurrent admin change is not lost.
+          sql`UPDATE meet SET published = (SELECT MAX(published) FROM meet WHERE id IN (${survivor.id}, ${loser.id}))
+              WHERE id = ${survivor.id}`.compile(db),
+          sql`UPDATE meet_source SET meet_id = ${survivor.id} WHERE meet_id = ${loser.id}`.compile(
+            db,
+          ),
+          sql`DELETE FROM meet WHERE id = ${loser.id}`.compile(db),
+        );
+      }
+      queries.push(
+        sql`UPDATE meet
+            SET name = ${booklet.meet.name}, venue = ${booklet.meet.venue || null},
+                start_date = ${booklet.meet.startDate || null}, end_date = ${booklet.meet.endDate || null},
+                results_fingerprint = ${fingerprint}, source_file_id = ${sha256}
+            WHERE id = ${survivor.id}`.compile(db),
+      );
+      results = buildResultStatements(db, booklet, slug, meetId);
+      queries.push(...results.queries);
+    }
+  }
+
+  // Refresh derived sex from preserved evidence: new names, and divers whose entries went away.
+  if (results !== null) {
+    for (const chunk of chunkJsonArray(results.normalizedNames)) {
       const targetSelect = sql`SELECT da.diver_id FROM json_each(${chunk}) j JOIN diver_alias da ON da.normalized = j.value`;
       queries.push(buildSexRefreshQuery(db, targetSelect));
+    }
+    for (const chunk of chunkJsonArray(oldDiverIds)) {
+      queries.push(buildSexRefreshQuery(db, sql`SELECT value FROM json_each(${chunk})`));
     }
   }
 
   // Reject prepared batch over 40 statements
-  if (queries.length > 40) {
+  if (queries.length > MAX_BATCH_STATEMENTS) {
     throw new PayloadTooLargeError(`Prepared batch over 40 statements: ${queries.length}`);
   }
 
+  let batch: D1Result[];
   try {
-    await executeBatch(d1, queries);
+    batch = await executeBatch(d1, queries);
   } catch (error) {
-    // Check if source_file already exists (e.g. from a concurrent race)
-    const existing = await db
-      .selectFrom("source_file")
-      .select("id")
-      .where("sha256", "=", sha256)
+    const fresh = await db
+      .selectFrom("source_file as sf")
+      .leftJoin("meet_source as ms", "ms.source_file_id", "sf.id")
+      .select(["sf.parser_version", "ms.meet_id"])
+      .where("sf.sha256", "=", sha256)
       .executeTakeFirst();
-    if (existing?.id) {
-      return { status: "skipped", sha256 };
+    if (fresh !== undefined && fresh.meet_id !== null) {
+      // A concurrent request committed the same source first.
+      const done = reread
+        ? compareParserVersions(fresh.parser_version, source.parserVersion) >= 0
+        : true;
+      if (done) return { status: "skipped", sha256, rowsWritten: 0 };
+    }
+    if (isStaleStateError(error)) {
+      throw new StoreConflictError("Stored state changed while the booklet was being written");
     }
     throw error;
   }
@@ -423,8 +656,12 @@ export async function storeBookletAtomic(
     status: "ingested",
     sha256,
     events: booklet.events.length,
-    entries: entryRows.length,
-    dives: diveRows.length,
+    entries: results?.entries ?? booklet.events.reduce((n, e) => n + e.entries.length, 0),
+    dives:
+      results?.dives ??
+      booklet.events.reduce((n, e) => n + e.entries.reduce((m, en) => m + en.dives.length, 0), 0),
     problems: booklet.problems.length,
+    operation,
+    rowsWritten: sumRowsWritten(batch),
   };
 }

@@ -6,6 +6,15 @@ name: ingest (nightly)
 
 on:
   workflow_dispatch:
+    inputs:
+      reread:
+        description: Re-read stored booklets that an older parser read (manual upgrade run)
+        type: boolean
+        default: false
+      reread_max_booklets:
+        description: Stored booklets a re-read run may attempt (each attempt writes up to about 9,000 D1 rows)
+        type: number
+        default: 1
 
 permissions:
   contents: read
@@ -80,7 +89,18 @@ jobs:
         env:
           INGEST_TOKEN: ${{ secrets.DIVETEN_INGEST_TOKEN }}
           INGEST_API_URL: https://diveten.i-den.click
-        run: bun run ingest
+          REREAD: ${{ inputs.reread }}
+          REREAD_MAX_BOOKLETS: ${{ inputs.reread_max_booklets }}
+        run: |
+          args=()
+          if [ "$REREAD" = "true" ]; then
+            if ! [[ "$REREAD_MAX_BOOKLETS" =~ ^[1-9][0-9]*$ ]]; then
+              echo "::error::reread_max_booklets must be a positive integer."
+              exit 1
+            fi
+            args+=(--reread --max-booklets "$REREAD_MAX_BOOKLETS")
+          fi
+          bun run ingest "${args[@]}"
 
       - name: Ping Healthchecks success
         if: success()
