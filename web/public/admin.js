@@ -1015,7 +1015,7 @@ async function searchDivers({ commitUrl = true } = {}) {
   const resultsContainer = document.getElementById("divers-results");
   if (!input || !resultsContainer) return;
 
-  const query = input.value.trim();
+  const query = (commitUrl ? input.value : diversState.q).trim();
   diversState.q = query;
   if (commitUrl) {
     syncTableUrl(diversState);
