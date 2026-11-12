@@ -57,7 +57,7 @@ That is one deploy unit and one `wrangler.jsonc`.
 |---|---|---|
 | `src/parsers/` | Turn one source file into typed records. No network or disk access. | TypeScript |
 | `src/match/` | Normalize diver and club names, score candidate duplicates | TypeScript |
-| `ingest/` | Discover 2025–26 results PDFs, skip known SHA-256 hashes, upload originals via `PUT /api/ingest/raw/<sha256>`, parse, POST to `/api/ingest`, isolate failures, run matching. With `--reread` (manual only): re-read stored originals with an older parser version from the Worker | Bun CLI via `scripts/nightly.ts` on Formik (with manual GitHub fallback), `pdftotext -layout` (pinned poppler) |
+| `ingest/` | Discover 2025–26 results PDFs, skip known SHA-256 hashes, upload originals via `PUT /api/ingest/raw/<sha256>`, parse, POST to `/api/ingest`, isolate failures, run matching. With `--reread` (the nightly second pass): re-read stored originals with an older parser version from the Worker | Bun CLI via `scripts/nightly.ts` on Formik, `pdftotext -layout` (pinned poppler) |
 | `worker/` API | Token-checked `/api/ingest/raw/<sha256>` (`PUT` upload, `GET` stored original), `/api/ingest`, `/api/ingest/state` (files with their `parser_version`), `/api/ingest/candidates`, health probe | Cloudflare Worker, Kysely on D1, R2 |
 | `worker/` LiveMeet | One per live meet: fetch ISS-Live every 10 s, parse, write changes to D1, keep a snapshot for phones. Stops when the meet ends. | Durable Object with an alarm (planned) |
 | `worker/` cron | Every 5 min: read the ISS-Live schedule and wake the LiveMeet for an active meet | Cron Trigger (planned) |
@@ -144,7 +144,7 @@ Parser rules taken from real booklets:
 - Matching runs in the Bun ingest job, comparing observations in the same source file, known F/M sex and
   canonical club. Candidates with distance 1 (substitutions, insertions, deletions) are created; transpositions
   count as two edits. Admin decides merges and rejections in `/admin`.
-- The whole site sits behind one Cloudflare Access application (`DiveTen`), with a second Bypass application covering `/api/health` and `/api/ingest*` so Formik nightly ingestion and the manual GitHub fallback run without a login. Every page and asset—including the shared pool-blue `"10"` mark at `/favicon.svg`, `/favicon.png` (32×32), and `/apple-touch-icon.png` (180×180)—checks the Cloudflare Access JWT assertion (RS256 via `/cdn-cgi/access/certs`), and `/admin*` additionally requires the JWT `email` claim to match `OWNER_EMAIL` (returning 403 for other signed-in viewers, or 503 if unset).
+- The whole site sits behind one Cloudflare Access application (`DiveTen`), with a second Bypass application covering `/api/health` and `/api/ingest*` so Formik nightly ingestion runs without a login. Every page and asset—including the shared pool-blue `"10"` mark at `/favicon.svg`, `/favicon.png` (32×32), and `/apple-touch-icon.png` (180×180)—checks the Cloudflare Access JWT assertion (RS256 via `/cdn-cgi/access/certs`), and `/admin*` additionally requires the JWT `email` claim to match `OWNER_EMAIL` (returning 403 for other signed-in viewers, or 503 if unset).
 - Language defaults to French, controlled by `?lang=fr|en` and stored in an `HttpOnly` `lang` cookie, with one French/English dictionary per surface (`APP_TEXT` and `ADMIN_TEXT` in `worker/i18n.ts`). Document titles end with the suffix `· DiveTen Admin` (after a space) in admin (`img-src 'self'` added to its strict CSP) and `· DiveTen` in the results app.
 - Admin mutations are restricted to same-origin JSON POST requests. HTML, JSON, and static asset responses are marked `no-store` with `X-Robots-Tag: noindex`.
 - Admin UI routes serve four owner-only pages (`/admin` and `/admin/` for Compétitions / Meets, `/admin/matches` for Doublons / Duplicates, `/admin/clubs` for Clubs, and `/admin/divers` for Plongeurs / Divers; non-GET page requests return `405` and other `/admin/*` paths return `404` JSON). Breakpoints stay at `640 px` and `1280 px`: below `640 px` a sticky top bar pairs with a scrollable row of visible tabs, stacked meet/diver cards, and a descriptor-driven Sort by select and direction button (table `thead` uses `display: none`); from `640` to `1279 px` the menu button, brand, and visible tabs share one sticky top bar above sortable tables; below `1280 px` the menu button opens the unchanged native `popover="auto"` left drawer holding the four links, View results (`/meets`), and the account footer (email, initials tile, FR/EN language switch, and Sign out linking to `/cdn-cgi/access/logout`). From `1280 px`, the left rail toggles between `240 px` (expanded) and `64 px` (collapsed with the 32 px mark, centered icons, screen-reader-only labels, hover/focus fixed tooltips, and an icon footer ordered initials-expand button, View results, other-language link, and Sign out). The toggle writes `diveten-admin-rail=collapsed|expanded` (`Path=/admin; Max-Age=31536000; SameSite=Lax`, plus `Secure` over HTTPS), which the Worker reads on GET for matching first-paint state.
@@ -162,12 +162,13 @@ Parser rules taken from real booklets:
   `src/ingest/booklet.ts`; the CLI stamps it on every parse. Pages with only an English header, entries
   without an age group, synchro events printed without a running total and points-only dive lines are
   still not read, and unknown lines stay in `problems`.
-- A stored booklet is re-read only on request. `bun run ingest --reread` (and the manual
-  workflow input `reread`) fetches each stored file whose `parser_version` is older than the current one
-  from the authenticated `GET /api/ingest/raw/<sha256>` route, checks its SHA-256, parses it and POSTs it
-  with `reread: true`. It never visits a source site and never uploads a stored file again. An equal or
-  newer stored version is a skip that writes nothing. `--reread` attempts one booklet per run unless
-  `--max-booklets N` says otherwise. The nightly run never re-reads.
+- The nightly run re-reads stored booklets in a second pass. When the new-booklet pass stored nothing and
+  ended clean, `scripts/nightly.ts` runs `bun run ingest --reread --max-booklets 7`, at most once per UTC
+  day (the D1 write quota resets at 00:00 UTC). It fetches each stored file whose `parser_version` is older
+  than the current one from the authenticated `GET /api/ingest/raw/<sha256>` route, checks its SHA-256,
+  parses it and POSTs it with `reread: true`. It never visits a source site and never uploads a stored
+  file again. An equal or newer stored version is a skip that writes nothing. `--reread` alone attempts
+  one booklet per run; `--max-booklets N` sets another cap.
 - A meet is identified by its results. `meet.results_fingerprint` is the SHA-256 of the parsed meet and
   events with every printed field in order, without source line numbers and without the problem list.
   Equal fingerprints are the same meet: a new file with equal results becomes a second row of
@@ -237,10 +238,10 @@ sequenceDiagram
 |---|---|---|
 | Worker requests | Free: 100k/day. Paid ($5/month): 10M/month included. | Phone polling goes through the Worker. One live day with 200 phones polling every 10 s for 6 h is about 432k requests, so live meets need Paid. |
 | Worker CPU | Free: 10 ms per request | Too tight for parsing in the LiveMeet object. Another reason for Paid before the first live meet. |
-| D1 | Free: 500 MB per database, daily row read and write caps (enforced since 2026-09-01). Paid: 10 GB per database. | A Quebec season is roughly 70k dive rows (estimate). Re-reading all 26 stored booklets once (parser 1.1.0) wrote about 195,000 rows in the local rehearsal, and the largest single booklet about 12,600: more than one Free day (100,000 rows), so on Free the upgrade needs several days of one booklet each. These are local measurements, not a quota guarantee. |
+| D1 | Free: 500 MB per database, daily row read and write caps (enforced since 2026-09-01). Paid: 10 GB per database. | A Quebec season is roughly 70k dive rows (estimate). Re-reading all 26 stored booklets once (parser 1.1.0) wrote about 195,000 rows in the local rehearsal, and the largest single booklet 12,603: more than one Free day (100,000 rows), so the nightly re-read pass takes at most 7 booklets a UTC day (88,221 rows in the worst case) and the upgrade spreads over at least 4 nights. These are local measurements, not a quota guarantee. |
 | R2 | Free: 10 GB storage | Original PDFs and HTML only. |
 | Durable Objects | Available on Free and Paid | One object per live meet. |
-| GitHub Actions | `diveten` is private, so runs use the account's included minutes | CI and deploy run on pushes/PRs; ingest workflow is a manual dispatch-only fallback. |
+| GitHub Actions | `diveten` is private, so runs use the account's included minutes | CI and deploy run on pushes/PRs. No ingest runs on GitHub Actions. |
 
 Pilot: $0. From the first live meet: $5/month (Workers Paid).
 
@@ -249,7 +250,7 @@ Pilot: $0. From the first live meet: $5/month (Workers Paid).
 | Choice | Why | Instead of |
 |---|---|---|
 | Cloudflare, the personal account already used by `717ai-prod`, `721probe` and `723atlas` | $0–5/month, no server, deploys from CI | Render (Taiichi), EC2 + RDS (Sepay, about $46/month) |
-| Parse PDFs on Formik from a pinned chat's schedule | GitHub schedules ran ~8 hours late and apt mirrors flaked; Formik already has `bun` and pinned `pdftotext`, while Workers Free allows 10 ms CPU per request. | GitHub Actions cron or parsing inside a Worker |
+| Ingest only on Formik, from a pinned chat's schedule, re-reads included | GitHub schedules ran ~8 hours late and apt mirrors flaked, so the GitHub Actions ingest workflow was removed; Formik already has `bun` and pinned `pdftotext`, while Workers Free allows 10 ms CPU per request. | A GitHub Actions ingest workflow (cron or manual), or parsing inside a Worker |
 | D1 | No connection pool to manage (`721probe` had to cap Hyperdrive under Aiven's 20 connections) | Postgres |
 | Fuzzy name matching in TypeScript, in the ingest job | D1 has no `pg_trgm`. A few thousand divers fit in memory. | Database-side matching |
 | Durable Object for live polling | One timer per meet, nothing runs between meets | pg-boss on a server (Sepay), BullMQ on Redis (Taiichi) |

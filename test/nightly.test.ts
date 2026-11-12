@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readFileSync, statSync, unlinkSync, watch } from
 import { chmod, copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import type { IngestSummary } from "../ingest/index.ts";
 import {
   evaluateEligibility,
   KEYCHAIN_HC_URL,
@@ -15,6 +16,7 @@ import {
   PRODUCTION_API_URL,
   parsePopplerVersion,
   REPORTER_SCRIPT_PATH,
+  REREAD_BOOKLETS_PER_DAY,
   runNightly,
   runProcessGroup,
   writeJsonAtomic,
@@ -70,6 +72,81 @@ async function writeProdConfig(homeDir: string, sessionId = TEST_SESSION_ID): Pr
   const configPath = join(configDir, "config.json");
   await writeFile(configPath, JSON.stringify({ sessionId }, null, 2), "utf8");
   return configPath;
+}
+
+interface FakeIngestPass {
+  exitCode: number;
+  stdout: string;
+  stderr?: string;
+}
+
+function ingestSummaryLine(counts: Partial<IngestSummary>): string {
+  return JSON.stringify({
+    ingested: 0,
+    skipped: 0,
+    unsupported: 0,
+    deferred: 0,
+    failed: 0,
+    candidatesInserted: 0,
+    ...counts,
+  });
+}
+
+// Drives one --local run end to end; the new-booklet pass and the --reread pass answer separately.
+async function runWithFakeIngest(input: {
+  homeDir: string;
+  now: Date;
+  manual?: boolean;
+  newPass: FakeIngestPass;
+  rereadPass?: FakeIngestPass;
+}) {
+  const ingestCalls: { args: string[]; env: Record<string, string | undefined> }[] = [];
+  const reports: string[][] = [];
+  const code = await runNightly(["--local"], {
+    homeDir: input.homeDir,
+    repoDir: REPO_ROOT,
+    now: () => input.now,
+    env: { ...process.env, CHAT_SCHEDULE_TRIGGER: input.manual ? "manual" : undefined },
+    runCommand: async (cmd, args, opts) => {
+      if (cmd === "pdftotext") {
+        return {
+          exitCode: 0,
+          signal: null,
+          stdout: "",
+          stderr: "pdftotext version 26.10.0",
+          timedOut: false,
+        };
+      }
+      if (args[0] === "run" && args[1] === "ingest") {
+        ingestCalls.push({ args, env: opts.env });
+        const pass = args.includes("--reread") ? input.rereadPass : input.newPass;
+        if (!pass) throw new Error("unexpected re-read pass");
+        return {
+          exitCode: pass.exitCode,
+          signal: null,
+          stdout: pass.stdout,
+          stderr: pass.stderr ?? "",
+          timedOut: false,
+        };
+      }
+      if (cmd === "mock-report") reports.push(args);
+      return { exitCode: 0, signal: null, stdout: "", stderr: "", timedOut: false };
+    },
+    stdout: () => {},
+  });
+  expect(reports).toHaveLength(1);
+  const report = reports[0];
+  const state = await loadNightlyState(
+    join(input.homeDir, ".config", "diveten-nightly", "state.json"),
+  );
+  return {
+    code,
+    ingestCalls,
+    outcome: report[report.indexOf("--outcome") + 1],
+    summary: report[report.indexOf("--summary") + 1],
+    logText: readFileSync(report[report.indexOf("--details") + 1], "utf8"),
+    state,
+  };
 }
 
 describe("nightly runner scheduling, state, locks, and reporting", () => {
@@ -672,6 +749,202 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
     expect(savedState?.lastOutcome).toBe("failed");
   });
 
+  describe("re-read pass", () => {
+    const pings: string[] = [];
+    let origTz: string | undefined;
+    let apiUrl: string;
+
+    // Asia/Tokyo is UTC+9: local 05:00 on 2026-11-12 is 20:00 UTC on 2026-11-11, so a new local
+    // day can still be the same UTC day.
+    beforeEach(async () => {
+      origTz = process.env.TZ;
+      process.env.TZ = "Asia/Tokyo";
+      pings.length = 0;
+      server = Bun.serve({
+        port: 0,
+        fetch(req) {
+          const url = new URL(req.url);
+          if (url.pathname.startsWith("/hc")) pings.push(url.pathname);
+          return new Response("ok");
+        },
+      });
+      apiUrl = `http://127.0.0.1:${server.port}`;
+      await writeLocalConfig(homeDir, {
+        apiUrl,
+        sourcePages: [`${apiUrl}/season`],
+        healthchecksUrl: `${apiUrl}/hc/reread`,
+        reportCommand: ["mock-report"],
+      });
+    });
+
+    afterEach(() => {
+      if (origTz !== undefined) process.env.TZ = origTz;
+      else delete process.env.TZ;
+    });
+
+    const nothingNew: FakeIngestPass = { exitCode: 0, stdout: ingestSummaryLine({ skipped: 26 }) };
+    const rereadSeven: FakeIngestPass = {
+      exitCode: 0,
+      stdout: [
+        JSON.stringify({ kind: "booklet", sha256: "c".repeat(64), problems: 0 }),
+        ingestSummaryLine({ ingested: 7, skipped: 7, deferred: 12, candidatesInserted: 1 }),
+      ].join("\n"),
+    };
+    const nothingNewCounts =
+      "0 stored; 26 skipped; 0 unsupported; 0 deferred; 0 failed; 0 candidate pairs added";
+
+    test("runs after a run that stored nothing new, once per UTC day for clock and manual runs", async () => {
+      expect(REREAD_BOOKLETS_PER_DAY).toBe(7);
+
+      // 1. Clock run, 2026-11-11 10:00 local = 01:00 UTC: both passes run
+      const run1 = await runWithFakeIngest({
+        homeDir,
+        now: new Date(2026, 10, 11, 10, 0, 0),
+        newPass: nothingNew,
+        rereadPass: rereadSeven,
+      });
+      expect(run1.code).toBe(0);
+      expect(run1.ingestCalls).toHaveLength(2);
+      expect(run1.ingestCalls[0].args).toContain("--source-page");
+      expect(run1.ingestCalls[0].args).not.toContain("--reread");
+      expect(run1.ingestCalls[1].args).toEqual([
+        "run",
+        "ingest",
+        "--local",
+        "--api-url",
+        `${apiUrl}/`,
+        "--reread",
+        "--max-booklets",
+        "7",
+      ]);
+      expect(run1.ingestCalls[1].env.INGEST_TOKEN).toBe("local-test-token-secret");
+      expect(run1.outcome).toBe("update");
+      expect(run1.summary).toBe(`${nothingNewCounts}; re-read 7, 12 still outdated.`);
+      expect(pings).toEqual(["/hc/reread/start", "/hc/reread"]);
+      expect(run1.state?.rereadUtcDate).toBe("2026-11-11");
+      expect(run1.logText).toContain("ingest stdout:");
+      expect(run1.logText).toContain("Re-read pass started: up to 7 booklets, UTC date 2026-11-11");
+      expect(run1.logText).toContain("reread stdout:");
+
+      // 2. Manual run the same UTC day (12:00 local = 03:00 UTC): no second re-read
+      const run2 = await runWithFakeIngest({
+        homeDir,
+        now: new Date(2026, 10, 11, 12, 0, 0),
+        manual: true,
+        newPass: nothingNew,
+      });
+      expect(run2.code).toBe(0);
+      expect(run2.ingestCalls).toHaveLength(1);
+      expect(run2.outcome).toBe("ok");
+      expect(run2.summary).toBe(`${nothingNewCounts}.`);
+      expect(run2.logText).toContain(
+        "Re-read pass skipped: budget of UTC date 2026-11-11 already spent",
+      );
+
+      // 3. Clock run on the next local day, still the same UTC day (05:00 local = 20:00 UTC)
+      const run3 = await runWithFakeIngest({
+        homeDir,
+        now: new Date(2026, 10, 12, 5, 0, 0),
+        newPass: nothingNew,
+      });
+      expect(run3.code).toBe(0);
+      expect(run3.ingestCalls).toHaveLength(1);
+      expect(run3.summary).toBe(`${nothingNewCounts}.`);
+      expect(run3.state?.date).toBe("2026-11-12");
+      expect(run3.state?.rereadUtcDate).toBe("2026-11-11");
+
+      // 4. Manual run after 00:00 UTC (09:00 local = 00:00 UTC on 2026-11-12): re-reads again
+      const run4 = await runWithFakeIngest({
+        homeDir,
+        now: new Date(2026, 10, 12, 9, 0, 0),
+        manual: true,
+        newPass: nothingNew,
+        rereadPass: rereadSeven,
+      });
+      expect(run4.code).toBe(0);
+      expect(run4.ingestCalls).toHaveLength(2);
+      expect(run4.outcome).toBe("update");
+      expect(run4.state?.rereadUtcDate).toBe("2026-11-12");
+    });
+
+    test("is skipped when the run stored new booklets, for the rest of that UTC day", async () => {
+      const run1 = await runWithFakeIngest({
+        homeDir,
+        now: new Date(2026, 10, 11, 10, 0, 0),
+        newPass: {
+          exitCode: 0,
+          stdout: [
+            JSON.stringify({ kind: "booklet", sha256: "a".repeat(64), problems: 0 }),
+            ingestSummaryLine({ ingested: 2, skipped: 26 }),
+          ].join("\n"),
+        },
+      });
+      expect(run1.code).toBe(0);
+      expect(run1.ingestCalls).toHaveLength(1);
+      expect(run1.outcome).toBe("update");
+      expect(run1.summary).not.toContain("re-read");
+      expect(run1.state?.rereadUtcDate).toBe("2026-11-11");
+      expect(run1.logText).toContain("Re-read pass skipped: this run stored 2 new booklet(s)");
+
+      const run2 = await runWithFakeIngest({
+        homeDir,
+        now: new Date(2026, 10, 11, 12, 0, 0),
+        manual: true,
+        newPass: nothingNew,
+      });
+      expect(run2.code).toBe(0);
+      expect(run2.ingestCalls).toHaveLength(1);
+    });
+
+    test("a failed re-read pass fails the run and is not retried the same UTC day", async () => {
+      // 1. Booklet failures in the re-read pass
+      const run1 = await runWithFakeIngest({
+        homeDir,
+        now: new Date(2026, 10, 11, 10, 0, 0),
+        newPass: nothingNew,
+        rereadPass: {
+          exitCode: 1,
+          stdout: ingestSummaryLine({ ingested: 2, deferred: 4, failed: 1 }),
+          stderr: "Stored booklet failed",
+        },
+      });
+      expect(run1.code).toBe(1);
+      expect(run1.outcome).toBe("failed");
+      expect(run1.summary).toBe(
+        `Nightly failed: ${nothingNewCounts}; re-read 2, 4 still outdated, 1 failed.`,
+      );
+      expect(pings).toEqual(["/hc/reread/start", "/hc/reread/fail"]);
+      expect(run1.state?.succeeded).toBe(false);
+      expect(run1.state?.rereadUtcDate).toBe("2026-11-11");
+
+      // 2. Clock retry the next hour: the new-booklet pass runs alone and succeeds
+      pings.length = 0;
+      const run2 = await runWithFakeIngest({
+        homeDir,
+        now: new Date(2026, 10, 11, 11, 0, 0),
+        newPass: nothingNew,
+      });
+      expect(run2.code).toBe(0);
+      expect(run2.ingestCalls).toHaveLength(1);
+      expect(run2.outcome).toBe("ok");
+      expect(pings).toEqual(["/hc/reread/start", "/hc/reread"]);
+
+      // 3. A re-read pass that exits without a summary fails at the reread stage
+      pings.length = 0;
+      const run3 = await runWithFakeIngest({
+        homeDir,
+        now: new Date(2026, 10, 13, 10, 0, 0),
+        newPass: nothingNew,
+        rereadPass: { exitCode: 1, stdout: "", stderr: "R2 fetch failed" },
+      });
+      expect(run3.code).toBe(1);
+      expect(run3.outcome).toBe("failed");
+      expect(run3.summary).toBe(`Nightly failed at reread: R2 fetch failed. ${nothingNewCounts}.`);
+      expect(pings).toEqual(["/hc/reread/start", "/hc/reread/fail"]);
+      expect(run3.logText).toContain("reread stderr:\nR2 fetch failed");
+    });
+  });
+
   test("final-state persistence failure returns failure and corrects an earlier successful report", async () => {
     // 1. Successful correction reporter case
     const f3Home = join(tempRoot, "f3-home");
@@ -951,7 +1224,7 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
           };
         }
         if (args[0] === "run" && args[1] === "ingest") {
-          runs++;
+          if (!args.includes("--reread")) runs++;
           contenderEntered.resolve();
           await contenderGate.promise;
           return {
