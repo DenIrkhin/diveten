@@ -163,29 +163,36 @@ describe("ingest sources discovery and download", () => {
     });
 
     // 1. Follows valid redirect within loopback allowlist
-    const validRes = await fetchWithBoundedRedirects(`http://127.0.0.1:${server.port}/start`, true);
+    const validRes = await fetchWithBoundedRedirects(
+      `http://127.0.0.1:${server.port}/start`,
+      async (res) => ({ status: res.status, text: await res.text() }),
+      true,
+    );
     expect(validRes.status).toBe(200);
-    expect(await validRes.text()).toBe("final destination");
+    expect(validRes.text).toBe("final destination");
 
     // 2. Reject redirect pointing to non-allowlisted host
     await expect(
-      fetchWithBoundedRedirects(`http://127.0.0.1:${server.port}/redirect-to-external`, true),
+      fetchWithBoundedRedirects(
+        `http://127.0.0.1:${server.port}/redirect-to-external`,
+        async (res) => res.text(),
+        true,
+      ),
     ).rejects.toThrow("Redirect target disallowed");
 
     // 3. Reject inherited properties on initial request and redirect
-    await expect(fetchWithBoundedRedirects("https://constructor/test.pdf")).rejects.toThrow(
-      "Disallowed host",
-    );
-    await expect(fetchWithBoundedRedirects("https://__proto__/test.pdf")).rejects.toThrow(
-      "Disallowed host",
-    );
+    await expect(
+      fetchWithBoundedRedirects("https://constructor/test.pdf", async (res) => res.text()),
+    ).rejects.toThrow("Disallowed host");
+    await expect(
+      fetchWithBoundedRedirects("https://__proto__/test.pdf", async (res) => res.text()),
+    ).rejects.toThrow("Disallowed host");
 
     // 4. Reject production downgrades (HTTP)
     await expect(
-      fetchWithBoundedRedirects("http://plongeon.qc.ca/meet.pdf", false),
+      fetchWithBoundedRedirects("http://plongeon.qc.ca/meet.pdf", async (res) => res.text(), false),
     ).rejects.toThrow("Refusing non-HTTPS URL in production mode");
   });
-
   test("booklet downloads may follow a publisher redirect to the Squarespace file host only", async () => {
     const pdfBytes = Buffer.from("%PDF-1.4\n%synthetic-squarespace-redirect\n%%EOF");
     const hasher = new Bun.CryptoHasher("sha256");
@@ -350,7 +357,7 @@ describe("ingest sources discovery and download", () => {
       ),
     ).toThrow("Refusing non-loopback source page");
 
-    // 4. Valid local flags pass
+    // 4. Valid local flags pass; obsolete --persist-to flag is rejected
     const localParsed = parseCliArgs(
       [
         "--local",
@@ -358,28 +365,34 @@ describe("ingest sources discovery and download", () => {
         "http://127.0.0.1:8787",
         "--source-page",
         "http://127.0.0.1:8791/season",
-        "--persist-to",
-        "/tmp/state",
       ],
       { INGEST_TOKEN: "tok" },
     );
     expect(localParsed.local).toBe(true);
     expect(localParsed.apiUrl).toBe("http://127.0.0.1:8787");
     expect(localParsed.sourcePages).toEqual(["http://127.0.0.1:8791/season"]);
-    expect(localParsed.persistTo).toBe("/tmp/state");
 
-    // 6. Production mode requires HTTPS and Cloudflare tokens
+    expect(() =>
+      parseCliArgs(
+        [
+          "--local",
+          "--api-url",
+          "http://127.0.0.1:8787",
+          "--source-page",
+          "http://127.0.0.1:8791/season",
+          "--persist-to",
+          "/tmp/state",
+        ],
+        { INGEST_TOKEN: "tok" },
+      ),
+    ).toThrow("Unknown argument: --persist-to");
+
+    // 6. Production mode requires HTTPS and needs no Cloudflare tokens
     expect(() =>
       parseCliArgs(["--api-url", "http://insecure.example.com"], {
         INGEST_TOKEN: "tok",
       }),
     ).toThrow("Refusing non-HTTPS production API URL");
-
-    expect(() =>
-      parseCliArgs(["--api-url", "https://diveten.i-den.click"], {
-        INGEST_TOKEN: "tok",
-      }),
-    ).toThrow("Missing CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID");
 
     // 7. Production mode refuses non-HTTPS or unapproved source page
     expect(() =>
@@ -390,11 +403,7 @@ describe("ingest sources discovery and download", () => {
           "--source-page",
           "http://plongeon.qc.ca/results",
         ],
-        {
-          INGEST_TOKEN: "tok",
-          CLOUDFLARE_API_TOKEN: "cf",
-          CLOUDFLARE_ACCOUNT_ID: "acc",
-        },
+        { INGEST_TOKEN: "tok" },
       ),
     ).toThrow("Refusing non-HTTPS source page in production mode");
 
@@ -406,11 +415,7 @@ describe("ingest sources discovery and download", () => {
           "--source-page",
           "https://unapproved.example.com/results",
         ],
-        {
-          INGEST_TOKEN: "tok",
-          CLOUDFLARE_API_TOKEN: "cf",
-          CLOUDFLARE_ACCOUNT_ID: "acc",
-        },
+        { INGEST_TOKEN: "tok" },
       ),
     ).toThrow("Refusing non-approved source page host in production mode");
 
@@ -422,17 +427,12 @@ describe("ingest sources discovery and download", () => {
           "--source-page",
           "https://static1.squarespace.com/static/fictif/t/fictif/3/saison.html",
         ],
-        {
-          INGEST_TOKEN: "tok",
-          CLOUDFLARE_API_TOKEN: "cf",
-          CLOUDFLARE_ACCOUNT_ID: "acc",
-        },
+        { INGEST_TOKEN: "tok" },
       ),
     ).toThrow("Refusing non-approved source page host in production mode");
+
     const prodParsed = parseCliArgs(["--api-url", "https://diveten.i-den.click"], {
       INGEST_TOKEN: "tok",
-      CLOUDFLARE_API_TOKEN: "cf-token",
-      CLOUDFLARE_ACCOUNT_ID: "cf-acc",
     });
     expect(prodParsed.local).toBe(false);
     expect(prodParsed.apiUrl).toBe("https://diveten.i-den.click");
@@ -477,13 +477,16 @@ describe("ingest sources discovery and download", () => {
     process.env.INGEST_TOKEN = "test-token";
     try {
       await expect(
-        runIngest([
-          "--local",
-          "--api-url",
-          `http://127.0.0.1:${server.port}`,
-          "--source-page",
-          `http://127.0.0.1:${server.port}/source-page`,
-        ]),
+        runIngest(
+          [
+            "--local",
+            "--api-url",
+            `http://127.0.0.1:${server.port}`,
+            "--source-page",
+            `http://127.0.0.1:${server.port}/source-page`,
+          ],
+          { http: { retryDelaysMs: [1, 1] } },
+        ),
       ).rejects.toThrow("Fresh-state request failed: HTTP 500");
     } finally {
       if (origEnv !== undefined) process.env.INGEST_TOKEN = origEnv;
@@ -553,13 +556,16 @@ describe("ingest sources discovery and download", () => {
     process.env.INGEST_TOKEN = "test-token";
     try {
       await expect(
-        runIngest([
-          "--local",
-          "--api-url",
-          `http://127.0.0.1:${server.port}`,
-          "--source-page",
-          `http://127.0.0.1:${server.port}/source-page`,
-        ]),
+        runIngest(
+          [
+            "--local",
+            "--api-url",
+            `http://127.0.0.1:${server.port}`,
+            "--source-page",
+            `http://127.0.0.1:${server.port}/source-page`,
+          ],
+          { http: { retryDelaysMs: [1, 1] } },
+        ),
       ).rejects.toThrow("Candidate POST failed: HTTP 500");
     } finally {
       if (origEnv !== undefined) process.env.INGEST_TOKEN = origEnv;
@@ -929,6 +935,541 @@ describe("ingest sources discovery and download", () => {
       spawnSpy.mockRestore();
       if (origEnv !== undefined) process.env.INGEST_TOKEN = origEnv;
       else delete process.env.INGEST_TOKEN;
+      await worker.dispose();
+    }
+  });
+});
+
+function buildCourierPdf(text: string): Uint8Array {
+  const pages = text.split("\f");
+  const objects: Array<{ id: number; body: string | Uint8Array }> = [];
+  let nextId = 1;
+  const catalogId = nextId++;
+  const pagesId = nextId++;
+  const fontId = nextId++;
+  const pageIds: number[] = [];
+
+  for (const pageText of pages) {
+    const lines = pageText.split(/\r?\n/);
+    let longest = 0;
+    for (const line of lines) {
+      if (line.length > longest) longest = line.length;
+    }
+    const width = Math.max(612, 72 + 6 * longest);
+    const height = 72 + 12 * Math.max(1, lines.length);
+
+    const contentLines = ["BT", "/F1 10 Tf", "12 TL", `36 ${height - 36} Td`];
+    lines.forEach((line, idx) => {
+      const escaped = line.replaceAll("\\", "\\\\").replaceAll("(", "\\(").replaceAll(")", "\\)");
+      contentLines.push(idx === 0 ? `(${escaped}) Tj` : `T* (${escaped}) Tj`);
+    });
+    contentLines.push("ET");
+    const streamBytes = Buffer.from(`${contentLines.join("\n")}\n`, "latin1");
+
+    const contentId = nextId++;
+    const pageId = nextId++;
+    pageIds.push(pageId);
+
+    objects.push({
+      id: contentId,
+      body: Buffer.concat([
+        Buffer.from(`<< /Length ${streamBytes.length} >>\nstream\n`, "ascii"),
+        streamBytes,
+        Buffer.from("endstream", "ascii"),
+      ]),
+    });
+    objects.push({
+      id: pageId,
+      body: `<< /Type /Page /Parent ${pagesId} 0 R /MediaBox [0 0 ${width} ${height}] /Resources << /Font << /F1 ${fontId} 0 R >> >> /Contents ${contentId} 0 R >>`,
+    });
+  }
+
+  objects.unshift(
+    { id: catalogId, body: `<< /Type /Catalog /Pages ${pagesId} 0 R >>` },
+    {
+      id: pagesId,
+      body: `<< /Type /Pages /Kids [${pageIds.map((id) => `${id} 0 R`).join(" ")}] /Count ${pageIds.length} >>`,
+    },
+    {
+      id: fontId,
+      body: "<< /Type /Font /Subtype /Type1 /BaseFont /Courier /Encoding /WinAnsiEncoding >>",
+    },
+  );
+  objects.sort((a, b) => a.id - b.id);
+
+  const chunks: Buffer[] = [Buffer.from("%PDF-1.4\n", "ascii")];
+  let offset = chunks[0].length;
+  const offsets: number[] = [0];
+
+  for (const obj of objects) {
+    offsets.push(offset);
+    const head = Buffer.from(`${obj.id} 0 obj\n`, "ascii");
+    const mid =
+      typeof obj.body === "string" ? Buffer.from(obj.body, "latin1") : Buffer.from(obj.body);
+    const tail = Buffer.from("\nendobj\n", "ascii");
+    chunks.push(head, mid, tail);
+    offset += head.length + mid.length + tail.length;
+  }
+
+  const xrefStart = offset;
+  const xrefLines = [`xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`];
+  for (let i = 1; i < offsets.length; i++) {
+    xrefLines.push(`${String(offsets[i]).padStart(10, "0")} 00000 n \n`);
+  }
+  xrefLines.push(
+    `trailer\n<< /Size ${objects.length + 1} /Root ${catalogId} 0 R >>\nstartxref\n${xrefStart}\n%%EOF\n`,
+  );
+  chunks.push(Buffer.from(xrefLines.join(""), "ascii"));
+  return new Uint8Array(Buffer.concat(chunks));
+}
+
+describe("ingest resilience, raw PUT upload, and failure isolation", () => {
+  let server: ReturnType<typeof Bun.serve> | undefined;
+
+  afterEach(() => {
+    if (server) {
+      server.stop(true);
+      server = undefined;
+    }
+  });
+
+  test("download fails twice then succeeds and stores booklet via PUT /api/ingest/raw/:sha256", async () => {
+    resetWorkerBundleCache();
+    const worker = await createTestWorker({ ingestToken: "test-token" });
+    const fixtureText = readFileSync(
+      resolve(__dirname, "fixtures/iss-booklet-ingest.txt"),
+      "utf-8",
+    );
+    const pdfBytes = buildCourierPdf(fixtureText);
+    const hasher = new Bun.CryptoHasher("sha256");
+    hasher.update(pdfBytes);
+    const pdfSha = hasher.digest("hex").toLowerCase();
+
+    let pdfHits = 0;
+    server = Bun.serve({
+      port: 0,
+      async fetch(req) {
+        const url = new URL(req.url);
+        if (url.pathname === "/source-page") {
+          return new Response(`<a href="/booklet.pdf">Booklet</a>`, {
+            headers: { "content-type": "text/html" },
+          });
+        }
+        if (url.pathname === "/booklet.pdf") {
+          pdfHits++;
+          if (pdfHits <= 2) {
+            return new Response("temporary outage", { status: 503 });
+          }
+          return new Response(pdfBytes, { headers: { "content-type": "application/pdf" } });
+        }
+        if (url.pathname.startsWith("/api/")) {
+          return worker.fetch(url.pathname + url.search, {
+            method: req.method,
+            headers: req.headers,
+            body: req.body,
+          });
+        }
+        return new Response("Not Found", { status: 404 });
+      },
+    });
+
+    const logged: string[] = [];
+    const logSpy = spyOn(console, "log").mockImplementation((msg?: unknown) => {
+      logged.push(String(msg ?? ""));
+    });
+    const origEnv = process.env.INGEST_TOKEN;
+    process.env.INGEST_TOKEN = "test-token";
+    try {
+      const summary = await runIngest(
+        [
+          "--local",
+          "--api-url",
+          `http://127.0.0.1:${server.port}`,
+          "--source-page",
+          `http://127.0.0.1:${server.port}/source-page`,
+        ],
+        { http: { retryDelaysMs: [1, 1] } },
+      );
+      expect(pdfHits).toBe(3);
+      expect(summary).toEqual({
+        ingested: 1,
+        skipped: 0,
+        unsupported: 0,
+        deferred: 0,
+        failed: 0,
+        candidatesInserted: 1,
+      });
+      const rawObj = await worker.raw.get(`iss_booklet/${pdfSha}.pdf`);
+      expect(rawObj).not.toBeNull();
+      if (rawObj) {
+        expect(new Uint8Array(await rawObj.arrayBuffer())).toEqual(pdfBytes);
+      }
+      expect(logged).toEqual([
+        JSON.stringify({ kind: "booklet", sha256: pdfSha, problems: 0 }),
+        JSON.stringify(summary),
+      ]);
+    } finally {
+      logSpy.mockRestore();
+      if (origEnv !== undefined) process.env.INGEST_TOKEN = origEnv;
+      else delete process.env.INGEST_TOKEN;
+      await worker.dispose();
+    }
+  });
+
+  test("isolates permanently failing booklet, stores next valid booklet, and CLI exits 1", async () => {
+    resetWorkerBundleCache();
+    const worker = await createTestWorker({ ingestToken: "test-token" });
+    const fixtureText = readFileSync(
+      resolve(__dirname, "fixtures/iss-booklet-ingest.txt"),
+      "utf-8",
+    );
+    const pdfBytes = buildCourierPdf(fixtureText);
+
+    let brokenHits = 0;
+    server = Bun.serve({
+      port: 0,
+      async fetch(req) {
+        const url = new URL(req.url);
+        if (url.pathname === "/source-page") {
+          return new Response(`<a href="/broken-404.pdf">Broken</a><a href="/good.pdf">Good</a>`, {
+            headers: { "content-type": "text/html" },
+          });
+        }
+        if (url.pathname === "/broken-404.pdf") {
+          brokenHits++;
+          return new Response("Missing", { status: 404 });
+        }
+        if (url.pathname === "/good.pdf") {
+          return new Response(pdfBytes, { headers: { "content-type": "application/pdf" } });
+        }
+        if (url.pathname.startsWith("/api/")) {
+          return worker.fetch(url.pathname + url.search, {
+            method: req.method,
+            headers: req.headers,
+            body: req.body,
+          });
+        }
+        return new Response("Not Found", { status: 404 });
+      },
+    });
+
+    const cliProc = Bun.spawn(
+      [
+        process.execPath,
+        "ingest/index.ts",
+        "--local",
+        "--api-url",
+        `http://127.0.0.1:${server.port}`,
+        "--source-page",
+        `http://127.0.0.1:${server.port}/source-page`,
+      ],
+      {
+        env: { ...process.env, INGEST_TOKEN: "test-token" },
+        stdout: "pipe",
+        stderr: "pipe",
+      },
+    );
+    const [stdoutText, stderrText, exitCode] = await Promise.all([
+      new Response(cliProc.stdout).text(),
+      new Response(cliProc.stderr).text(),
+      cliProc.exited,
+    ]);
+    await worker.dispose();
+
+    expect(exitCode).toBe(1);
+    expect(brokenHits).toBe(1); // 404 attempted once
+    expect(stderrText).toContain("broken-404.pdf");
+    const lines = stdoutText.trim().split("\n");
+    expect(lines).toHaveLength(2);
+    const bookletLine = JSON.parse(lines[0]) as { kind: string; problems: number };
+    expect(bookletLine.kind).toBe("booklet");
+    expect(bookletLine.problems).toBe(0);
+    const summaryLine = JSON.parse(lines[1]) as {
+      ingested: number;
+      failed: number;
+      candidatesInserted: number;
+    };
+    expect(summaryLine.ingested).toBe(1);
+    expect(summaryLine.failed).toBe(1);
+    expect(summaryLine.candidatesInserted).toBe(1);
+  });
+
+  test("preserves summary when all downloads fail and counts body-read timeout as failure", async () => {
+    let timeoutHits = 0;
+    let stallController: ReadableStreamDefaultController<Uint8Array> | undefined;
+    server = Bun.serve({
+      port: 0,
+      fetch(req) {
+        const url = new URL(req.url);
+        if (url.pathname === "/api/ingest/state") {
+          return Response.json({ files: [], observations: [] });
+        }
+        if (url.pathname === "/source-page") {
+          return new Response(
+            `<a href="/stall.pdf">Stall</a><a href="/not-found.pdf">Missing</a>`,
+            { headers: { "content-type": "text/html" } },
+          );
+        }
+        if (url.pathname === "/stall.pdf") {
+          timeoutHits++;
+          return new Response(
+            new ReadableStream<Uint8Array>({
+              start(c) {
+                stallController = c;
+                c.enqueue(new TextEncoder().encode("%PDF-1.4\n"));
+              },
+            }),
+            { headers: { "content-type": "application/pdf" } },
+          );
+        }
+        return new Response("Not Found", { status: 404 });
+      },
+    });
+
+    const origEnv = process.env.INGEST_TOKEN;
+    process.env.INGEST_TOKEN = "test-token";
+    try {
+      const summary = await runIngest(
+        [
+          "--local",
+          "--api-url",
+          `http://127.0.0.1:${server.port}`,
+          "--source-page",
+          `http://127.0.0.1:${server.port}/source-page`,
+        ],
+        { http: { timeoutMs: 30, retryDelaysMs: [1, 1] } },
+      );
+      expect(timeoutHits).toBe(3);
+      expect(summary).toEqual({
+        ingested: 0,
+        skipped: 0,
+        unsupported: 0,
+        deferred: 0,
+        failed: 2,
+        candidatesInserted: 0,
+      });
+    } finally {
+      try {
+        stallController?.close();
+      } catch {}
+      if (origEnv !== undefined) process.env.INGEST_TOKEN = origEnv;
+      else delete process.env.INGEST_TOKEN;
+    }
+  });
+
+  test("state or source-page exhaustion prevents ingestion after retries", async () => {
+    let stateHits = 0;
+    let sourceHits = 0;
+    server = Bun.serve({
+      port: 0,
+      fetch(req) {
+        const url = new URL(req.url);
+        if (url.pathname === "/api/ingest/state") {
+          stateHits++;
+          return new Response("Down", { status: 503 });
+        }
+        if (url.pathname === "/source-page") {
+          sourceHits++;
+          return new Response("Down", { status: 502 });
+        }
+        return new Response("Not Found", { status: 404 });
+      },
+    });
+
+    const origEnv = process.env.INGEST_TOKEN;
+    process.env.INGEST_TOKEN = "test-token";
+    try {
+      await expect(
+        runIngest(
+          [
+            "--local",
+            "--api-url",
+            `http://127.0.0.1:${server.port}`,
+            "--source-page",
+            `http://127.0.0.1:${server.port}/source-page`,
+          ],
+          { http: { retryDelaysMs: [1, 1] } },
+        ),
+      ).rejects.toThrow("HTTP 503");
+      expect(stateHits).toBe(3);
+      expect(sourceHits).toBe(0);
+
+      // Now make state succeed and exhaust source page
+      server.stop(true);
+      server = Bun.serve({
+        port: 0,
+        fetch(req) {
+          const url = new URL(req.url);
+          if (url.pathname === "/api/ingest/state") {
+            return Response.json({ files: [], observations: [] });
+          }
+          if (url.pathname === "/source-page") {
+            sourceHits++;
+            return new Response("Down", { status: 502 });
+          }
+          return new Response("Not Found", { status: 404 });
+        },
+      });
+
+      await expect(
+        runIngest(
+          [
+            "--local",
+            "--api-url",
+            `http://127.0.0.1:${server.port}`,
+            "--source-page",
+            `http://127.0.0.1:${server.port}/source-page`,
+          ],
+          { http: { retryDelaysMs: [1, 1] } },
+        ),
+      ).rejects.toThrow("HTTP 502");
+      expect(sourceHits).toBe(3);
+    } finally {
+      if (origEnv !== undefined) process.env.INGEST_TOKEN = origEnv;
+      else delete process.env.INGEST_TOKEN;
+    }
+  });
+
+  test("enforces booklet budget across lost and exhausted POST responses without exceeding cap", async () => {
+    resetWorkerBundleCache();
+    const worker = await createTestWorker({ ingestToken: "test-token" });
+    const fixturePath = resolve(__dirname, "fixtures/iss-booklet-ingest.txt");
+    const baseFixture = readFileSync(fixturePath, "utf-8");
+
+    const booklets: Array<{ id: number; sha256: string; pdfBytes: Uint8Array }> = [];
+    for (let i = 0; i < 6; i++) {
+      const text = baseFixture.replaceAll("Rencontre Test 2026", `Rencontre Test 2026 - Meet ${i}`);
+      const pdfBytes = buildCourierPdf(text);
+      const hasher = new Bun.CryptoHasher("sha256");
+      hasher.update(pdfBytes);
+      const sha256 = hasher.digest("hex").toLowerCase();
+      booklets.push({ id: i, sha256, pdfBytes });
+    }
+
+    const postAttemptsBySha: Record<string, number> = {};
+    server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      async fetch(req) {
+        const url = new URL(req.url);
+
+        if (url.pathname === "/source-page") {
+          const html = booklets
+            .map((b) => `<a href="/booklet-${b.id}.pdf">Booklet ${b.id}</a>`)
+            .join("\n");
+          return new Response(html, { headers: { "content-type": "text/html" } });
+        }
+
+        const bookletMatch = url.pathname.match(/^\/booklet-(\d+)\.pdf$/);
+        if (bookletMatch) {
+          const id = parseInt(bookletMatch[1], 10);
+          const b = booklets.find((item) => item.id === id);
+          if (b) {
+            return new Response(b.pdfBytes, { headers: { "content-type": "application/pdf" } });
+          }
+        }
+
+        if (url.pathname === "/api/ingest" && req.method === "POST") {
+          const bodyText = await req.text();
+          const payload = JSON.parse(bodyText);
+          const sha256 = String(payload?.source?.sha256 ?? "");
+          postAttemptsBySha[sha256] = (postAttemptsBySha[sha256] ?? 0) + 1;
+          const attempt = postAttemptsBySha[sha256];
+
+          const workerRes = await worker.fetch("/api/ingest", {
+            method: "POST",
+            headers: req.headers,
+            body: bodyText,
+          });
+
+          if (sha256 === booklets[0].sha256 && attempt === 1) {
+            await workerRes.arrayBuffer();
+            return new Response("Simulated response loss", { status: 503 });
+          }
+
+          if (sha256 === booklets[1].sha256 && attempt <= 3) {
+            await workerRes.arrayBuffer();
+            return new Response("Simulated exhausted response loss", { status: 503 });
+          }
+
+          return workerRes;
+        }
+
+        if (url.pathname.startsWith("/api/")) {
+          return worker.fetch(url.pathname + url.search, {
+            method: req.method,
+            headers: req.headers,
+            body: req.body,
+          });
+        }
+
+        return new Response("Not Found", { status: 404 });
+      },
+    });
+
+    const loggedBookletLines: string[] = [];
+    const logSpy = spyOn(console, "log").mockImplementation((...args: unknown[]) => {
+      const line = args
+        .map((a) => (typeof a === "object" ? JSON.stringify(a) : String(a)))
+        .join(" ");
+      if (line.includes('"kind":"booklet"') || line.includes('"kind": "booklet"')) {
+        loggedBookletLines.push(line);
+      }
+    });
+
+    const origEnv = process.env.INGEST_TOKEN;
+    process.env.INGEST_TOKEN = "test-token";
+
+    try {
+      const summary = await runIngest(
+        [
+          "--local",
+          "--api-url",
+          `http://127.0.0.1:${server.port}`,
+          "--source-page",
+          `http://127.0.0.1:${server.port}/source-page`,
+        ],
+        {
+          maxNewBooklets: 5,
+          http: { retryDelaysMs: [1, 2] },
+        },
+      );
+
+      const d1Rows = await worker.db.prepare("SELECT id, sha256 FROM source_file").all();
+      expect(d1Rows.results.length).toBe(5);
+      const storedShas = new Set(
+        d1Rows.results.map((r: Record<string, unknown>) => String(r.sha256).toLowerCase()),
+      );
+      expect(storedShas.has(booklets[0].sha256)).toBe(true);
+      expect(storedShas.has(booklets[1].sha256)).toBe(true);
+      expect(storedShas.has(booklets[2].sha256)).toBe(true);
+      expect(storedShas.has(booklets[3].sha256)).toBe(true);
+      expect(storedShas.has(booklets[4].sha256)).toBe(true);
+      expect(storedShas.has(booklets[5].sha256)).toBe(false);
+
+      expect(summary.ingested).toBe(4);
+      expect(summary.skipped).toBe(0);
+      expect(summary.unsupported).toBe(0);
+      expect(summary.deferred).toBe(1);
+      expect(summary.failed).toBe(1);
+
+      expect(loggedBookletLines.length).toBe(4);
+      const parsedBookletRecords = loggedBookletLines.map((l) => JSON.parse(l));
+      const recordShas = parsedBookletRecords.map((r) => r.sha256);
+      expect(recordShas).toContain(booklets[0].sha256);
+      expect(recordShas).not.toContain(booklets[1].sha256);
+      expect(recordShas).toContain(booklets[2].sha256);
+      expect(recordShas).toContain(booklets[3].sha256);
+      expect(recordShas).toContain(booklets[4].sha256);
+      expect(recordShas).not.toContain(booklets[5].sha256);
+
+      const booklet0Record = parsedBookletRecords.find((r) => r.sha256 === booklets[0].sha256);
+      expect(typeof booklet0Record?.problems).toBe("number");
+    } finally {
+      logSpy.mockRestore();
+      if (origEnv !== undefined) process.env.INGEST_TOKEN = origEnv;
+      else delete process.env.INGEST_TOKEN;
+      if (server) server.stop(true);
       await worker.dispose();
     }
   });

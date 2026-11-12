@@ -3,5 +3,5 @@
   "compilerOptions": {
     "types": ["bun"]
   },
-  "include": ["ingest/**/*.ts", "src/**/*.ts"]
+  "include": ["ingest/**/*.ts", "scripts/**/*.ts", "src/**/*.ts"]
 }

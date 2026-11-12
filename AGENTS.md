@@ -23,8 +23,14 @@ from the repo root.
 | --------- | ------------------------------------------------- | --------------------------------------------------------------------------------------- |
 | repo root | DiveTen diving results: Cloudflare Worker, D1, R2 | `bun run build`, `bun run lint`, `bun run typecheck`, `bun run test`, `bunx biome ci .` |
 
+Bun discovers the repository suite under `test/` via `bunfig.toml`; ignored proof/snapshot
+checkouts under `temp/` are not part of that suite (`.gitignore:11-12`).
+
 DiveTen deploys from GitHub Actions only (`.github/workflows/deploy.yml`). Never deploy it with
-`wrangler` locally.
+`wrangler` locally. The Formik nightly runner (`scripts/nightly.ts`) is the only process on this
+machine that writes production, and only through the Worker's ingest API; cycle agents never start
+it, touch `/Users/Shared/01dev/724diveten-nightly`, or read its Keychain items. Local proof with
+loopback URLs, isolated state, and fake credentials remains allowed.
 
 ## Check the rendered result
 

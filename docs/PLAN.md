@@ -19,7 +19,7 @@ diveten/
     domain/            types, dive-code and DD helpers, score sum check
     parsers/           iss-booklet.ts, rezman-html.ts, iss-live.ts
     match/             name normalizing, duplicate scoring
-  ingest/              Bun CLI run by GitHub Actions
+  ingest/              Bun CLI run nightly on Formik (manual GitHub Actions fallback)
   worker/              index.ts (fetch + scheduled), live-meet.ts (Durable Object), api/
   web/                 Vite + Preact app, i18n/fr.json and en.json
   test/fixtures/       made-up booklets and live fragments

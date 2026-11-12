@@ -11,6 +11,12 @@ import type {
 import { generateCandidates } from "../src/match/names.ts";
 import { parseIssBooklet } from "../src/parsers/iss-booklet.ts";
 import {
+  type HttpRetryOptions,
+  NonRetriableError,
+  parseJsonObject,
+  requestWithRetry,
+} from "./http.ts";
+import {
   DEFAULT_SOURCE_PAGES,
   extractPdfLinksFromHtml,
   fetchWithBoundedRedirects,
@@ -21,8 +27,16 @@ export interface IngestCliOptions {
   local: boolean;
   apiUrl: string;
   sourcePages: string[];
-  persistTo?: string;
   token: string;
+}
+
+export interface IngestSummary {
+  ingested: number;
+  skipped: number;
+  unsupported: number;
+  deferred: number;
+  failed: number;
+  candidatesInserted: number;
 }
 
 export function parseCliArgs(
@@ -32,18 +46,23 @@ export function parseCliArgs(
   let local = false;
   let apiUrl: string | undefined;
   const sourcePages: string[] = [];
-  let persistTo: string | undefined;
 
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
     if (arg === "--local") {
       local = true;
-    } else if (arg === "--api-url" && i + 1 < args.length) {
+    } else if (arg === "--api-url") {
+      if (i + 1 >= args.length) {
+        throw new Error("--api-url requires a value");
+      }
       apiUrl = args[++i];
-    } else if (arg === "--source-page" && i + 1 < args.length) {
+    } else if (arg === "--source-page") {
+      if (i + 1 >= args.length) {
+        throw new Error("--source-page requires a value");
+      }
       sourcePages.push(args[++i]);
-    } else if (arg === "--persist-to" && i + 1 < args.length) {
-      persistTo = args[++i];
+    } else {
+      throw new Error(`Unknown argument: ${arg}`);
     }
   }
 
@@ -74,10 +93,6 @@ export function parseCliArgs(
     const apiObj = new URL(apiUrl);
     if (apiObj.protocol !== "https:") {
       throw new Error(`Refusing non-HTTPS production API URL: ${apiUrl}`);
-    }
-
-    if (!env.CLOUDFLARE_API_TOKEN || !env.CLOUDFLARE_ACCOUNT_ID) {
-      throw new Error("Missing CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID in production mode");
     }
   }
 
@@ -111,7 +126,6 @@ export function parseCliArgs(
     local,
     apiUrl,
     sourcePages: finalPages,
-    persistTo,
     token,
   };
 }
@@ -119,16 +133,23 @@ export function parseCliArgs(
 export async function discoverPdfs(
   sourcePages: string[],
   allowLoopback = false,
+  http?: HttpRetryOptions,
 ): Promise<string[]> {
   const discovered = new Set<string>();
 
   for (const pageUrl of sourcePages) {
-    const res = await fetchWithBoundedRedirects(pageUrl, allowLoopback);
-    if (!res.ok) {
-      throw new Error(`Failed to fetch source page ${pageUrl}: HTTP ${res.status}`);
-    }
-    const html = await res.text();
-    const pdfUrls = await extractPdfLinksFromHtml(html, res.url, allowLoopback);
+    const pdfUrls = await fetchWithBoundedRedirects(
+      pageUrl,
+      async (res, finalUrl) => {
+        if (!res.ok) {
+          throw new NonRetriableError(`Failed to fetch source page ${pageUrl}: HTTP ${res.status}`);
+        }
+        const html = await res.text();
+        return extractPdfLinksFromHtml(html, res.url || finalUrl, allowLoopback);
+      },
+      allowLoopback,
+      { http },
+    );
     for (const u of pdfUrls) {
       discovered.add(u);
     }
@@ -141,14 +162,19 @@ export async function downloadPdf(
   url: string,
   destPath: string,
   allowLoopback = false,
+  http?: HttpRetryOptions,
 ): Promise<{ sha256: string }> {
-  const res = await fetchWithBoundedRedirects(url, allowLoopback, {
-    allowFileHostRedirects: true,
-  });
-  if (!res.ok) {
-    throw new Error(`Failed to download PDF from ${url}: HTTP ${res.status}`);
-  }
-  const bytes = await res.arrayBuffer();
+  const bytes = await fetchWithBoundedRedirects(
+    url,
+    async (res) => {
+      if (!res.ok) {
+        throw new NonRetriableError(`Failed to download PDF from ${url}: HTTP ${res.status}`);
+      }
+      return new Uint8Array(await res.arrayBuffer());
+    },
+    allowLoopback,
+    { allowFileHostRedirects: true, http },
+  );
   await Bun.write(destPath, bytes);
 
   const hasher = new Bun.CryptoHasher("sha256");
@@ -171,70 +197,60 @@ export async function extractTextFromPdf(pdfPath: string): Promise<string> {
   return stdout;
 }
 
-export async function uploadRawToR2(
-  sha256: string,
-  filePath: string,
-  options: { local: boolean; persistTo?: string },
-): Promise<void> {
-  const key = `diveten-raw/iss_booklet/${sha256}.pdf`;
-  const args = ["bunx", "wrangler", "r2", "object", "put", key, "--file", filePath];
-
-  if (options.local) {
-    args.push("--local");
-    if (options.persistTo) {
-      args.push("--persist-to", options.persistTo);
-    }
-  } else {
-    args.push("--remote");
-  }
-
-  const proc = Bun.spawn(args, {
-    env: { ...process.env, WRANGLER_SEND_METRICS: "false" },
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-  const stderr = await new Response(proc.stderr).text();
-  const exitCode = await proc.exited;
-  if (exitCode !== 0) {
-    throw new Error(`Wrangler R2 upload failed with exit code ${exitCode}: ${stderr}`);
-  }
-}
-
 // Workers Free allows 100,000 D1 rows written a day, and one booklet writes up to about 9,000.
 export const MAX_NEW_BOOKLETS_PER_RUN = 5;
 
+function parseStateResponse(text: string, context: string): IngestStateResponse {
+  const obj = parseJsonObject(text, context);
+  if (!Array.isArray(obj.files) || !Array.isArray(obj.observations)) {
+    throw new NonRetriableError(`${context}: malformed state payload`);
+  }
+  return obj as unknown as IngestStateResponse;
+}
+
+function formatSafeError(err: unknown, token: string): string {
+  const msg = err instanceof Error ? err.message : String(err);
+  return token ? msg.replaceAll(token, "[REDACTED]") : msg;
+}
+
 export async function runIngest(
   cliArgs: string[],
-  limits: { maxNewBooklets: number } = { maxNewBooklets: MAX_NEW_BOOKLETS_PER_RUN },
-): Promise<{
-  ingested: number;
-  skipped: number;
-  unsupported: number;
-  deferred: number;
-  candidatesInserted: number;
-}> {
+  options: { maxNewBooklets?: number; http?: HttpRetryOptions } = {},
+): Promise<IngestSummary> {
+  const maxNewBooklets = options.maxNewBooklets ?? MAX_NEW_BOOKLETS_PER_RUN;
+  const http = options.http;
   const opts = parseCliArgs(cliArgs);
   const tempDir = await mkdtemp(join(tmpdir(), "diveten-ingest-"));
 
   try {
     // 1. Fetch current known state from API
     const stateUrl = new URL("/api/ingest/state", opts.apiUrl).href;
-    const stateRes = await fetch(stateUrl, {
-      redirect: "error",
-      headers: {
-        authorization: `Bearer ${opts.token}`,
-        accept: "application/json",
+    const state = await requestWithRetry(
+      stateUrl,
+      {
+        redirect: "error",
+        headers: {
+          authorization: `Bearer ${opts.token}`,
+          accept: "application/json",
+        },
       },
+      async (res) => {
+        if (!res.ok) {
+          throw new NonRetriableError(`Failed to fetch state from ${stateUrl}: HTTP ${res.status}`);
+        }
+        const text = await res.text();
+        return parseStateResponse(text, "Initial state response");
+      },
+      http,
+    ).catch((err) => {
+      throw new Error(
+        `Failed to fetch state from ${stateUrl}: ${formatSafeError(err, opts.token)}`,
+      );
     });
-
-    if (!stateRes.ok) {
-      throw new Error(`Failed to fetch state from ${stateUrl}: HTTP ${stateRes.status}`);
-    }
-    const state = (await stateRes.json()) as IngestStateResponse;
     const knownShas = new Set<string>((state.files ?? []).map((f) => f.sha256.toLowerCase()));
 
     // 2. Discover PDFs across sources
-    const pdfUrls = await discoverPdfs(opts.sourcePages, opts.local);
+    const pdfUrls = await discoverPdfs(opts.sourcePages, opts.local, http);
     if (pdfUrls.length === 0) {
       throw new Error("no supported booklets: zero PDF links discovered");
     }
@@ -243,21 +259,25 @@ export async function runIngest(
     let skippedCount = 0;
     let unsupportedCount = 0;
     let deferredCount = 0;
-
+    let failedCount = 0;
+    let newBookletAttempts = 0;
     // 3. Process each PDF
     for (let i = 0; i < pdfUrls.length; i++) {
+      if (http?.signal?.aborted) {
+        throw new Error("Ingest aborted");
+      }
       const pdfUrl = pdfUrls[i];
       const tempPdfPath = join(tempDir, `booklet-${i}.pdf`);
 
       try {
-        const { sha256 } = await downloadPdf(pdfUrl, tempPdfPath, opts.local);
+        const { sha256 } = await downloadPdf(pdfUrl, tempPdfPath, opts.local, http);
 
         if (knownShas.has(sha256)) {
           skippedCount++;
           continue;
         }
 
-        if (ingestedCount >= limits.maxNewBooklets) {
+        if (newBookletAttempts >= maxNewBooklets) {
           deferredCount++;
           continue;
         }
@@ -284,11 +304,36 @@ export async function runIngest(
           };
           console.error(JSON.stringify(diagnostic));
         }
-        // Upload raw original to R2 before calling API
-        await uploadRawToR2(sha256, tempPdfPath, {
-          local: opts.local,
-          persistTo: opts.persistTo,
-        });
+
+        // Upload raw original through Worker API before calling POST /api/ingest
+        const rawUrl = new URL(`/api/ingest/raw/${sha256}`, opts.apiUrl).href;
+        const pdfBytes = await Bun.file(tempPdfPath).bytes();
+        await requestWithRetry(
+          rawUrl,
+          {
+            method: "PUT",
+            redirect: "error",
+            headers: {
+              authorization: `Bearer ${opts.token}`,
+              "content-type": "application/pdf",
+              accept: "application/json",
+            },
+            body: pdfBytes,
+          },
+          async (res) => {
+            if (!res.ok) {
+              throw new NonRetriableError(`Raw upload failed for ${sha256}: HTTP ${res.status}`);
+            }
+            const rawBodyText = await res.text();
+            const parsed = parseJsonObject(rawBodyText, `Raw upload response for ${sha256}`);
+            if (parsed.status !== "stored" && parsed.status !== "exists") {
+              throw new NonRetriableError(
+                `Unexpected raw upload status for ${sha256}: ${String(parsed.status)}`,
+              );
+            }
+          },
+          http,
+        );
 
         // POST parsed booklet to ingest API
         const ingestUrl = new URL("/api/ingest", opts.apiUrl).href;
@@ -302,7 +347,93 @@ export async function runIngest(
           booklet,
         };
 
-        const postRes = await fetch(ingestUrl, {
+        newBookletAttempts++;
+        const resJson = await requestWithRetry(
+          ingestUrl,
+          {
+            method: "POST",
+            redirect: "error",
+            headers: {
+              authorization: `Bearer ${opts.token}`,
+              "content-type": "application/json",
+              accept: "application/json",
+            },
+            body: JSON.stringify(payload),
+          },
+          async (res) => {
+            if (!res.ok) {
+              throw new NonRetriableError(`Ingest API failed for ${sha256}: HTTP ${res.status}`);
+            }
+            const postBodyText = await res.text();
+            const parsed = parseJsonObject(postBodyText, `Ingest API response for ${sha256}`);
+            if (parsed.status !== "ingested" && parsed.status !== "skipped") {
+              throw new NonRetriableError(
+                `Unexpected ingest status for ${sha256}: ${String(parsed.status)}`,
+              );
+            }
+            return parsed as unknown as IngestResponse;
+          },
+          http,
+        );
+
+        ingestedCount++;
+        knownShas.add(sha256);
+        console.log(
+          JSON.stringify({
+            kind: "booklet",
+            sha256,
+            problems:
+              "problems" in resJson && typeof resJson.problems === "number"
+                ? resJson.problems
+                : booklet.problems.length,
+          }),
+        );
+      } catch (err) {
+        if (http?.signal?.aborted) {
+          throw err;
+        }
+        failedCount++;
+        console.error(`Booklet failed (${pdfUrl}): ${formatSafeError(err, opts.token)}`);
+      } finally {
+        await rm(tempPdfPath, { force: true });
+      }
+    }
+
+    // Guard: zero readable/previously ingested/failed booklets
+    if (ingestedCount === 0 && skippedCount === 0 && deferredCount === 0 && failedCount === 0) {
+      throw new Error("no supported booklets: zero readable or previously ingested booklets");
+    }
+
+    // 4. Reconciliation: fetch fresh observations and generate candidate pairs
+    const freshState = await requestWithRetry(
+      stateUrl,
+      {
+        redirect: "error",
+        headers: {
+          authorization: `Bearer ${opts.token}`,
+          accept: "application/json",
+        },
+      },
+      async (res) => {
+        if (!res.ok) {
+          throw new NonRetriableError(`Fresh-state request failed: HTTP ${res.status}`);
+        }
+        const text = await res.text();
+        return parseStateResponse(text, "Fresh-state response");
+      },
+      http,
+    ).catch((err) => {
+      throw new Error(`Fresh-state request failed: ${formatSafeError(err, opts.token)}`);
+    });
+
+    const candidates = generateCandidates(freshState.observations ?? []);
+    let candidatesInserted = 0;
+    if (candidates.length > 0) {
+      const candUrl = new URL("/api/ingest/candidates", opts.apiUrl).href;
+      const candReq: CandidatesRequestBody = { candidates };
+      const candJson = await requestWithRetry(
+        candUrl,
+        {
           method: "POST",
           redirect: "error",
           headers: {
@@ -310,73 +441,32 @@ export async function runIngest(
             "content-type": "application/json",
             accept: "application/json",
           },
-          body: JSON.stringify(payload),
-        });
-
-        if (!postRes.ok) {
-          throw new Error(`Ingest API failed for ${sha256}: HTTP ${postRes.status}`);
-        }
-
-        const resJson = (await postRes.json()) as IngestResponse;
-        if (resJson.status === "ingested") {
-          ingestedCount++;
-          knownShas.add(sha256);
-        } else if (resJson.status === "skipped") {
-          skippedCount++;
-        }
-      } finally {
-        await rm(tempPdfPath, { force: true });
-      }
-    }
-
-    // Guard: zero readable/previously ingested booklets
-    if (ingestedCount === 0 && skippedCount === 0 && deferredCount === 0) {
-      throw new Error("no supported booklets: zero readable or previously ingested booklets");
-    }
-
-    // 4. Reconciliation: fetch fresh observations and generate candidate pairs
-    const freshStateRes = await fetch(stateUrl, {
-      redirect: "error",
-      headers: {
-        authorization: `Bearer ${opts.token}`,
-        accept: "application/json",
-      },
-    });
-
-    if (!freshStateRes.ok) {
-      throw new Error(`Fresh-state request failed: HTTP ${freshStateRes.status}`);
-    }
-
-    const freshState = (await freshStateRes.json()) as IngestStateResponse;
-    const candidates = generateCandidates(freshState.observations ?? []);
-    let candidatesInserted = 0;
-    if (candidates.length > 0) {
-      const candUrl = new URL("/api/ingest/candidates", opts.apiUrl).href;
-      const candReq: CandidatesRequestBody = { candidates };
-      const candRes = await fetch(candUrl, {
-        method: "POST",
-        redirect: "error",
-        headers: {
-          authorization: `Bearer ${opts.token}`,
-          "content-type": "application/json",
-          accept: "application/json",
+          body: JSON.stringify(candReq),
         },
-        body: JSON.stringify(candReq),
+        async (res) => {
+          if (!res.ok) {
+            throw new NonRetriableError(`Candidate POST failed: HTTP ${res.status}`);
+          }
+          const text = await res.text();
+          const parsed = parseJsonObject(text, "Candidate POST response");
+          if (typeof parsed.inserted !== "number") {
+            throw new NonRetriableError("Candidate POST response: missing numeric inserted field");
+          }
+          return parsed as unknown as CandidatesResponse;
+        },
+        http,
+      ).catch((err) => {
+        throw new Error(`Candidate POST failed: ${formatSafeError(err, opts.token)}`);
       });
-
-      if (!candRes.ok) {
-        throw new Error(`Candidate POST failed: HTTP ${candRes.status}`);
-      }
-
-      const candJson = (await candRes.json()) as CandidatesResponse;
       candidatesInserted = candJson.inserted;
     }
 
-    const summary = {
+    const summary: IngestSummary = {
       ingested: ingestedCount,
       skipped: skippedCount,
       unsupported: unsupportedCount,
       deferred: deferredCount,
+      failed: failedCount,
       candidatesInserted,
     };
 
@@ -388,8 +478,14 @@ export async function runIngest(
 }
 
 if (import.meta.main) {
-  runIngest(process.argv.slice(2)).catch((err) => {
-    console.error(err instanceof Error ? err.message : String(err));
-    process.exit(1);
-  });
+  runIngest(process.argv.slice(2))
+    .then((summary) => {
+      if (summary.failed > 0) {
+        process.exit(1);
+      }
+    })
+    .catch((err) => {
+      console.error(err instanceof Error ? err.message : String(err));
+      process.exit(1);
+    });
 }

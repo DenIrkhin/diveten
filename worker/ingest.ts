@@ -10,6 +10,7 @@ import type { Bindings } from "./index.ts";
 import { chunkJsonArray, PayloadTooLargeError, storeBookletAtomic } from "./store.ts";
 
 const MAX_BODY_BYTES = 8 * 1024 * 1024; // 8 MiB limit
+const MAX_RAW_BODY_BYTES = 25 * 1024 * 1024; // 25 MiB limit
 
 const COMMON_HEADERS: Record<string, string> = {
   "content-type": "application/json",
@@ -77,13 +78,17 @@ function isValidSourceUrl(urlStr: string): boolean {
 async function readBodyWithCap(
   request: Request,
   maxBytes: number,
-): Promise<{ ok: true; text: string } | { ok: false; status: 413 }> {
+): Promise<{ ok: true; bytes: Uint8Array } | { ok: false; status: 413 }> {
   const contentLength = request.headers.get("content-length");
-  if (contentLength && Number.parseInt(contentLength, 10) > maxBytes) {
-    return { ok: false, status: 413 };
+  if (contentLength) {
+    const declaredBytes = Number.parseInt(contentLength, 10);
+    if (Number.isFinite(declaredBytes) && declaredBytes > maxBytes) {
+      await request.body?.cancel().catch(() => {});
+      return { ok: false, status: 413 };
+    }
   }
   if (!request.body) {
-    return { ok: true, text: "" };
+    return { ok: true, bytes: new Uint8Array(0) };
   }
 
   const reader = request.body.getReader();
@@ -111,7 +116,14 @@ async function readBodyWithCap(
     merged.set(c, offset);
     offset += c.byteLength;
   }
-  return { ok: true, text: new TextDecoder().decode(merged) };
+  return { ok: true, bytes: merged };
+}
+
+async function sha256Hex(bytes: Uint8Array): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
 }
 
 function isNonNullableObject(val: unknown): val is Record<string, unknown> {
@@ -345,6 +357,57 @@ export async function handleIngest(request: Request, env: Bindings): Promise<Res
   const url = new URL(request.url);
   const pathname = url.pathname;
 
+  if (pathname === "/api/ingest/raw" || pathname.startsWith("/api/ingest/raw/")) {
+    if (request.method !== "PUT") {
+      return Response.json(
+        { error: "Method Not Allowed" },
+        { status: 405, headers: { allow: "PUT", ...COMMON_HEADERS } },
+      );
+    }
+
+    const rawSha = pathname === "/api/ingest/raw" ? "" : pathname.slice("/api/ingest/raw/".length);
+    if (!/^[0-9a-f]{64}$/i.test(rawSha)) {
+      return Response.json(
+        { error: "Invalid sha256: must be 64-char hex" },
+        { status: 400, headers: COMMON_HEADERS },
+      );
+    }
+    const expectedSha256 = rawSha.toLowerCase();
+
+    const bodyResult = await readBodyWithCap(request, MAX_RAW_BODY_BYTES);
+    if (!bodyResult.ok) {
+      return Response.json(
+        { error: "Payload Too Large: raw PDF exceeds 25 MiB" },
+        { status: 413, headers: COMMON_HEADERS },
+      );
+    }
+
+    const actualSha256 = await sha256Hex(bodyResult.bytes);
+    if (actualSha256 !== expectedSha256) {
+      return Response.json(
+        { error: "SHA-256 digest mismatch" },
+        { status: 400, headers: COMMON_HEADERS },
+      );
+    }
+
+    const rawKey = `iss_booklet/${expectedSha256}.pdf`;
+    const existing = await env.RAW.head(rawKey);
+    if (existing) {
+      return Response.json(
+        { status: "exists", sha256: expectedSha256 },
+        { status: 200, headers: COMMON_HEADERS },
+      );
+    }
+
+    await env.RAW.put(rawKey, bodyResult.bytes, {
+      httpMetadata: { contentType: "application/pdf" },
+    });
+    return Response.json(
+      { status: "stored", sha256: expectedSha256 },
+      { status: 200, headers: COMMON_HEADERS },
+    );
+  }
+
   if (pathname === "/api/ingest") {
     if (request.method !== "POST") {
       return Response.json(
@@ -360,7 +423,7 @@ export async function handleIngest(request: Request, env: Bindings): Promise<Res
         { status: 413, headers: COMMON_HEADERS },
       );
     }
-    const bodyText = bodyResult.text;
+    const bodyText = new TextDecoder().decode(bodyResult.bytes);
     let rawJson: unknown;
     try {
       rawJson = JSON.parse(bodyText);
@@ -477,7 +540,7 @@ export async function handleIngest(request: Request, env: Bindings): Promise<Res
 
     let payload: unknown;
     try {
-      payload = JSON.parse(bodyResult.text);
+      payload = JSON.parse(new TextDecoder().decode(bodyResult.bytes));
     } catch {
       return Response.json(
         { error: "Invalid JSON body" },

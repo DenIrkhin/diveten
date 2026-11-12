@@ -31,8 +31,7 @@ flowchart LR
   PQ["plongeon.qc.ca PDFs"] --> JOB
   DC["diving.ca PDFs"] --> JOB
   RZ["ISS RezMan HTML"] --> JOB
-  JOB["Ingest job<br/>GitHub Actions, nightly<br/>Bun + pdftotext"] -->|original files| R2[("R2: diveten-raw")]
-  JOB -->|"parsed JSON + token"| API
+  JOB["Ingest job<br/>Formik pinned chat, nightly<br/>Bun + pdftotext"] -->|"raw PDF + parsed JSON + token"| API
   ISSL["ISS-Live"] --> LIVE
   subgraph W["Worker: diveten"]
     API["/api/* read, ingest, admin"]
@@ -43,6 +42,7 @@ flowchart LR
   CRON --> LIVE
   API --> D1[("D1: diveten")]
   LIVE --> D1
+  API --> R2[("R2: diveten-raw")]
   PHONE["Phone: installable web app"] --> WEB
   PHONE --> API
   ADMIN["/admin* four owner pages<br/>behind Cloudflare Access"] --> API
@@ -57,8 +57,8 @@ That is one deploy unit and one `wrangler.jsonc`.
 |---|---|---|
 | `src/parsers/` | Turn one source file into typed records. No network or disk access. | TypeScript |
 | `src/match/` | Normalize diver and club names, score candidate duplicates | TypeScript |
-| `ingest/` | Discover 2025–26 results PDFs, skip known SHA-256 hashes, upload originals to private R2, parse, POST to `/api/ingest`, run matching | Bun CLI in GitHub Actions, `pdftotext -layout` (poppler) |
-| `worker/` API | Token-checked `/api/ingest`, `/api/ingest/state`, `/api/ingest/candidates`, health probe | Cloudflare Worker, Kysely on D1 |
+| `ingest/` | Discover 2025–26 results PDFs, skip known SHA-256 hashes, upload originals via `PUT /api/ingest/raw/<sha256>`, parse, POST to `/api/ingest`, isolate failures, run matching | Bun CLI via `scripts/nightly.ts` on Formik (with manual GitHub fallback), `pdftotext -layout` (pinned poppler) |
+| `worker/` API | Token-checked `/api/ingest/raw/<sha256>`, `/api/ingest`, `/api/ingest/state`, `/api/ingest/candidates`, health probe | Cloudflare Worker, Kysely on D1, R2 |
 | `worker/` LiveMeet | One per live meet: fetch ISS-Live every 10 s, parse, write changes to D1, keep a snapshot for phones. Stops when the meet ends. | Durable Object with an alarm (planned) |
 | `worker/` cron | Every 5 min: read the ISS-Live schedule and wake the LiveMeet for an active meet | Cron Trigger (planned) |
 | `worker/app/` | Published meets as Worker-rendered HTML in French and English, behind Cloudflare Access | Same Worker, `lang` cookie + `worker/i18n.ts` |
@@ -129,12 +129,12 @@ Parser rules taken from real booklets:
 - Matching runs in the Bun ingest job, comparing observations in the same source file, known F/M sex and
   canonical club. Candidates with distance 1 (substitutions, insertions, deletions) are created; transpositions
   count as two edits. Admin decides merges and rejections in `/admin`.
-- The whole site sits behind one Cloudflare Access application (`DiveTen`), with a second Bypass application covering `/api/health` and `/api/ingest*` so the nightly ingest workflow runs without a login. Every page and asset checks the Cloudflare Access JWT assertion (RS256 via `/cdn-cgi/access/certs`), and `/admin*` additionally requires the JWT `email` claim to match `OWNER_EMAIL` (returning 403 for other signed-in viewers, or 503 if unset).
+- The whole site sits behind one Cloudflare Access application (`DiveTen`), with a second Bypass application covering `/api/health` and `/api/ingest*` so Formik nightly ingestion and the manual GitHub fallback run without a login. Every page and asset checks the Cloudflare Access JWT assertion (RS256 via `/cdn-cgi/access/certs`), and `/admin*` additionally requires the JWT `email` claim to match `OWNER_EMAIL` (returning 403 for other signed-in viewers, or 503 if unset).
 - Language defaults to French, controlled by `?lang=fr|en` and stored in an `HttpOnly` `lang` cookie, with one French/English dictionary per surface (`APP_TEXT` and `ADMIN_TEXT` in `worker/i18n.ts`).
 - Admin mutations are restricted to same-origin JSON POST requests. HTML and JSON responses are marked `no-store` with `X-Robots-Tag: noindex`.
 - Admin UI routes serve four owner-only pages (`/admin` and `/admin/` for Compétitions / Meets, `/admin/matches` for Doublons / Duplicates, `/admin/clubs` for Clubs, and `/admin/divers` for Plongeurs / Divers; non-GET page requests return `405` and other `/admin/*` paths return `404` JSON). Breakpoints sit at `640 px` and `1280 px`: below `640 px` a sticky top bar pairs with a scrollable row of visible tabs and card-formatted meet/diver lists; from `640` to `1279 px` the menu button, brand, and visible tabs share one sticky top bar above tables; from `1280 px` a sticky `240 px` left rail replaces the top bar. Below `1280 px` the menu button opens a native `popover="auto"` left drawer holding the four links, View results (`/meets`), and the account footer (email, initials tile, FR/EN language switch, and Sign out linking to `/cdn-cgi/access/logout`).
 - Ingest envelope size is capped at 8 MiB and prepared batches at 40 statements.
-  Raw original PDFs are stored in private bucket `diveten-raw/iss_booklet/<sha256>.pdf` and never re-hosted.
+  Raw original PDFs are uploaded via authenticated `PUT /api/ingest/raw/<sha256>` (25 MiB cap) into private bucket `diveten-raw/iss_booklet/<sha256>.pdf` and never re-hosted.
 - Parser diagnostics (printed point/total arithmetic discrepancies or unrecognized lines) are stored
   in `source_file.problems` and reported to stderr as structured summaries (`{sha256, problems, lines}`)
   without diver names, problem reasons, or raw source text.
@@ -186,7 +186,7 @@ sequenceDiagram
 | D1 | Free: 500 MB per database, daily row read and write caps (enforced since 2026-09-01). Paid: 10 GB per database. | A Quebec season is roughly 70k dive rows (estimate). |
 | R2 | Free: 10 GB storage | Original PDFs and HTML only. |
 | Durable Objects | Available on Free and Paid | One object per live meet. |
-| GitHub Actions | `diveten` is private, so runs use the account's included minutes | Nightly job of a few minutes. |
+| GitHub Actions | `diveten` is private, so runs use the account's included minutes | CI and deploy run on pushes/PRs; ingest workflow is a manual dispatch-only fallback. |
 
 Pilot: $0. From the first live meet: $5/month (Workers Paid).
 
@@ -195,7 +195,7 @@ Pilot: $0. From the first live meet: $5/month (Workers Paid).
 | Choice | Why | Instead of |
 |---|---|---|
 | Cloudflare, the personal account already used by `717ai-prod`, `721probe` and `723atlas` | $0–5/month, no server, deploys from CI | Render (Taiichi), EC2 + RDS (Sepay, about $46/month) |
-| Parse PDFs in GitHub Actions | `pdftotext` is a native tool. Workers Free allows 10 ms CPU per request; Sepay hit that limit. | Parsing inside a Worker |
+| Parse PDFs on Formik from a pinned chat's schedule | GitHub schedules ran ~8 hours late and apt mirrors flaked; Formik already has `bun` and pinned `pdftotext`, while Workers Free allows 10 ms CPU per request. | GitHub Actions cron or parsing inside a Worker |
 | D1 | No connection pool to manage (`721probe` had to cap Hyperdrive under Aiven's 20 connections) | Postgres |
 | Fuzzy name matching in TypeScript, in the ingest job | D1 has no `pg_trgm`. A few thousand divers fit in memory. | Database-side matching |
 | Durable Object for live polling | One timer per meet, nothing runs between meets | pg-boss on a server (Sepay), BullMQ on Redis (Taiichi) |

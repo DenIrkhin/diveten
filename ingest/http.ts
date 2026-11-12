@@ -1,0 +1,256 @@
+export const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
+export const DEFAULT_RETRY_DELAYS_MS: readonly number[] = [5_000, 15_000];
+
+export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
+
+export interface HttpRetryOptions {
+  fetch?: FetchLike;
+  sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
+  timeoutMs?: number;
+  retryDelaysMs?: readonly number[];
+  signal?: AbortSignal;
+  safeUrl?: string;
+}
+
+export class NonRetriableError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "NonRetriableError";
+  }
+}
+
+export class HttpStatusError extends Error {
+  readonly status: number;
+  readonly retriable: boolean;
+
+  constructor(status: number, safeUrl: string, retriable: boolean) {
+    super(`HTTP ${status} from ${safeUrl}`);
+    this.name = "HttpStatusError";
+    this.status = status;
+    this.retriable = retriable;
+  }
+}
+
+export class HttpTimeoutError extends Error {
+  constructor(safeUrl: string, timeoutMs: number) {
+    super(`Request to ${safeUrl} timed out after ${timeoutMs} ms`);
+    this.name = "HttpTimeoutError";
+  }
+}
+
+export function sanitizeUrlForError(urlStr: string): string {
+  try {
+    const parsed = new URL(urlStr);
+    parsed.username = "";
+    parsed.password = "";
+    return parsed.href;
+  } catch {
+    return "[invalid-url]";
+  }
+}
+
+function getAbortError(signal?: AbortSignal): Error {
+  if (signal?.reason instanceof Error) {
+    return signal.reason;
+  }
+  const err = new Error(
+    typeof signal?.reason === "string" && signal.reason.length > 0
+      ? signal.reason
+      : "The operation was aborted",
+  );
+  err.name = "AbortError";
+  return err;
+}
+
+function isRedirectPolicyError(err: unknown): boolean {
+  if (!(err instanceof TypeError)) return false;
+  if ("code" in err && err.code === "UnexpectedRedirect") return true;
+  return /redirect/i.test(err.message);
+}
+
+function makeSafeError(err: unknown, rawUrl: string, safeUrl: string): Error {
+  const base = err instanceof Error ? err : new Error(String(err));
+  if (rawUrl === safeUrl || !base.message.includes(rawUrl)) {
+    return base;
+  }
+  const safeErr = new Error(base.message.replaceAll(rawUrl, safeUrl));
+  safeErr.name = base.name;
+  return safeErr;
+}
+
+export async function cancelResponseBody(res: Response): Promise<void> {
+  if (!res.body || res.bodyUsed || res.body.locked) return;
+  try {
+    await res.body.cancel();
+  } catch {
+    // Ignore cancellation errors on discarded responses
+  }
+}
+
+export function sleepWithSignal(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) {
+    return Promise.reject(getAbortError(signal));
+  }
+  if (ms <= 0) {
+    return Promise.resolve();
+  }
+  const { promise, resolve, reject } = Promise.withResolvers<void>();
+  const onAbort = () => {
+    clearTimeout(timer);
+    reject(getAbortError(signal));
+  };
+  const timer = setTimeout(() => {
+    signal?.removeEventListener("abort", onAbort);
+    resolve();
+  }, ms);
+  signal?.addEventListener("abort", onAbort, { once: true });
+  return promise;
+}
+
+function combineSignals(
+  signalA: AbortSignal | null | undefined,
+  signalB: AbortSignal | undefined,
+): { signal?: AbortSignal; cleanup: () => void } {
+  if (!signalA && !signalB) {
+    return { signal: undefined, cleanup: () => {} };
+  }
+  if (signalA && !signalB) {
+    return { signal: signalA, cleanup: () => {} };
+  }
+  if (!signalA && signalB) {
+    return { signal: signalB, cleanup: () => {} };
+  }
+  // Both present: signalA and signalB are both defined here
+  const a = signalA as AbortSignal;
+  const b = signalB as AbortSignal;
+  const controller = new AbortController();
+  if (a.aborted) {
+    controller.abort(getAbortError(a));
+    return { signal: controller.signal, cleanup: () => {} };
+  }
+  if (b.aborted) {
+    controller.abort(getAbortError(b));
+    return { signal: controller.signal, cleanup: () => {} };
+  }
+  const onAbortA = () => controller.abort(getAbortError(a));
+  const onAbortB = () => controller.abort(getAbortError(b));
+  a.addEventListener("abort", onAbortA, { once: true });
+  b.addEventListener("abort", onAbortB, { once: true });
+  return {
+    signal: controller.signal,
+    cleanup: () => {
+      a.removeEventListener("abort", onAbortA);
+      b.removeEventListener("abort", onAbortB);
+    },
+  };
+}
+
+export function parseJsonObject(text: string, context: string): Record<string, unknown> {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch (err) {
+    throw new NonRetriableError(
+      `${context}: invalid JSON (${err instanceof Error ? err.message : String(err)})`,
+    );
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    throw new NonRetriableError(`${context}: expected JSON object`);
+  }
+  return parsed as Record<string, unknown>;
+}
+
+export async function requestWithRetry<T>(
+  url: string,
+  init: RequestInit,
+  consume: (res: Response) => Promise<T>,
+  options: HttpRetryOptions = {},
+): Promise<T> {
+  const safeUrl = options.safeUrl ?? sanitizeUrlForError(url);
+  const timeoutMs = options.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
+  const retryDelaysMs = options.retryDelaysMs ?? DEFAULT_RETRY_DELAYS_MS;
+  const fetchFn: FetchLike = options.fetch ?? globalThis.fetch;
+  const sleepFn = options.sleep ?? sleepWithSignal;
+
+  const { signal: externalSignal, cleanup: cleanupCombined } = combineSignals(
+    init.signal,
+    options.signal,
+  );
+
+  try {
+    for (let attempt = 0; attempt <= retryDelaysMs.length; attempt++) {
+      if (externalSignal?.aborted) {
+        throw getAbortError(externalSignal);
+      }
+
+      const attemptController = new AbortController();
+      let timedOut = false;
+      const timeoutTimer = setTimeout(() => {
+        timedOut = true;
+        attemptController.abort(new HttpTimeoutError(safeUrl, timeoutMs));
+      }, timeoutMs);
+
+      const onExternalAbort = () => {
+        attemptController.abort(getAbortError(externalSignal));
+      };
+      externalSignal?.addEventListener("abort", onExternalAbort, { once: true });
+
+      let response: Response | undefined;
+      try {
+        const attemptInit: RequestInit = {
+          ...init,
+          headers: init.headers ? new Headers(init.headers) : undefined,
+          signal: attemptController.signal,
+        };
+        response = await fetchFn(url, attemptInit);
+
+        if (response.status === 429 || (response.status >= 500 && response.status <= 599)) {
+          await cancelResponseBody(response);
+          throw new HttpStatusError(response.status, safeUrl, true);
+        }
+
+        if (response.status >= 400 && response.status < 500) {
+          await cancelResponseBody(response);
+          throw new HttpStatusError(response.status, safeUrl, false);
+        }
+
+        return await consume(response);
+      } catch (err) {
+        if (response) {
+          await cancelResponseBody(response);
+        }
+
+        if (externalSignal?.aborted) {
+          throw getAbortError(externalSignal);
+        }
+
+        const nonRetriable =
+          !timedOut &&
+          ((err instanceof HttpStatusError && !err.retriable) ||
+            err instanceof NonRetriableError ||
+            err instanceof SyntaxError ||
+            isRedirectPolicyError(err));
+
+        const classified: Error = timedOut
+          ? new HttpTimeoutError(safeUrl, timeoutMs)
+          : makeSafeError(err, url, safeUrl);
+
+        if (nonRetriable || attempt >= retryDelaysMs.length) {
+          throw classified;
+        }
+
+        await sleepFn(retryDelaysMs[attempt], externalSignal);
+        if (externalSignal?.aborted) {
+          throw getAbortError(externalSignal);
+        }
+      } finally {
+        clearTimeout(timeoutTimer);
+        externalSignal?.removeEventListener("abort", onExternalAbort);
+      }
+    }
+
+    throw new Error(`Request to ${safeUrl} exhausted retries`);
+  } finally {
+    cleanupCombined();
+  }
+}
