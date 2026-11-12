@@ -541,16 +541,29 @@ async function applyMigrations(
 // Local D1 reads
 // ---------------------------------------------------------------------------------------------
 
-async function openDb(persist: string): Promise<Database> {
+async function openDb(persist: string, readonly = true): Promise<Database> {
   const dir = join(persist, "v3", "d1", "miniflare-D1DatabaseObject");
   for (const name of await readdir(dir)) {
     if (!name.endsWith(".sqlite") || name === "metadata.sqlite") continue;
-    const db = new Database(join(dir, name), { readonly: true });
+    const db = new Database(join(dir, name), { readonly });
     const found = db.query("SELECT name FROM sqlite_master WHERE name = 'source_file'").get();
     if (found !== null) return db;
     db.close();
   }
   throw new Error("Local D1 database not found");
+}
+
+/** Gives each baseline meet fictional city and level values, so their preservation is tested. */
+async function seedMeetRecords(persist: string): Promise<Database> {
+  const writable = await openDb(persist, false);
+  try {
+    writable.run(
+      "UPDATE meet SET city = 'REHEARSAL CITY ' || slug, level = 'REHEARSAL LEVEL ' || slug",
+    );
+  } finally {
+    writable.close();
+  }
+  return openDb(persist);
 }
 
 type Row = Record<string, string | number | null>;
@@ -632,7 +645,7 @@ function fileFacts(db: Database): FileFacts[] {
     sha256: String(r.sha256),
     version: String(r.version),
     fetchedAt: String(r.fetchedAt),
-    url: normalizeUrl(String(r.url)),
+    url: String(r.url),
     events: Number(r.events),
     entries: Number(r.entries),
     dives: Number(r.dives),
@@ -745,6 +758,103 @@ function readDecisions(db: Database, keys: IdKeys): Decisions {
   };
 }
 
+interface ProtectedTable {
+  table: string;
+  assertion: string;
+  select: (db: Database) => string;
+  key: (r: Row) => string;
+}
+
+const byId = (r: Row) => String(r.id);
+
+/** Records an upgrade must keep as they are, in real primary-key order. */
+const PROTECTED_TABLES: ProtectedTable[] = [
+  {
+    table: "diver",
+    assertion: "rawDiverRecordsKept",
+    select: () => "SELECT id, display_name, hidden FROM diver ORDER BY id",
+    key: byId,
+  },
+  {
+    table: "diver_alias",
+    assertion: "rawDiverAliasRecordsKept",
+    select: () => "SELECT * FROM diver_alias ORDER BY id",
+    key: byId,
+  },
+  {
+    table: "club",
+    assertion: "rawClubRecordsKept",
+    select: () => "SELECT * FROM club ORDER BY id",
+    key: byId,
+  },
+  {
+    table: "club_alias",
+    assertion: "rawClubAliasRecordsKept",
+    select: () => "SELECT * FROM club_alias ORDER BY club_id, raw_code",
+    key: (r) => `${r.club_id}|${r.raw_code}`,
+  },
+  {
+    table: "merge_candidate",
+    assertion: "rawMergeCandidateRecordsKept",
+    select: () => "SELECT * FROM merge_candidate ORDER BY id",
+    key: byId,
+  },
+  {
+    // Every column except the two a re-read updates on purpose.
+    table: "source_file",
+    assertion: "rawSourceRecordsKept",
+    select: (db) =>
+      `SELECT ${rows(db, "PRAGMA table_info(source_file)")
+        .map((c) => String(c.name))
+        .filter((name) => name !== "parser_version" && name !== "problems")
+        .join(", ")} FROM source_file ORDER BY id`,
+    key: byId,
+  },
+];
+
+type ProtectedRecords = Map<string, Map<string, string>>;
+
+/** Raw records by real key. They stay in memory for one run and are never reported. */
+function readProtected(db: Database): ProtectedRecords {
+  const out: ProtectedRecords = new Map();
+  for (const spec of PROTECTED_TABLES) {
+    const records = new Map<string, string>();
+    for (const r of rows(db, spec.select(db))) records.set(spec.key(r), stable(r));
+    out.set(spec.table, records);
+  }
+  return out;
+}
+
+interface PreservationReport {
+  records: number;
+  newRecords: number;
+  equal: boolean;
+  beforeHash: string;
+  afterHash: string;
+}
+
+/** The original records must all be there, unchanged; records created since are only counted. */
+function comparePreserved(
+  before: ProtectedRecords,
+  after: ProtectedRecords,
+): Record<string, PreservationReport> {
+  const out: Record<string, PreservationReport> = {};
+  for (const spec of PROTECTED_TABLES) {
+    const was = before.get(spec.table) ?? new Map<string, string>();
+    const now = after.get(spec.table) ?? new Map<string, string>();
+    const beforeLines = [...was].map(([key, value]) => `${key}=${value}`);
+    const afterLines = [...was.keys()].map((key) => `${key}=${now.get(key) ?? "<missing>"}`);
+    out[spec.table] = {
+      records: was.size,
+      newRecords: [...now.keys()].filter((key) => !was.has(key)).length,
+      equal: was.size > 0 && stable(beforeLines) === stable(afterLines),
+      beforeHash: digestOf(beforeLines),
+      afterHash: digestOf(afterLines),
+    };
+  }
+  return out;
+}
+
 /** Digests of the stored results with generated ids replaced, for comparing runs. */
 function resultsDigests(db: Database, keys: IdKeys): Record<string, string> {
   keys.learn(db);
@@ -809,20 +919,22 @@ function resultsDigests(db: Database, keys: IdKeys): Record<string, string> {
   return out;
 }
 
-/** Divers with F/M events show the sex their evidence gives; divers without evidence are not judged. */
+/** Every diver shows the sex its F/M events give: one kind of sex is that sex, none or both is X. */
 function derivedSexMismatches(db: Database): { checked: number; mismatches: number } {
-  const evidence = rows(
+  const divers = rows(
     db,
     `SELECT d.id, d.sex, count(DISTINCT ev.sex) AS kinds, max(ev.sex) AS only
-     FROM diver d JOIN entry_diver ed ON ed.diver_id = d.id JOIN entry en ON en.id = ed.entry_id
-     JOIN event ev ON ev.id = en.event_id WHERE ev.sex IN ('F', 'M') GROUP BY d.id`,
+     FROM diver d LEFT JOIN entry_diver ed ON ed.diver_id = d.id
+     LEFT JOIN entry en ON en.id = ed.entry_id
+     LEFT JOIN event ev ON ev.id = en.event_id AND ev.sex IN ('F', 'M')
+     GROUP BY d.id`,
   );
   let mismatches = 0;
-  for (const r of evidence) {
+  for (const r of divers) {
     const expected = Number(r.kinds) === 1 ? String(r.only) : "X";
     if (r.sex !== expected) mismatches++;
   }
-  return { checked: evidence.length, mismatches };
+  return { checked: divers.length, mismatches };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1009,6 +1121,7 @@ interface RunReport {
     requests: Record<string, number>;
     stateDigestEqual: boolean;
   };
+  rawPreservation: Record<string, PreservationReport>;
   assertions: Record<string, boolean>;
   timing: {
     startedAt: string;
@@ -1139,7 +1252,8 @@ async function rehearse(
       baseFacts.length === CORPUS_SIZE &&
         scalar(db, "SELECT count(*) FROM source_file") === CORPUS_SIZE,
     );
-    check("baselineMeets26", scalar(db, "SELECT count(*) FROM meet") === CORPUS_SIZE);
+    const baselineMeets = scalar(db, "SELECT count(*) FROM meet");
+    check("baselineMeets26", baselineMeets === CORPUS_SIZE);
     check("baselineAllVersion100", baselineVersions[BASELINE_VERSION] === CORPUS_SIZE);
     check("baselineNoMeetSourceTable", !tableExists(db, "meet_source"));
     const baselineSeconds = seconds(baselineStart);
@@ -1248,6 +1362,43 @@ async function rehearse(
     const toPublish = [laterDuplicate as string, otherSources[0], otherSources[1]];
     for (const sha of toPublish) await post(`/admin/api/meets/${sha}/publish`, { published: true });
     check("sampleDecisionsApplied", adminOk && laterDuplicate !== undefined);
+    // The baseline Worker stops first: its private database is seeded and read at rest.
+    await stopChild(ctx, workerChild);
+    db.close();
+    db = await seedMeetRecords(persist);
+    const meetRowsBefore = rows(db, "SELECT id, slug, city, level FROM meet ORDER BY id");
+    check(
+      "baselineMeetsSeeded",
+      meetRowsBefore.length === baselineMeets &&
+        meetRowsBefore.every(
+          (r) => r.city === `REHEARSAL CITY ${r.slug}` && r.level === `REHEARSAL LEVEL ${r.slug}`,
+        ),
+    );
+    // The sample state must be what the decisions claim before it becomes the baseline.
+    const sampleMerged = rows(db, "SELECT id FROM merge_candidate WHERE status = 'merged'");
+    const sampleRejected = rows(db, "SELECT id FROM merge_candidate WHERE status = 'rejected'");
+    const sampleHidden = rows(db, "SELECT id FROM diver WHERE hidden = 1");
+    check(
+      "sampleMergeCandidateMerged",
+      mergeId !== undefined && sampleMerged.length === 1 && sampleMerged[0].id === mergeId,
+    );
+    check(
+      "sampleRejectCandidateRejected",
+      rejectId !== undefined && sampleRejected.length === 1 && sampleRejected[0].id === rejectId,
+    );
+    check(
+      "sampleHiddenIsTheKeptMergedDiver",
+      sampleHidden.length === 1 && sampleHidden[0].id === String(chosen[0].diver_id),
+    );
+    const discardedDiverId = String(chosen[1].diver_id);
+    check(
+      "sampleDiscardedDiverRemovedByMerge",
+      rows(db, "SELECT id FROM diver WHERE id = ?", discardedDiverId).length === 0,
+    );
+    check(
+      "sampleCountsAreOneMergedOneRejectedOneHidden",
+      sampleMerged.length === 1 && sampleRejected.length === 1 && sampleHidden.length === 1,
+    );
     const decisionsBefore = readDecisions(db, keys);
     const resultsBefore = resultsDigests(db, keys);
     check("oneMergedOneRejected", decisionsBefore.resolved.length === 2);
@@ -1255,9 +1406,9 @@ async function rehearse(
     check("threeMeetsPublished", decisionsBefore.published.length === 3);
     const factsBefore = fileFacts(db);
     const filesBefore = new Map(factsBefore.map((f) => [f.sha256, f]));
+    const protectedBefore = readProtected(db);
 
-    // 3. Stop the baseline; upgrade the same local state in place.
-    await stopChild(ctx, workerChild);
+    // 3. Upgrade the same local state in place.
     db.close();
     const migrationOutput = await applyMigrations(ctx, "migrate-branch", branchRoot, persist);
     const applied = [
@@ -1401,11 +1552,34 @@ async function rehearse(
     check("publicationIsTheUnion", stable(decisionsAfter.published) === stable(expectedPublished));
     check(
       "noRecreatedDiscardedIdentity",
-      decisionsAfter.aliases.length === decisionsBefore.aliases.length &&
+      rows(db, "SELECT id FROM diver WHERE id = ?", discardedDiverId).length === 0 &&
+        rows(db, "SELECT id FROM diver_alias WHERE diver_id = ?", discardedDiverId).length === 0 &&
+        decisionsAfter.aliases.length === decisionsBefore.aliases.length &&
         decisionsAfter.divers.length === decisionsBefore.divers.length,
     );
+    const survivorSlugs = new Set(survivorOf.values());
+    const survivorsBefore = meetRowsBefore.filter((r) => survivorSlugs.has(String(r.slug)));
+    const meetRowsAfter = new Map(
+      rows(db, "SELECT id, slug, city, level FROM meet").map((r) => [String(r.id), stable(r)]),
+    );
+    check(
+      "survivingMeetsKeepIdSlugCityLevel",
+      survivorsBefore.length === expectedMeetsAfter &&
+        survivorsBefore.every((r) => meetRowsAfter.get(String(r.id)) === stable(r)),
+    );
+    check(
+      "discardedMeetsRemoved",
+      meetRowsBefore
+        .filter((r) => !survivorSlugs.has(String(r.slug)))
+        .every((r) => !meetRowsAfter.has(String(r.id))),
+    );
+    const rawPreservation = comparePreserved(protectedBefore, readProtected(db));
+    for (const spec of PROTECTED_TABLES) check(spec.assertion, rawPreservation[spec.table].equal);
     const sex = derivedSexMismatches(db);
-    check("derivedSexMatchesEvidence", sex.mismatches === 0);
+    check(
+      "derivedSexMatchesEvidence",
+      sex.mismatches === 0 && sex.checked === scalar(db, "SELECT count(*) FROM diver"),
+    );
     const resultsAfter = resultsDigests(db, keys);
 
     const bookletRows = costs.reduce((n, c) => n + c.rowsWritten, 0);
@@ -1455,7 +1629,7 @@ async function rehearse(
       ({ sha256, version, url, fetchedAt, events, entries: e, dives, problems, meetSlug }) => ({
         sha256,
         version,
-        url,
+        url: normalizeUrl(url),
         fetchedAt,
         events,
         entries: e,
@@ -1471,7 +1645,7 @@ async function rehearse(
       corpus: { files: CORPUS_SIZE, digest: CORPUS_DIGEST },
       baseline: {
         sources: baseFacts.length,
-        meets: CORPUS_SIZE,
+        meets: baselineMeets,
         versions: baselineVersions,
         cliRuns,
         files: baselineFiles,
@@ -1479,9 +1653,9 @@ async function rehearse(
         results: resultsBefore,
       },
       decisions: {
-        sampleHidden: decisionsBefore.hidden.length,
-        sampleMerged: 1,
-        sampleRejected: 1,
+        sampleHidden: sampleHidden.length,
+        sampleMerged: sampleMerged.length,
+        sampleRejected: sampleRejected.length,
         publishedBefore: [...decisionsBefore.published].sort(),
         publishedAfter: decisionsAfter.published,
         before: {
@@ -1514,7 +1688,7 @@ async function rehearse(
         sourceFetchesDuringUpgrade: sourceFetches,
         storedFileReads: storedReads,
         rawUploads,
-        meetsBefore: CORPUS_SIZE,
+        meetsBefore: meetRowsBefore.length,
         meetsAfter,
         sourcesAfter: factsAfter.length,
         versionsAfter,
@@ -1524,7 +1698,7 @@ async function rehearse(
             sha256: f.sha256,
             version: f.version,
             fetchedAt: f.fetchedAt,
-            url: f.url,
+            url: normalizeUrl(f.url),
             events: f.events,
             entries: f.entries,
             dives: f.dives,
@@ -1557,6 +1731,7 @@ async function rehearse(
         requests: noopRequests,
         stateDigestEqual: digestBefore === digestAfter,
       },
+      rawPreservation,
       assertions,
       timing: {
         startedAt: startedAt.toISOString(),
@@ -1589,10 +1764,19 @@ async function rehearse(
 // Reports
 // ---------------------------------------------------------------------------------------------
 
-/** The report without anything that varies between runs: times and run-created timestamps. */
+/**
+ * The report without anything that varies between runs: times, run-created timestamps and the hashes
+ * of raw records, which hold generated ids and local ports and are only compared inside one run.
+ */
 function normalizedReport(report: RunReport): unknown {
-  const { timing: _timing, ...rest } = report;
-  const text = stable(rest);
+  const { timing: _timing, rawPreservation, ...rest } = report;
+  const preservation = Object.fromEntries(
+    Object.entries(rawPreservation).map(([table, { beforeHash: _b, afterHash: _a, ...kept }]) => [
+      table,
+      kept,
+    ]),
+  );
+  const text = stable({ ...rest, rawPreservation: preservation });
   // Run-created timestamps (fetchedAt of the baseline load) differ per run; their order does not.
   return JSON.parse(text.replace(/"fetchedAt":"[^"]*"/g, '"fetchedAt":"<run-time>"'));
 }
@@ -1649,6 +1833,17 @@ function renderMarkdown(report: RunReport, digest: string): string {
       `| \`${f.sha256.slice(0, 12)}\` | ${c?.operation ?? "?"} | ${c?.rowsWritten ?? "?"} | ${report.timing.perFileSeconds[f.sha256] ?? "?"} | ${f.events} | ${f.entries} | ${f.dives} | ${f.before.problems} | ${f.problems} |`,
     );
   }
+  lines.push("");
+  lines.push("## Raw record preservation (inside this run)");
+  lines.push("");
+  lines.push("| Table | Original records | New records | Original records unchanged |");
+  lines.push("|---|---|---|---|");
+  for (const [table, p] of Object.entries(report.rawPreservation))
+    lines.push(`| ${table} | ${p.records} | ${p.newRecords} | ${p.equal ? "true" : "FALSE"} |`);
+  lines.push("");
+  lines.push(
+    `Derived sex: ${t.derivedSex.checked} divers checked, ${t.derivedSex.mismatches} mismatches.`,
+  );
   lines.push("");
   lines.push("## Assertions");
   lines.push("");

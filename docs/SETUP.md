@@ -213,10 +213,17 @@ Migrations live in `db/migrations/*.sql` and are applied before running code:
   child tools get an empty `HOME` and an allowlisted environment. Each run stores the corpus with the Base
   (`03af717`) Worker and CLI (parser 1.0.0) into an empty local D1/R2, makes sample admin decisions, then
   upgrades that same state in place (migration 0003, the branch Worker, `--reread` one booklet at a time),
-  checks the invariants, and finishes with a second `--reread` that must change nothing. It writes
+  checks the invariants, and finishes with a second `--reread` that must change nothing. Inside each run
+  the checks compare raw records: the original divers (id, name, hidden flag), aliases, clubs, club
+  aliases, merge candidates and the immutable `source_file` columns must all still be there with their
+  exact values, and the sample meets keep their raw id, slug, city and level; the discarded sample diver
+  must not come back, and every diver's sex (including divers without F/M results) must match its
+  evidence. Between runs only normalized values are compared, because generated ids and local ports
+  differ. It writes
   `run-<n>/report.json` and `report.md` (counts, hashes, assertions, timings; no names or PDF text) and an
   `aggregate.md` that says PASS only when every assertion held and the three normalized reports have the
-  same digest. Times, run-created timestamps and ports are left out of that comparison. Row-write figures
+  same digest. Times, run-created timestamps, ports and the hashes of raw records are left out of that
+  comparison. Row-write figures
   are what the local D1 reported; they are not a production quota guarantee.
 
 ## 11. Formik nightly runner and GitHub fallback
