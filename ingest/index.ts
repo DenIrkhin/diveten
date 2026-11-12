@@ -409,6 +409,8 @@ export async function runIngest(
       );
     };
 
+    // Set once a stored booklet's POST is attempted: even a lost answer may have committed rows.
+    let rereadPostAttempted = false;
     if (opts.reread) {
       // 2. Stored files with an older parser version, in hash order, from the Worker's own storage
       const outdated: Array<{ sha256: string; url: string }> = [];
@@ -441,6 +443,7 @@ export async function runIngest(
             throw new Error(`Re-read of ${sha256} produced no events`);
           }
           reportProblems(sha256, booklet);
+          rereadPostAttempted = true;
           const result = await postBooklet(
             {
               url: file.url,
@@ -573,7 +576,7 @@ export async function runIngest(
     // 4. Reconciliation: fetch fresh observations and generate candidate pairs. A re-read that
     // changed nothing sends nothing.
     let candidatesInserted = 0;
-    if (!opts.reread || ingestedCount > 0) {
+    if (!opts.reread || rereadPostAttempted) {
       const freshState = await requestWithRetry(
         stateUrl,
         {

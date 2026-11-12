@@ -202,7 +202,9 @@ Migrations live in `db/migrations/*.sql` and are applied before running code:
   `elapsedSeconds`; a `candidates` line reports the reconciliation writes. If a POST for a file that was
   outdated comes back `skipped`, its `rowsWritten` is `null`: that answer cannot prove an earlier
   request (whose acknowledgement was lost) wrote nothing, so never read it as zero. The final summary keeps
-  the six counters of the nightly, and a re-read with nothing to do sends no candidate request.
+  the six counters of the nightly. Candidate reconciliation also runs after an uncertain booklet POST (a
+  lost or `skipped` answer may hide a committed write), and a re-read that attempted no booklet POST, or
+  an invocation where every file is already current, sends no candidate request.
 - **Local rehearsal of the upgrade**:
   `bun scripts/rehearse-r2.ts --manifest <corpus.json> --output <dir> --runs 3`. The manifest lists the 26
   stored booklets (`sha256`, `url`, `parser_version`, `pdfPath`) and sits beside the matching PDFs and the

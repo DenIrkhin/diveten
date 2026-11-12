@@ -9,6 +9,7 @@ import {
   fetchWithBoundedRedirects,
   isHostAllowed,
 } from "../ingest/sources.ts";
+import type { IngestStateResponse } from "../src/ingest/types.ts";
 import { parseIssBooklet } from "../src/parsers/iss-booklet.ts";
 import { createTestWorker, resetWorkerBundleCache } from "./helpers/worker.ts";
 
@@ -1719,6 +1720,7 @@ describe("ingest --reread of stored booklets", () => {
     expect((await versions())[a.sha256]).toBe("1.0.0");
     expect(sourceSiteHits).toBe(0);
     expect(rawPuts).toBe(0);
+    expect(candidatePosts).toBe(0);
   });
 
   test("every attempt costs one slot: a missing stored file and a lost response still count", async () => {
@@ -1741,8 +1743,13 @@ describe("ingest --reread of stored booklets", () => {
         await forwarded.arrayBuffer();
         return new Response("lost answer", { status: 503 });
       };
+      const candidatesBefore = candidatePosts;
       const lost = await reread(["--max-booklets", "3"]);
-      expect(lost).toMatchObject({ ingested: 0, failed: 3, deferred: 0 });
+      expect(lost).toMatchObject({ ingested: 0, failed: 3, deferred: 0, candidatesInserted: 1 });
+      // Every acknowledgement was lost, yet the committed rows reached reconciliation.
+      expect(candidatePosts).toBe(candidatesBefore + 1);
+      const candidateRows = await worker.db.prepare("SELECT status FROM merge_candidate").all();
+      expect(candidateRows.results).toHaveLength(1);
       const v = await versions();
       expect(v[order[0]]).toBe("1.0.0");
       expect(v[order[1]]).toBe("1.1.0");
@@ -1760,13 +1767,33 @@ describe("ingest --reread of stored booklets", () => {
 
   test("a skipped answer for an outdated file leaves its row cost unknown, not zero", async () => {
     const a = await seedOld("A");
+    const noCandidates = await worker.db.prepare("SELECT 1 FROM merge_candidate").all();
+    expect(noCandidates.results).toHaveLength(0);
+    let bookletPosts = 0;
     postHook = async (req, bodyText) => {
-      // Another writer upgraded the file first; this request is then skipped.
-      await worker.fetch("/api/ingest", { method: "POST", headers: req.headers, body: bodyText });
-      return worker.fetch("/api/ingest", { method: "POST", headers: req.headers, body: bodyText });
+      bookletPosts++;
+      if (bookletPosts > 1) return null;
+      // The first POST commits at the Worker, but its answer is replaced by a retryable 503;
+      // the retry then finds the file already current and is skipped.
+      const committed = await worker.fetch("/api/ingest", {
+        method: "POST",
+        headers: req.headers,
+        body: bodyText,
+      });
+      expect(committed.status).toBe(201);
+      await committed.arrayBuffer();
+      return new Response("lost answer", { status: 503 });
     };
     const summary = await reread();
-    expect(summary).toMatchObject({ ingested: 0, skipped: 1, failed: 0 });
+    expect(bookletPosts).toBe(2);
+    expect(summary).toMatchObject({
+      ingested: 0,
+      skipped: 1,
+      failed: 0,
+      deferred: 0,
+      candidatesInserted: 1,
+    });
+    expect(candidatePosts).toBe(1);
     expect(bookletLines()).toEqual([
       expect.objectContaining({
         sha256: a.sha256,
@@ -1774,6 +1801,34 @@ describe("ingest --reread of stored booklets", () => {
         rowsWritten: null,
       }),
     ]);
+    expect((await versions())[a.sha256]).toBe("1.1.0");
+    const stored = await worker.db.prepare("SELECT status FROM merge_candidate").all();
+    expect(stored.results).toHaveLength(1);
+    const state = await worker.fetch("/api/ingest/state", {
+      headers: { authorization: "Bearer test-token" },
+    });
+    const observations = ((await state.json()) as IngestStateResponse).observations;
+    expect(observations.filter((o) => o.sex === "F")).toHaveLength(4);
+
+    // The next invocation finds everything current: no write, no candidate request.
+    const snapshot = async () =>
+      JSON.stringify([
+        (await worker.db.prepare("SELECT * FROM source_file ORDER BY id").all()).results,
+        (await worker.db.prepare("SELECT * FROM merge_candidate ORDER BY id").all()).results,
+      ]);
+    const before = await snapshot();
+    logged.length = 0;
+    expect(await reread()).toEqual({
+      ingested: 0,
+      skipped: 1,
+      unsupported: 0,
+      deferred: 0,
+      failed: 0,
+      candidatesInserted: 0,
+    });
+    expect(candidatePosts).toBe(1);
+    expect(bookletLines()).toEqual([]);
+    expect(await snapshot()).toBe(before);
   });
 
   test("validates --reread and --max-booklets", () => {
