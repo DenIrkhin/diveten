@@ -1,3 +1,10 @@
+import {
+  cancelResponseBody,
+  type HttpRetryOptions,
+  NonRetriableError,
+  requestWithRetry,
+} from "./http.ts";
+
 // Rounds 2–4 add the diving.ca pages back (see docs/PLAN.md "Rounds").
 export const DEFAULT_SOURCE_PAGES = ["https://www.plongeon.qc.ca/saison-2025-2026"];
 
@@ -109,7 +116,7 @@ function validateRequestUrl(
       url.protocol !== "http:" ||
       (url.hostname !== "127.0.0.1" && url.hostname !== "localhost")
     ) {
-      throw new Error(
+      throw new NonRetriableError(
         isRedirect
           ? `Redirect target disallowed: ${url.hostname}`
           : `Disallowed host in redirect or request: ${url.hostname}`,
@@ -117,14 +124,14 @@ function validateRequestUrl(
     }
   } else {
     if (url.protocol !== "https:") {
-      throw new Error(`Refusing non-HTTPS URL in production mode: ${url.href}`);
+      throw new NonRetriableError(`Refusing non-HTTPS URL in production mode: ${url.href}`);
     }
     const fileHostRedirect =
       isRedirect &&
       allowFileHostRedirects &&
       Object.hasOwn(REDIRECT_ONLY_FILE_HOSTS, url.hostname.toLowerCase());
     if (!isHostAllowed(url.hostname, false) && !fileHostRedirect) {
-      throw new Error(
+      throw new NonRetriableError(
         isRedirect
           ? `Redirect target disallowed: ${url.hostname}`
           : `Disallowed host in redirect or request: ${url.hostname}`,
@@ -133,14 +140,20 @@ function validateRequestUrl(
   }
 }
 
-export async function fetchWithBoundedRedirects(
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+
+export interface RedirectFetchOptions {
+  maxRedirects?: number;
+  allowFileHostRedirects?: boolean;
+  http?: HttpRetryOptions;
+}
+
+export async function fetchWithBoundedRedirects<T>(
   urlStr: string,
+  consume: (res: Response, finalUrl: string) => Promise<T>,
   allowLoopback = false,
-  {
-    maxRedirects = 5,
-    allowFileHostRedirects = false,
-  }: { maxRedirects?: number; allowFileHostRedirects?: boolean } = {},
-): Promise<Response> {
+  { maxRedirects = 5, allowFileHostRedirects = false, http }: RedirectFetchOptions = {},
+): Promise<T> {
   let currentUrl = urlStr;
   let redirects = 0;
 
@@ -148,21 +161,39 @@ export async function fetchWithBoundedRedirects(
     const urlObj = new URL(currentUrl);
     validateRequestUrl(urlObj, allowLoopback, redirects > 0, allowFileHostRedirects);
 
-    const res = await fetch(currentUrl, { redirect: "manual" });
-    if ([301, 302, 303, 307, 308].includes(res.status)) {
-      const location = res.headers.get("location");
-      if (!location) {
-        throw new Error(`Redirect status ${res.status} missing Location header`);
-      }
-      const nextUrl = new URL(location, currentUrl);
-      validateRequestUrl(nextUrl, allowLoopback, true, allowFileHostRedirects);
-      currentUrl = nextUrl.href;
-      redirects++;
-      continue;
+    const hop = await requestWithRetry<
+      { kind: "redirect"; nextUrl: string } | { kind: "final"; value: T }
+    >(
+      currentUrl,
+      { redirect: "manual" },
+      async (res) => {
+        if (REDIRECT_STATUSES.has(res.status)) {
+          const location = res.headers.get("location");
+          await cancelResponseBody(res);
+          if (!location) {
+            throw new NonRetriableError(`Redirect status ${res.status} missing Location header`);
+          }
+          let nextUrlObj: URL;
+          try {
+            nextUrlObj = new URL(location, currentUrl);
+          } catch {
+            throw new NonRetriableError(`Invalid redirect Location header: ${location}`);
+          }
+          validateRequestUrl(nextUrlObj, allowLoopback, true, allowFileHostRedirects);
+          return { kind: "redirect", nextUrl: nextUrlObj.href };
+        }
+        return { kind: "final", value: await consume(res, currentUrl) };
+      },
+      http,
+    );
+
+    if (hop.kind === "final") {
+      return hop.value;
     }
 
-    return res;
+    currentUrl = hop.nextUrl;
+    redirects++;
   }
 
-  throw new Error(`Too many redirects (exceeded ${maxRedirects})`);
+  throw new NonRetriableError(`Too many redirects (exceeded ${maxRedirects})`);
 }

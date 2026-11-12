@@ -1,12 +1,10 @@
 name: ingest (nightly)
 
-# Nightly and manual acquisition of 2025–26 diving results booklets.
-# Discovers PDFs, extracts text with poppler, uploads originals to R2,
+# Manual fallback acquisition of 2025–26 diving results booklets.
+# Discovers PDFs, extracts text with poppler, uploads originals via PUT /api/ingest/raw/<sha256>,
 # posts parsed data to DiveTen Worker, and pings Healthchecks.io.
 
 on:
-  schedule:
-    - cron: '23 8 * * *'
   workflow_dispatch:
 
 permissions:
@@ -34,8 +32,17 @@ jobs:
 
       - name: Install poppler-utils
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends poppler-utils
+          for attempt in 1 2 3 4 5; do
+            if sudo apt-get update && sudo apt-get install -y --no-install-recommends poppler-utils; then
+              exit 0
+            fi
+            if [ "$attempt" -eq 5 ]; then
+              echo "::error::Failed to install poppler-utils after 5 attempts."
+              exit 1
+            fi
+            echo "apt-get attempt $attempt failed; retrying in 60s..."
+            sleep 60
+          done
 
       - name: Validate monitoring configuration
         env:
@@ -73,9 +80,6 @@ jobs:
         env:
           INGEST_TOKEN: ${{ secrets.DIVETEN_INGEST_TOKEN }}
           INGEST_API_URL: https://diveten.i-den.click
-          CLOUDFLARE_API_TOKEN: ${{ secrets.DIVETEN_CF_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
-          WRANGLER_SEND_METRICS: 'false'
         run: bun run ingest
 
       - name: Ping Healthchecks success

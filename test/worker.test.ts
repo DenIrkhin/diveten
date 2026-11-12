@@ -3041,3 +3041,201 @@ describe("Worker results pages behind Cloudflare Access", () => {
     expect(enHtml).toContain("Girls A 1 m Final");
   });
 });
+
+describe("Worker raw PDF upload (/api/ingest/raw/:sha256)", () => {
+  let worker: TestWorker;
+
+  function shaHex(bytes: Uint8Array): string {
+    const hasher = new Bun.CryptoHasher("sha256");
+    hasher.update(bytes);
+    return hasher.digest("hex").toLowerCase();
+  }
+
+  beforeEach(async () => {
+    resetWorkerBundleCache();
+    worker = await createTestWorker({ ingestToken: "valid-secret-token" });
+  });
+
+  afterEach(async () => {
+    await worker.dispose();
+  });
+
+  test("rejects missing or wrong auth before reading body or writing R2", async () => {
+    const pdfBytes = new TextEncoder().encode("%PDF-1.4\n%auth-test\n%%EOF");
+    const sha = shaHex(pdfBytes);
+
+    const noAuth = await worker.fetch(`/api/ingest/raw/${sha}`, {
+      method: "PUT",
+      body: pdfBytes,
+    });
+    expect(noAuth.status).toBe(401);
+    expect(noAuth.headers.get("cache-control")).toBe("no-store");
+    expect(noAuth.headers.get("x-robots-tag")).toBe("noindex");
+
+    const wrongAuth = await worker.fetch(`/api/ingest/raw/${sha}`, {
+      method: "PUT",
+      headers: { authorization: "Bearer wrong-token" },
+      body: pdfBytes,
+    });
+    expect(wrongAuth.status).toBe(401);
+    expect(await worker.raw.head(`iss_booklet/${sha}.pdf`)).toBeNull();
+  });
+
+  test("rejects non-PUT methods with 405 and invalid or mismatched hashes with 400", async () => {
+    const pdfBytes = new TextEncoder().encode("%PDF-1.4\n%digest-test\n%%EOF");
+    const validSha = shaHex(pdfBytes);
+    const wrongSha = "f".repeat(64);
+
+    const wrongMethod = await worker.fetch(`/api/ingest/raw/${validSha}`, {
+      method: "POST",
+      headers: { authorization: "Bearer valid-secret-token" },
+      body: pdfBytes,
+    });
+    expect(wrongMethod.status).toBe(405);
+    expect(wrongMethod.headers.get("allow")).toBe("PUT");
+
+    for (const badPath of [
+      "/api/ingest/raw",
+      "/api/ingest/raw/",
+      "/api/ingest/raw/not-hex",
+      `/api/ingest/raw/${validSha}/extra`,
+    ]) {
+      const badRes = await worker.fetch(badPath, {
+        method: "PUT",
+        headers: { authorization: "Bearer valid-secret-token" },
+        body: pdfBytes,
+      });
+      expect(badRes.status).toBe(400);
+    }
+
+    const mismatch = await worker.fetch(`/api/ingest/raw/${wrongSha}`, {
+      method: "PUT",
+      headers: { authorization: "Bearer valid-secret-token" },
+      body: pdfBytes,
+    });
+    expect(mismatch.status).toBe(400);
+    expect(await worker.raw.head(`iss_booklet/${wrongSha}.pdf`)).toBeNull();
+    expect(await worker.raw.head(`iss_booklet/${validSha}.pdf`)).toBeNull();
+  });
+
+  test("accepts exactly 25 MiB and rejects 25 MiB + 1 (chunked and declared)", async () => {
+    const maxBytes = 25 * 1024 * 1024;
+    const exactPayload = new Uint8Array(maxBytes);
+    exactPayload[0] = 0x25; // %
+    exactPayload[1] = 0x50; // P
+    exactPayload[2] = 0x44; // D
+    exactPayload[3] = 0x46; // F
+    const exactSha = shaHex(exactPayload);
+
+    const okRes = await worker.fetch(`/api/ingest/raw/${exactSha}`, {
+      method: "PUT",
+      headers: { authorization: "Bearer valid-secret-token" },
+      body: exactPayload,
+    });
+    expect(okRes.status).toBe(200);
+    const okBody = (await okRes.json()) as { status: string; sha256: string };
+    expect(okBody).toEqual({ status: "stored", sha256: exactSha });
+    const storedObj = await worker.raw.get(`iss_booklet/${exactSha}.pdf`);
+    expect(storedObj).not.toBeNull();
+    expect(storedObj?.size).toBe(maxBytes);
+
+    // Declared oversized body -> 413
+    const overPayload = new Uint8Array(maxBytes + 1);
+    const overSha = shaHex(overPayload);
+    const overRes = await worker.fetch(`/api/ingest/raw/${overSha}`, {
+      method: "PUT",
+      headers: { authorization: "Bearer valid-secret-token" },
+      body: overPayload,
+    });
+    expect(overRes.status).toBe(413);
+    expect(await worker.raw.head(`iss_booklet/${overSha}.pdf`)).toBeNull();
+
+    // Chunked/undeclared oversized stream (25 MiB + 1) -> 413
+    const overStreamSha = "e".repeat(64);
+    const stream = new ReadableStream({
+      start(controller) {
+        const chunk = new Uint8Array(1024 * 1024);
+        for (let i = 0; i < 25; i++) {
+          controller.enqueue(chunk);
+        }
+        controller.enqueue(new Uint8Array([1]));
+        controller.close();
+      },
+    });
+    const streamRes = await worker.fetch(`/api/ingest/raw/${overStreamSha}`, {
+      method: "PUT",
+      headers: { authorization: "Bearer valid-secret-token" },
+      body: stream,
+      duplex: "half",
+    } as RequestInit);
+    expect(streamRes.status).toBe(413);
+    expect(await worker.raw.head(`iss_booklet/${overStreamSha}.pdf`)).toBeNull();
+  });
+
+  test("normalizes key to lowercase, preserves bytes without overwrite on repeat, and keeps POST raw guard", async () => {
+    const pdfBytes = new TextEncoder().encode("%PDF-1.4\n%repeat-raw-check\n%%EOF");
+    const sha = shaHex(pdfBytes);
+    const upperSha = sha.toUpperCase();
+
+    const first = await worker.fetch(`/api/ingest/raw/${upperSha}`, {
+      method: "PUT",
+      headers: { authorization: "Bearer valid-secret-token" },
+      body: pdfBytes,
+    });
+    expect(first.status).toBe(200);
+    expect(await first.json()).toEqual({ status: "stored", sha256: sha });
+
+    const key = `iss_booklet/${sha}.pdf`;
+    const headBefore = await worker.raw.head(key);
+    expect(headBefore).not.toBeNull();
+    expect(headBefore?.httpMetadata?.contentType).toBe("application/pdf");
+    const firstObj = await worker.raw.get(key);
+    if (!firstObj) throw new Error("Expected raw object to exist");
+    const storedBytes = new Uint8Array(await firstObj.arrayBuffer());
+    expect(storedBytes).toEqual(pdfBytes);
+
+    // Repeat with wrong digest still rejected with 400
+    const badRepeat = await worker.fetch(`/api/ingest/raw/${sha}`, {
+      method: "PUT",
+      headers: { authorization: "Bearer valid-secret-token" },
+      body: new TextEncoder().encode("corrupted"),
+    });
+    expect(badRepeat.status).toBe(400);
+
+    // Valid repeat returns 200 exists and does not overwrite R2 object
+    const repeat = await worker.fetch(`/api/ingest/raw/${sha}`, {
+      method: "PUT",
+      headers: { authorization: "Bearer valid-secret-token" },
+      body: pdfBytes,
+    });
+    expect(repeat.status).toBe(200);
+    expect(await repeat.json()).toEqual({ status: "exists", sha256: sha });
+    const headAfter = await worker.raw.head(key);
+    expect(headAfter?.etag).toBe(headBefore?.etag);
+    const repeatObj = await worker.raw.get(key);
+    if (!repeatObj) throw new Error("Expected raw object to remain");
+    const bytesAfter = new Uint8Array(await repeatObj.arrayBuffer());
+    expect(bytesAfter).toEqual(pdfBytes);
+
+    // POST /api/ingest still refuses missing raw object with 409
+    const missingSha = "d".repeat(64);
+    const booklet = parseIssBooklet(fixtureText);
+    const postMissing = await worker.fetch("/api/ingest", {
+      method: "POST",
+      headers: {
+        authorization: "Bearer valid-secret-token",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        source: {
+          url: "https://diving.ca/results/missing-raw.pdf",
+          sha256: missingSha,
+          fetchedAt: "2026-03-02T16:00:00Z",
+          parserVersion: "1.0.0",
+        },
+        booklet,
+      }),
+    });
+    expect(postMissing.status).toBe(409);
+  });
+});

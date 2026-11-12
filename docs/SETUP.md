@@ -60,24 +60,25 @@ Check: `curl -s https://diveten.i-den.click/api/health` prints `"ok":true`.
 
 ## 6. Ingest authentication token
 
-Ingestion endpoints (`/api/ingest`, `/api/ingest/state`, `/api/ingest/candidates`) require
-`Authorization: Bearer <INGEST_TOKEN>`. Generate a strong random token (at least 32 bytes)
-and configure it in both locations from the exact same value:
+Ingestion endpoints (`/api/ingest`, `/api/ingest/raw/<sha256>`, `/api/ingest/state`,
+`/api/ingest/candidates`) require `Authorization: Bearer <INGEST_TOKEN>`. Generate a strong random
+token (at least 32 bytes) and configure the exact same value in three places (owner rotation after
+deploy is **pending**):
 
-1. Worker secret on Cloudflare:
+1. Worker secret on Cloudflare (`INGEST_TOKEN`), set privately via `bunx wrangler secret put INGEST_TOKEN` or dashboard (never run `wrangler deploy` locally).
+2. Formik macOS Keychain item `diveten-ingest-token`:
 
    ```bash
-   bunx wrangler secret put INGEST_TOKEN
+   openssl rand -hex 32 | xargs security add-generic-password -a "$USER" -s diveten-ingest-token -w
    ```
 
-2. GitHub Actions repository secret:
+3. GitHub Actions repository secret `DIVETEN_INGEST_TOKEN` (used only by the manual fallback workflow):
 
    ```bash
    gh secret set DIVETEN_INGEST_TOKEN -R DenIrkhin/diveten
    ```
 
-Check: `bunx wrangler secret list` displays `INGEST_TOKEN`; `gh secret list -R DenIrkhin/diveten`
-displays `DIVETEN_INGEST_TOKEN`.
+Check: `gh secret list -R DenIrkhin/diveten` displays `DIVETEN_INGEST_TOKEN`.
 
 ## 7. Cloudflare Access for the whole site
 
@@ -106,18 +107,26 @@ Check (logged out): `/`, `/meets`, and `/admin` each return `302` to Cloudflare 
 
 ## 8. Healthchecks.io monitoring
 
-The nightly ingestion workflow requires Healthchecks.io monitoring to succeed. The `DIVETEN_HC_INGEST_URL` repository secret is validated before health checks or ingestion run; missing monitoring configuration or failed notification pings fail the job.
+The Formik nightly runner and the manual GitHub fallback ping Healthchecks.io (`/start`, base URL
+on success, `/fail` on failure). Missing monitoring configuration or failed notification pings fail
+the run.
 
-1. Create check `diveten-ingest` on Healthchecks.io:
-   - Period: 86400 seconds (1 day)
-   - Grace time: 7200 seconds (2 hours)
+1. Configure check `diveten-ingest` on Healthchecks.io (**pending owner update** for the Formik schedule):
+   - Schedule: daily at **05:00 local time** in Formik's named timezone (replacing the old GitHub UTC schedule; never set an hourly period)
+   - Grace time: **3 hours** (10,800 seconds)
    - Connected channel: Owner Telegram notifications
-2. Add secret to GitHub:
+2. Store the check's ping URL privately (**pending owner setup**):
+   - Formik macOS Keychain item `diveten-hc-ingest-url`:
 
-   ```bash
-   gh secret set DIVETEN_HC_INGEST_URL -R DenIrkhin/diveten
-   ```
+     ```bash
+     security add-generic-password -a "$USER" -s diveten-hc-ingest-url -w
+     ```
 
+   - GitHub Actions repository secret `DIVETEN_HC_INGEST_URL` (for the manual fallback):
+
+     ```bash
+     gh secret set DIVETEN_HC_INGEST_URL -R DenIrkhin/diveten
+     ```
 ## 9. Migration and deployment order
 
 Migrations live in `db/migrations/*.sql` and are applied before running code:
@@ -134,26 +143,53 @@ Migrations live in `db/migrations/*.sql` and are applied before running code:
 - **Immutable sources**: A PDF's lowercase SHA-256 is its unique identifier and `source_file.id`.
   Re-ingesting an existing hash returns `{ "status": "skipped" }` with no database modifications.
   A modified PDF or reprint with a new hash is a separate source.
-- **Provenance & divergent entries**: Original raw PDFs are uploaded to private bucket
-  `diveten-raw/iss_booklet/<sha256>.pdf` before calling `/api/ingest`. Different printed results
-  for the same diver in an event both survive with their respective line numbers and scores.
-- **Batch limits**: Maximum envelope size is 8 MiB and prepared statements are capped at 40 statements
-  per batch. Large tables use compact JSON parameterization with `json_each` chunks under 256 KiB.
-  Both `/api/ingest` and `/api/ingest/candidates` return 413 Payload Too Large when an envelope exceeds
-  8 MiB (enforced with or without Content-Length), when a prepared batch exceeds 40 statements, or when
-  an indivisible row exceeds the 256 KiB JSON parameter bound.
-- **Acquisition modes**: The API endpoint (`--api-url`, default `https://diveten.i-den.click`) is the separately configured DiveTen origin. Production API requests require HTTPS, while local mode (`--local`) requires HTTP loopback (`127.0.0.1` or `localhost`). All API requests reject redirects (`redirect: "error"`); any redirect fails the run immediately to prevent cross-origin data exposure or protocol downgrades. Publisher acquisition is governed separately: production source pages, discovered PDFs, and source redirects are restricted to approved publisher hosts (`plongeon.qc.ca`, `diving.ca`) and must use HTTPS. One exception: a booklet download may follow a redirect from an approved host to Squarespace's file host `static1.squarespace.com`, because every Plongeon Québec booklet link (`/s/<file>.pdf`) answers with a redirect there. That host is never accepted as a source page, a discovered PDF link or a first request, and a source page may not redirect to it. Source redirects remain bounded (up to 5 redirects) and allowlisted. Relative PDF links in source pages are resolved against the final fetched page URL after following redirects. Discovered HTTP PDF links on approved hosts are upgraded to HTTPS and stripped of fragments before deduplication. In local mode, at least one `--source-page` is required, and all source page and PDF link targets must be HTTP loopback (`127.0.0.1` or `localhost`).
+- **Provenance & divergent entries**: Original raw PDFs are uploaded via authenticated
+  `PUT /api/ingest/raw/<sha256>` (25 MiB cap, SHA-256 verified against the path, idempotent `stored`
+  or `exists` without overwriting) into private bucket `diveten-raw/iss_booklet/<sha256>.pdf` before
+  calling `POST /api/ingest`. `bun run ingest` requires only `INGEST_TOKEN` and `INGEST_API_URL`,
+  never Cloudflare tokens. Different printed results for the same diver in an event both survive
+  with their respective line numbers and scores.
+- **Batch limits**: Maximum JSON envelope size is 8 MiB and prepared statements are capped at 40
+  statements per batch; raw PDF uploads on `/api/ingest/raw/<sha256>` are capped at 25 MiB. Large
+  tables use compact JSON parameterization with `json_each` chunks under 256 KiB. Requests return
+  413 Payload Too Large when a cap is exceeded (enforced with or without Content-Length), when a
+  prepared batch exceeds 40 statements, or when an indivisible row exceeds the 256 KiB JSON
+  parameter bound.
+- **Acquisition modes**: The API endpoint (`--api-url`, or `INGEST_API_URL`) is the separately configured DiveTen origin (`https://diveten.i-den.click` in production). Production API requests require HTTPS, while local mode (`--local`) requires HTTP loopback (`127.0.0.1` or `localhost`). All API requests reject redirects (`redirect: "error"`); any redirect fails immediately to prevent cross-origin data exposure or protocol downgrades. Outbound HTTP calls use a shared 30-second attempt timeout and retry up to three attempts (5 s then 15 s) only for network errors, timeouts, 429, and 5xx; non-429 4xx fail immediately, and failed booklets are isolated in the summary `failed` count so later valid booklets still ingest. Publisher acquisition is governed separately: production source pages, discovered PDFs, and source redirects are restricted to approved publisher hosts (`plongeon.qc.ca`, `diving.ca`) and must use HTTPS. One exception: a booklet download may follow a redirect from an approved host to Squarespace's file host `static1.squarespace.com`, because every Plongeon Québec booklet link (`/s/<file>.pdf`) answers with a redirect there. That host is never accepted as a source page, a discovered PDF link or a first request, and a source page may not redirect to it. Source redirects remain bounded (up to 5 redirects) and allowlisted. Relative PDF links in source pages are resolved against the final fetched page URL after following redirects. Discovered HTTP PDF links on approved hosts are upgraded to HTTPS and stripped of fragments before deduplication. In local mode, at least one `--source-page` is required, and all source page and PDF link targets must be HTTP loopback (`127.0.0.1` or `localhost`).
 - **Parser diagnostics**: Discrepancies or unrecognized lines are preserved in `source_file.problems`. Newly parsed booklets with problems output an anonymized diagnostic record to stderr (`{sha256, problems, lines}`) without diver names or reasons. Existing-hash skips do not reparse.
-- **Local command**:
+- **Local command** (after running `bunx wrangler d1 migrations apply diveten --local --persist-to <dir>` and starting `wrangler dev --persist-to <dir>`):
 
   ```bash
-  INGEST_TOKEN=m2-local-token bun run ingest --local --api-url http://127.0.0.1:8787 --source-page http://127.0.0.1:8791/season --persist-to <dir>
+  INGEST_TOKEN=m2-local-token bun run ingest --local --api-url http://127.0.0.1:8787 --source-page http://127.0.0.1:8791/season
   ```
 
-- **Nightly workflow**: Runs at 08:23 UTC via `.github/workflows/ingest.yml`.
-- **Default source and per-run cap**: `DEFAULT_SOURCE_PAGES` defaults to `https://www.plongeon.qc.ca/saison-2025-2026` until R2–R4 add diving.ca pages back. `runIngest` caps new booklets at `MAX_NEW_BOOKLETS_PER_RUN = 5` per run to stay inside Workers Free's 100,000 D1 row writes per day; once five new booklets are ingested in a run, additional unseen PDFs are counted as `deferred` before PDF text extraction or R2 upload and wait for the next night.
+- **Default source and per-run cap**: `DEFAULT_SOURCE_PAGES` defaults to `https://www.plongeon.qc.ca/saison-2025-2026` until R2–R4 add diving.ca pages back. `runIngest` caps new booklets at `MAX_NEW_BOOKLETS_PER_RUN = 5` per run to stay inside Workers Free's 100,000 D1 row writes per day; once five new booklets are ingested in a run, additional unseen PDFs are counted as `deferred` before PDF text extraction or raw upload and wait for the next night.
 
-## 11. Admin decisions
+## 11. Formik nightly runner and GitHub fallback
+
+Nightly ingestion runs on Formik via `scripts/nightly.ts` from a pinned `omp` chat command schedule (no `launchd` job). `.github/workflows/ingest.yml` has no cron `schedule` and serves solely as a manual `workflow_dispatch` fallback (with 5-attempt `apt-get` retries, 60 s apart, and no Cloudflare token required for the ingest step) when Formik is unavailable.
+
+1. **Dedicated clone and provisioned chat schedule (already provisioned)**:
+   - Clone path: `/Users/Shared/01dev/724diveten-nightly` (kept clean; any dirty `git status --porcelain` refuses the run before `git fetch origin` and `git checkout --detach origin/main`).
+   - Pinned chat: `diveten-nightly`, kept open in `cmux` (chat schedules run only while the chat is open in an `omp` TUI, plus once on open if missed).
+   - Config file: `~/.config/diveten-nightly/config.json`, containing `{"sessionId":"<pinned-chat-session-id>"}` (already provisioned for the pinned chat; state and lock live beside it as `state.json` and `run.lock`, and logs live in `~/Library/Logs/diveten-nightly/<UTC-timestamp>-<run-id>.log`).
+   - Command schedule: id `diveten-nightly`, `everyMinutes: 60`, command `bun scripts/nightly.ts --schedule`, cwd `/Users/Shared/01dev/724diveten-nightly`.
+2. **Pending post-deploy owner steps**:
+   - Pin poppler (`brew pin poppler`) matching `.poppler-version` (`26.10`). A major.minor mismatch fails before ingest and reports observed vs required versions; never update `.poppler-version` without re-running parser reference checks.
+   - Rotate `INGEST_TOKEN` across Cloudflare, GitHub, and Keychain item `diveten-ingest-token`, and store `diveten-hc-ingest-url` in Keychain (§6 and §8). Approve the first macOS Keychain access prompt with **Always Allow**.
+   - Update Healthchecks `diveten-ingest` to **05:00 local time** with a **3-hour grace**.
+   - Run `/schedule run diveten-nightly` once in the pinned chat after deploy.
+3. **Schedule rules, manual trigger, and limits**:
+   - `bun scripts/nightly.ts --schedule` checks eligibility, claims `run.lock` exclusively, spawns a detached `--run` child, hands off the lock atomically to the child's PID, and exits within 5 seconds with one stdout line (`started <run-id> log=<absolute-path>`, `skipped <reason>`, or `failed <safe error>`).
+   - Clock triggers use the OS local calendar date and hour: skip before 05:00 local time; run once per local day on success; retry failed runs on subsequent hourly ticks up to 3 attempts per local day (never twice in the same local hour). Skipped ticks consume no budget and send no report.
+   - `/schedule run diveten-nightly` sets `CHAT_SCHEDULE_TRIGGER=manual` and starts immediately regardless of 05:00, earlier success today, same-hour suppression, or the 3-attempt cap, while still respecting a held `run.lock` (`skipped run in progress`). The chat displays the one-line answer.
+   - Hard run limit is 45 minutes (44m30s work budget, 30s cleanup reserve for process-group termination, Healthchecks `/fail`, reporting, and lock/state finalization).
+4. **Reports and recovery**:
+   - Reports post via `bun /Users/Shared/01dev/omp-sessions/report.ts --session <sessionId> --job diveten-nightly --outcome <ok|update|failed> --summary <words> --details <absolute-run-log>`. `failed` wins on any stage error, nonzero ingest exit, `failed > 0`, missing summary, timeout, or failed ping/reporter; otherwise `update` when `ingested > 0 || deferred > 0`, else `ok`. Summaries report all six counts in words (`<n> stored; <n> skipped; <n> unsupported; <n> deferred; <n> failed; <n> candidate pairs added`) plus each newly stored booklet's SHA-256 and problem count.
+   - If a hard crash leaves a stale `run.lock`, confirm its recorded PID and any child processes are gone before removing `run.lock`. Never delete a live lock or reset `state.json` to bypass the daily attempt cap.
+   - For isolated testing, `bun scripts/nightly.ts --local` reads `$HOME/.config/diveten-nightly/config.json` requiring a `local` object (`apiUrl`, `sourcePages`, `ingestToken`, `healthchecksUrl`, `reportCommand`), enforces loopback HTTP URLs, ignores production env vars/Keychain, and passes `--local` to ingest. Production mode rejects any config containing `local`.
+
+## 12. Admin decisions
 
 Access the owner-only admin interface across four pages under `https://diveten.i-den.click`:
 

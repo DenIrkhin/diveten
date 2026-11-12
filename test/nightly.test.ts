@@ -1,0 +1,1145 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { existsSync, readFileSync, watch } from "node:fs";
+import { chmod, copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import {
+  evaluateEligibility,
+  KEYCHAIN_HC_URL,
+  KEYCHAIN_INGEST_TOKEN,
+  loadNightlyConfig,
+  loadNightlyState,
+  type NightlyDeps,
+  normalizeTrigger,
+  PRODUCTION_API_URL,
+  parsePopplerVersion,
+  REPORTER_SCRIPT_PATH,
+  runNightly,
+  runProcessGroup,
+  writeJsonAtomic,
+} from "../scripts/nightly.ts";
+
+const TEST_SESSION_ID = "00000000-0000-4000-8000-000000000001";
+const REPO_ROOT = resolve(import.meta.dir, "..");
+
+function computeMiddayTimezone(now: Date = new Date()): string {
+  const offset = 12 - now.getUTCHours();
+  if (offset === 0) return "Etc/GMT0";
+  return offset > 0 ? `Etc/GMT-${offset}` : `Etc/GMT+${-offset}`;
+}
+
+async function writeLocalConfig(
+  homeDir: string,
+  overrides: Partial<{
+    sessionId: string;
+    apiUrl: string;
+    sourcePages: string[];
+    ingestToken: string;
+    healthchecksUrl: string;
+    reportCommand: string[];
+  }> = {},
+): Promise<string> {
+  const configDir = join(homeDir, ".config", "diveten-nightly");
+  await mkdir(configDir, { recursive: true, mode: 0o700 });
+  const configPath = join(configDir, "config.json");
+  await writeFile(
+    configPath,
+    JSON.stringify(
+      {
+        sessionId: overrides.sessionId ?? TEST_SESSION_ID,
+        local: {
+          apiUrl: overrides.apiUrl ?? "http://127.0.0.1:8787",
+          sourcePages: overrides.sourcePages ?? ["http://127.0.0.1:8793/season"],
+          ingestToken: overrides.ingestToken ?? "local-test-token-secret",
+          healthchecksUrl: overrides.healthchecksUrl ?? "http://127.0.0.1:8793/hc/secret-hc-id",
+          reportCommand: overrides.reportCommand ?? ["echo", "report"],
+        },
+      },
+      null,
+      2,
+    ),
+    "utf8",
+  );
+  return configPath;
+}
+
+async function writeProdConfig(homeDir: string, sessionId = TEST_SESSION_ID): Promise<string> {
+  const configDir = join(homeDir, ".config", "diveten-nightly");
+  await mkdir(configDir, { recursive: true, mode: 0o700 });
+  const configPath = join(configDir, "config.json");
+  await writeFile(configPath, JSON.stringify({ sessionId }, null, 2), "utf8");
+  return configPath;
+}
+
+describe("nightly runner scheduling, state, locks, and reporting", () => {
+  let tempRoot: string;
+  let homeDir: string;
+  let server: Bun.Server<unknown> | undefined;
+
+  beforeEach(async () => {
+    tempRoot = await mkdtemp(join(tmpdir(), "test-nightly-"));
+    homeDir = join(tempRoot, "home");
+    await mkdir(homeDir, { recursive: true, mode: 0o700 });
+  });
+
+  afterEach(async () => {
+    if (server) {
+      server.stop(true);
+      server = undefined;
+    }
+    await rm(tempRoot, { recursive: true, force: true });
+  });
+
+  test("eligibility enforces local calendar time, 05:00 start, 3 attempts, same-hour suppression, manual bypass, and DST/non-UTC resets", () => {
+    expect(normalizeTrigger(undefined)).toBe("clock");
+    expect(normalizeTrigger("other")).toBe("clock");
+    expect(normalizeTrigger("manual")).toBe("manual");
+
+    const origTz = process.env.TZ;
+    process.env.TZ = "America/Montreal";
+    try {
+      // 04:59 local -> skipped
+      const early = new Date("2026-11-11T04:59:00-05:00");
+      expect(evaluateEligibility(null, early, "clock")).toEqual({
+        eligible: false,
+        reason: "before 05:00 local time",
+      });
+
+      // Manual before 05:00 -> allowed
+      const manualEarly = evaluateEligibility(null, early, "manual");
+      expect(manualEarly.eligible).toBe(true);
+
+      // 05:00 local -> allowed
+      const atFive = new Date("2026-11-11T05:00:00-05:00");
+      expect(evaluateEligibility(null, atFive, "clock").eligible).toBe(true);
+
+      // Manual success at 04:30 suppresses clock tick at 05:00 same local date
+      const stateAfterManualSuccess = {
+        date: "2026-11-11",
+        attempts: 1,
+        lastAttemptHour: 4,
+        succeeded: true,
+      };
+      expect(evaluateEligibility(stateAfterManualSuccess, atFive, "clock")).toEqual({
+        eligible: false,
+        reason: "already succeeded today",
+      });
+      // Another manual still bypasses
+      expect(evaluateEligibility(stateAfterManualSuccess, atFive, "manual").eligible).toBe(true);
+
+      // Same-hour failure suppresses re-entry in hour 5, allows hour 6
+      const failedHourFive = {
+        date: "2026-11-11",
+        attempts: 1,
+        lastAttemptHour: 5,
+        succeeded: false,
+      };
+      expect(
+        evaluateEligibility(failedHourFive, new Date("2026-11-11T05:45:00-05:00"), "clock"),
+      ).toEqual({
+        eligible: false,
+        reason: "already attempted this hour",
+      });
+      expect(
+        evaluateEligibility(failedHourFive, new Date("2026-11-11T06:00:00-05:00"), "clock")
+          .eligible,
+      ).toBe(true);
+
+      // 3 failed attempts suppresses 4th clock attempt, manual allows 4th
+      const threeFailed = {
+        date: "2026-11-11",
+        attempts: 3,
+        lastAttemptHour: 7,
+        succeeded: false,
+      };
+      expect(
+        evaluateEligibility(threeFailed, new Date("2026-11-11T08:00:00-05:00"), "clock"),
+      ).toEqual({
+        eligible: false,
+        reason: "daily attempt limit reached",
+      });
+      expect(
+        evaluateEligibility(threeFailed, new Date("2026-11-11T08:00:00-05:00"), "manual").eligible,
+      ).toBe(true);
+
+      // Non-UTC boundary: 2026-11-11T23:30-05:00 is 2026-11-12T04:30Z (already tomorrow in UTC!)
+      // Must STILL use local date 2026-11-11 and skip!
+      const lateLocal = new Date("2026-11-11T23:30:00-05:00");
+      expect(evaluateEligibility(threeFailed, lateLocal, "clock")).toEqual({
+        eligible: false,
+        reason: "daily attempt limit reached",
+      });
+
+      // Next local day resets budget
+      const nextMorning = new Date("2026-11-12T05:00:00-05:00");
+      const resetRes = evaluateEligibility(threeFailed, nextMorning, "clock");
+      expect(resetRes.eligible).toBe(true);
+      if (resetRes.eligible) {
+        expect(resetRes.normalizedState.attempts).toBe(0);
+        expect(resetRes.localDate).toBe("2026-11-12");
+      }
+
+      // DST fall-back day (2026-11-01 America/Montreal): 00:30 EDT (-04:00) skipped, 05:00 EST (-05:00) allowed, 2026-11-02 resets
+      const dstEarly = new Date("2026-11-01T00:30:00-04:00");
+      expect(evaluateEligibility(null, dstEarly, "clock")).toEqual({
+        eligible: false,
+        reason: "before 05:00 local time",
+      });
+      const dstFive = new Date("2026-11-01T05:00:00-05:00");
+      const dstFiveRes = evaluateEligibility(null, dstFive, "clock");
+      expect(dstFiveRes.eligible).toBe(true);
+      if (dstFiveRes.eligible) {
+        expect(dstFiveRes.localDate).toBe("2026-11-01");
+        expect(dstFiveRes.localHour).toBe(5);
+      }
+      const dstSucceeded = {
+        date: "2026-11-01",
+        attempts: 1,
+        lastAttemptHour: 5,
+        succeeded: true,
+      };
+      expect(
+        evaluateEligibility(dstSucceeded, new Date("2026-11-02T05:00:00-05:00"), "clock").eligible,
+      ).toBe(true);
+    } finally {
+      if (origTz !== undefined) process.env.TZ = origTz;
+      else delete process.env.TZ;
+    }
+  });
+
+  test("local config rejects non-loopback URLs and production config rejects local object", async () => {
+    const prodWithLocal = join(homeDir, ".config", "diveten-nightly", "config.json");
+    await mkdir(join(homeDir, ".config", "diveten-nightly"), { recursive: true, mode: 0o700 });
+    await writeFile(
+      prodWithLocal,
+      JSON.stringify({
+        sessionId: TEST_SESSION_ID,
+        local: {
+          apiUrl: "http://127.0.0.1:8787",
+          sourcePages: ["http://127.0.0.1:8793/season"],
+          ingestToken: "tok",
+          healthchecksUrl: "http://127.0.0.1:8793/hc",
+          reportCommand: ["echo"],
+        },
+      }),
+    );
+    await expect(loadNightlyConfig(prodWithLocal, false)).rejects.toThrow(
+      "Refusing config with local settings without --local",
+    );
+
+    for (const badField of [
+      { apiUrl: "https://diveten.i-den.click" },
+      { apiUrl: "http://example.com" },
+      { sourcePages: ["https://www.plongeon.qc.ca/saison-2025-2026"] },
+      { healthchecksUrl: "https://hc-ping.com/abc" },
+    ]) {
+      const cfgPath = await writeLocalConfig(homeDir, badField);
+      await expect(loadNightlyConfig(cfgPath, true)).rejects.toThrow(
+        "must use HTTP on 127.0.0.1 or localhost",
+      );
+    }
+
+    // --local ignores ambient production env vars and never calls Keychain or production reporter
+    await writeLocalConfig(homeDir);
+    let keychainCalled = false;
+    const executedCmds: Array<{
+      cmd: string;
+      args: string[];
+      env: Record<string, string | undefined>;
+    }> = [];
+    const pings: string[] = [];
+    server = Bun.serve({
+      port: 0,
+      fetch(req) {
+        const url = new URL(req.url);
+        if (url.pathname === "/api/health") return Response.json({ ok: true });
+        if (url.pathname.startsWith("/hc")) {
+          pings.push(url.pathname);
+          return new Response("ok", { status: 200 });
+        }
+        return new Response("ok");
+      },
+    });
+    await writeLocalConfig(homeDir, {
+      apiUrl: `http://127.0.0.1:${server.port}`,
+      sourcePages: [`http://127.0.0.1:${server.port}/season`],
+      healthchecksUrl: `http://127.0.0.1:${server.port}/hc/local-only`,
+      reportCommand: ["local-reporter-bin"],
+    });
+    const code = await runNightly(["--local"], {
+      homeDir,
+      repoDir: REPO_ROOT,
+      now: () => new Date(2026, 10, 11, 6, 0, 0),
+      env: {
+        ...process.env,
+        INGEST_TOKEN: "ambient-prod-token-must-be-ignored",
+        INGEST_API_URL: PRODUCTION_API_URL,
+      },
+      readKeychainSecret: async () => {
+        keychainCalled = true;
+        throw new Error("Keychain must not be called in --local");
+      },
+      runCommand: async (cmd, args, opts) => {
+        executedCmds.push({ cmd, args, env: opts.env });
+        if (cmd === "pdftotext") {
+          return {
+            exitCode: 0,
+            signal: null,
+            stdout: "",
+            stderr: "pdftotext version 26.10.0",
+            timedOut: false,
+          };
+        }
+        if (args[0] === "run" && args[1] === "ingest") {
+          return {
+            exitCode: 0,
+            signal: null,
+            stdout: JSON.stringify({
+              ingested: 0,
+              skipped: 2,
+              unsupported: 0,
+              deferred: 0,
+              failed: 0,
+              candidatesInserted: 0,
+            }),
+            stderr: "",
+            timedOut: false,
+          };
+        }
+        return { exitCode: 0, signal: null, stdout: "", stderr: "", timedOut: false };
+      },
+      stdout: () => {},
+    });
+
+    expect(code).toBe(0);
+    expect(keychainCalled).toBe(false);
+    expect(pings).toEqual(["/hc/local-only/start", "/hc/local-only"]);
+    const ingestCmd = executedCmds.find((c) => c.args[0] === "run" && c.args[1] === "ingest");
+    expect(ingestCmd).toBeDefined();
+    expect(ingestCmd?.args).toContain("--local");
+    expect(ingestCmd?.env.INGEST_TOKEN).toBe("local-test-token-secret");
+    expect(ingestCmd?.env.INGEST_API_URL).toBeUndefined();
+    const reportCmd = executedCmds.find((c) => c.cmd === "local-reporter-bin");
+    expect(reportCmd).toBeDefined();
+    expect(executedCmds.some((c) => c.args.includes(REPORTER_SCRIPT_PATH))).toBe(false);
+  });
+
+  test("dirty checkout is refused without fetch, checkout, install, or ingest", async () => {
+    await writeLocalConfig(homeDir);
+    const reports: string[][] = [];
+    const commands: string[] = [];
+    server = Bun.serve({
+      port: 0,
+      fetch() {
+        return new Response("ok", { status: 200 });
+      },
+    });
+    await writeLocalConfig(homeDir, {
+      apiUrl: `http://127.0.0.1:${server.port}`,
+      sourcePages: [`http://127.0.0.1:${server.port}/season`],
+      healthchecksUrl: `http://127.0.0.1:${server.port}/hc/dirty-check`,
+      reportCommand: ["mock-report"],
+    });
+
+    const code = await runNightly(["--local"], {
+      homeDir,
+      repoDir: REPO_ROOT,
+      now: () => new Date(2026, 10, 11, 5, 10, 0),
+      runCommand: async (cmd, args) => {
+        commands.push(`${cmd} ${args.join(" ")}`);
+        if (cmd === "git" && args[0] === "status") {
+          return {
+            exitCode: 0,
+            signal: null,
+            stdout: " M package.json\n",
+            stderr: "",
+            timedOut: false,
+          };
+        }
+        if (cmd === "mock-report") {
+          reports.push(args);
+          return { exitCode: 0, signal: null, stdout: "", stderr: "", timedOut: false };
+        }
+        return { exitCode: 0, signal: null, stdout: "", stderr: "", timedOut: false };
+      },
+      stdout: () => {},
+    });
+
+    expect(code).toBe(1);
+    expect(commands).toEqual(["git status --porcelain", expect.stringContaining("mock-report")]);
+    expect(reports).toHaveLength(1);
+    const outcomeIdx = reports[0].indexOf("--outcome");
+    expect(reports[0][outcomeIdx + 1]).toBe("failed");
+    const summaryIdx = reports[0].indexOf("--summary");
+    expect(reports[0][summaryIdx + 1]).toContain("git-status");
+  });
+
+  test("poppler mismatch reports observed and required versions, and patch differences pass", async () => {
+    expect(parsePopplerVersion("pdftotext version 26.10.2")).toEqual({
+      majorMinor: "26.10",
+      full: "26.10.2",
+    });
+
+    server = Bun.serve({
+      port: 0,
+      fetch() {
+        return new Response("ok", { status: 200 });
+      },
+    });
+    await writeLocalConfig(homeDir, {
+      apiUrl: `http://127.0.0.1:${server.port}`,
+      sourcePages: [`http://127.0.0.1:${server.port}/season`],
+      healthchecksUrl: `http://127.0.0.1:${server.port}/hc/poppler`,
+      reportCommand: ["mock-report"],
+    });
+
+    const reports: string[][] = [];
+    const commands: string[] = [];
+    const failCode = await runNightly(["--local"], {
+      homeDir,
+      repoDir: REPO_ROOT,
+      now: () => new Date(2026, 10, 11, 5, 0, 0),
+      runCommand: async (cmd, args) => {
+        commands.push(`${cmd} ${args.join(" ")}`);
+        if (cmd === "pdftotext") {
+          return {
+            exitCode: 0,
+            signal: null,
+            stdout: "",
+            stderr: "pdftotext version 26.01.4\n",
+            timedOut: false,
+          };
+        }
+        if (cmd === "mock-report") {
+          reports.push(args);
+        }
+        return { exitCode: 0, signal: null, stdout: "", stderr: "", timedOut: false };
+      },
+      stdout: () => {},
+    });
+
+    expect(failCode).toBe(1);
+    expect(commands.some((c) => c.includes("run ingest"))).toBe(false);
+    expect(reports).toHaveLength(1);
+    const summaryText = reports[0][reports[0].indexOf("--summary") + 1];
+    expect(summaryText).toContain("26.01.4");
+    expect(summaryText).toContain("26.10");
+
+    // Patch difference 26.10.9 succeeds on later hour
+    const okCode = await runNightly(["--local"], {
+      homeDir,
+      repoDir: REPO_ROOT,
+      now: () => new Date(2026, 10, 11, 6, 0, 0),
+      runCommand: async (cmd, args) => {
+        if (cmd === "pdftotext") {
+          return {
+            exitCode: 0,
+            signal: null,
+            stdout: "pdftotext version 26.10.9\n",
+            stderr: "",
+            timedOut: false,
+          };
+        }
+        if (args[0] === "run" && args[1] === "ingest") {
+          return {
+            exitCode: 0,
+            signal: null,
+            stdout: JSON.stringify({
+              ingested: 0,
+              skipped: 1,
+              unsupported: 0,
+              deferred: 0,
+              failed: 0,
+              candidatesInserted: 0,
+            }),
+            stderr: "",
+            timedOut: false,
+          };
+        }
+        return { exitCode: 0, signal: null, stdout: "", stderr: "", timedOut: false };
+      },
+      stdout: () => {},
+    });
+    expect(okCode).toBe(0);
+  });
+
+  test("missing Keychain items fail with exact security repair commands and secrets are redacted", async () => {
+    await writeProdConfig(homeDir);
+
+    for (const missingItem of [KEYCHAIN_INGEST_TOKEN, KEYCHAIN_HC_URL]) {
+      const reports: string[][] = [];
+      const statePath = join(homeDir, ".config", "diveten-nightly", "state.json");
+      await rm(statePath, { force: true });
+
+      const code = await runNightly([], {
+        homeDir,
+        repoDir: REPO_ROOT,
+        now: () => new Date(2026, 10, 11, 5, 0, 0),
+        readKeychainSecret: async (itemName) => {
+          if (itemName === missingItem) {
+            throw new Error(
+              `Missing Keychain item "${itemName}". Repair with: security add-generic-password -a "$USER" -s ${itemName} -w`,
+            );
+          }
+          return "top-secret-keychain-value";
+        },
+        runCommand: async (cmd, args) => {
+          if (cmd === process.execPath && args[0] === REPORTER_SCRIPT_PATH) {
+            reports.push(args);
+          }
+          return { exitCode: 0, signal: null, stdout: "", stderr: "", timedOut: false };
+        },
+        stdout: () => {},
+      });
+
+      expect(code).toBe(1);
+      expect(reports).toHaveLength(1);
+      const outcome = reports[0][reports[0].indexOf("--outcome") + 1];
+      const summary = reports[0][reports[0].indexOf("--summary") + 1];
+      expect(outcome).toBe("failed");
+      expect(summary).toContain(`security add-generic-password -a "$USER" -s ${missingItem} -w`);
+      expect(summary).not.toContain("top-secret-keychain-value");
+    }
+  });
+
+  test("outcomes, six summary counts, booklet problem counts, and reporter failure rules", async () => {
+    server = Bun.serve({
+      port: 0,
+      fetch() {
+        return new Response("ok", { status: 200 });
+      },
+    });
+    await writeLocalConfig(homeDir, {
+      apiUrl: `http://127.0.0.1:${server.port}`,
+      sourcePages: [`http://127.0.0.1:${server.port}/season`],
+      healthchecksUrl: `http://127.0.0.1:${server.port}/hc/outcomes`,
+      reportCommand: ["mock-report"],
+    });
+
+    const shaA = "a".repeat(64);
+    const shaB = "b".repeat(64);
+
+    // 1. ingested > 0 -> update with SHAs and problem counts
+    const reports1: string[][] = [];
+    const code1 = await runNightly(["--local"], {
+      homeDir,
+      repoDir: REPO_ROOT,
+      now: () => new Date(2026, 10, 11, 5, 0, 0),
+      runCommand: async (cmd, args) => {
+        if (cmd === "pdftotext") {
+          return {
+            exitCode: 0,
+            signal: null,
+            stdout: "",
+            stderr: "pdftotext version 26.10.0",
+            timedOut: false,
+          };
+        }
+        if (args[0] === "run" && args[1] === "ingest") {
+          return {
+            exitCode: 0,
+            signal: null,
+            stdout: [
+              JSON.stringify({ kind: "booklet", sha256: shaA, problems: 0 }),
+              JSON.stringify({ kind: "booklet", sha256: shaB, problems: 4 }),
+              JSON.stringify({
+                ingested: 2,
+                skipped: 1,
+                unsupported: 0,
+                deferred: 3,
+                failed: 0,
+                candidatesInserted: 5,
+              }),
+            ].join("\n"),
+            stderr: "",
+            timedOut: false,
+          };
+        }
+        if (cmd === "mock-report") reports1.push(args);
+        return { exitCode: 0, signal: null, stdout: "", stderr: "", timedOut: false };
+      },
+      stdout: () => {},
+    });
+    expect(code1).toBe(0);
+    expect(reports1[0][reports1[0].indexOf("--outcome") + 1]).toBe("update");
+    const summary1 = reports1[0][reports1[0].indexOf("--summary") + 1];
+    expect(summary1).toContain(
+      "2 stored; 1 skipped; 0 unsupported; 3 deferred; 0 failed; 5 candidate pairs added",
+    );
+    expect(summary1).toContain(`${shaA} (0 problems)`);
+    expect(summary1).toContain(`${shaB} (4 problems)`);
+
+    // 2. Manual trigger with failed > 0 (ingest exited 1) -> failed with partial counts + SHAs
+    const reports2: string[][] = [];
+    const code2 = await runNightly(["--local"], {
+      homeDir,
+      repoDir: REPO_ROOT,
+      now: () => new Date(2026, 10, 11, 6, 0, 0),
+      env: { ...process.env, CHAT_SCHEDULE_TRIGGER: "manual" },
+      runCommand: async (cmd, args) => {
+        if (cmd === "pdftotext") {
+          return {
+            exitCode: 0,
+            signal: null,
+            stdout: "",
+            stderr: "pdftotext version 26.10.0",
+            timedOut: false,
+          };
+        }
+        if (args[0] === "run" && args[1] === "ingest") {
+          return {
+            exitCode: 1,
+            signal: null,
+            stdout: [
+              JSON.stringify({ kind: "booklet", sha256: shaA, problems: 9 }),
+              JSON.stringify({
+                ingested: 1,
+                skipped: 0,
+                unsupported: 0,
+                deferred: 0,
+                failed: 1,
+                candidatesInserted: 0,
+              }),
+            ].join("\n"),
+            stderr: "",
+            timedOut: false,
+          };
+        }
+        if (cmd === "mock-report") reports2.push(args);
+        return { exitCode: 0, signal: null, stdout: "", stderr: "", timedOut: false };
+      },
+      stdout: () => {},
+    });
+    expect(code2).toBe(1);
+    expect(reports2[0][reports2[0].indexOf("--outcome") + 1]).toBe("failed");
+    const summary2 = reports2[0][reports2[0].indexOf("--summary") + 1];
+    expect(summary2).toContain(
+      "1 stored; 0 skipped; 0 unsupported; 0 deferred; 1 failed; 0 candidate pairs added",
+    );
+    expect(summary2).toContain(`${shaA} (9 problems)`);
+
+    // 3. Reporter failure marks state failed and exits 1
+    await rm(join(homeDir, ".config", "diveten-nightly", "state.json"), { force: true });
+    const code3 = await runNightly(["--local"], {
+      homeDir,
+      repoDir: REPO_ROOT,
+      now: () => new Date(2026, 10, 12, 5, 0, 0),
+      runCommand: async (cmd, args) => {
+        if (cmd === "pdftotext") {
+          return {
+            exitCode: 0,
+            signal: null,
+            stdout: "",
+            stderr: "pdftotext version 26.10.0",
+            timedOut: false,
+          };
+        }
+        if (args[0] === "run" && args[1] === "ingest") {
+          return {
+            exitCode: 0,
+            signal: null,
+            stdout: JSON.stringify({
+              ingested: 0,
+              skipped: 1,
+              unsupported: 0,
+              deferred: 0,
+              failed: 0,
+              candidatesInserted: 0,
+            }),
+            stderr: "",
+            timedOut: false,
+          };
+        }
+        if (cmd === "mock-report") {
+          return {
+            exitCode: 1,
+            signal: null,
+            stdout: "",
+            stderr: "report failed",
+            timedOut: false,
+          };
+        }
+        return { exitCode: 0, signal: null, stdout: "", stderr: "", timedOut: false };
+      },
+      stdout: () => {},
+    });
+    expect(code3).toBe(1);
+    const savedState = await loadNightlyState(
+      join(homeDir, ".config", "diveten-nightly", "state.json"),
+    );
+    expect(savedState?.succeeded).toBe(false);
+    expect(savedState?.lastOutcome).toBe("failed");
+  });
+
+  test("clock retry budget across hours, overlapping lock skips, and manual locked skip", async () => {
+    const configDir = join(homeDir, ".config", "diveten-nightly");
+    server = Bun.serve({
+      port: 0,
+      fetch() {
+        return new Response("ok", { status: 200 });
+      },
+    });
+    await writeLocalConfig(homeDir, {
+      apiUrl: `http://127.0.0.1:${server.port}`,
+      sourcePages: [`http://127.0.0.1:${server.port}/season`],
+      healthchecksUrl: `http://127.0.0.1:${server.port}/hc/budget`,
+      reportCommand: ["mock-report"],
+    });
+
+    const failingDeps = (hour: number): NightlyDeps => ({
+      homeDir,
+      repoDir: REPO_ROOT,
+      now: () => new Date(2026, 10, 11, hour, 5, 0),
+      runCommand: async (cmd, args) => {
+        if (cmd === "pdftotext") {
+          return {
+            exitCode: 0,
+            signal: null,
+            stdout: "",
+            stderr: "pdftotext version 26.10.0",
+            timedOut: false,
+          };
+        }
+        if (args[0] === "run" && args[1] === "ingest") {
+          return { exitCode: 1, signal: null, stdout: "", stderr: "boom", timedOut: false };
+        }
+        return { exitCode: 0, signal: null, stdout: "", stderr: "", timedOut: false };
+      },
+      stdout: () => {},
+    });
+
+    // Attempt 1 at 05:05 -> fails, attempts = 1
+    expect(await runNightly(["--local"], failingDeps(5))).toBe(1);
+    // Same hour 05:05 -> skipped, attempts stays 1
+    const sameHourLines: string[] = [];
+    expect(
+      await runNightly(["--local"], {
+        ...failingDeps(5),
+        stdout: (line) => sameHourLines.push(line),
+      }),
+    ).toBe(0);
+    expect(sameHourLines).toEqual(["skipped already attempted this hour"]);
+    expect((await loadNightlyState(join(configDir, "state.json")))?.attempts).toBe(1);
+
+    // Attempts 2 and 3 at 06:05 and 07:05
+    expect(await runNightly(["--local"], failingDeps(6))).toBe(1);
+    expect(await runNightly(["--local"], failingDeps(7))).toBe(1);
+    expect((await loadNightlyState(join(configDir, "state.json")))?.attempts).toBe(3);
+
+    // 4th clock attempt at 08:05 -> skipped
+    const capLines: string[] = [];
+    expect(
+      await runNightly(["--local"], {
+        ...failingDeps(8),
+        stdout: (line) => capLines.push(line),
+      }),
+    ).toBe(0);
+    expect(capLines).toEqual(["skipped daily attempt limit reached"]);
+    expect((await loadNightlyState(join(configDir, "state.json")))?.attempts).toBe(3);
+
+    // Held lock blocks even manual trigger without modifying lock or state
+    const lockPath = join(configDir, "run.lock");
+    await writeJsonAtomic(lockPath, {
+      runId: "other-run",
+      pid: 999999,
+      owner: "child",
+      startedAt: "2026-11-11T08:00:00Z",
+      trigger: "clock",
+    });
+    const manualLockedLines: string[] = [];
+    expect(
+      await runNightly(["--local"], {
+        ...failingDeps(8),
+        env: { ...process.env, CHAT_SCHEDULE_TRIGGER: "manual" },
+        stdout: (line) => manualLockedLines.push(line),
+      }),
+    ).toBe(0);
+    expect(manualLockedLines).toEqual(["skipped run in progress"]);
+    expect(existsSync(lockPath)).toBe(true);
+    expect((await loadNightlyState(join(configDir, "state.json")))?.attempts).toBe(3);
+    await rm(lockPath, { force: true });
+
+    // Overlapping contenders on fresh day: only one acquires lock and runs
+    const contenderGate = Promise.withResolvers<void>();
+    const contenderEntered = Promise.withResolvers<void>();
+    let runs = 0;
+    const contenderLines: string[] = [];
+    const baseContenderDeps: NightlyDeps = {
+      homeDir,
+      repoDir: REPO_ROOT,
+      now: () => new Date(2026, 10, 12, 5, 0, 0),
+      runCommand: async (cmd, args) => {
+        if (cmd === "pdftotext") {
+          return {
+            exitCode: 0,
+            signal: null,
+            stdout: "",
+            stderr: "pdftotext version 26.10.0",
+            timedOut: false,
+          };
+        }
+        if (args[0] === "run" && args[1] === "ingest") {
+          runs++;
+          contenderEntered.resolve();
+          await contenderGate.promise;
+          return {
+            exitCode: 0,
+            signal: null,
+            stdout: JSON.stringify({
+              ingested: 0,
+              skipped: 1,
+              unsupported: 0,
+              deferred: 0,
+              failed: 0,
+              candidatesInserted: 0,
+            }),
+            stderr: "",
+            timedOut: false,
+          };
+        }
+        return { exitCode: 0, signal: null, stdout: "", stderr: "", timedOut: false };
+      },
+      stdout: (line) => contenderLines.push(line),
+    };
+
+    const p1 = runNightly(["--local"], baseContenderDeps);
+    const p2 = runNightly(["--local"], baseContenderDeps);
+    await contenderEntered.promise;
+    const manualWhileBusy = await runNightly(["--local"], {
+      ...baseContenderDeps,
+      env: { ...process.env, CHAT_SCHEDULE_TRIGGER: "manual" },
+    });
+    expect(manualWhileBusy).toBe(0);
+    contenderGate.resolve();
+    expect(await p1).toBe(0);
+    expect(await p2).toBe(0);
+    expect(runs).toBe(1);
+    expect(contenderLines).toContain("skipped run in progress");
+    expect(contenderLines.filter((line) => line.startsWith("skipped "))).toHaveLength(2);
+    expect((await loadNightlyState(join(configDir, "state.json")))?.attempts).toBe(1);
+  });
+
+  test("shortened deadline terminates actual child process group and releases lock", async () => {
+    const pidFile = join(tempRoot, "child-pids.json");
+    const reports: string[][] = [];
+    const pings: string[] = [];
+
+    server = Bun.serve({
+      port: 0,
+      fetch(req) {
+        const url = new URL(req.url);
+        if (url.pathname === "/api/health") return Response.json({ ok: true });
+        if (url.pathname.startsWith("/hc")) {
+          pings.push(url.pathname);
+          return new Response("ok", { status: 200 });
+        }
+        return new Response("ok");
+      },
+    });
+    await writeLocalConfig(homeDir, {
+      apiUrl: `http://127.0.0.1:${server.port}`,
+      sourcePages: [`http://127.0.0.1:${server.port}/season`],
+      healthchecksUrl: `http://127.0.0.1:${server.port}/hc/deadline`,
+      reportCommand: ["mock-report"],
+    });
+
+    const code = await runNightly(["--local"], {
+      homeDir,
+      repoDir: REPO_ROOT,
+      now: () => new Date(2026, 10, 11, 5, 0, 0),
+      hardLimitMs: 550,
+      cleanupReserveMs: 250,
+      runCommand: async (cmd, args, opts) => {
+        if (cmd === "pdftotext") {
+          return {
+            exitCode: 0,
+            signal: null,
+            stdout: "",
+            stderr: "pdftotext version 26.10.0",
+            timedOut: false,
+          };
+        }
+        if (cmd === "git" || (args[0] === "install" && args[1] === "--frozen-lockfile")) {
+          return { exitCode: 0, signal: null, stdout: "", stderr: "", timedOut: false };
+        }
+        if (cmd === "mock-report") {
+          reports.push(args);
+          return { exitCode: 0, signal: null, stdout: "", stderr: "", timedOut: false };
+        }
+        if (args[0] === "run" && args[1] === "ingest") {
+          // Run an actual subprocess that spawns a grandchild process in the same process group
+          return runProcessGroup(
+            process.execPath,
+            [
+              "-e",
+              `
+              const { spawn } = require("node:child_process");
+              const { writeFileSync } = require("node:fs");
+              const gc = spawn("sleep", ["60"], { stdio: "ignore" });
+              writeFileSync(${JSON.stringify(pidFile)}, JSON.stringify({ parentPid: process.pid, childPid: gc.pid }));
+              const done = Promise.withResolvers();
+              gc.once("close", done.resolve);
+              await done.promise;
+              `,
+            ],
+            opts,
+          );
+        }
+        return { exitCode: 0, signal: null, stdout: "", stderr: "", timedOut: false };
+      },
+      stdout: () => {},
+    });
+
+    expect(code).toBe(1);
+    expect(existsSync(join(homeDir, ".config", "diveten-nightly", "run.lock"))).toBe(false);
+    expect(pings).toEqual(["/hc/deadline/start", "/hc/deadline/fail"]);
+    expect(reports).toHaveLength(1);
+    expect(reports[0][reports[0].indexOf("--outcome") + 1]).toBe("failed");
+
+    const recorded = JSON.parse(readFileSync(pidFile, "utf8")) as {
+      parentPid: number;
+      childPid: number;
+    };
+    const isAlive = (pid: number) => {
+      try {
+        process.kill(pid, 0);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    expect(isAlive(recorded.parentPid)).toBe(false);
+    expect(isAlive(recorded.childPid)).toBe(false);
+  });
+
+  test("real --schedule subprocess exits under 5s while detached child completes and writes report", async () => {
+    // Prepare isolated bare origin and clean checkout repo (CI-safe offline bun.lock + pdftotext shim)
+    const bareOrigin = join(tempRoot, "origin.git");
+    const repoDir = join(tempRoot, "checkout");
+    const shimBinDir = join(tempRoot, "bin");
+    const reportOutPath = join(tempRoot, "reports.jsonl");
+
+    await mkdir(repoDir, { recursive: true });
+    await mkdir(join(repoDir, "scripts"), { recursive: true });
+    await mkdir(join(repoDir, "ingest"), { recursive: true });
+    await mkdir(join(repoDir, "localpkg"), { recursive: true });
+    await mkdir(shimBinDir, { recursive: true });
+
+    // Create temporary PATH pdftotext shim for this orchestration test only
+    const shimPdf = join(shimBinDir, "pdftotext");
+    await writeFile(shimPdf, '#!/bin/sh\necho "pdftotext version 26.10.0" >&2\nexit 0\n', "utf8");
+    await chmod(shimPdf, 0o755);
+
+    // Offline minimal package + bun.lock
+    await writeFile(
+      join(repoDir, "localpkg", "package.json"),
+      JSON.stringify({ name: "localpkg", version: "1.0.0" }),
+    );
+    await writeFile(
+      join(repoDir, "package.json"),
+      JSON.stringify(
+        {
+          name: "nightly-schedule-test",
+          private: true,
+          type: "module",
+          dependencies: { localpkg: "file:./localpkg" },
+          scripts: { ingest: "bun ingest/index.ts" },
+        },
+        null,
+        2,
+      ),
+    );
+    const lockGen = Bun.spawnSync([process.execPath, "install"], {
+      cwd: repoDir,
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    expect(lockGen.exitCode).toBe(0);
+
+    await copyFile(join(REPO_ROOT, ".poppler-version"), join(repoDir, ".poppler-version"));
+    await copyFile(
+      join(REPO_ROOT, "scripts", "nightly.ts"),
+      join(repoDir, "scripts", "nightly.ts"),
+    );
+    await copyFile(join(REPO_ROOT, "ingest", "http.ts"), join(repoDir, "ingest", "http.ts"));
+
+    // Controlled ingest child in the temp repo that waits on the test server gate before returning summary
+    const controlledIngest = `
+const args = process.argv.slice(2);
+const apiIdx = args.indexOf("--api-url");
+const apiUrl = args[apiIdx + 1];
+const res = await fetch(new URL("/controlled-ingest", apiUrl));
+const text = await res.text();
+process.stdout.write(text);
+process.exit(res.ok ? 0 : 1);
+`;
+    await writeFile(join(repoDir, "ingest", "index.ts"), controlledIngest, "utf8");
+
+    // Local reporter script
+    const reporterScript = join(tempRoot, "mock-reporter.ts");
+    await writeFile(
+      reporterScript,
+      `
+import { appendFileSync } from "node:fs";
+const args = process.argv.slice(2);
+const out = {};
+for (let i = 0; i < args.length; i += 2) out[args[i].slice(2)] = args[i + 1];
+appendFileSync(${JSON.stringify(reportOutPath)}, JSON.stringify(out) + "\\n");
+`,
+      "utf8",
+    );
+
+    const runGit = (args: string[], cwd = repoDir) => {
+      const r = Bun.spawnSync(["git", ...args], { cwd, stdout: "pipe", stderr: "pipe" });
+      if (r.exitCode !== 0) {
+        throw new Error(`git ${args.join(" ")} failed: ${r.stderr.toString()}`);
+      }
+    };
+    runGit(["init", "--bare", bareOrigin], tempRoot);
+    runGit(["init", "-b", "main"]);
+    runGit(["config", "user.email", "test@example.com"]);
+    runGit(["config", "user.name", "Test"]);
+    runGit(["add", "."]);
+    runGit(["commit", "-m", "initial"]);
+    runGit(["remote", "add", "origin", bareOrigin]);
+    runGit(["push", "-u", "origin", "main"]);
+
+    // Controllable stub server
+    const ingestStarted = Promise.withResolvers<void>();
+    const ingestRelease = Promise.withResolvers<void>();
+    const pings: string[] = [];
+    const sha = "a".repeat(64);
+    server = Bun.serve({
+      port: 0,
+      async fetch(req) {
+        const url = new URL(req.url);
+        if (url.pathname === "/api/health") {
+          return Response.json({ ok: true });
+        }
+        if (url.pathname.startsWith("/hc")) {
+          pings.push(url.pathname);
+          return new Response("ok", { status: 200 });
+        }
+        if (url.pathname === "/controlled-ingest") {
+          ingestStarted.resolve();
+          await ingestRelease.promise;
+          return new Response(
+            `${JSON.stringify({ kind: "booklet", sha256: sha, problems: 0 })}\n${JSON.stringify({
+              ingested: 1,
+              skipped: 0,
+              unsupported: 0,
+              deferred: 0,
+              failed: 0,
+              candidatesInserted: 0,
+            })}\n`,
+            { status: 200 },
+          );
+        }
+        return new Response("Not Found", { status: 404 });
+      },
+    });
+
+    await writeLocalConfig(homeDir, {
+      apiUrl: `http://127.0.0.1:${server.port}`,
+      sourcePages: [`http://127.0.0.1:${server.port}/season`],
+      healthchecksUrl: `http://127.0.0.1:${server.port}/hc/sched`,
+      reportCommand: [process.execPath, reporterScript],
+    });
+
+    const tz = computeMiddayTimezone();
+    const childEnv: Record<string, string | undefined> = {
+      ...process.env,
+      HOME: homeDir,
+      PATH: `${shimBinDir}:${process.env.PATH ?? ""}`,
+      TZ: tz,
+      CHAT_SCHEDULE_TRIGGER: "clock",
+    };
+
+    const startMs = Date.now();
+    const schedProc = Bun.spawn(
+      [process.execPath, join(repoDir, "scripts", "nightly.ts"), "--schedule", "--local"],
+      {
+        cwd: repoDir,
+        env: childEnv,
+        stdout: "pipe",
+        stderr: "pipe",
+      },
+    );
+    const [schedStdout, schedStderr, schedExit] = await Promise.all([
+      new Response(schedProc.stdout).text(),
+      new Response(schedProc.stderr).text(),
+      schedProc.exited,
+    ]);
+    const elapsedMs = Date.now() - startMs;
+
+    expect(schedExit).toBe(0);
+    expect(schedStderr).toBe("");
+    expect(elapsedMs).toBeLessThan(5000);
+    const trimmedOut = schedStdout.trim();
+    expect(trimmedOut).toMatch(/^started [0-9a-f-]+ log=.+\.log$/);
+
+    // Wait until detached child reaches controlled ingest (proving parent exited before child finished)
+    await ingestStarted.promise;
+    const lockPath = join(homeDir, ".config", "diveten-nightly", "run.lock");
+    expect(existsSync(lockPath)).toBe(true);
+
+    // A manual trigger while locked must start nothing and print skipped run in progress
+    const manualLockedProc = Bun.spawn(
+      [process.execPath, join(repoDir, "scripts", "nightly.ts"), "--schedule", "--local"],
+      {
+        cwd: repoDir,
+        env: { ...childEnv, CHAT_SCHEDULE_TRIGGER: "manual" },
+        stdout: "pipe",
+        stderr: "pipe",
+      },
+    );
+    const [manualOut, manualExit] = await Promise.all([
+      new Response(manualLockedProc.stdout).text(),
+      manualLockedProc.exited,
+    ]);
+    expect(manualExit).toBe(0);
+    expect(manualOut.trim()).toBe("skipped run in progress");
+
+    // Release child and wait for report and lock release
+    const finished = Promise.withResolvers<void>();
+    const configDir = join(homeDir, ".config", "diveten-nightly");
+    const watcher = watch(configDir, () => {
+      if (!existsSync(lockPath) && existsSync(reportOutPath)) {
+        finished.resolve();
+      }
+    });
+    const waitTimeout = setTimeout(() => {
+      finished.reject(new Error("Timed out waiting for detached nightly child to finish"));
+    }, 10_000);
+    ingestRelease.resolve();
+    try {
+      if (existsSync(lockPath) || !existsSync(reportOutPath)) {
+        await finished.promise;
+      }
+    } finally {
+      clearTimeout(waitTimeout);
+      watcher.close();
+    }
+    expect(existsSync(lockPath)).toBe(false);
+    expect(existsSync(reportOutPath)).toBe(true);
+    const reports = readFileSync(reportOutPath, "utf8")
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as Record<string, string>);
+    expect(reports).toHaveLength(1);
+    expect(reports[0].job).toBe("diveten-nightly");
+    expect(reports[0].outcome).toBe("update");
+    expect(reports[0].summary).toContain(
+      "1 stored; 0 skipped; 0 unsupported; 0 deferred; 0 failed; 0 candidate pairs added",
+    );
+    expect(reports[0].summary).toContain(`${sha} (0 problems)`);
+    expect(pings).toEqual(["/hc/sched/start", "/hc/sched"]);
+
+    const finalState = await loadNightlyState(
+      join(homeDir, ".config", "diveten-nightly", "state.json"),
+    );
+    expect(finalState?.attempts).toBe(1);
+    expect(finalState?.succeeded).toBe(true);
+    expect(finalState?.lastOutcome).toBe("update");
+  });
+});
