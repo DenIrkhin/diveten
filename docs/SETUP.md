@@ -219,11 +219,12 @@ Migrations live in `db/migrations/*.sql` and are applied before running code:
   exact values, and the sample meets keep their raw id, slug, city and level; the discarded sample diver
   must not come back, and every diver's sex (including divers without F/M results) must match its
   evidence. Between runs only normalized values are compared, because generated ids and local ports
-  differ. It writes
+  differ; that comparison includes the complete stored `source_file` metadata (kind, status, raw key,
+  hash, version) and the full stored parser diagnostics, not only their count. It writes
   `run-<n>/report.json` and `report.md` (counts, hashes, assertions, timings; no names or PDF text) and an
   `aggregate.md` that says PASS only when every assertion held and the three normalized reports have the
-  same digest. Times, run-created timestamps, ports and the hashes of raw records are left out of that
-  comparison. Row-write figures
+  same digest. Only run-specific values are left out of that comparison: times, run-created timestamps,
+  ports and the hashes of raw records. Row-write figures
   are what the local D1 reported; they are not a production quota guarantee.
 
 ## 11. Formik nightly runner and GitHub fallback

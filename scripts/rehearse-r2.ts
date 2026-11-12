@@ -908,6 +908,13 @@ function resultsDigests(db: Database, keys: IdKeys): Record<string, string> {
       .map((r) => `${keys.key(r.id)}|${r.display_name}|${r.sex}|${r.hidden}`)
       .sort(),
   );
+  // Every source column, including kind, status, raw key and the complete stored problems text.
+  // Only the loopback port and the run-created fetch time are replaced, before hashing.
+  out.sources = digestOf(
+    rows(db, "SELECT * FROM source_file ORDER BY id").map((r) =>
+      stable({ ...r, url: normalizeUrl(String(r.url)), fetched_at: "<run-time>" }),
+    ),
+  );
   if (tableExists(db, "meet_source")) {
     out.meetSources = digestOf(
       rows(
