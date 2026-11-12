@@ -61,7 +61,7 @@ That is one deploy unit and one `wrangler.jsonc`.
 | `worker/` API | Token-checked `/api/ingest/raw/<sha256>`, `/api/ingest`, `/api/ingest/state`, `/api/ingest/candidates`, health probe | Cloudflare Worker, Kysely on D1, R2 |
 | `worker/` LiveMeet | One per live meet: fetch ISS-Live every 10 s, parse, write changes to D1, keep a snapshot for phones. Stops when the meet ends. | Durable Object with an alarm (planned) |
 | `worker/` cron | Every 5 min: read the ISS-Live schedule and wake the LiveMeet for an active meet | Cron Trigger (planned) |
-| `worker/app/` | Published meets as Worker-rendered HTML in French and English, behind Cloudflare Access | Same Worker, `lang` cookie + `worker/i18n.ts` |
+| `worker/app/` | Published meets, clubs, and athletes as Worker-rendered HTML in French and English, behind Cloudflare Access | Same Worker, `lang` cookie + `worker/i18n.ts` |
 | `/admin`, `/admin/matches`, `/admin/clubs`, `/admin/divers` | Owner-only admin pages: Compétitions / Meets, Doublons / Duplicates, Clubs, Plongeurs / Divers | Same Worker, behind Cloudflare Access + `OWNER_EMAIL` |
 | Alerts | The ingest job and the live poller ping Healthchecks.io; silence sends a Telegram message | Same pattern as `503infra/formik-cam` |
 
@@ -170,11 +170,19 @@ sequenceDiagram
 - Phones poll every 10 s. No WebSockets until polling proves too slow. Sepay made the same call
   (decision 29).
 
-## Data rules
-
-- Only published meets (`meet.published = 1`) appear on any results page. Show only what the booklet shows: name, club, age group, scores. No birth dates, photos or accounts.
-- Diver pages and API responses send `X-Robots-Tag: noindex`.
-- Every diver page links to a "hide this diver" `mailto:` request addressed to `OWNER_EMAIL` when configured. A hidden diver (`diver.hidden = 1`), or a diver seen only in unpublished meets, appears nowhere in the app or search.
+- Only published meets (`meet.published = 1`) and non-hidden entries (`NOT_HIDDEN`: entry has no participant with `hidden = 1`) appear in results. A whole entry is suppressed if any participant (including a synchronised partner) is hidden.
+- Club and meet counts represent distinct participants and distinct published meets through visible entries only; private-only clubs answer 404.
+- Results app pages and API responses send `Cache-Control: no-store` and `X-Robots-Tag: noindex`, under strict CSP (`default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`).
+- Public athlete profile pages display the plain instruction: "To hide this profile, ask the person who invited you." / "Pour masquer ce profil, demandez à la personne qui vous a invité." (no `mailto:` or email address exposed). A hidden athlete (`diver.hidden = 1`), or an athlete seen only in unpublished meets, appears nowhere in the public app or search.
+- Results app UI uses a responsive cyan shell (`#164e63` light / `#083344` dark, active `#155e75` / `#164e63`, indicator `#67e8f9`):
+  - At `1280 px` and above: a `240 px` left rail collapsible to `64 px` via cookie `diveten-app-rail=collapsed|expanded` (`Path=/; Max-Age=31536000; SameSite=Lax; HttpOnly`). The collapse/expand link (`rail=collapsed|expanded`) is consumed and 302-redirected to the resulting absolute URL with other query parameters intact. Generated preference/language links and the rail redirect retain the original origin, pathname (including a double-slash pathname), and unrelated query parameters. Both language controls remain reachable in the collapsed rail state, and the brand link retains its accessible name when collapsed.
+  - Below `1280 px`: a sticky `56 px` mobile bar painted in the cyan rail colour (`#164e63` light / `#083344` dark) with the shared local blue/white 10 brand mark and menu button opening a native `popover="auto"` left drawer (`width: min(85vw, 320px)`) whose three destinations are grouped in a labelled navigation landmark; no tablet tabs.
+  - Below `640 px`: meets and clubs lists, as well as club-detail athlete and meet lists, render as readable cards, and dives display a 3-group card layout (row 1: round, dive code, degree of difficulty; row 2: wrapping judge scores with struck-through dropped scores; row 3: penalty, points, running total, and rank with per-cell wrapping, where each phone footer cell stacks its label over its wrapping value while all footer cells remain in the third card group). At `640 px` and above dives remain an 8-column semantic table.
+  - Result table column headers, not the page title, stick beneath the 56 px mobile bar on viewports below 1280 px or to the top of the viewport on desktop (1280 px and above).
+  - Event-table numeric total links stay on one line, and the table reserves their intrinsic width.
+  - Canonical routes: `/meets`, `/meets/:slug`, `/meets/:slug/:eventOrdinal`, `/meets/:slug/:eventOrdinal/:entryOrdinal`, `/clubs`, `/clubs/:id`, `/athletes`, `/athletes/:id`. Legacy `/divers` and `/divers/:id` return `301` to `/athletes` and `/athletes/:id` with query string intact.
+  - Server search and sort: `/meets` supports `q` (name/venue) and sort (`name`, `dates`, `events`, `athletes`; default `dates desc`); `/clubs` supports `q` (code/name) and sort (`code`, `name`, `athletes`, `meets`; default `code asc`); dates sort uses valid UTC start dates with missing/invalid dates kept last in both directions. Explicit language (`lang=fr|en`) is retained across search and sort form submissions.
+  - Interactive navigation links, shell and brand controls, breadcrumbs, search/sort controls, and content links provide a minimum touch target size of 44×44 px.
 - Original files and parsed data live in R2 and D1, never in git. Tests and docs use made-up names.
 - Link to the original PDF; do not re-host it.
 - No World Aquatics data (its terms forbid collection).
