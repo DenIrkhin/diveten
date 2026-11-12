@@ -57,8 +57,8 @@ That is one deploy unit and one `wrangler.jsonc`.
 |---|---|---|
 | `src/parsers/` | Turn one source file into typed records. No network or disk access. | TypeScript |
 | `src/match/` | Normalize diver and club names, score candidate duplicates | TypeScript |
-| `ingest/` | Discover 2025–26 results PDFs, skip known SHA-256 hashes, upload originals via `PUT /api/ingest/raw/<sha256>`, parse, POST to `/api/ingest`, isolate failures, run matching | Bun CLI via `scripts/nightly.ts` on Formik (with manual GitHub fallback), `pdftotext -layout` (pinned poppler) |
-| `worker/` API | Token-checked `/api/ingest/raw/<sha256>`, `/api/ingest`, `/api/ingest/state`, `/api/ingest/candidates`, health probe | Cloudflare Worker, Kysely on D1, R2 |
+| `ingest/` | Discover 2025–26 results PDFs, skip known SHA-256 hashes, upload originals via `PUT /api/ingest/raw/<sha256>`, parse, POST to `/api/ingest`, isolate failures, run matching. With `--reread` (manual only): re-read stored originals with an older parser version from the Worker | Bun CLI via `scripts/nightly.ts` on Formik (with manual GitHub fallback), `pdftotext -layout` (pinned poppler) |
+| `worker/` API | Token-checked `/api/ingest/raw/<sha256>` (`PUT` upload, `GET` stored original), `/api/ingest`, `/api/ingest/state` (files with their `parser_version`), `/api/ingest/candidates`, health probe | Cloudflare Worker, Kysely on D1, R2 |
 | `worker/` LiveMeet | One per live meet: fetch ISS-Live every 10 s, parse, write changes to D1, keep a snapshot for phones. Stops when the meet ends. | Durable Object with an alarm (planned) |
 | `worker/` cron | Every 5 min: read the ISS-Live schedule and wake the LiveMeet for an active meet | Cron Trigger (planned) |
 | `worker/app/` | Published meets, clubs, and athletes as Worker-rendered HTML in French and English, behind Cloudflare Access | Same Worker, `lang` cookie + `worker/i18n.ts` |
@@ -71,7 +71,8 @@ D1 (SQLite). Migrations in `db/migrations/*.sql`, applied with `wrangler d1 migr
 
 ```text
 source_file      id (sha256), url, sha256, fetched_at, kind, parser_version, status, raw_key, problems
-meet             id, slug (sha256), name, city, venue, start_date, end_date, level, source_file_id, published (0|1)
+meet             id, slug (sha256), name, city, venue, start_date, end_date, level, source_file_id (the file whose result rows are shown), published (0|1), results_fingerprint (sha256 of the parsed results, NULL until a parse supplies it)
+meet_source      meet_id, source_file_id (every file that printed the meet's results; source_file_id is unique)
 event            id, meet_id, source_ordinal, source_line, title, sex, age_group, apparatus, round, judges
 club             id, code, name
 club_alias       club_id, raw_code, normalized
@@ -130,7 +131,7 @@ Parser rules taken from real booklets:
   canonical club. Candidates with distance 1 (substitutions, insertions, deletions) are created; transpositions
   count as two edits. Admin decides merges and rejections in `/admin`.
 - The whole site sits behind one Cloudflare Access application (`DiveTen`), with a second Bypass application covering `/api/health` and `/api/ingest*` so Formik nightly ingestion and the manual GitHub fallback run without a login. Every page and asset—including the shared pool-blue `"10"` mark at `/favicon.svg`, `/favicon.png` (32×32), and `/apple-touch-icon.png` (180×180)—checks the Cloudflare Access JWT assertion (RS256 via `/cdn-cgi/access/certs`), and `/admin*` additionally requires the JWT `email` claim to match `OWNER_EMAIL` (returning 403 for other signed-in viewers, or 503 if unset).
-- Language defaults to French, controlled by `?lang=fr|en` and stored in an `HttpOnly` `lang` cookie, with one French/English dictionary per surface (`APP_TEXT` and `ADMIN_TEXT` in `worker/i18n.ts`). Document titles end with ` · DiveTen Admin` in admin (`img-src 'self'` added to its strict CSP) and ` · DiveTen` in the results app.
+- Language defaults to French, controlled by `?lang=fr|en` and stored in an `HttpOnly` `lang` cookie, with one French/English dictionary per surface (`APP_TEXT` and `ADMIN_TEXT` in `worker/i18n.ts`). Document titles end with the suffix `· DiveTen Admin` (after a space) in admin (`img-src 'self'` added to its strict CSP) and `· DiveTen` in the results app.
 - Admin mutations are restricted to same-origin JSON POST requests. HTML, JSON, and static asset responses are marked `no-store` with `X-Robots-Tag: noindex`.
 - Admin UI routes serve four owner-only pages (`/admin` and `/admin/` for Compétitions / Meets, `/admin/matches` for Doublons / Duplicates, `/admin/clubs` for Clubs, and `/admin/divers` for Plongeurs / Divers; non-GET page requests return `405` and other `/admin/*` paths return `404` JSON). Breakpoints stay at `640 px` and `1280 px`: below `640 px` a sticky top bar pairs with a scrollable row of visible tabs, stacked meet/diver cards, and a descriptor-driven Sort by select and direction button (table `thead` uses `display: none`); from `640` to `1279 px` the menu button, brand, and visible tabs share one sticky top bar above sortable tables; below `1280 px` the menu button opens the unchanged native `popover="auto"` left drawer holding the four links, View results (`/meets`), and the account footer (email, initials tile, FR/EN language switch, and Sign out linking to `/cdn-cgi/access/logout`). From `1280 px`, the left rail toggles between `240 px` (expanded) and `64 px` (collapsed with the 32 px mark, centered icons, screen-reader-only labels, hover/focus fixed tooltips, and an icon footer ordered initials-expand button, View results, other-language link, and Sign out). The toggle writes `diveten-admin-rail=collapsed|expanded` (`Path=/admin; Max-Age=31536000; SameSite=Lax`, plus `Secure` over HTTPS), which the Worker reads on GET for matching first-paint state.
 - Admin notices render in a bottom-right fixed toast stack (at most 3 visible, newest at the bottom, backed by a FIFO pending queue that never evicts errors). Success toasts (`role="status"`) expire after 10 s of unpaused time with a synchronized 2 px life stripe; error toasts (`role="alert"`) have no timer or stripe and remain until closed. Non-touch hover and contained keyboard focus pause remaining time and stripe animation together without resetting either; `prefers-reduced-motion: reduce` removes the 8 px entrance translation and freezes the stripe while keeping the 10 s timer. Close buttons stay at least 44×44 px below `1280 px` or on coarse pointers, and 28×28 px on fine-pointer desktop.
@@ -140,6 +141,31 @@ Parser rules taken from real booklets:
 - Parser diagnostics (printed point/total arithmetic discrepancies or unrecognized lines) are stored
   in `source_file.problems` and reported to stderr as structured summaries (`{sha256, problems, lines}`)
   without diver names, problem reasons, or raw source text.
+- Parser version `1.1.0` reads the bilingual Diving Canada titles (`Boys-Garçons`, `Girls-Filles`,
+  `Mens-Hommes`, `Womens-Femmes`, their reversed forms, `Open Mixed`) and the English column header and
+  footers printed next to the French ones. The version is `BOOKLET_PARSER_VERSION` in
+  `src/ingest/booklet.ts`; the CLI stamps it on every parse. Pages with only an English header, Mixed Team
+  pages, entries without an age group, `[V]` marks, points-only dive lines and two-/five-judge panels are
+  still not read: this version adds no coverage for them, and unknown lines stay in `problems`.
+- A stored booklet is re-read only on request. `bun run ingest --reread` (and the manual
+  workflow input `reread`) fetches each stored file whose `parser_version` is older than the current one
+  from the authenticated `GET /api/ingest/raw/<sha256>` route, checks its SHA-256, parses it and POSTs it
+  with `reread: true`. It never visits a source site and never uploads a stored file again. An equal or
+  newer stored version is a skip that writes nothing. `--reread` attempts one booklet per run unless
+  `--max-booklets N` says otherwise. The nightly run never re-reads.
+- A meet is identified by its results. `meet.results_fingerprint` is the SHA-256 of the parsed meet and
+  events with every printed field in order, without source line numbers and without the problem list.
+  Equal fingerprints are the same meet: a new file with equal results becomes a second row of
+  `meet_source` and writes no results. `meet_source` lists every file that printed a meet.
+  `meet.source_file_id` is the one file whose result rows are shown (with its line numbers).
+  When a re-read makes two meets equal, the one whose files were fetched first keeps its id and slug, the
+  publication flags are combined (a meet is published if either was), and the other slug redirects to it
+  with a `301`; an unpublished meet stays inaccessible under every slug.
+- One changed booklet is one atomic D1 batch of at most 40 statements. It replaces the result rows and the
+  `source_file` parse record together, or not at all; a guard in the first statement aborts the whole
+  batch when the version, the file-to-meet link or the fingerprints changed since they were read. Divers,
+  aliases, clubs, hidden flags and merge decisions are never touched, and derived sex is recomputed from
+  the preserved evidence. The response reports the batch's D1 `rows_written`.
 - Private handler failures log fixed operation context only, omitting exception objects, stack traces, database diagnostics, and personal data. Handled failures return generic error payloads marked `no-store` with `X-Robots-Tag: noindex`.
 
 ## Live meets
@@ -193,7 +219,7 @@ sequenceDiagram
 |---|---|---|
 | Worker requests | Free: 100k/day. Paid ($5/month): 10M/month included. | Phone polling goes through the Worker. One live day with 200 phones polling every 10 s for 6 h is about 432k requests, so live meets need Paid. |
 | Worker CPU | Free: 10 ms per request | Too tight for parsing in the LiveMeet object. Another reason for Paid before the first live meet. |
-| D1 | Free: 500 MB per database, daily row read and write caps (enforced since 2026-09-01). Paid: 10 GB per database. | A Quebec season is roughly 70k dive rows (estimate). |
+| D1 | Free: 500 MB per database, daily row read and write caps (enforced since 2026-09-01). Paid: 10 GB per database. | A Quebec season is roughly 70k dive rows (estimate). Re-reading all 26 stored booklets once (parser 1.1.0) wrote about 195,000 rows in the local rehearsal, and the largest single booklet about 12,600: more than one Free day (100,000 rows), so on Free the upgrade needs several days of one booklet each. These are local measurements, not a quota guarantee. |
 | R2 | Free: 10 GB storage | Original PDFs and HTML only. |
 | Durable Objects | Available on Free and Paid | One object per live meet. |
 | GitHub Actions | `diveten` is private, so runs use the account's included minutes | CI and deploy run on pushes/PRs; ingest workflow is a manual dispatch-only fallback. |
