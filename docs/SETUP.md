@@ -91,7 +91,7 @@ Check: `gh secret list -R DenIrkhin/diveten` displays `DIVETEN_INGEST_TOKEN`.
 
 ## 7. Cloudflare Access for the whole site
 
-The whole prototype site sits behind Cloudflare Access, while `/api/health` and `/api/ingest*` remain reachable to the nightly ingest workflow via a dedicated Bypass application. The Worker verifies the Access JWT (`Cf-Access-Jwt-Assertion`, RS256) on every page and asset, and restricts `/admin*` to `OWNER_EMAIL` (returning `403` to other signed-in viewers).
+The whole prototype site sits behind Cloudflare Access, while `/api/health` and `/api/ingest*` remain reachable to Formik nightly ingestion and the manual GitHub fallback via a dedicated Bypass application. The Worker verifies the Access JWT (`Cf-Access-Jwt-Assertion`, RS256) on every page and asset, and restricts `/admin*` to `OWNER_EMAIL` (returning `403` to other signed-in viewers).
 
 1. **Add the bypass application first** (Zero Trust → Access controls → Applications → Add an application → Self-hosted):
    - Application name: `DiveTen API bypass`

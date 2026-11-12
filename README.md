@@ -4,9 +4,10 @@ Results for springboard and platform diving, Quebec first. DiveTen reads the res
 meets publish, stores them as structured data, and shows them on a phone at
 `diveten.i-den.click`.
 
-It runs as one Cloudflare Worker (`worker/`) with a D1 database and an R2 bucket. A Bun script
-(`ingest/`) runs nightly in GitHub Actions: it finds new booklets, reads them with `pdftotext`, and
-posts the results to the Worker.
+It runs as one Cloudflare Worker (`worker/`) with a D1 database and an R2 bucket. Ingestion runs nightly
+on Formik via a pinned chat command schedule invoking `scripts/nightly.ts` (with a manual GitHub
+Actions workflow fallback): it finds new booklets, reads them with `pdftotext`, and posts the results
+to the Worker.
 
 ## Checks
 
