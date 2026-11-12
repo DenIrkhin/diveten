@@ -982,15 +982,26 @@ async function executeOwnedRun(params: {
   let cleanupTimer: ReturnType<typeof setTimeout> | undefined;
   const workController = new AbortController();
   let interruptedSignal: NodeJS.Signals | undefined;
+  let activeCleanupController: AbortController | undefined;
+  let failurePassRan = false;
+  let cleanupInterruptedByFirstSignal = false;
 
   const onProcessSignal = (sig: NodeJS.Signals) => {
+    const isFirstSignal = interruptedSignal === undefined;
     interruptedSignal = sig;
-    workController.abort(new Error(`Terminated by ${sig}`));
+    if (isFirstSignal) {
+      workController.abort(new Error(`Terminated by ${sig}`));
+      if (activeCleanupController) {
+        cleanupInterruptedByFirstSignal = true;
+      }
+    }
+    if (activeCleanupController) {
+      activeCleanupController.abort(new Error(`Terminated by ${sig}`));
+    }
   };
 
   process.on("SIGINT", onProcessSignal);
   process.on("SIGTERM", onProcessSignal);
-
   const runStartMs = Date.now();
   const hardDeadlineMs = runStartMs + hardLimitMs;
   const workTimeoutMs = Math.max(1, hardLimitMs - cleanupReserveMs);
@@ -1267,105 +1278,227 @@ async function executeOwnedRun(params: {
     await logLine(`Stage error [${stageError.stage}]: ${stageError.message}`).catch(() => {});
   } finally {
     clearTimeout(workTimer);
-    process.off("SIGINT", onProcessSignal);
-    process.off("SIGTERM", onProcessSignal);
 
     try {
       if (startedState) {
         const remainingMs = Math.max(1, hardDeadlineMs - Date.now());
         const cleanupController = new AbortController();
+        activeCleanupController = cleanupController;
         cleanupTimer = setTimeout(() => {
           cleanupController.abort(new Error("Hard 45-minute deadline reached during cleanup"));
         }, remainingMs);
 
-        // Determine if ingest succeeded cleanly before pinging Healthchecks
-        const ingestSucceeded = !stageError && ingestSummary !== null && ingestSummary.failed === 0;
+        const runFailurePass = async (reason: string) => {
+          if (failurePassRan) return;
+          failurePassRan = true;
+          finalOutcome = "failed";
+          reportDelivered = false;
 
-        if (hcUrl) {
-          const pingController = new AbortController();
-          const pingBudgetMs =
-            !ingestSucceeded && remainingMs <= cleanupReserveMs
-              ? Math.max(1, Math.floor(remainingMs / 2))
-              : remainingMs;
-          const onCleanupAbort = () => pingController.abort(cleanupController.signal.reason);
-          cleanupController.signal.addEventListener("abort", onCleanupAbort, { once: true });
-          const pingTimer = setTimeout(() => {
-            pingController.abort(new Error("Healthchecks ping timed out within cleanup budget"));
-          }, pingBudgetMs);
+          if (interruptedSignal) {
+            stageError = { stage: "signal", message: `Terminated by ${interruptedSignal}` };
+          } else if (!stageError) {
+            stageError = { stage: "cleanup", message: reason };
+          }
+
+          const remainingTotalMs = hardDeadlineMs - Date.now();
+          if (remainingTotalMs <= 0) return;
+          const passBudgetMs = Math.max(1, Math.min(cleanupReserveMs, remainingTotalMs));
+          const passController = new AbortController();
+          activeCleanupController = passController;
+          const passTimer = setTimeout(() => {
+            passController.abort(new Error("Failure notification pass deadline reached"));
+          }, passBudgetMs);
+
+          const passStartMs = Date.now();
+
           try {
-            await pingHealthchecks(
-              hcUrl,
-              ingestSucceeded ? "" : "/fail",
-              httpOpts,
-              pingController.signal,
-            );
+            if (hcUrl) {
+              const pingBudgetMs = Math.max(1, Math.floor(passBudgetMs / 2));
+              const pingController = new AbortController();
+              const onPassAbort = () => pingController.abort(passController.signal.reason);
+              passController.signal.addEventListener("abort", onPassAbort, { once: true });
+              const pingTimer = setTimeout(() => {
+                pingController.abort(new Error("Healthchecks ping timed out"));
+              }, pingBudgetMs);
+              try {
+                await pingHealthchecks(hcUrl, "/fail", httpOpts, pingController.signal);
+                await logLine("Healthchecks /fail pinged (failure pass)").catch(() => {});
+              } catch (pingErr) {
+                const safePingMsg = redactSecrets(
+                  pingErr instanceof Error ? pingErr.message : String(pingErr),
+                  secrets,
+                );
+                await logLine(
+                  `Healthchecks /fail ping failed (failure pass): ${safePingMsg}`,
+                ).catch(() => {});
+              } finally {
+                clearTimeout(pingTimer);
+                passController.signal.removeEventListener("abort", onPassAbort);
+              }
+            }
+
+            const elapsedMs = Date.now() - passStartMs;
+            const reportRemainingMs = Math.max(1, passBudgetMs - elapsedMs);
+            if (!passController.signal.aborted && reportRemainingMs > 0) {
+              const formatted = formatReportOutcomeAndSummary({
+                summary: ingestSummary,
+                booklets: storedBooklets,
+                stageError,
+              });
+              const safeSummary = redactSecrets(formatted.summaryText, secrets);
+              const reportBase =
+                localMode && config.local
+                  ? config.local.reportCommand
+                  : [process.execPath, REPORTER_SCRIPT_PATH];
+              const reportCmd = reportBase[0];
+              const reportArgs = [
+                ...reportBase.slice(1),
+                "--session",
+                config.sessionId,
+                "--job",
+                JOB_NAME,
+                "--outcome",
+                "failed",
+                "--summary",
+                safeSummary,
+                "--details",
+                logPath,
+              ];
+
+              const reportRes = await runCommandFn(reportCmd, reportArgs, {
+                cwd: repoDir,
+                env: buildSafeBaseEnv(env),
+                signal: passController.signal,
+              });
+
+              if (reportRes.exitCode === 0 && !reportRes.timedOut) {
+                reportDelivered = true;
+                await logLine(`Correction report delivered (failed): ${safeSummary}`).catch(
+                  () => {},
+                );
+              } else {
+                reportDelivered = false;
+                const reportErr = redactSecrets(
+                  reportRes.stderr.trim() ||
+                    reportRes.stdout.trim() ||
+                    `reporter exited ${reportRes.exitCode}`,
+                  secrets,
+                );
+                await logLine(`Correction report delivery failed: ${reportErr}`).catch(() => {});
+              }
+            }
+          } catch (err) {
             await logLine(
-              ingestSucceeded ? "Healthchecks success pinged" : "Healthchecks /fail pinged",
+              `Failure notification pass error: ${redactSecrets(err instanceof Error ? err.message : String(err), secrets)}`,
             ).catch(() => {});
-          } catch (pingErr) {
-            const safePingMsg = redactSecrets(
-              pingErr instanceof Error ? pingErr.message : String(pingErr),
+          } finally {
+            clearTimeout(passTimer);
+            activeCleanupController = undefined;
+          }
+        };
+
+        try {
+          // Determine if ingest succeeded cleanly before pinging Healthchecks
+          const ingestSucceeded =
+            !stageError && ingestSummary !== null && ingestSummary.failed === 0;
+
+          if (hcUrl) {
+            const pingController = new AbortController();
+            const pingBudgetMs =
+              !ingestSucceeded && remainingMs <= cleanupReserveMs
+                ? Math.max(1, Math.floor(remainingMs / 2))
+                : remainingMs;
+            const onCleanupAbort = () => pingController.abort(cleanupController.signal.reason);
+            cleanupController.signal.addEventListener("abort", onCleanupAbort, { once: true });
+            const pingTimer = setTimeout(() => {
+              pingController.abort(new Error("Healthchecks ping timed out within cleanup budget"));
+            }, pingBudgetMs);
+            try {
+              await pingHealthchecks(
+                hcUrl,
+                ingestSucceeded ? "" : "/fail",
+                httpOpts,
+                pingController.signal,
+              );
+              await logLine(
+                ingestSucceeded ? "Healthchecks success pinged" : "Healthchecks /fail pinged",
+              ).catch(() => {});
+            } catch (pingErr) {
+              const safePingMsg = redactSecrets(
+                pingErr instanceof Error ? pingErr.message : String(pingErr),
+                secrets,
+              );
+              await logLine(`Healthchecks ping failed: ${safePingMsg}`).catch(() => {});
+              if (!stageError) {
+                stageError = {
+                  stage: ingestSucceeded ? "healthchecks-success" : "healthchecks-fail",
+                  message: safePingMsg,
+                };
+              }
+            } finally {
+              clearTimeout(pingTimer);
+              cleanupController.signal.removeEventListener("abort", onCleanupAbort);
+            }
+          }
+
+          const formatted = formatReportOutcomeAndSummary({
+            summary: ingestSummary,
+            booklets: storedBooklets,
+            stageError,
+          });
+          const safeSummary = redactSecrets(formatted.summaryText, secrets);
+          finalOutcome = formatted.outcome;
+
+          const reportBase =
+            localMode && config.local
+              ? config.local.reportCommand
+              : [process.execPath, REPORTER_SCRIPT_PATH];
+          const reportCmd = reportBase[0];
+          const reportArgs = [
+            ...reportBase.slice(1),
+            "--session",
+            config.sessionId,
+            "--job",
+            JOB_NAME,
+            "--outcome",
+            finalOutcome,
+            "--summary",
+            safeSummary,
+            "--details",
+            logPath,
+          ];
+
+          const reportRes = await runCommandFn(reportCmd, reportArgs, {
+            cwd: repoDir,
+            env: buildSafeBaseEnv(env),
+            signal: cleanupController.signal,
+          });
+
+          if (reportRes.exitCode === 0 && !reportRes.timedOut) {
+            reportDelivered = true;
+            await logLine(`Report delivered (${finalOutcome}): ${safeSummary}`).catch(() => {});
+          } else {
+            reportDelivered = false;
+            finalOutcome = "failed";
+            const reportErr = redactSecrets(
+              reportRes.stderr.trim() ||
+                reportRes.stdout.trim() ||
+                `reporter exited ${reportRes.exitCode}`,
               secrets,
             );
-            await logLine(`Healthchecks ping failed: ${safePingMsg}`).catch(() => {});
-            if (!stageError) {
-              stageError = {
-                stage: ingestSucceeded ? "healthchecks-success" : "healthchecks-fail",
-                message: safePingMsg,
-              };
-            }
-          } finally {
-            clearTimeout(pingTimer);
-            cleanupController.signal.removeEventListener("abort", onCleanupAbort);
+            await logLine(`Report delivery failed: ${reportErr}`).catch(() => {});
           }
+        } catch (cleanupErr) {
+          await logLine(
+            `Initial cleanup interrupted: ${redactSecrets(cleanupErr instanceof Error ? cleanupErr.message : String(cleanupErr), secrets)}`,
+          ).catch(() => {});
+        } finally {
+          clearTimeout(cleanupTimer);
+          activeCleanupController = undefined;
         }
 
-        const formatted = formatReportOutcomeAndSummary({
-          summary: ingestSummary,
-          booklets: storedBooklets,
-          stageError,
-        });
-        const safeSummary = redactSecrets(formatted.summaryText, secrets);
-        finalOutcome = formatted.outcome;
-
-        const reportBase =
-          localMode && config.local
-            ? config.local.reportCommand
-            : [process.execPath, REPORTER_SCRIPT_PATH];
-        const reportCmd = reportBase[0];
-        const reportArgs = [
-          ...reportBase.slice(1),
-          "--session",
-          config.sessionId,
-          "--job",
-          JOB_NAME,
-          "--outcome",
-          finalOutcome,
-          "--summary",
-          safeSummary,
-          "--details",
-          logPath,
-        ];
-
-        const reportRes = await runCommandFn(reportCmd, reportArgs, {
-          cwd: repoDir,
-          env: buildSafeBaseEnv(env),
-          signal: cleanupController.signal,
-        });
-
-        if (reportRes.exitCode === 0 && !reportRes.timedOut) {
-          reportDelivered = true;
-          await logLine(`Report delivered (${finalOutcome}): ${safeSummary}`).catch(() => {});
-        } else {
-          reportDelivered = false;
-          finalOutcome = "failed";
-          const reportErr = redactSecrets(
-            reportRes.stderr.trim() ||
-              reportRes.stdout.trim() ||
-              `reporter exited ${reportRes.exitCode}`,
-            secrets,
-          );
-          await logLine(`Report delivery failed: ${reportErr}`).catch(() => {});
+        if (cleanupInterruptedByFirstSignal && !failurePassRan) {
+          await runFailurePass(`Terminated by ${interruptedSignal}`);
         }
 
         const finalState: NightlyState = {
@@ -1382,7 +1515,12 @@ async function executeOwnedRun(params: {
       }
     } finally {
       clearTimeout(cleanupTimer);
-      await releaseLockIfOwned(lockPath, runId, process.pid);
+      try {
+        await releaseLockIfOwned(lockPath, runId, process.pid);
+      } finally {
+        process.off("SIGINT", onProcessSignal);
+        process.off("SIGTERM", onProcessSignal);
+      }
     }
   }
 

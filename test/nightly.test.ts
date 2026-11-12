@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { execSync } from "node:child_process";
+import { type ChildProcess, execSync, spawn } from "node:child_process";
 import { existsSync, readFileSync, watch } from "node:fs";
 import { chmod, copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -1024,6 +1024,249 @@ wait
         } catch {}
       }
     }
+  });
+
+  test("SIGINT and SIGTERM during the cleanup reporter stop its process group and release the owned lock", async () => {
+    const isProcessActive = (pid: number) => {
+      try {
+        process.kill(pid, 0);
+      } catch {
+        return false;
+      }
+      try {
+        const psOut = execSync(`ps -o stat= -p ${pid}`).toString("utf8").trim();
+        if (!psOut || psOut.includes("Z")) return false;
+        return true;
+      } catch {
+        return false;
+      }
+    };
+
+    async function runCase(signalToSend: "SIGINT" | "SIGTERM", interruptCorrection: boolean) {
+      const caseDir = join(
+        tempRoot,
+        `f2-${signalToSend.toLowerCase()}${interruptCorrection ? "-second" : ""}`,
+      );
+      const caseHome = join(caseDir, "home");
+      const configDir = join(caseHome, ".config", "diveten-nightly");
+      await mkdir(configDir, { recursive: true, mode: 0o700 });
+
+      const lockPath = join(configDir, "run.lock");
+      const statePath = join(configDir, "state.json");
+      const configPath = join(configDir, "config.json");
+      const readyFile = join(caseDir, "reporter-ready.txt");
+      const reporterPidFile = join(caseDir, "reporter.pid");
+      const correctionReadyFile = join(caseDir, "correction-ready.txt");
+      const reportLogFile = join(caseDir, "report-log.txt");
+      const blockCorrectionFile = join(caseDir, "block-correction.txt");
+
+      if (interruptCorrection) {
+        await writeFile(blockCorrectionFile, "1");
+      }
+
+      const pings: string[] = [];
+      const testServer = Bun.serve({
+        port: 0,
+        fetch(req) {
+          const url = new URL(req.url);
+          if (url.pathname === "/api/health") return Response.json({ ok: true });
+          if (url.pathname.startsWith("/hc")) {
+            pings.push(url.pathname);
+            return new Response("ok", { status: 200 });
+          }
+          return new Response("ok");
+        },
+      });
+
+      const reporterScript = join(caseDir, "reporter.sh");
+      await writeFile(
+        reporterScript,
+        `#!/bin/sh
+outcome=""
+while [ $# -gt 0 ]; do
+  if [ "$1" = "--outcome" ]; then
+    outcome="$2"
+    shift 2
+  else
+    shift
+  fi
+done
+echo $$ > "${reporterPidFile}"
+if [ "$outcome" = "failed" ]; then
+  if [ -f "${blockCorrectionFile}" ]; then
+    echo "CORRECTION-READY" > "${correctionReadyFile}"
+    for i in $(seq 1 40); do
+      sleep 0.1
+    done
+    exit 0
+  else
+    echo "REPORT-FAILED-RECORDED" >> "${reportLogFile}"
+    exit 0
+  fi
+fi
+echo "READY" > "${readyFile}"
+for i in $(seq 1 40); do
+  sleep 0.1
+done
+`,
+        { mode: 0o755 },
+      );
+
+      await writeFile(
+        configPath,
+        JSON.stringify(
+          {
+            sessionId: TEST_SESSION_ID,
+            local: {
+              apiUrl: `http://127.0.0.1:${testServer.port}`,
+              sourcePages: [`http://127.0.0.1:${testServer.port}/season`],
+              ingestToken: "local-token-secret",
+              healthchecksUrl: `http://127.0.0.1:${testServer.port}/hc`,
+              reportCommand: [reporterScript],
+            },
+          },
+          null,
+          2,
+        ),
+      );
+
+      const runnerChildScript = join(caseDir, "runner-child.ts");
+      await writeFile(
+        runnerChildScript,
+        `import { runNightly, runProcessGroup } from "${resolve(REPO_ROOT, "scripts/nightly.ts")}";
+
+const injectedRunCommand = async (
+  cmd: string,
+  args: string[],
+  opts: { cwd: string; env: Record<string, string | undefined>; signal?: AbortSignal },
+) => {
+  if (cmd === "git" || (args[0] === "install" && args[1] === "--frozen-lockfile")) {
+    return { exitCode: 0, signal: null, stdout: "", stderr: "", timedOut: false };
+  }
+  if (cmd === "pdftotext") {
+    return { exitCode: 0, signal: null, stdout: "pdftotext version 26.10.0\\n", stderr: "", timedOut: false };
+  }
+  if (args[0] === "run" && args[1] === "ingest") {
+    return {
+      exitCode: 0,
+      signal: null,
+      stdout: JSON.stringify({
+        ingested: 0,
+        skipped: 1,
+        unsupported: 0,
+        deferred: 0,
+        failed: 0,
+        candidatesInserted: 0,
+      }) + "\\n",
+      stderr: "",
+      timedOut: false,
+    };
+  }
+  if (cmd === ${JSON.stringify(reporterScript)}) {
+    return runProcessGroup(cmd, args, opts);
+  }
+  throw new Error("Unexpected command: " + cmd + " " + args.join(" "));
+};
+
+const code = await runNightly(["--local"], {
+  homeDir: ${JSON.stringify(caseHome)},
+  repoDir: ${JSON.stringify(REPO_ROOT)},
+  now: () => new Date(2026, 10, 12, 6, 0, 0),
+  runCommand: injectedRunCommand,
+  hardLimitMs: 10000,
+  cleanupReserveMs: 5000,
+  healthTimeoutMs: 2000,
+  healthPollIntervalMs: 100,
+});
+process.exit(code);
+`,
+      );
+
+      let runnerChild: ChildProcess | undefined;
+      let reporterPid: number | undefined;
+
+      try {
+        runnerChild = spawn(process.execPath, [runnerChildScript], {
+          stdio: ["ignore", "pipe", "pipe"],
+        });
+
+        // Wait for reporter ready handshake
+        const start = Date.now();
+        while (Date.now() - start < 5000) {
+          if (existsSync(readyFile) && existsSync(reporterPidFile)) {
+            break;
+          }
+          const { promise, resolve } = Promise.withResolvers<void>();
+          setTimeout(resolve, 50);
+          await promise;
+        }
+
+        expect(existsSync(readyFile)).toBe(true);
+        expect(existsSync(reporterPidFile)).toBe(true);
+        reporterPid = Number(readFileSync(reporterPidFile, "utf8").trim());
+
+        const runnerPid = runnerChild.pid;
+        expect(typeof runnerPid).toBe("number");
+        if (runnerPid === undefined) throw new Error("Missing runner child pid");
+        // Signal runner child during cleanup reporter
+        process.kill(runnerPid, signalToSend);
+        if (interruptCorrection) {
+          // Wait for correction reporter ready handshake
+          const corrStart = Date.now();
+          while (Date.now() - corrStart < 5000) {
+            if (existsSync(correctionReadyFile)) {
+              break;
+            }
+            const { promise, resolve } = Promise.withResolvers<void>();
+            setTimeout(resolve, 50);
+            await promise;
+          }
+          expect(existsSync(correctionReadyFile)).toBe(true);
+
+          // Send second signal to interrupt the correction pass
+          process.kill(runnerPid, signalToSend);
+        }
+
+        const { promise: exitPromise, resolve: resolveExit } = Promise.withResolvers<
+          number | null
+        >();
+        runnerChild.on("close", (code) => resolveExit(code));
+        const exitCode = await exitPromise;
+
+        expect(exitCode).toBe(1);
+        expect(existsSync(lockPath)).toBe(false);
+        expect(isProcessActive(reporterPid)).toBe(false);
+
+        const state = await loadNightlyState(statePath);
+        expect(state?.attempts).toBe(1);
+        expect(state?.lastOutcome).toBe("failed");
+
+        if (!interruptCorrection) {
+          expect(existsSync(reportLogFile)).toBe(true);
+          expect(readFileSync(reportLogFile, "utf8")).toContain("REPORT-FAILED-RECORDED");
+          expect(pings).toContain("/hc/fail");
+        }
+      } finally {
+        if (reporterPid) {
+          try {
+            process.kill(-reporterPid, "SIGKILL");
+          } catch {}
+          try {
+            process.kill(reporterPid, "SIGKILL");
+          } catch {}
+        }
+        if (runnerChild?.pid) {
+          try {
+            process.kill(runnerChild.pid, "SIGKILL");
+          } catch {}
+        }
+        testServer.stop(true);
+      }
+    }
+
+    await runCase("SIGINT", false);
+    await runCase("SIGTERM", false);
+    await runCase("SIGTERM", true);
   });
 
   test("real --schedule subprocess exits under 5s while detached child completes and writes report", async () => {
