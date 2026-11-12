@@ -1222,6 +1222,20 @@ table.event-table .col-total {
   }
 
   /* Row 3: penalty, points, running total, rank (each 3 cols on grid-row 3) */
+  .dives-table td.dive-col-penalty,
+  .dives-table td.dive-col-points,
+  .dives-table td.dive-col-running,
+  .dives-table td.dive-col-rank {
+    white-space: normal;
+  }
+
+  .dives-table td.dive-col-penalty .dive-cell-label,
+  .dives-table td.dive-col-points .dive-cell-label,
+  .dives-table td.dive-col-running .dive-cell-label,
+  .dives-table td.dive-col-rank .dive-cell-label {
+    display: block;
+  }
+
   .dive-col-penalty {
     grid-column: span 3;
     grid-row: 3;
