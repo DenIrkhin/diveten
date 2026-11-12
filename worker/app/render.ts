@@ -478,9 +478,9 @@ export function renderClubPage(
 
   const athletesRows = athletes
     .map(
-      (a) => `<tr>
-  <td><a href="/athletes/${encodeURIComponent(a.id)}">${escapeHtml(a.display_name)}</a></td>
-  <td>
+      (a) => `<tr class="card-row" role="row">
+  <td class="col-athlete" role="cell" aria-colindex="1" data-label="${escapeHtml(t.colAthlete)}"><a href="/athletes/${encodeURIComponent(a.id)}">${escapeHtml(a.display_name)}</a></td>
+  <td class="col-latest-meet" role="cell" aria-colindex="2" data-label="${escapeHtml(t.latestMeet)}">
     <a href="/meets/${encodeURIComponent(a.latest_meet_slug)}">${escapeHtml(a.latest_meet_name)}</a>
     <div class="meta">${escapeHtml(formatDateRange(a.latest_meet_start_date, a.latest_meet_end_date, ctx.lang))}</div>
   </td>
@@ -507,14 +507,14 @@ export function renderClubPage(
 <section class="content-section">
   <h2>${escapeHtml(t.clubAthletes)}</h2>
   <div class="table-wrap">
-    <table>
-      <thead>
-        <tr>
-          <th>${escapeHtml(t.colAthlete)}</th>
-          <th>${escapeHtml(t.latestMeet)}</th>
+    <table class="responsive-table club-athletes-table" role="table" aria-colcount="2">
+      <thead role="rowgroup">
+        <tr role="row">
+          <th role="columnheader" aria-colindex="1">${escapeHtml(t.colAthlete)}</th>
+          <th role="columnheader" aria-colindex="2">${escapeHtml(t.latestMeet)}</th>
         </tr>
       </thead>
-      <tbody>
+      <tbody role="rowgroup">
         ${athletesRows}
       </tbody>
     </table>
@@ -522,7 +522,7 @@ export function renderClubPage(
 </section>
 <section class="content-section">
   <h2>${escapeHtml(t.clubMeets)}</h2>
-  <ul class="meet-list">
+  <ul class="meet-list club-meet-list">
     ${meetsItems}
   </ul>
 </section>`;

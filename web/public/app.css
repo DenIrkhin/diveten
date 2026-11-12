@@ -931,7 +931,15 @@ table.event-table .col-total {
   }
 
   .responsive-table thead {
-    display: none;
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
   }
 
   .responsive-table tr.card-row {
@@ -965,7 +973,8 @@ table.event-table .col-total {
 
   .responsive-table tr.card-row td.col-meet,
   .responsive-table tr.card-row td.col-name,
-  .responsive-table tr.card-row td.col-code {
+  .responsive-table tr.card-row td.col-code,
+  .responsive-table tr.card-row td.col-athlete {
     display: block;
     text-align: left;
     font-size: 1.05rem;
@@ -974,8 +983,48 @@ table.event-table .col-total {
 
   .responsive-table tr.card-row td.col-meet::before,
   .responsive-table tr.card-row td.col-name::before,
-  .responsive-table tr.card-row td.col-code::before {
+  .responsive-table tr.card-row td.col-code::before,
+  .responsive-table tr.card-row td.col-athlete::before {
     display: none;
+  }
+
+  .responsive-table tr.card-row td.col-latest-meet {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    text-align: left;
+  }
+
+  .responsive-table tr.card-row td.col-latest-meet::before {
+    content: attr(data-label);
+    color: var(--muted);
+    font-size: 0.85rem;
+    font-weight: 500;
+    margin-bottom: 2px;
+  }
+
+  .club-meet-list {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .club-meet-list li {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .club-meet-list li a {
+    font-weight: 600;
+    font-size: 1.05rem;
   }
 }
 
