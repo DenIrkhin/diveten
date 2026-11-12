@@ -194,7 +194,7 @@ export function layout(
   <div class="app-shell"${railCollapsed ? ' data-rail="collapsed"' : ""}>
     <aside class="app-sidebar" aria-label="${escapeHtml(t.navigation)}">
       <div class="rail-header">
-        <a class="rail-brand" href="/meets">
+        <a class="rail-brand" href="/meets" aria-label="DiveTen">
           <img class="rail-brand-mark" src="/favicon.svg" width="32" height="32" alt="">
           <span class="rail-brand-text">DiveTen</span>
         </a>
