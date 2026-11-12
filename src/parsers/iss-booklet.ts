@@ -18,7 +18,10 @@ import type {
 // either understood or listed in `problems` with its 1-based line number.
 
 const RESULTS_HEADER = /^\s*Ex\.\s+Range\s+Nom\b/;
-const FOOTER = /Créé avec le ISS Meet Management Suite|Licensed to .*Page:\s*\d+$/;
+// Bilingual booklets print the English column header next to the French one.
+const ENGLISH_HEADER = /^\s*Ex\.\s+Rank\s+Name\b/;
+const FOOTER =
+  /(?:Créé avec le(?:\s+\/\s+Created using the)?|Created using the)\s+ISS Meet Management Suite|Licensed to .*Page:\s*\d+$/;
 const REFEREE = /^\s*Referee:/;
 const JUDGE_LINE = /^\s*Judge \d+:/;
 const JUDGE_NUMBER = /Judge (\d+):/g;
@@ -34,7 +37,19 @@ const ENTRY =
 const ENTRY_LIKE = /^\s*(\[EX\])?\s*\d+\.\s/;
 const DATE = /^\s*(\d{4}-\d{2}-\d{2})$/;
 
+// A complete bilingual prefix (`Boys-Garçons`, `Garçons-Boys`, `Mens-Hommes`, …) comes before the
+// single-language words so that no `-Garçons` is left in the age group. `Open Mixed` comes before
+// `Mixed` so that no `Open` is left behind.
 const SEX_WORDS: ReadonlyArray<readonly [RegExp, Sex]> = [
+  [
+    /^(?:(?:Boys|Mens?)\s*-\s*(?:Garçons|Hommes)|(?:Garçons|Hommes)\s*-\s*(?:Boys|Mens?))(?![\p{L}-])/u,
+    "M",
+  ],
+  [
+    /^(?:(?:Girls|Womens?)\s*-\s*(?:Filles|Femmes)|(?:Filles|Femmes)\s*-\s*(?:Girls|Womens?))(?![\p{L}-])/u,
+    "F",
+  ],
+  [/^Open Mixed\b/, "X"],
   [/^(?:Filles|Femmes|Girls|Women)\b/, "F"],
   [/^(?:Garçons|Hommes|Boys|Men)\b/, "M"],
   [/^(?:Mixte|Mixed|Gender inclusive)\b/, "X"],
@@ -45,7 +60,7 @@ const ROUND_WORDS: ReadonlyArray<readonly [RegExp, Round]> = [
   [/\s(?:Demi-finales|Demi-finale|Semi-finals|Semifinals|Semi-final)$/, "semi"],
 ];
 const SYNCHRO = /\bSynchro\S*/i;
-const BOARD = /\b([13]) ?M\b/;
+const BOARD = /\b([13]) ?[Mm]\b/;
 const PLATFORM = /\b(?:Plate-?forme|Platform)\b|\b(?:5|7\.5|10) ?M\b/i;
 
 export interface EventTitle {
@@ -87,7 +102,11 @@ export function parseEventTitle(title: string): EventTitle {
     rest = rest.replace(platform[0], "");
     apparatus = synchro ? "synchro_10m" : "platform";
   }
-  return { sex, ageGroup: rest.replace(/\s+/g, " ").trim(), apparatus, round };
+  const ageGroup = rest
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/\s*-\s*Groupe?$/, "");
+  return { sex, ageGroup, apparatus, round };
 }
 
 interface Line {
@@ -213,6 +232,19 @@ function printedContent(entry: BookletEntry): string {
   ]);
 }
 
+/**
+ * Index of the English column header (`Ex. Rank Name …`) printed in the header block next to the
+ * French one, above or below it with only blank lines between. Only that one line is header.
+ */
+function adjacentEnglishHeader(page: readonly Line[], headerAt: number): number {
+  for (const step of [-1, 1]) {
+    let at = headerAt + step;
+    while (page[at] !== undefined && page[at].text.trim() === "") at += step;
+    if (page[at] !== undefined && ENGLISH_HEADER.test(page[at].text)) return at;
+  }
+  return -1;
+}
+
 /** Reads the `pdftotext -layout` text of one ISS results booklet. */
 export function parseIssBooklet(text: string): ParsedBooklet {
   const pages = splitPages(text);
@@ -229,7 +261,10 @@ export function parseIssBooklet(text: string): ParsedBooklet {
       entry = null;
       continue;
     }
-    const top = page.slice(0, headerAt).filter((line) => line.text.trim() !== "");
+    const englishAt = adjacentEnglishHeader(page, headerAt);
+    const top = page
+      .slice(0, headerAt)
+      .filter((line, at) => at !== englishAt && line.text.trim() !== "");
     if (top.length < 3) {
       problems.push({ line: page[headerAt].no, reason: "unrecognized line" });
       previousTitle = null;
@@ -254,7 +289,8 @@ export function parseIssBooklet(text: string): ParsedBooklet {
     if (title !== previousTitle) entry = null;
     previousTitle = title;
 
-    for (const line of page.slice(headerAt + 1)) {
+    for (const [at, line] of page.entries()) {
+      if (at <= headerAt || at === englishAt) continue;
       if (line.text.trim() === "" || FOOTER.test(line.text) || REFEREE.test(line.text)) continue;
       if (JUDGE_LINE.test(line.text)) {
         for (const judge of line.text.matchAll(JUDGE_NUMBER)) {

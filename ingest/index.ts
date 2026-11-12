@@ -1,6 +1,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { BOOKLET_PARSER_VERSION } from "../src/ingest/booklet.ts";
 import type {
   CandidatesRequestBody,
   CandidatesResponse,
@@ -342,7 +343,7 @@ export async function runIngest(
             url: pdfUrl,
             sha256,
             fetchedAt: new Date().toISOString(),
-            parserVersion: "1.0.0",
+            parserVersion: BOOKLET_PARSER_VERSION,
           },
           booklet,
         };
