@@ -1055,14 +1055,21 @@ table.event-table .col-total {
 /* Dives cards layout below 640px */
 @media (max-width: 639px) {
   table.dives-table,
-  .dives-table tbody,
-  .dives-table tr {
+  .dives-table tbody {
     display: block;
     width: 100%;
   }
 
   .dives-table thead {
-    display: none;
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
   }
 
   .dives-table tr {
@@ -1071,14 +1078,15 @@ table.event-table .col-total {
     border-radius: 8px;
     padding: 12px 14px;
     margin-bottom: 12px;
-    display: flex;
-    flex-direction: column;
+    display: grid;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
     gap: 8px;
   }
 
   .dives-table td {
     padding: 0;
     border: none;
+    min-width: 0;
   }
 
   .dive-cell-label {
@@ -1088,26 +1096,30 @@ table.event-table .col-total {
     font-weight: 500;
   }
 
-  /* Line 1: round, code, DD */
+  /* Row 1: round (3 cols), code (5 cols), DD (4 cols) */
   .dive-col-round {
-    order: 1;
+    grid-column: span 3;
+    grid-row: 1;
     font-weight: 600;
   }
 
   .dive-col-code {
-    order: 2;
+    grid-column: span 5;
+    grid-row: 1;
     font-weight: 600;
     font-size: 1rem;
   }
 
   .dive-col-dd {
-    order: 3;
-    text-align: left;
+    grid-column: span 4;
+    grid-row: 1;
+    text-align: right;
   }
 
-  /* Line 2: judge scores wrapping */
+  /* Row 2: judge scores (all 12 cols) */
   .dive-col-scores {
-    order: 4;
+    grid-column: 1 / -1;
+    grid-row: 2;
     padding: 8px 0 !important;
     border-top: 1px dashed var(--border) !important;
     border-bottom: 1px dashed var(--border) !important;
@@ -1128,9 +1140,10 @@ table.event-table .col-total {
     font-size: 0.95rem;
   }
 
-  /* Line 3: penalty, points, running, rank */
+  /* Row 3: penalty, points, running total, rank (each 3 cols on grid-row 3) */
   .dive-col-penalty {
-    order: 5;
+    grid-column: span 3;
+    grid-row: 3;
     color: #ef4444;
     text-align: left;
   }
@@ -1140,18 +1153,21 @@ table.event-table .col-total {
   }
 
   .dive-col-points {
-    order: 6;
+    grid-column: span 3;
+    grid-row: 3;
     text-align: left;
   }
 
   .dive-col-running {
-    order: 7;
+    grid-column: span 3;
+    grid-row: 3;
     text-align: left;
     font-weight: 600;
   }
 
   .dive-col-rank {
-    order: 8;
+    grid-column: span 3;
+    grid-row: 3;
     text-align: left;
   }
 }

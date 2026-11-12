@@ -744,15 +744,15 @@ export function renderDivesPage(
       const penaltyText = dv.penalty !== null && dv.penalty !== 0 ? `-${Math.abs(dv.penalty)}` : "";
       const pointsText = dv.performed === 0 ? t.notPerformed : dv.points.toFixed(2);
       const rowClass = dv.performed === 0 ? ' class="not-performed"' : "";
-      return `<tr${rowClass}>
-  <td class="dive-col-round"><span class="dive-cell-label">${escapeHtml(t.scoreRound)} </span>${dv.round_no}</td>
-  <td class="dive-col-code">${escapeHtml(codeText)}</td>
-  <td class="dive-col-dd num"><span class="dive-cell-label">${escapeHtml(t.scoreDd)} </span>${dv.dd.toFixed(1)}</td>
-  <td class="dive-col-scores"><span class="dive-cell-label">${escapeHtml(t.colScores)} </span><div class="scores-wrap">${scoresHtml}</div></td>
-  <td class="dive-col-penalty num">${penaltyText ? `<span class="dive-cell-label">${escapeHtml(t.scorePenalty)} </span>${escapeHtml(penaltyText)}` : ""}</td>
-  <td class="dive-col-points num"><span class="dive-cell-label">${escapeHtml(t.scorePoints)} </span>${escapeHtml(pointsText)}</td>
-  <td class="dive-col-running num"><span class="dive-cell-label">${escapeHtml(t.scoreTotal)} </span>${dv.running_total.toFixed(2)}</td>
-  <td class="dive-col-rank num"><span class="dive-cell-label">${escapeHtml(t.scoreRank)} </span>${dv.rank_after !== null ? String(dv.rank_after) : ""}</td>
+      return `<tr${rowClass} role="row">
+  <td class="dive-col-round" role="cell" aria-colindex="1"><span class="dive-cell-label">${escapeHtml(t.scoreRound)} </span>${dv.round_no}</td>
+  <td class="dive-col-code" role="cell" aria-colindex="2">${escapeHtml(codeText)}</td>
+  <td class="dive-col-dd num" role="cell" aria-colindex="3"><span class="dive-cell-label">${escapeHtml(t.scoreDd)} </span>${dv.dd.toFixed(1)}</td>
+  <td class="dive-col-scores" role="cell" aria-colindex="4"><span class="dive-cell-label">${escapeHtml(t.colScores)} </span><div class="scores-wrap">${scoresHtml}</div></td>
+  <td class="dive-col-penalty num" role="cell" aria-colindex="5">${penaltyText ? `<span class="dive-cell-label">${escapeHtml(t.scorePenalty)} </span>${escapeHtml(penaltyText)}` : ""}</td>
+  <td class="dive-col-points num" role="cell" aria-colindex="6"><span class="dive-cell-label">${escapeHtml(t.scorePoints)} </span>${escapeHtml(pointsText)}</td>
+  <td class="dive-col-running num" role="cell" aria-colindex="7"><span class="dive-cell-label">${escapeHtml(t.scoreTotal)} </span>${dv.running_total.toFixed(2)}</td>
+  <td class="dive-col-rank num" role="cell" aria-colindex="8"><span class="dive-cell-label">${escapeHtml(t.scoreRank)} </span>${dv.rank_after !== null ? String(dv.rank_after) : ""}</td>
 </tr>`;
     })
     .join("");
@@ -766,20 +766,20 @@ export function renderDivesPage(
   <p class="meta dropped-note">${escapeHtml(t.droppedNote)}</p>
 </div>
 <div class="table-wrap">
-  <table class="dives-table">
-    <thead>
-      <tr>
-        <th class="dive-col-round">${escapeHtml(t.colRound)}</th>
-        <th class="dive-col-code">${escapeHtml(t.colDive)}</th>
-        <th class="dive-col-dd num">${escapeHtml(t.colDd)}</th>
-        <th class="dive-col-scores">${escapeHtml(t.colScores)}</th>
-        <th class="dive-col-penalty num">${escapeHtml(t.colPenalty)}</th>
-        <th class="dive-col-points num">${escapeHtml(t.colPoints)}</th>
-        <th class="dive-col-running num">${escapeHtml(t.colRunning)}</th>
-        <th class="dive-col-rank num">${escapeHtml(t.colRankAfter)}</th>
+  <table class="dives-table" role="table" aria-colcount="8">
+    <thead role="rowgroup">
+      <tr role="row">
+        <th class="dive-col-round" role="columnheader" aria-colindex="1">${escapeHtml(t.colRound)}</th>
+        <th class="dive-col-code" role="columnheader" aria-colindex="2">${escapeHtml(t.colDive)}</th>
+        <th class="dive-col-dd num" role="columnheader" aria-colindex="3">${escapeHtml(t.colDd)}</th>
+        <th class="dive-col-scores" role="columnheader" aria-colindex="4">${escapeHtml(t.colScores)}</th>
+        <th class="dive-col-penalty num" role="columnheader" aria-colindex="5">${escapeHtml(t.colPenalty)}</th>
+        <th class="dive-col-points num" role="columnheader" aria-colindex="6">${escapeHtml(t.colPoints)}</th>
+        <th class="dive-col-running num" role="columnheader" aria-colindex="7">${escapeHtml(t.colRunning)}</th>
+        <th class="dive-col-rank num" role="columnheader" aria-colindex="8">${escapeHtml(t.colRankAfter)}</th>
       </tr>
     </thead>
-    <tbody>
+    <tbody role="rowgroup">
       ${rowsHtml}
     </tbody>
   </table>
