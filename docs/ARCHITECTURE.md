@@ -179,7 +179,7 @@ sequenceDiagram
   - Below `1280 px`: a sticky `56 px` mobile bar with menu button and brand opening a native `popover="auto"` left drawer (`width: min(85vw, 320px)`); no tablet tabs.
   - Below `640 px`: meets and clubs render as readable cards, and dives display a 3-line card layout with wrapping judge scores and struck-through dropped scores. At `640 px` and above dives remain an 8-column semantic table.
   - Canonical routes: `/meets`, `/meets/:slug`, `/meets/:slug/:eventOrdinal`, `/meets/:slug/:eventOrdinal/:entryOrdinal`, `/clubs`, `/clubs/:id`, `/athletes`, `/athletes/:id`. Legacy `/divers` and `/divers/:id` return `301` to `/athletes` and `/athletes/:id` with query string intact.
-  - Server search and sort: `/meets` supports `q` (name/venue) and sort (`name`, `dates`, `events`, `athletes`; default `dates desc`); `/clubs` supports `q` (code/name) and sort (`code`, `name`, `athletes`, `meets`; default `code asc`); dates sort uses valid UTC start dates with missing/invalid dates kept last in both directions.
+  - Server search and sort: `/meets` supports `q` (name/venue) and sort (`name`, `dates`, `events`, `athletes`; default `dates desc`); `/clubs` supports `q` (code/name) and sort (`code`, `name`, `athletes`, `meets`; default `code asc`); dates sort uses valid UTC start dates with missing/invalid dates kept last in both directions. Explicit language (`lang=fr|en`) is retained across search and sort form submissions.
 - Original files and parsed data live in R2 and D1, never in git. Tests and docs use made-up names.
 - Link to the original PDF; do not re-host it.
 - No World Aquatics data (its terms forbid collection).

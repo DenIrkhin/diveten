@@ -332,6 +332,7 @@ export function renderMeetsPage(
 
   const body = `<h1>${escapeHtml(t.navMeets)}</h1>
 <form method="get" action="/meets" class="search-form">
+  <input type="hidden" name="lang" value="${escapeHtml(ctx.lang)}">
   <label for="q" class="sr-only">${escapeHtml(t.colMeet)}</label>
   <div class="search-controls">
     <input id="q" type="search" name="q" value="${escapeHtml(state.query)}" placeholder="${escapeHtml(t.searchPlaceholder)}" autocomplete="off">
@@ -342,6 +343,7 @@ export function renderMeetsPage(
   ${state.query ? `<a href="${clearHref}" class="clear-search">${escapeHtml(t.clearSearch)}</a>` : ""}
 </form>
 <form method="get" action="/meets" class="mobile-sort-form">
+  <input type="hidden" name="lang" value="${escapeHtml(ctx.lang)}">
   ${state.query ? `<input type="hidden" name="q" value="${escapeHtml(state.query)}">` : ""}
   <div class="mobile-sort-controls">
     <label for="m-sort">${escapeHtml(t.sortBy)}</label>
@@ -423,6 +425,7 @@ export function renderClubsPage(
 
   const body = `<h1>${escapeHtml(t.navClubs)}</h1>
 <form method="get" action="/clubs" class="search-form">
+  <input type="hidden" name="lang" value="${escapeHtml(ctx.lang)}">
   <label for="q" class="sr-only">${escapeHtml(t.colName)}</label>
   <div class="search-controls">
     <input id="q" type="search" name="q" value="${escapeHtml(state.query)}" placeholder="${escapeHtml(t.searchPlaceholder)}" autocomplete="off">
@@ -433,6 +436,7 @@ export function renderClubsPage(
   ${state.query ? `<a href="${clearHref}" class="clear-search">${escapeHtml(t.clearSearch)}</a>` : ""}
 </form>
 <form method="get" action="/clubs" class="mobile-sort-form">
+  <input type="hidden" name="lang" value="${escapeHtml(ctx.lang)}">
   ${state.query ? `<input type="hidden" name="q" value="${escapeHtml(state.query)}">` : ""}
   <div class="mobile-sort-controls">
     <label for="m-sort">${escapeHtml(t.sortBy)}</label>
@@ -819,6 +823,7 @@ export function renderAthletesPage(
 
   const body = `<h1>${escapeHtml(t.navAthletes)}</h1>
 <form method="get" action="/athletes" class="search-form">
+  <input type="hidden" name="lang" value="${escapeHtml(ctx.lang)}">
   <label for="q">${escapeHtml(t.searchLabel)}</label>
   <div class="search-controls">
     <input id="q" type="search" name="q" value="${escapeHtml(query)}" autocomplete="off">
