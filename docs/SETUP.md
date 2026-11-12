@@ -61,22 +61,31 @@ Check: `curl -s https://diveten.i-den.click/api/health` prints `"ok":true`.
 ## 6. Ingest authentication token
 
 Ingestion endpoints (`/api/ingest`, `/api/ingest/raw/<sha256>`, `/api/ingest/state`,
-`/api/ingest/candidates`) require `Authorization: Bearer <INGEST_TOKEN>`. Generate a strong random
-token (at least 32 bytes) and configure the exact same value in three places (owner rotation after
-deploy is **pending**):
+`/api/ingest/candidates`) require `Authorization: Bearer <INGEST_TOKEN>`. The owner generates a single
+strong random token and configures the exact same value across all three destinations (owner rotation
+after deploy is **pending**; agents never execute token generation, inspect values, or modify secrets):
 
-1. Worker secret on Cloudflare (`INGEST_TOKEN`), set privately via `bunx wrangler secret put INGEST_TOKEN` or dashboard (never run `wrangler deploy` locally).
-2. Formik macOS Keychain item `diveten-ingest-token`:
-
-   ```bash
-   openssl rand -hex 32 | xargs security add-generic-password -a "$USER" -s diveten-ingest-token -w
-   ```
-
-3. GitHub Actions repository secret `DIVETEN_INGEST_TOKEN` (used only by the manual fallback workflow):
+1. **Generate the token once privately**:
+   In a private, unrecorded terminal window, generate a single 32-byte secret:
 
    ```bash
-   gh secret set DIVETEN_INGEST_TOKEN -R DenIrkhin/diveten
+   openssl rand -hex 32
    ```
+
+2. **Store in Formik macOS Keychain**:
+   Run the update-capable Keychain command and paste the generated token at the interactive password prompt (never pass secrets via argv, pipeline, or environment):
+
+   ```bash
+   security add-generic-password -U -a "$USER" -s diveten-ingest-token -w
+   ```
+
+3. **Reuse the exact same value for Worker secret and GitHub Actions**:
+   - Cloudflare Worker dashboard secret `INGEST_TOKEN` (Zero Trust / Workers & Pages → `diveten` → Settings → Variables and Secrets → `INGEST_TOKEN`; never run `wrangler deploy` locally).
+   - GitHub Actions repository secret `DIVETEN_INGEST_TOKEN` (used only by the manual fallback workflow), entered at the prompt:
+
+     ```bash
+     gh secret set DIVETEN_INGEST_TOKEN -R DenIrkhin/diveten
+     ```
 
 Check: `gh secret list -R DenIrkhin/diveten` displays `DIVETEN_INGEST_TOKEN`.
 
@@ -119,7 +128,7 @@ the run.
    - Formik macOS Keychain item `diveten-hc-ingest-url`:
 
      ```bash
-     security add-generic-password -a "$USER" -s diveten-hc-ingest-url -w
+     security add-generic-password -U -a "$USER" -s diveten-hc-ingest-url -w
      ```
 
    - GitHub Actions repository secret `DIVETEN_HC_INGEST_URL` (for the manual fallback):
@@ -177,7 +186,7 @@ Nightly ingestion runs on Formik via `scripts/nightly.ts` from a pinned `omp` ch
    - Command schedule: id `diveten-nightly`, `everyMinutes: 60`, command `bun scripts/nightly.ts --schedule`, cwd `/Users/Shared/01dev/724diveten-nightly`.
 2. **Pending post-deploy owner steps**:
    - Pin poppler (`brew pin poppler`) matching `.poppler-version` (`26.10`). A major.minor mismatch fails before ingest and reports observed vs required versions; never update `.poppler-version` without re-running parser reference checks.
-   - Rotate `INGEST_TOKEN` across Cloudflare, GitHub, and Keychain item `diveten-ingest-token`, and store `diveten-hc-ingest-url` in Keychain (§6 and §8). Approve the first macOS Keychain access prompt with **Always Allow**.
+   - Rotate `INGEST_TOKEN` across Cloudflare, GitHub, and Keychain item `diveten-ingest-token` following the single-generation procedure in §6 (ensuring all three destinations receive the exact same value), and store `diveten-hc-ingest-url` in Keychain (§8). Approve the first macOS Keychain access prompt with **Always Allow**.
    - Update Healthchecks `diveten-ingest` to **05:00 local time** with a **3-hour grace**.
    - Run `/schedule run diveten-nightly` once in the pinned chat after deploy.
 3. **Schedule rules, manual trigger, and limits**:
