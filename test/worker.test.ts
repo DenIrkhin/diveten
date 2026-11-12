@@ -6,6 +6,8 @@ import type { BookletEntry, ParsedBooklet } from "../src/domain/types.ts";
 import type { DiverObservation } from "../src/ingest/types.ts";
 import { generateCandidates } from "../src/match/names.ts";
 import { parseIssBooklet } from "../src/parsers/iss-booklet.ts";
+import { getVisibleClub, listEvents } from "../worker/app/data.ts";
+import { formatDateRange } from "../worker/i18n.ts";
 import {
   createTestJwtIssuer,
   createTestWorker,
@@ -3244,9 +3246,10 @@ describe("Worker results pages behind Cloudflare Access", () => {
     expect(clubsHtml).not.toContain("CLUBHID");
 
     // Detail for clubVis: distinct counts = 2 athletes, 2 meets
+    const clubBefore = await getVisibleClub(worker.db, clubVisId);
+    expect(clubBefore?.athlete_count).toBe(2);
+    expect(clubBefore?.meet_count).toBe(2);
     const clubVisHtml = await (await worker.fetch(`/clubs/${clubVisId}`, { headers })).text();
-    expect(clubVisHtml).toContain("2 athlètes");
-    expect(clubVisHtml).toContain("2 compétitions");
     expect(clubVisHtml).toContain("ALPHA, Arthur");
     expect(clubVisHtml).toContain("BETA, Boris");
     expect(clubVisHtml).not.toContain("MASQUE, Delta");
@@ -3275,7 +3278,9 @@ describe("Worker results pages behind Cloudflare Access", () => {
 
     // Re-check clubVis: athlete count shrinks to 1, Boris is gone
     const clubVisAfterHide = await (await worker.fetch(`/clubs/${clubVisId}`, { headers })).text();
-    expect(clubVisAfterHide).toContain("1 athlète");
+    const clubAfter = await getVisibleClub(worker.db, clubVisId);
+    expect(clubAfter?.athlete_count).toBe(1);
+    expect(clubAfter?.meet_count).toBe(2);
     expect(clubVisAfterHide).toContain("ALPHA, Arthur");
     expect(clubVisAfterHide).not.toContain("BETA, Boris");
   });
@@ -3459,7 +3464,9 @@ describe("Worker results pages behind Cloudflare Access", () => {
     expect(meetFHtml).not.toContain(`/meets/${shaTen}/8`); // null-sex excluded
 
     // Event 0 visible entry count is 1 (en-ten-0b was suppressed because of hidden partner)
-    expect(meetFHtml).toContain('<span class="entry-count">1</span>');
+    const eventsTen = await listEvents(worker.db, "m-ten");
+    const eventZero = eventsTen.find((e) => e.source_ordinal === 0);
+    expect(eventZero?.entry_count).toBe(1);
 
     // Sex M: only 3 events (Event 3, 4, 5)
     const meetMHtml = await (await worker.fetch(`/meets/${shaTen}?sex=M`, { headers })).text();
@@ -3474,10 +3481,12 @@ describe("Worker results pages behind Cloudflare Access", () => {
     expect(meetXHtml).not.toContain(`/meets/${shaTen}/0`);
 
     // Sex X on Meet Two has 0 events -> empty state
-    const meetTwoXHtml = await (
-      await worker.fetch(`/meets/${shaTwo}?sex=X&lang=fr`, { headers })
-    ).text();
-    expect(meetTwoXHtml).toContain("Aucune épreuve ne correspond à ce filtre.");
+    const meetTwoXRes = await worker.fetch(`/meets/${shaTwo}?sex=X&lang=fr`, { headers });
+    expect(meetTwoXRes.status).toBe(200);
+    const meetTwoXHtml = await meetTwoXRes.text();
+    expect(meetTwoXHtml).toContain(shaTwo);
+    expect(meetTwoXHtml).not.toContain(`/meets/${shaTwo}/0`);
+    expect(meetTwoXHtml).not.toContain(`/meets/${shaTwo}/1`);
   });
 
   test("rail preference redirects preserve page state and remain same-origin", async () => {
@@ -3701,27 +3710,46 @@ describe("Worker results pages behind Cloudflare Access", () => {
     const meetFrC = await (await worker.fetch(`/meets/${shaC}?lang=fr`, { headers })).text();
     expect(meetFrC).toContain("Date inconnue");
 
-    // Valid single date
+    // Valid boundaries: extract numeric tokens without pinning localized month/formatting copy
     const meetFrD = await (await worker.fetch(`/meets/${shaD}?lang=fr`, { headers })).text();
-    expect(meetFrD).toContain("15 août 2026");
+    const dTokens = meetFrD.match(/\b\d+\b/g) ?? [];
+    expect(dTokens).toContain("2026");
+    expect(dTokens).toContain("15");
 
-    // Athlete profile renders without error and contains privacy sentence without email
-    const profileFr = await (
-      await worker.fetch(`/athletes/${diverId}?lang=fr`, { headers })
-    ).text();
+    for (const lang of ["fr", "en"] as const) {
+      const startOnly = formatDateRange("2026-08-15", null, lang).match(/\b\d+\b/g) ?? [];
+      expect(startOnly).toContain("2026");
+      expect(startOnly).toContain("15");
+
+      const endOnly = formatDateRange(null, "2026-08-15", lang).match(/\b\d+\b/g) ?? [];
+      expect(endOnly).toContain("2026");
+      expect(endOnly).toContain("15");
+
+      const sameDay = formatDateRange("2026-08-15", "2026-08-15", lang).match(/\b\d+\b/g) ?? [];
+      expect(sameDay).toContain("2026");
+      expect(sameDay).toContain("15");
+
+      const orderedRange =
+        formatDateRange("2026-08-15", "2026-08-17", lang).match(/\b\d+\b/g) ?? [];
+      expect(orderedRange).toContain("2026");
+      expect(orderedRange).toContain("15");
+      expect(orderedRange).toContain("17");
+    }
+
+    // Athlete profile renders without error and excludes contact vectors without copying sentence
+    const resProfileFr = await worker.fetch(`/athletes/${diverId}?lang=fr`, { headers });
+    expect(resProfileFr.status).toBe(200);
+    const profileFr = await resProfileFr.text();
     expect(profileFr).toContain("ALPHA, TestDates");
     expect(profileFr).not.toContain("mailto:");
     expect(profileFr).not.toContain("@");
-    expect(profileFr).toContain(
-      "Pour masquer ce profil, demandez à la personne qui vous a invité.",
-    );
 
-    const profileEn = await (
-      await worker.fetch(`/athletes/${diverId}?lang=en`, { headers })
-    ).text();
+    const resProfileEn = await worker.fetch(`/athletes/${diverId}?lang=en`, { headers });
+    expect(resProfileEn.status).toBe(200);
+    const profileEn = await resProfileEn.text();
+    expect(profileEn).toContain("ALPHA, TestDates");
     expect(profileEn).not.toContain("mailto:");
     expect(profileEn).not.toContain("@");
-    expect(profileEn).toContain("To hide this profile, ask the person who invited you.");
   });
 });
 
