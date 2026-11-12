@@ -365,4 +365,69 @@ describe("requestWithRetry HTTP helper", () => {
     expect(caughtMessage).toContain("Healthchecks endpoint");
     expect(caughtMessage).not.toContain("super-secret-uuid-1234");
   });
+
+  test("bare origin 404 is not retried and exposes HTTP status and safe URL", async () => {
+    let fetchCalls = 0;
+    const sleeps: number[] = [];
+    let thrownError: unknown;
+
+    try {
+      await requestWithRetry("https://retry.example.test", {}, async (res) => res.text(), {
+        retryDelaysMs: [1, 2],
+        fetch: async () => {
+          fetchCalls++;
+          return new Response("Not Found", { status: 404 });
+        },
+        sleep: async (ms) => {
+          sleeps.push(ms);
+        },
+      });
+    } catch (err) {
+      thrownError = err;
+    }
+
+    expect(fetchCalls).toBe(1);
+    expect(sleeps.length).toBe(0);
+    expect(thrownError).toBeInstanceOf(Error);
+    const msg = (thrownError as Error).message;
+    expect(msg).toContain("404");
+    expect(msg).toContain("https://retry.example.test");
+  });
+
+  test("credential-bearing URL in NonRetriableError is not retried and redacts credentials", async () => {
+    const rawUrl = "https://user:secret-pass@example.test/api";
+    let fetchCalls = 0;
+    const sleeps: number[] = [];
+    let thrownError: unknown;
+
+    try {
+      await requestWithRetry(
+        rawUrl,
+        {},
+        async () => {
+          throw new NonRetriableError(`Custom failure for ${rawUrl}`);
+        },
+        {
+          retryDelaysMs: [1, 2],
+          fetch: async () => {
+            fetchCalls++;
+            return new Response("ok", { status: 200 });
+          },
+          sleep: async (ms) => {
+            sleeps.push(ms);
+          },
+        },
+      );
+    } catch (err) {
+      thrownError = err;
+    }
+
+    expect(fetchCalls).toBe(1);
+    expect(sleeps.length).toBe(0);
+    expect(thrownError).toBeInstanceOf(Error);
+    const msg = (thrownError as Error).message;
+    expect(msg).not.toContain("user");
+    expect(msg).not.toContain("secret-pass");
+    expect(msg).toContain("https://example.test/api");
+  });
 });

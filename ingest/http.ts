@@ -224,16 +224,16 @@ export async function requestWithRetry<T>(
           throw getAbortError(externalSignal);
         }
 
+        const nonRetriable =
+          !timedOut &&
+          ((err instanceof HttpStatusError && !err.retriable) ||
+            err instanceof NonRetriableError ||
+            err instanceof SyntaxError ||
+            isRedirectPolicyError(err));
+
         const classified: Error = timedOut
           ? new HttpTimeoutError(safeUrl, timeoutMs)
           : makeSafeError(err, url, safeUrl);
-
-        const nonRetriable =
-          !timedOut &&
-          ((classified instanceof HttpStatusError && !classified.retriable) ||
-            classified instanceof NonRetriableError ||
-            classified instanceof SyntaxError ||
-            isRedirectPolicyError(classified));
 
         if (nonRetriable || attempt >= retryDelaysMs.length) {
           throw classified;
