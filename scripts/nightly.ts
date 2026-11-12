@@ -1507,11 +1507,23 @@ async function executeOwnedRun(params: {
           lastOutcome: finalOutcome,
           lastCompletedAt: nowFn().toISOString(),
         };
-        await writeJsonAtomic(statePath, finalState, 0o600).catch(async (err) => {
-          await logLine(
-            `Failed to persist final state: ${err instanceof Error ? err.message : String(err)}`,
-          ).catch(() => {});
-        });
+        try {
+          await writeJsonAtomic(statePath, finalState, 0o600);
+        } catch (stateErr) {
+          const safeStateMsg = redactSecrets(
+            stateErr instanceof Error ? stateErr.message : String(stateErr),
+            secrets,
+          );
+          await logLine(`Failed to persist final state: ${safeStateMsg}`).catch(() => {});
+          stageError = { stage: "state", message: safeStateMsg };
+          finalOutcome = "failed";
+
+          if (reportDelivered && !failurePassRan) {
+            await runFailurePass(safeStateMsg);
+          } else {
+            reportDelivered = false;
+          }
+        }
       }
     } finally {
       clearTimeout(cleanupTimer);

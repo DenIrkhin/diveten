@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { type ChildProcess, execSync, spawn } from "node:child_process";
-import { existsSync, readFileSync, watch } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync, unlinkSync, watch } from "node:fs";
 import { chmod, copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -670,6 +670,177 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
     );
     expect(savedState?.succeeded).toBe(false);
     expect(savedState?.lastOutcome).toBe("failed");
+  });
+
+  test("final-state persistence failure returns failure and corrects an earlier successful report", async () => {
+    // 1. Successful correction reporter case
+    const f3Home = join(tempRoot, "f3-home");
+    const pings: string[] = [];
+    server = Bun.serve({
+      port: 0,
+      fetch(req) {
+        const url = new URL(req.url);
+        if (url.pathname === "/api/health") return Response.json({ ok: true });
+        if (url.pathname.startsWith("/hc")) {
+          pings.push(url.pathname);
+          return new Response("ok", { status: 200 });
+        }
+        return new Response("ok");
+      },
+    });
+
+    await writeLocalConfig(f3Home, {
+      apiUrl: `http://127.0.0.1:${server.port}`,
+      sourcePages: [`http://127.0.0.1:${server.port}/season`],
+      healthchecksUrl: `http://127.0.0.1:${server.port}/hc/state-test`,
+      reportCommand: ["mock-report"],
+    });
+
+    const f3StatePath = join(f3Home, ".config", "diveten-nightly", "state.json");
+    const f3LockPath = join(f3Home, ".config", "diveten-nightly", "run.lock");
+    const stdoutLines1: string[] = [];
+    const reports1: { outcome: string; summary: string }[] = [];
+
+    const code1 = await runNightly(["--local"], {
+      homeDir: f3Home,
+      repoDir: REPO_ROOT,
+      now: () => new Date(2026, 10, 12, 6, 0, 0),
+      stdout: (line: string) => stdoutLines1.push(line),
+      runCommand: async (cmd, args) => {
+        if (cmd === "git" || (args[0] === "install" && args[1] === "--frozen-lockfile")) {
+          return { exitCode: 0, signal: null, stdout: "", stderr: "", timedOut: false };
+        }
+        if (cmd === "pdftotext") {
+          return {
+            exitCode: 0,
+            signal: null,
+            stdout: "pdftotext version 26.10.0\n",
+            stderr: "",
+            timedOut: false,
+          };
+        }
+        if (args[0] === "run" && args[1] === "ingest") {
+          return {
+            exitCode: 0,
+            signal: null,
+            stdout: `${JSON.stringify({
+              ingested: 0,
+              skipped: 1,
+              unsupported: 0,
+              deferred: 0,
+              failed: 0,
+              candidatesInserted: 0,
+            })}\n`,
+            stderr: "",
+            timedOut: false,
+          };
+        }
+        if (cmd === "mock-report") {
+          const outcomeIdx = args.indexOf("--outcome");
+          const summaryIdx = args.indexOf("--summary");
+          reports1.push({
+            outcome: outcomeIdx >= 0 ? args[outcomeIdx + 1] : "",
+            summary: summaryIdx >= 0 ? args[summaryIdx + 1] : "",
+          });
+          // On the first reporter completion, simulate filesystem fault: replace state.json with a directory
+          if (reports1.length === 1) {
+            if (existsSync(f3StatePath)) unlinkSync(f3StatePath);
+            mkdirSync(f3StatePath);
+          }
+          return { exitCode: 0, signal: null, stdout: "ok\n", stderr: "", timedOut: false };
+        }
+        return { exitCode: 0, signal: null, stdout: "", stderr: "", timedOut: false };
+      },
+    });
+
+    expect(code1).toBe(1);
+    expect(stdoutLines1.some((l) => l.startsWith("failed") && l.includes("state"))).toBe(true);
+    expect(reports1).toHaveLength(2);
+    expect(reports1[0].outcome).toBe("ok");
+    expect(reports1[1].outcome).toBe("failed");
+    expect(reports1[1].summary).toContain("state");
+    expect(pings[pings.length - 1]).toBe("/hc/state-test/fail");
+    expect(existsSync(f3LockPath)).toBe(false);
+    expect(statSync(f3StatePath).isDirectory()).toBe(true);
+
+    // 2. Case where correction reporter fails
+    const f3Home2 = join(tempRoot, "f3-home-corr-fail");
+    const stdoutLines2: string[] = [];
+    const reports2: { outcome: string; summary: string }[] = [];
+
+    await writeLocalConfig(f3Home2, {
+      apiUrl: `http://127.0.0.1:${server.port}`,
+      sourcePages: [`http://127.0.0.1:${server.port}/season`],
+      healthchecksUrl: `http://127.0.0.1:${server.port}/hc/state-test-fail`,
+      reportCommand: ["mock-report"],
+    });
+
+    const f3StatePath2 = join(f3Home2, ".config", "diveten-nightly", "state.json");
+    const f3LockPath2 = join(f3Home2, ".config", "diveten-nightly", "run.lock");
+
+    const code2 = await runNightly(["--local"], {
+      homeDir: f3Home2,
+      repoDir: REPO_ROOT,
+      now: () => new Date(2026, 10, 12, 6, 0, 0),
+      stdout: (line: string) => stdoutLines2.push(line),
+      runCommand: async (cmd, args) => {
+        if (cmd === "git" || (args[0] === "install" && args[1] === "--frozen-lockfile")) {
+          return { exitCode: 0, signal: null, stdout: "", stderr: "", timedOut: false };
+        }
+        if (cmd === "pdftotext") {
+          return {
+            exitCode: 0,
+            signal: null,
+            stdout: "pdftotext version 26.10.0\n",
+            stderr: "",
+            timedOut: false,
+          };
+        }
+        if (args[0] === "run" && args[1] === "ingest") {
+          return {
+            exitCode: 0,
+            signal: null,
+            stdout: `${JSON.stringify({
+              ingested: 0,
+              skipped: 1,
+              unsupported: 0,
+              deferred: 0,
+              failed: 0,
+              candidatesInserted: 0,
+            })}\n`,
+            stderr: "",
+            timedOut: false,
+          };
+        }
+        if (cmd === "mock-report") {
+          const outcomeIdx = args.indexOf("--outcome");
+          const summaryIdx = args.indexOf("--summary");
+          reports2.push({
+            outcome: outcomeIdx >= 0 ? args[outcomeIdx + 1] : "",
+            summary: summaryIdx >= 0 ? args[summaryIdx + 1] : "",
+          });
+          if (reports2.length === 1) {
+            if (existsSync(f3StatePath2)) unlinkSync(f3StatePath2);
+            mkdirSync(f3StatePath2);
+            return { exitCode: 0, signal: null, stdout: "ok\n", stderr: "", timedOut: false };
+          }
+          // Correction reporter fails
+          return {
+            exitCode: 1,
+            signal: null,
+            stdout: "",
+            stderr: "correction network failure\n",
+            timedOut: false,
+          };
+        }
+        return { exitCode: 0, signal: null, stdout: "", stderr: "", timedOut: false };
+      },
+    });
+
+    expect(code2).toBe(1);
+    expect(stdoutLines2.some((l) => l.startsWith("failed") && l.includes("state"))).toBe(true);
+    expect(existsSync(f3LockPath2)).toBe(false);
+    expect(statSync(f3StatePath2).isDirectory()).toBe(true);
   });
 
   test("clock retry budget across hours, overlapping lock skips, and manual locked skip", async () => {
