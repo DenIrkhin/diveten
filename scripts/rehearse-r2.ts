@@ -190,6 +190,8 @@ interface RunContext {
   private: string;
   token: string;
   children: Array<{ stop: () => Promise<void> }>;
+  /** Private Worker stdout/stderr files; read for error records, never printed. */
+  workerLogs: string[];
 }
 
 function assertLoopback(url: string): URL {
@@ -298,6 +300,7 @@ async function startWorker(
   settings: WorkerSettings,
 ): Promise<void> {
   const stdoutPath = join(ctx.private, `${name}.stdout.log`);
+  ctx.workerLogs.push(stdoutPath, join(ctx.private, `${name}.stderr.log`));
   const proc = Bun.spawn(
     [
       join(root, "node_modules", ".bin", "wrangler"),
@@ -334,15 +337,18 @@ async function startWorker(
   ctx.children.push({
     stop: async () => {
       if (stopped) return;
-      stopped = true;
       proc.kill("SIGTERM");
       const exited = await Promise.race([proc.exited, Bun.sleep(10_000).then(() => null)]);
-      if (exited === null) proc.kill("SIGKILL");
+      if (exited === null) {
+        proc.kill("SIGKILL");
+        await proc.exited;
+      }
       // workerd can outlive its parent for a moment: wait until the port is closed.
       for (let i = 0; i < 40; i++) {
         try {
           await fetch(`http://${LOOPBACK}:${port}/api/health`, { redirect: "error" });
         } catch {
+          stopped = true;
           return;
         }
         await Bun.sleep(250);
@@ -356,6 +362,30 @@ async function startWorker(
 async function stopChild(ctx: RunContext, index: number): Promise<void> {
   const child = ctx.children[index];
   if (child !== undefined) await child.stop();
+}
+
+const ESCAPE = String.fromCharCode(27);
+const TERMINAL_COLOUR = new RegExp(`${ESCAPE}\\[[0-9;]*[A-Za-z]`, "g");
+
+/**
+ * Counts error-severity records and uncaught-exception records in the complete private Worker logs,
+ * including an error on a request that later succeeded on retry. A Worker error is logged as
+ * `[wrangler:error] ...` and Wrangler's own failures as `[ERROR]`. The lines themselves stay in the
+ * private files; only the counts leave this function.
+ */
+async function workerLogErrors(
+  ctx: RunContext,
+): Promise<{ files: number; errorRecords: number; uncaughtRecords: number }> {
+  let errorRecords = 0;
+  let uncaughtRecords = 0;
+  for (const path of ctx.workerLogs) {
+    const text = (await readFile(path, "utf-8")).replace(TERMINAL_COLOUR, "");
+    for (const line of text.split("\n")) {
+      if (/\[ERROR\]|\[wrangler:error\]/i.test(line)) errorRecords++;
+      if (/\buncaught\b/i.test(line)) uncaughtRecords++;
+    }
+  }
+  return { files: ctx.workerLogs.length, errorRecords, uncaughtRecords };
 }
 
 interface Counter {
@@ -1129,6 +1159,7 @@ interface RunReport {
     stateDigestEqual: boolean;
   };
   rawPreservation: Record<string, PreservationReport>;
+  workerLogs: { files: number; errorRecords: number; uncaughtRecords: number };
   assertions: Record<string, boolean>;
   timing: {
     startedAt: string;
@@ -1178,6 +1209,7 @@ async function rehearse(
     private: join(work, "private"),
     token: `rehearsal-${crypto.randomUUID()}`,
     children: [],
+    workerLogs: [],
   };
   await mkdir(ctx.home, { recursive: true });
   await mkdir(ctx.private, { recursive: true });
@@ -1194,6 +1226,8 @@ async function rehearse(
   const t0 = performance.now();
   const seconds = (since: number) => Math.round(performance.now() - since) / 1000;
   let db: Database | undefined;
+  let finished: RunReport | undefined;
+  let cleanupFailure: string | undefined;
 
   try {
     // Sources: the Base tree, and the branch tree at HEAD.
@@ -1427,6 +1461,7 @@ async function rehearse(
     // The table lists every migration; only 0003 may be new for this database.
     check("migration0003Applied", migrationOutput.includes("0003_results_fingerprint.sql"));
     await startWorker(ctx, "worker-branch", branchRoot, persist, workerPort, settings);
+    const branchChild = ctx.children.length - 1;
     db = await openDb(persist);
     check(
       "branchMigrationsCompleteAfterUpgrade",
@@ -1631,6 +1666,14 @@ async function rehearse(
       countOf(source.counter, /^(index|pdf|other)$/) === sourceHitsBefore,
     );
 
+    // 6. Stop the branch Worker, then read both Workers' complete logs before accepting the run.
+    await stopChild(ctx, branchChild);
+    const workerLogs = await workerLogErrors(ctx);
+    check(
+      "zeroWorkerErrors",
+      workerLogs.files === 4 && workerLogs.errorRecords === 0 && workerLogs.uncaughtRecords === 0,
+    );
+
     // Reports hold counts and hashes only.
     const baselineFiles = baseFacts.map(
       ({ sha256, version, url, fetchedAt, events, entries: e, dives, problems, meetSlug }) => ({
@@ -1739,6 +1782,7 @@ async function rehearse(
         stateDigestEqual: digestBefore === digestAfter,
       },
       rawPreservation,
+      workerLogs,
       assertions,
       timing: {
         startedAt: startedAt.toISOString(),
@@ -1752,19 +1796,27 @@ async function rehearse(
       },
     };
     report.pass = Object.values(assertions).every(Boolean);
-    return report;
+    finished = report;
   } finally {
     db?.close();
+    // Every child gets its stop, whatever happened to the others; a failed stop is kept.
     for (const child of [...ctx.children].reverse()) {
       try {
         await child.stop();
-      } catch {
-        // a stuck child is reported by the port check in its own stop()
+      } catch (err) {
+        cleanupFailure ??= err instanceof Error ? err.message : String(err);
       }
     }
     // Real PDFs, extracted text, databases and logs do not outlive the run.
-    await rm(work, { recursive: true, force: true });
+    try {
+      await rm(work, { recursive: true, force: true });
+    } catch (err) {
+      cleanupFailure ??= err instanceof Error ? err.message : String(err);
+    }
   }
+  if (cleanupFailure !== undefined) throw new Error(`Cleanup failed: ${cleanupFailure}`);
+  if (finished === undefined) throw new Error("Rehearsal produced no report");
+  return finished;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1850,6 +1902,10 @@ function renderMarkdown(report: RunReport, digest: string): string {
   lines.push("");
   lines.push(
     `Derived sex: ${t.derivedSex.checked} divers checked, ${t.derivedSex.mismatches} mismatches.`,
+  );
+  lines.push("");
+  lines.push(
+    `Worker logs: ${report.workerLogs.files} private log files read, ${report.workerLogs.errorRecords} error records, ${report.workerLogs.uncaughtRecords} uncaught-exception records.`,
   );
   lines.push("");
   lines.push("## Assertions");

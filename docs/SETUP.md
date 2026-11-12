@@ -224,7 +224,10 @@ Migrations live in `db/migrations/*.sql` and are applied before running code:
   `run-<n>/report.json` and `report.md` (counts, hashes, assertions, timings; no names or PDF text) and an
   `aggregate.md` that says PASS only when every assertion held and the three normalized reports have the
   same digest. Only run-specific values are left out of that comparison: times, run-created timestamps,
-  ports and the hashes of raw records. Row-write figures
+  ports and the hashes of raw records. Each run stops both Workers and reads their complete private logs
+  before it is accepted: any Worker error record, even one the CLI recovered from by retrying, fails the
+  run, and so does a child process that cannot be stopped or private work that cannot be removed (the
+  command then exits nonzero and writes no PASS). Row-write figures
   are what the local D1 reported; they are not a production quota guarantee.
 
 ## 11. Formik nightly runner and GitHub fallback
