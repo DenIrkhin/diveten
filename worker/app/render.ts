@@ -155,7 +155,7 @@ function renderBreadcrumbs(crumbs: BreadcrumbItem[], t: (typeof APP_TEXT)["fr" |
       return `<li class="breadcrumb-item${role}">${sep}${content}</li>`;
     })
     .join("");
-  return `<header class="app-topbar"><nav class="breadcrumbs" aria-label="${escapeHtml(t.breadcrumbs)}"><ol class="breadcrumb-list">${items}</ol></nav></header>`;
+  return `<div class="app-topbar"><nav class="breadcrumbs" aria-label="${escapeHtml(t.breadcrumbs)}"><ol class="breadcrumb-list">${items}</ol></nav></div>`;
 }
 
 function renderLangSwitch(lang: Lang, url: URL, t: (typeof APP_TEXT)["fr" | "en"]): string {

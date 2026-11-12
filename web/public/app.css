@@ -1018,13 +1018,13 @@ table.event-table .col-club {
   word-break: normal;
 }
 
-table.event-table td.col-club {
+#main table.event-table td.col-club a {
+  display: block;
+  max-inline-size: 100%;
+  min-block-size: 44px;
+  line-height: 44px;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-#main table.event-table td.col-club a {
-  display: inline;
   white-space: nowrap;
 }
 

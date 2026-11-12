@@ -232,6 +232,34 @@ describe("parseIssBooklet on a team event", () => {
     ]);
   });
 
+  test("reads a team page under a title without `Team` as a team event, and reports the title", async () => {
+    const text = await Bun.file(`${import.meta.dir}/fixtures/iss-booklet-team.txt`).text();
+    const { events, problems } = parseIssBooklet(
+      text.replaceAll("Mixed Team Event", "Mixed Relay Event"),
+    );
+    expect(problems).toEqual([{ line: 9, reason: "unrecognized event title" }]);
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({ title: "Mixed Relay Event", apparatus: "team" });
+    expect(events[0].entries.map((entry) => entry.club)).toEqual(["CLUBX - CLUBY", "CLUBZ"]);
+  });
+
+  test("reports a `Team` title on an individual results page and does not call it a team", async () => {
+    const text = await Bun.file(`${import.meta.dir}/fixtures/iss-booklet-visitor.txt`).text();
+    const { events, problems } = parseIssBooklet(
+      text.replaceAll("Girls-Filles C - Group 1 M Finals", "Girls-Filles C - Group Team Event"),
+    );
+    expect(problems).toEqual([{ line: 9, reason: "unrecognized event title" }]);
+    expect(events).toHaveLength(1);
+    expect(events[0].apparatus).toBeNull();
+    expect(events[0].entries.map((entry) => entry.divers[0])).toEqual([
+      "VISITEUR, Vera",
+      "EXEMPLE, Alice",
+      "FICTIF, Béatrice",
+      "INVITÉE, Iris",
+      "MODÈLE, Chloé",
+    ]);
+  });
+
   test("checks a team's total against the sum of its dives", async () => {
     const text = await Bun.file(`${import.meta.dir}/fixtures/iss-booklet-team.txt`).text();
     const { problems } = parseIssBooklet(text.replace(/254\.90$/gm, "250.00"));

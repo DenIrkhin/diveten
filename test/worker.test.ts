@@ -1499,13 +1499,17 @@ describe("Worker admin API and security", () => {
       .bind(synchroCandId, a1, a2)
       .run();
 
-    // Merging partners of a synchro entry is rejected with 409
+    // Merging divers who share an entry (here a synchro pair) is rejected with 409
     const synchroMergeRes = await worker.fetch(`/admin/api/candidates/${synchroCandId}/merge`, {
       method: "POST",
       headers,
       body: JSON.stringify({ keepDiverId: elodieAlias.diver_id }),
     });
     expect(synchroMergeRes.status).toBe(409);
+    expect(await synchroMergeRes.json()).toEqual({
+      error:
+        "Divers share an entry (synchro pair or team); cannot merge without dropping a participant",
+    });
 
     // 6. Rejecting an open candidate
     const rejectRes = await worker.fetch(`/admin/api/candidates/${synchroCandId}/reject`, {

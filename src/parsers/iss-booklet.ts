@@ -384,8 +384,14 @@ export function parseIssBooklet(text: string): ParsedBooklet {
     const title = titleLine.text.trim();
     let event = events.get(title);
     if (event === undefined) {
-      event = { line: titleLine.no, title, ...parseEventTitle(title), judges: null, entries: [] };
+      const fields = parseEventTitle(title);
+      // The page header decides a team event: a title that says `Team` on an individual results
+      // page, or a team page under another title, is reported and read by its header.
+      const titleSaysTeam = fields.apparatus === "team";
+      const apparatus = teamPage ? "team" : titleSaysTeam ? null : fields.apparatus;
+      event = { line: titleLine.no, title, ...fields, apparatus, judges: null, entries: [] };
       if (
+        teamPage !== titleSaysTeam ||
         event.sex === null ||
         event.apparatus === null ||
         (event.round === null && ROUNDLESS[event.apparatus] !== true)
@@ -393,6 +399,10 @@ export function parseIssBooklet(text: string): ParsedBooklet {
         problems.push({ line: titleLine.no, reason: "unrecognized event title" });
       }
       events.set(title, event);
+    } else if (teamPage !== (event.apparatus === "team")) {
+      // A title read before on the other kind of page.
+      problems.push({ line: titleLine.no, reason: "unrecognized event title" });
+      if (teamPage) event.apparatus = "team";
     }
     if (title !== previousTitle) {
       entry = null;
