@@ -1074,6 +1074,7 @@ function reconcileDiversFromLocation() {
   const input = document.getElementById("diver-search-input");
   const resultsContainer = document.getElementById("divers-results");
   if (!input || !resultsContainer) return;
+  diversState.requestSeq++;
   const restored = readTableStateFromUrl(DIVERS_DEFAULTS, DIVER_COLUMNS);
   diversState.q = restored.q;
   diversState.sort = restored.sort;
@@ -1085,7 +1086,6 @@ function reconcileDiversFromLocation() {
 
   const trimmed = restored.q.trim();
   if (!trimmed) {
-    diversState.requestSeq++;
     diversState.lastFetchedQuery = "";
     diversState.records = [];
     diversState.hasMore = false;
