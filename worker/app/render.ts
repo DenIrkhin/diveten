@@ -242,6 +242,7 @@ export function layout(
           </a>
           <button type="button" class="menu-btn close-btn" popovertarget="app-menu" popovertargetaction="hide" autofocus aria-label="${escapeHtml(t.closeMenu)}">${ICON_X}</button>
         </div>
+        <nav class="drawer-nav" aria-label="${escapeHtml(t.menu)}">
           <a href="/meets" class="drawer-nav-item"${activeNav === "meets" ? ' aria-current="page"' : ""}>
             ${ICON_CALENDAR_DAYS}
             <span>${escapeHtml(t.navMeets)}</span>
