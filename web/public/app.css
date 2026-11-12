@@ -937,8 +937,14 @@ table.event-table .col-total {
 
 @media (min-width: 640px) {
   table.responsive-table,
-  table.dives-table {
+  table.dives-table,
+  table.event-table {
     table-layout: auto;
+  }
+  #main table.event-table .col-total a {
+    white-space: nowrap;
+    overflow-wrap: normal;
+    word-break: normal;
   }
   th, td {
     padding: 10px 12px;
