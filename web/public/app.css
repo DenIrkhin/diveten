@@ -745,19 +745,22 @@ h2 {
   color: var(--muted);
 }
 
-/* Sticky Event Header */
-.sticky-event-header {
-  position: sticky;
-  top: 56px;
-  z-index: 15;
-  background: var(--bg);
+/* Event Header */
+.event-header {
   padding: 12px 0;
   border-bottom: 1px solid var(--border);
   margin-bottom: 16px;
 }
 
+.event-table thead th {
+  position: sticky;
+  top: 56px;
+  z-index: 15;
+  background: var(--surface);
+}
+
 @media (min-width: 1280px) {
-  .sticky-event-header {
+  .event-table thead th {
     top: 0;
   }
 }

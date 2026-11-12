@@ -659,25 +659,23 @@ export function renderEventPage(
     })
     .join("");
 
-  const body = `<header class="sticky-event-header">
+  const body = `<header class="event-header">
   <h1>${escapeHtml(label)}</h1>
   <p class="meta"><a href="/meets/${encodeURIComponent(meet.slug)}">${escapeHtml(meet.name)}</a></p>
 </header>
-<div class="table-wrap">
-  <table class="event-table">
-    <thead>
-      <tr>
-        <th class="col-rank">${escapeHtml(t.colRank)}</th>
-        <th class="col-athlete">${escapeHtml(t.colAthlete)}</th>
-        <th class="col-club">${escapeHtml(t.colClub)}</th>
-        <th class="num col-total">${escapeHtml(t.colTotal)}</th>
-      </tr>
-    </thead>
-    <tbody>
-      ${rowsHtml}
-    </tbody>
-  </table>
-</div>`;
+<table class="event-table">
+  <thead>
+    <tr>
+      <th class="col-rank">${escapeHtml(t.colRank)}</th>
+      <th class="col-athlete">${escapeHtml(t.colAthlete)}</th>
+      <th class="col-club">${escapeHtml(t.colClub)}</th>
+      <th class="num col-total">${escapeHtml(t.colTotal)}</th>
+    </tr>
+  </thead>
+  <tbody>
+    ${rowsHtml}
+  </tbody>
+</table>`;
 
   return layout(ctx, {
     title: `${label} — ${meet.name}`,
