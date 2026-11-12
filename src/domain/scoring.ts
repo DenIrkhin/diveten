@@ -1,11 +1,16 @@
 // The booklet sum check. Scores and DDs have one decimal and points two, so the math runs on
 // whole numbers: tenths times tenths is hundredths, with no floating-point drift.
 
-/** Scores dropped at each end, by panel size: 3 judges all count, 5 drop one, 7 drop two. */
-const DROPPED_EACH_END = new Map([
-  [3, 0],
-  [5, 1],
-  [7, 2],
+/**
+ * Panel rules by size: scores dropped at each end, and the factor that brings the counted sum to
+ * three judges' worth. 3 judges all count, 5 drop one, 7 drop two. A 2-judge panel (the handstand
+ * event) counts both scores and scales their sum by 1.5, as ISS prints it.
+ */
+const PANEL_RULES = new Map<number, { drop: number; scale: number }>([
+  [2, { drop: 0, scale: 1.5 }],
+  [3, { drop: 0, scale: 1 }],
+  [5, { drop: 1, scale: 1 }],
+  [7, { drop: 2, scale: 1 }],
 ]);
 
 const tenths = (value: number): number => Math.round(value * 10);
@@ -17,27 +22,27 @@ export const formatHundredths = (value: number): string => (value / 100).toFixed
 
 /**
  * Points a dive should get, in hundredths: drop the highest and lowest scores, take the penalty
- * off each counted score (never below 0), add them up and multiply by the DD. Null when the panel
- * size has no rule.
+ * off each counted score (never below 0), add them up, scale a 2-judge sum by 1.5 and multiply by
+ * the DD. A half hundredth rounds up. Null when the panel size has no rule.
  */
 export function expectedPoints(
   scores: readonly number[],
   dd: number,
   penalty: number,
 ): number | null {
-  const drop = DROPPED_EACH_END.get(scores.length);
-  if (drop === undefined) return null;
-  const counted = [...scores].sort((a, b) => a - b).slice(drop, scores.length - drop);
+  const rule = PANEL_RULES.get(scores.length);
+  if (rule === undefined) return null;
+  const counted = [...scores].sort((a, b) => a - b).slice(rule.drop, scores.length - rule.drop);
   const sum = counted.reduce(
     (total, score) => total + Math.max(0, tenths(score) - tenths(penalty)),
     0,
   );
-  return sum * tenths(dd);
+  return Math.round(sum * tenths(dd) * rule.scale);
 }
 
 /** Indexes of the scores the sum check drops at each end; null when the panel size has no rule. */
 export function droppedScoreIndexes(scores: readonly number[]): Set<number> | null {
-  const drop = DROPPED_EACH_END.get(scores.length);
+  const drop = PANEL_RULES.get(scores.length)?.drop;
   if (drop === undefined) return null;
   if (drop === 0) return new Set();
   const order = scores

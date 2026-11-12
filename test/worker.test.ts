@@ -23,6 +23,8 @@ const variantFixtureText = readFileSync(
   "utf-8",
 );
 const meetFixtureText = readFileSync(resolve(__dirname, "fixtures/iss-booklet-meet.txt"), "utf-8");
+const fixture = (name: string) =>
+  readFileSync(resolve(__dirname, `fixtures/iss-booklet-${name}.txt`), "utf-8");
 
 describe("Worker ingest API and atomic persistence", () => {
   let worker: TestWorker;
@@ -279,7 +281,7 @@ describe("Worker ingest API and atomic persistence", () => {
             {
               line: 2,
               rank: 1,
-              exhibition: false,
+              status: "ranked",
               divers: ["DOE, JANE"],
               group: "Open",
               club: "CLUB1",
@@ -290,6 +292,7 @@ describe("Worker ingest API and atomic persistence", () => {
                   line: 3,
                   roundNo: 1,
                   height: "1m",
+                  diverIndexes: [],
                   code: "101A",
                   dd: 1.4,
                   scores: [7, 7, 7],
@@ -395,7 +398,7 @@ describe("Worker ingest API and atomic persistence", () => {
         },
       },
       {
-        label: "string exhibition boolean",
+        label: "unknown entry status",
         payload: {
           source: validSource,
           booklet: {
@@ -403,7 +406,7 @@ describe("Worker ingest API and atomic persistence", () => {
             events: [
               {
                 ...validBaseBooklet.events[0],
-                entries: [{ ...validBaseBooklet.events[0].entries[0], exhibition: "false" }],
+                entries: [{ ...validBaseBooklet.events[0].entries[0], status: "guest" }],
               },
             ],
           },
@@ -425,7 +428,7 @@ describe("Worker ingest API and atomic persistence", () => {
         },
       },
       {
-        label: "three participants in divers",
+        label: "five participants in divers",
         payload: {
           source: validSource,
           booklet: {
@@ -434,7 +437,32 @@ describe("Worker ingest API and atomic persistence", () => {
               {
                 ...validBaseBooklet.events[0],
                 entries: [
-                  { ...validBaseBooklet.events[0].entries[0], divers: ["D1, A", "D2, B", "D3, C"] },
+                  {
+                    ...validBaseBooklet.events[0].entries[0],
+                    divers: ["D1, A", "D2, B", "D3, C", "D4, D", "D5, E"],
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      },
+      {
+        label: "dive diver index outside the entry's divers",
+        payload: {
+          source: validSource,
+          booklet: {
+            ...validBaseBooklet,
+            events: [
+              {
+                ...validBaseBooklet.events[0],
+                entries: [
+                  {
+                    ...validBaseBooklet.events[0].entries[0],
+                    dives: [
+                      { ...validBaseBooklet.events[0].entries[0].dives[0], diverIndexes: [1] },
+                    ],
+                  },
                 ],
               },
             ],
@@ -582,7 +610,7 @@ describe("Worker ingest API and atomic persistence", () => {
             {
               line: 12,
               rank: 1,
-              exhibition: false,
+              status: "ranked",
               divers: ["LEBLANC, MARIE"],
               group: "Senior",
               club: "CAMO",
@@ -593,6 +621,7 @@ describe("Worker ingest API and atomic persistence", () => {
                   line: 14,
                   roundNo: 1,
                   height: null,
+                  diverIndexes: [],
                   code: "107B",
                   dd: 3.0,
                   scores: [7.5, 8.0, 7.5],
@@ -671,7 +700,7 @@ describe("Worker ingest API and atomic persistence", () => {
             {
               line: 2,
               rank: 1,
-              exhibition: false,
+              status: "ranked",
               divers: ["DOE, JANE"],
               group: "Open",
               club: bigString,
@@ -683,6 +712,7 @@ describe("Worker ingest API and atomic persistence", () => {
                   roundNo: 1,
                   code: "101A",
                   height: "1m",
+                  diverIndexes: [],
                   dd: 1.4,
                   scores: [7, 7, 7],
                   penalty: 0,
@@ -748,7 +778,7 @@ describe("Worker ingest API and atomic persistence", () => {
       manyEntries.push({
         line: i + 10,
         rank: 1,
-        exhibition: false,
+        status: "ranked",
         divers: [`DIVER, ${i}`],
         group: "Open",
         club: `CLUB_${i}_${"X".repeat(80_000)}`,
@@ -760,6 +790,7 @@ describe("Worker ingest API and atomic persistence", () => {
             roundNo: 1,
             code: "101A",
             height: "1m",
+            diverIndexes: [],
             dd: 1.4,
             scores: [7, 7, 7],
             penalty: 0,
@@ -956,7 +987,7 @@ describe("Worker ingest API and atomic persistence", () => {
       entries.push({
         line: 10 + i,
         rank: i + 1,
-        exhibition: false,
+        status: "ranked",
         divers: [`DIVER_${i}, Name_${i}`],
         group: "A - Groupe",
         club: "CLUBX",
@@ -966,6 +997,7 @@ describe("Worker ingest API and atomic persistence", () => {
           line: 1000 + i * 5 + roundNo,
           roundNo,
           height: "1M",
+          diverIndexes: [],
           code: "101B",
           dd: 1.5,
           scores: [6.5, 7.0, 6.5],
@@ -1467,13 +1499,17 @@ describe("Worker admin API and security", () => {
       .bind(synchroCandId, a1, a2)
       .run();
 
-    // Merging partners of a synchro entry is rejected with 409
+    // Merging divers who share an entry (here a synchro pair) is rejected with 409
     const synchroMergeRes = await worker.fetch(`/admin/api/candidates/${synchroCandId}/merge`, {
       method: "POST",
       headers,
       body: JSON.stringify({ keepDiverId: elodieAlias.diver_id }),
     });
     expect(synchroMergeRes.status).toBe(409);
+    expect(await synchroMergeRes.json()).toEqual({
+      error:
+        "Divers share an entry (synchro pair or team); cannot merge without dropping a participant",
+    });
 
     // 6. Rejecting an open candidate
     const rejectRes = await worker.fetch(`/admin/api/candidates/${synchroCandId}/reject`, {
@@ -1931,13 +1967,14 @@ describe("Worker admin API and security", () => {
               line: 2,
               total: 100,
               carriedTotal: 0,
-              exhibition: false,
+              status: "ranked",
               dives: [
                 {
                   line: 3,
                   roundNo: 1,
                   code: "101A",
                   height: "1m",
+                  diverIndexes: [],
                   dd: 1.4,
                   scores: [7, 7, 7],
                   points: 29.4,
@@ -2000,13 +2037,14 @@ describe("Worker admin API and security", () => {
               line: 2,
               total: 100,
               carriedTotal: 0,
-              exhibition: false,
+              status: "ranked",
               dives: [
                 {
                   line: 3,
                   roundNo: 1,
                   code: "101A",
                   height: "1m",
+                  diverIndexes: [],
                   dd: 1.4,
                   scores: [7, 7, 7],
                   points: 29.4,
@@ -2070,13 +2108,14 @@ describe("Worker admin API and security", () => {
               line: 2,
               total: 100,
               carriedTotal: 0,
-              exhibition: false,
+              status: "ranked",
               dives: [
                 {
                   line: 3,
                   roundNo: 1,
                   code: "101A",
                   height: "1m",
+                  diverIndexes: [],
                   dd: 1.4,
                   scores: [7, 7, 7],
                   points: 29.4,
@@ -2138,13 +2177,14 @@ describe("Worker admin API and security", () => {
               line: 2,
               total: 100,
               carriedTotal: 0,
-              exhibition: false,
+              status: "ranked",
               dives: [
                 {
                   line: 3,
                   roundNo: 1,
                   code: "101A",
                   height: "1m",
+                  diverIndexes: [],
                   dd: 1.4,
                   scores: [7, 7, 7],
                   points: 29.4,
@@ -2203,13 +2243,14 @@ describe("Worker admin API and security", () => {
               line: 2,
               total: 100,
               carriedTotal: 0,
-              exhibition: false,
+              status: "ranked",
               dives: [
                 {
                   line: 3,
                   roundNo: 1,
                   code: "101A",
                   height: "1m",
+                  diverIndexes: [],
                   dd: 1.4,
                   scores: [7, 7, 7],
                   points: 29.4,
@@ -2276,13 +2317,14 @@ describe("Worker admin API and security", () => {
               line: 2,
               total: 100,
               carriedTotal: 0,
-              exhibition: false,
+              status: "ranked",
               dives: [
                 {
                   line: 3,
                   roundNo: 1,
                   code: "101A",
                   height: "1m",
+                  diverIndexes: [],
                   dd: 1.4,
                   scores: [7, 7, 7],
                   points: 29.4,
@@ -2376,13 +2418,14 @@ describe("Worker admin API and security", () => {
               line: 2,
               total: 100,
               carriedTotal: 0,
-              exhibition: false,
+              status: "ranked",
               dives: [
                 {
                   line: 3,
                   roundNo: 1,
                   code: "101A",
                   height: "1m",
+                  diverIndexes: [],
                   dd: 1.4,
                   scores: [7, 7, 7],
                   points: 29.4,
@@ -2435,13 +2478,14 @@ describe("Worker admin API and security", () => {
               line: 2,
               total: 100,
               carriedTotal: 0,
-              exhibition: false,
+              status: "ranked",
               dives: [
                 {
                   line: 3,
                   roundNo: 1,
                   code: "101A",
                   height: "1m",
+                  diverIndexes: [],
                   dd: 1.4,
                   scores: [7, 7, 7],
                   points: 29.4,
@@ -2528,13 +2572,14 @@ describe("Worker admin API and security", () => {
               line: 2,
               total: 100,
               carriedTotal: 0,
-              exhibition: false,
+              status: "ranked",
               dives: [
                 {
                   line: 3,
                   roundNo: 1,
                   code: "101A",
                   height: "1m",
+                  diverIndexes: [],
                   dd: 1.4,
                   scores: [7, 7, 7],
                   points: 29.4,
@@ -3016,6 +3061,103 @@ describe("Worker results pages behind Cloudflare Access", () => {
       await worker.fetch("/athletes?q=exemple", { headers })
     ).text();
     expect(aliceSearchAfterHide).not.toContain(`/athletes/${aliceId}`);
+  });
+
+  test("visitors, team events and handstand events reach the results pages", async () => {
+    const shaV = "7".repeat(64);
+    const shaT = "8".repeat(64);
+    const shaH = "9".repeat(64);
+    await ingest(fixture("visitor"), shaV);
+    await ingest(fixture("team"), shaT);
+    await ingest(fixture("handstand"), shaH);
+    for (const sha of [shaV, shaT, shaH]) await publish(sha, true);
+    const headers = await viewerHeaders();
+
+    // A visitor keeps the printed rank with a V tag, in printed order, and takes no medal.
+    expect(
+      await worker.db
+        .prepare("SELECT status, rank FROM entry WHERE event_id = ? ORDER BY source_ordinal")
+        .bind(`${shaV}:event:0`)
+        .all(),
+    ).toMatchObject({
+      results: [
+        { status: "visitor", rank: 1 },
+        { status: "ranked", rank: 1 },
+        { status: "ranked", rank: 2 },
+        { status: "visitor", rank: 3 },
+        { status: "ranked", rank: 3 },
+      ],
+    });
+    const visitorHtml = await (await worker.fetch(`/meets/${shaV}/0`, { headers })).text();
+    const tag = '<abbr class="tag-visitor" title="Visiteur">V</abbr>';
+    expect(visitorHtml).toContain(`1 ${tag}`);
+    expect(visitorHtml).toContain(`3 ${tag}`);
+    const order = ["VISITEUR", "EXEMPLE", "FICTIF", "INVITÉE", "MODÈLE"].map((name) =>
+      visitorHtml.indexOf(name),
+    );
+    expect(order.every((at, i) => at > 0 && (i === 0 || at > order[i - 1]))).toBe(true);
+    const visitorEntryHtml = await (await worker.fetch(`/meets/${shaV}/0/0`, { headers })).text();
+    expect(visitorEntryHtml).toContain(`Rang final : 1 ${tag}`);
+
+    // A team stores its four members, who did each dive, and no club named after the team.
+    const links = await worker.db
+      .prepare("SELECT position, raw_name FROM entry_diver WHERE entry_id = ? ORDER BY position")
+      .bind(`${shaT}:event:0:entry:0`)
+      .all<{ position: number; raw_name: string }>();
+    expect(links.results.map((r) => [r.position, r.raw_name])).toEqual([
+      [0, "ALPHA, Ana"],
+      [1, "BRAVO, Ben"],
+      [2, "CHARLIE, Cléo"],
+      [3, "LONGUENOM-DOUBLEBARIL, MAXIMILIE"],
+    ]);
+    const who = await worker.db
+      .prepare("SELECT diver_positions, rank_after FROM dive WHERE entry_id = ? ORDER BY round_no")
+      .bind(`${shaT}:event:0:entry:0`)
+      .all<{ diver_positions: string; rank_after: number | null }>();
+    expect(who.results.map((r) => [r.diver_positions, r.rank_after])).toEqual([
+      ["[0]", null],
+      ["[1]", null],
+      ["[0,2]", null],
+      ["[3]", null],
+      ["[1]", null],
+      ["[2,1]", null],
+    ]);
+    expect(
+      await worker.db.prepare("SELECT count(*) AS c FROM club WHERE code LIKE 'CLUBX - %'").first(),
+    ).toEqual({ c: 0 });
+
+    const teamEventHtml = await (await worker.fetch(`/meets/${shaT}/0`, { headers })).text();
+    expect(teamEventHtml).toContain("<h1>Équipe mixte</h1>");
+    expect(teamEventHtml).toContain('<span class="team-name">CLUBX - CLUBY</span>');
+    expect(teamEventHtml).toContain('<th class="col-athlete">Équipe</th>');
+    expect(teamEventHtml).not.toContain('<th class="col-club">');
+
+    const teamEntryHtml = await (await worker.fetch(`/meets/${shaT}/0/0`, { headers })).text();
+    expect(teamEntryHtml).toContain("<h1>CLUBX - CLUBY</h1>");
+    expect(teamEntryHtml).toContain(">Plongeur</th>");
+    expect(teamEntryHtml).toContain("3 m 201B");
+    expect(teamEntryHtml).toMatch(/ALPHA, Ana<\/a> \/ <a [^>]+>CHARLIE, Cléo<\/a><\/td>/);
+    expect(teamEntryHtml).not.toContain("dive-col-rank");
+
+    const alpha = await worker.db
+      .prepare("SELECT diver_id FROM diver_alias WHERE normalized = 'ALPHA, ANA'")
+      .first<{ diver_id: string }>();
+    const alphaHtml = await (
+      await worker.fetch(`/athletes/${alpha?.diver_id}`, { headers })
+    ).text();
+    expect(alphaHtml).toContain(
+      'Équipe mixte</a> <span class="result-team">· CLUBX - CLUBY</span>',
+    );
+    expect(alphaHtml).not.toContain("athlete-clubs");
+
+    // The handstand event has its own section and label.
+    const handstandMeetHtml = await (await worker.fetch(`/meets/${shaH}`, { headers })).text();
+    expect(handstandMeetHtml).toContain("<h2>Équilibre</h2>");
+    expect(handstandMeetHtml).toContain("Garçons C Équilibre");
+    const handstandEnHtml = await (
+      await worker.fetch(`/meets/${shaH}/0?lang=en`, { headers })
+    ).text();
+    expect(handstandEnHtml).toContain("<h1>Boys C Handstand</h1>");
   });
 
   test("language choice is kept in a cookie", async () => {

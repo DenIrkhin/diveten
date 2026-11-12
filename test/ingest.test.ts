@@ -9,6 +9,7 @@ import {
   fetchWithBoundedRedirects,
   isHostAllowed,
 } from "../ingest/sources.ts";
+import { BOOKLET_PARSER_VERSION } from "../src/ingest/booklet.ts";
 import type { IngestStateResponse } from "../src/ingest/types.ts";
 import { parseIssBooklet } from "../src/parsers/iss-booklet.ts";
 import { createTestWorker, resetWorkerBundleCache } from "./helpers/worker.ts";
@@ -1654,7 +1655,7 @@ describe("ingest --reread of stored booklets", () => {
     const first = await reread();
     expect(first).toMatchObject({ ingested: 1, skipped: 0, deferred: 2, failed: 0 });
     const afterFirst = await versions();
-    expect(afterFirst[order[0]]).toBe("1.1.0");
+    expect(afterFirst[order[0]]).toBe(BOOKLET_PARSER_VERSION);
     expect(afterFirst[order[1]]).toBe("1.0.0");
     expect(afterFirst[order[2]]).toBe("1.0.0");
     const line = bookletLines()[0];
@@ -1671,7 +1672,7 @@ describe("ingest --reread of stored booklets", () => {
 
     const second = await reread(["--max-booklets", "5"]);
     expect(second).toMatchObject({ ingested: 2, skipped: 1, deferred: 0, failed: 0 });
-    expect(Object.values(await versions()).every((v) => v === "1.1.0")).toBe(true);
+    expect(Object.values(await versions()).every((v) => v === BOOKLET_PARSER_VERSION)).toBe(true);
 
     expect(sourceSiteHits).toBe(0);
     expect(rawPuts).toBe(0);
@@ -1752,8 +1753,8 @@ describe("ingest --reread of stored booklets", () => {
       expect(candidateRows.results).toHaveLength(1);
       const v = await versions();
       expect(v[order[0]]).toBe("1.0.0");
-      expect(v[order[1]]).toBe("1.1.0");
-      expect(v[order[2]]).toBe("1.1.0");
+      expect(v[order[1]]).toBe(BOOKLET_PARSER_VERSION);
+      expect(v[order[2]]).toBe(BOOKLET_PARSER_VERSION);
 
       // The next run finds the committed files current and skips them.
       postHook = undefined;
@@ -1801,7 +1802,7 @@ describe("ingest --reread of stored booklets", () => {
         rowsWritten: null,
       }),
     ]);
-    expect((await versions())[a.sha256]).toBe("1.1.0");
+    expect((await versions())[a.sha256]).toBe(BOOKLET_PARSER_VERSION);
     const stored = await worker.db.prepare("SELECT status FROM merge_candidate").all();
     expect(stored.results).toHaveLength(1);
     const state = await worker.fetch("/api/ingest/state", {

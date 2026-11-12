@@ -93,6 +93,8 @@ function buildResultStatements(
   >();
 
   for (const event of booklet.events) {
+    // A team's name is kept as the entry's printed label, not as a club.
+    if (event.apparatus === "team") continue;
     for (const entry of event.entries) {
       if (isCategoryCountClub(entry.club, entry.group, entry.dives.length)) {
         continue;
@@ -257,12 +259,13 @@ function buildResultStatements(
   }
   const entryDiverRows: EntryDiverRow[] = [];
 
-  // 8. Dives
+  // 8. Dives. `dp` lists who did a team dive as entry_diver positions; null when every diver did.
   interface DiveRow {
     e: string;
     r: number;
     c: string;
     h: string | null;
+    dp: string | null;
     d: number;
     s: string;
     p: number | null;
@@ -283,7 +286,10 @@ function buildResultStatements(
 
       const rawClubTrim = entry.club.trim();
       const isCatCount = isCategoryCountClub(entry.club, entry.group, entry.dives.length);
-      const normalizedClub = isCatCount || !rawClubTrim ? null : normalizeClub(rawClubTrim);
+      const normalizedClub =
+        event.apparatus === "team" || isCatCount || !rawClubTrim
+          ? null
+          : normalizeClub(rawClubTrim);
 
       entryRows.push({
         id: entryId,
@@ -296,7 +302,7 @@ function buildResultStatements(
         rank: entry.rank,
         carried_total: entry.carriedTotal !== 0 ? entry.carriedTotal : null,
         total: entry.total,
-        status: entry.exhibition ? "exhibition" : "ranked",
+        status: entry.status,
       });
 
       for (let p = 0; p < entry.divers.length; p++) {
@@ -314,6 +320,7 @@ function buildResultStatements(
           r: dive.roundNo,
           c: dive.code,
           h: dive.height ?? null,
+          dp: dive.diverIndexes.length > 0 ? JSON.stringify(dive.diverIndexes) : null,
           d: dive.dd,
           s: JSON.stringify(dive.scores),
           p: dive.penalty !== 0 ? dive.penalty : null,
@@ -360,11 +367,12 @@ function buildResultStatements(
 
   for (const chunk of chunkJsonArray(diveRows)) {
     queries.push(
-      sql`INSERT INTO dive (entry_id, round_no, code, height, dd, scores, penalty, points, running_total, rank_after, performed, check_status)
+      sql`INSERT INTO dive (entry_id, round_no, code, height, diver_positions, dd, scores, penalty, points, running_total, rank_after, performed, check_status)
            SELECT json_extract(value, '$.e'),
                   CAST(json_extract(value, '$.r') AS INTEGER),
                   json_extract(value, '$.c'),
                   json_extract(value, '$.h'),
+                  json_extract(value, '$.dp'),
                   CAST(json_extract(value, '$.d') AS REAL),
                   json_extract(value, '$.s'),
                   CAST(json_extract(value, '$.p') AS REAL),

@@ -40,7 +40,7 @@ export interface EventTable {
   title: string;
   sex: "F" | "M" | "X" | null;
   age_group: string;
-  apparatus: "1m" | "3m" | "platform" | "synchro_3m" | "synchro_10m" | "team" | null;
+  apparatus: "1m" | "3m" | "platform" | "synchro_3m" | "synchro_10m" | "team" | "handstand" | null;
   round: "prelim" | "semi" | "final" | null;
   judges: number | null;
 }
@@ -82,12 +82,12 @@ export interface EntryTable {
   rank: number | null;
   carried_total: number | null;
   total: number;
-  status: "ranked" | "exhibition";
+  status: "ranked" | "exhibition" | "visitor";
 }
 
 export interface EntryDiverTable {
   entry_id: string;
-  position: number; // 0 | 1
+  position: number; // 0-based; 0 or 1 for a synchro pair, up to 3 for a team
   diver_id: string;
   alias_id: string;
   raw_name: string;
@@ -98,6 +98,8 @@ export interface DiveTable {
   round_no: number;
   code: string;
   height: string | null;
+  /** JSON array of the entry_diver positions who did a team dive; null when every diver did. */
+  diver_positions: string | null;
   dd: number;
   scores: string; // JSON text
   penalty: number | null;

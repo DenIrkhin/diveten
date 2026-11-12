@@ -148,10 +148,13 @@ Migrations live in `db/migrations/*.sql` and are applied before running code:
 - **Production deploy**:
   `deploy.yml` applies remote migrations (`--remote`) before running
   `wrangler deploy`. If a migration fails, deployment halts. Deployments do not cancel in-progress runs.
-- **Order**: `0001_booklet_store`, `0002_meet_published`, then `0003_results_fingerprint`. `0003` adds
-  `meet.results_fingerprint` (NULL until a real parse supplies it) and the `meet_source` table, and links
-  every existing meet to its file. It does not reparse or delete any data. Applying the migrations twice
-  leaves the second run with nothing to apply.
+- **Order**: `0001_booklet_store`, `0002_meet_published`, `0003_results_fingerprint`, then
+  `0004_visitor_team_handstand`. `0003` adds `meet.results_fingerprint` (NULL until a real parse
+  supplies it) and the `meet_source` table, and links every existing meet to its file. `0004` rebuilds
+  `event`, `entry`, `entry_diver` and `dive` to allow the `handstand` event kind, the `visitor` entry
+  status and team members past position 1, and adds `dive.diver_positions` (NULL for existing rows).
+  Neither reparses or deletes any data. Applying the migrations twice leaves the second run with
+  nothing to apply.
 
 ## 10. Ingest semantics and limits
 
@@ -184,7 +187,7 @@ Migrations live in `db/migrations/*.sql` and are applied before running code:
 - **Default source and per-run cap**: `DEFAULT_SOURCE_PAGES` defaults to `https://www.plongeon.qc.ca/saison-2025-2026` until R2–R4 add diving.ca pages back. `runIngest` caps new booklets at `MAX_NEW_BOOKLETS_PER_RUN = 5` per run to stay inside Workers Free's 100,000 D1 row writes per day. An attempted new parsed-booklet POST reserves a slot even if its final result is uncertain, because the transaction may have committed on the server before an acknowledgement was lost in transit; a validated idempotent acknowledgement (`ingested` or `skipped`) counts as confirmed ingestion. Under this safety tradeoff, an unconfirmed or exhausted POST error can leave fewer than five confirmed booklets in the run while still consuming budget. Once the budget of five attempted new booklets is reached, additional unseen PDFs are counted as `deferred` before PDF text extraction or raw upload and wait for the next night.
 
 - **Re-reading stored booklets (manual only)**: when `BOOKLET_PARSER_VERSION` (`src/ingest/booklet.ts`,
-  now `1.1.0`) rises, stored files keep their older `parser_version` until they are re-read.
+  now `1.2.0`) rises, stored files keep their older `parser_version` until they are re-read.
   `INGEST_TOKEN=<token> bun run ingest --reread --api-url https://diveten.i-den.click` reads each
   outdated file from `GET /api/ingest/raw/<sha256>`, checks its SHA-256, parses it and POSTs it with
   `reread: true`. It never opens a source page, never downloads from a source site and never uploads a
@@ -196,8 +199,10 @@ Migrations live in `db/migrations/*.sql` and are applied before running code:
   positive integer) sets the number of attempts: one per outdated file in hash order, and an attempt counts
   even when it fails. Repeat until the summary shows `deferred 0` and `failed 0`. A booklet cap is not a
   daily-quota meter: check the remaining D1 writes first. In the local rehearsal one booklet wrote up to
-  about 12,600 rows and all 26 stored booklets about 195,000, so on Workers Free (100,000 rows a day) keep
-  one booklet per run and wait for the next UTC day between runs; a Workers Paid run can use a larger
+  about 12,600 rows and all 26 stored booklets about 195,000 (the 1.2.0 re-read of the 2026 Junior
+  Development Nationals wrote 9,422 locally). On Workers Free (100,000 rows a day) run
+  `--max-booklets 7` at most (7 × 12,600 ≈ 88,000 rows in the worst case) and wait for the next UTC day
+  between runs: the 26 stored booklets take about 4 runs. A Workers Paid run can use a larger
   number. Each booklet's stdout line carries `operation`, `rowsWritten` (D1 `meta.rows_written`) and
   `elapsedSeconds`; a `candidates` line reports the reconciliation writes. If a POST for a file that was
   outdated comes back `skipped`, its `rowsWritten` is `null`: that answer cannot prove an earlier

@@ -235,30 +235,40 @@ main {
   }
 
   .rail-footer {
-    padding: 16px;
-    border-top: 1px solid var(--rail-border);
     display: flex;
-    align-items: center;
-    justify-content: space-between;
+    flex-direction: column;
     gap: 8px;
+    padding: 12px 8px 16px;
+    border-top: 1px solid var(--rail-border);
   }
 
   .rail-toggle-link {
-    display: inline-flex;
+    display: flex;
     align-items: center;
-    justify-content: center;
-    gap: 8px;
-    color: var(--rail-text);
-    text-decoration: none;
-    padding: 8px;
-    border-radius: 6px;
+    gap: 12px;
     min-height: 44px;
-    min-width: 44px;
+    padding: 10px 12px;
+    border-radius: 6px;
+    color: var(--rail-text);
+    font-size: 0.9rem;
+    font-weight: 500;
+    text-decoration: none;
   }
 
   .rail-toggle-link:hover {
     background: var(--rail-hover);
     text-decoration: none;
+  }
+
+  .rail-toggle-icon {
+    flex-shrink: 0;
+  }
+
+  .rail-toggle-label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   /* Collapsed state */
@@ -287,24 +297,17 @@ main {
   }
 
   .app-shell[data-rail="collapsed"] .rail-footer {
-    flex-direction: column;
     align-items: center;
-    gap: 8px;
-    padding: 12px 4px;
+    padding: 12px 6px 16px;
   }
 
   .app-shell[data-rail="collapsed"] .rail-footer .lang-switch {
-    flex-direction: column;
-    align-items: center;
-    gap: 4px;
-    width: 100%;
+    grid-template-columns: 1fr;
   }
 
-  .app-shell[data-rail="collapsed"] .rail-footer .lang-switch a {
+  .app-shell[data-rail="collapsed"] .rail-toggle-link {
+    justify-content: center;
     width: 44px;
-    height: 44px;
-    min-width: 44px;
-    min-height: 44px;
     padding: 0;
   }
 
@@ -328,9 +331,7 @@ main {
   }
 
   .app-shell[data-rail="collapsed"] .nav-item:hover .nav-label,
-  .app-shell[data-rail="collapsed"] .nav-item:focus-visible .nav-label,
-  .app-shell[data-rail="collapsed"] .rail-toggle-link:hover .nav-label,
-  .app-shell[data-rail="collapsed"] .rail-toggle-link:focus-visible .nav-label {
+  .app-shell[data-rail="collapsed"] .nav-item:focus-visible .nav-label {
     opacity: 1;
   }
 }
@@ -415,11 +416,6 @@ main {
   text-decoration: none;
 }
 
-.lang-switch a:hover {
-  background: var(--rail-hover);
-  color: var(--rail-text);
-  text-decoration: none;
-}
 @media (min-width: 1280px) {
   .mobile-header {
     display: none !important;
@@ -508,54 +504,151 @@ main {
 }
 
 .drawer-footer {
-  padding: 16px;
+  padding: 16px 12px;
   border-top: 1px solid var(--rail-border);
 }
 
-/* Language switch */
+/* Language switch: one segmented control, both options the same size */
 .lang-switch {
-  display: flex;
-  gap: 8px;
-  align-items: center;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.18);
 }
 
-.lang-switch a {
-  display: inline-flex;
+.app-sidebar .lang-switch a,
+.app-drawer .lang-switch a {
+  display: flex;
   align-items: center;
   justify-content: center;
   min-width: 44px;
   min-height: 44px;
-  padding: 4px 10px;
-  border-radius: 4px;
+  border-radius: 6px;
   color: var(--rail-text);
   font-size: 0.85rem;
   font-weight: 600;
+  letter-spacing: 0.04em;
   text-decoration: none;
 }
 
-.lang-switch a[aria-current="true"] {
-  background: var(--rail-active);
-  outline: 1px solid var(--rail-indicator);
+.app-sidebar .lang-switch a:hover,
+.app-drawer .lang-switch a:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--rail-text);
+  text-decoration: none;
 }
 
-/* Breadcrumbs */
+.app-sidebar .lang-switch a[aria-current="true"],
+.app-drawer .lang-switch a[aria-current="true"] {
+  background: var(--rail-text);
+  color: var(--rail-bg);
+}
+
+.lang-switch a:focus-visible {
+  outline-offset: 1px;
+}
+
+/* Top bar with breadcrumbs: same height as the rail brand block, same inset as main */
+.app-topbar {
+  display: flex;
+  align-items: center;
+  min-height: 48px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg);
+}
+
+@media (min-width: 640px) {
+  .app-topbar {
+    padding: 0 24px;
+  }
+}
+
+@media (min-width: 1280px) {
+  .app-topbar {
+    height: 64px;
+    padding: 0 32px;
+  }
+}
+
 .breadcrumbs {
-  margin-bottom: 16px;
+  flex: 1;
+  min-width: 0;
   font-size: 0.9rem;
 }
 
 .breadcrumb-list {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  list-style: none;
+  min-width: 0;
+  margin: 0 0 0 -4px;
   padding: 0;
-  margin: 0;
-  gap: 8px;
+  list-style: none;
 }
 
-#main a,
-.breadcrumb-item a {
+.breadcrumb-item {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  flex: 0 3 auto;
+}
+
+.breadcrumb-item.breadcrumb-current {
+  flex: 0 1 auto;
+}
+
+.breadcrumb-text {
+  display: block;
+  min-width: 0;
+  max-width: 22rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  line-height: 44px;
+}
+
+a.breadcrumb-text {
+  min-width: 44px;
+  padding: 0 4px;
+  border-radius: 4px;
+  color: var(--muted);
+  text-decoration: none;
+}
+
+a.breadcrumb-text:hover {
+  color: var(--link-hover);
+  text-decoration: underline;
+}
+
+.breadcrumb-current .breadcrumb-text {
+  max-width: none;
+  padding: 0 4px;
+  color: var(--text);
+  font-weight: 600;
+}
+
+.breadcrumb-sep {
+  flex-shrink: 0;
+  margin: 0 2px;
+  color: var(--muted);
+  opacity: 0.7;
+}
+
+/* Phones: keep the parent and the current page only, so the trail never wraps or overflows */
+@media (max-width: 639px) {
+  .breadcrumb-collapsible {
+    display: none;
+  }
+
+  .breadcrumb-parent > .breadcrumb-sep {
+    display: none;
+  }
+}
+
+#main a {
   display: inline-flex;
   align-items: center;
   min-inline-size: 44px;
@@ -569,25 +662,6 @@ main {
 #main td.num a,
 #main th.num a {
   justify-content: flex-end;
-}
-
-.breadcrumb-item a {
-  color: var(--link);
-  text-decoration: none;
-}
-
-.breadcrumb-item a:hover {
-  text-decoration: underline;
-}
-
-.breadcrumb-item[aria-current="page"] {
-  color: var(--text);
-  font-weight: 500;
-}
-
-.breadcrumb-sep {
-  color: var(--muted);
-  user-select: none;
 }
 
 /* Typography & Headings */
@@ -923,7 +997,7 @@ th {
 }
 
 table.event-table .col-rank {
-  width: 44px;
+  width: 52px;
   text-align: center;
 }
 
@@ -933,6 +1007,25 @@ table.event-table .col-club {
 
 table.event-table .col-total {
   width: 68px;
+}
+
+/* Ranks and club codes never break mid-word: a long club is cut with an ellipsis (full name in
+   the cell's title). */
+table.event-table .col-rank,
+table.event-table .col-club {
+  white-space: nowrap;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+
+#main table.event-table td.col-club a {
+  display: block;
+  max-inline-size: 100%;
+  min-block-size: 44px;
+  line-height: 44px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 @media (min-width: 640px) {
@@ -1104,6 +1197,38 @@ table.event-table .col-total {
   color: var(--muted);
 }
 
+/* Visitor tag after the printed rank: the diver does not take a place. */
+.tag-visitor {
+  display: inline-block;
+  margin-left: 2px;
+  padding: 0 4px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--muted);
+  font-size: 0.7rem;
+  font-weight: 700;
+  line-height: 1.4;
+  text-decoration: none;
+  vertical-align: middle;
+}
+
+/* Team events: the team's name over its members */
+.event-table .team-name {
+  display: block;
+  font-weight: 600;
+}
+
+.event-table .team-members,
+.header-card .team-members {
+  display: block;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.result-team {
+  color: var(--muted);
+}
+
 /* Dives Table / Cards */
 .dives-table {
   width: 100%;
@@ -1270,6 +1395,29 @@ table.event-table .col-total {
     grid-column: span 3;
     grid-row: 3;
     text-align: left;
+  }
+
+  /* Team dives: who dived on its own row above the dive */
+  .team-dives .dive-col-diver {
+    grid-column: 1 / -1;
+    grid-row: 1;
+    font-weight: 600;
+  }
+
+  .team-dives .dive-col-round,
+  .team-dives .dive-col-code,
+  .team-dives .dive-col-dd {
+    grid-row: 2;
+  }
+
+  .team-dives .dive-col-scores {
+    grid-row: 3;
+  }
+
+  .team-dives .dive-col-penalty,
+  .team-dives .dive-col-points,
+  .team-dives .dive-col-running {
+    grid-row: 4;
   }
 }
 

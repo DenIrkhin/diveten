@@ -27,6 +27,12 @@ describe("expectedPoints (hundredths)", () => {
     expect(expectedPoints([1.0, 1.5, 2.0, 2.5, 3.0], 2.0, 2)).toBe(100);
   });
 
+  test("2 judges (handstand): both scores count and their sum is scaled by 1.5", () => {
+    expect(expectedPoints([8.0, 7.5], 1.0, 0)).toBe(2325);
+    expect(expectedPoints([10.0, 10.0], 1.0, 0)).toBe(3000);
+    expect(expectedPoints([5.5, 5.0], 1.0, 0)).toBe(1575);
+  });
+
   test("a panel size with no rule has no expected points", () => {
     expect(expectedPoints([6.0, 6.0, 6.0, 6.0], 1.6, 0)).toBeNull();
   });
@@ -50,6 +56,10 @@ describe("droppedScoreIndexes", () => {
     const dropped = droppedScoreIndexes([7.0, 6.5, 7.0, 6.5, 7.0, 6.5, 7.0]);
     expect(dropped).not.toBeNull();
     expect([...(dropped ?? [])].sort((a, b) => a - b)).toEqual([1, 3, 4, 6]);
+  });
+
+  test("2 judges: nothing is dropped", () => {
+    expect(droppedScoreIndexes([8.0, 7.5])).toEqual(new Set());
   });
 
   test("panel size without a rule returns null", () => {

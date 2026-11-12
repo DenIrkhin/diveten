@@ -329,8 +329,8 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
       );
     }
 
-    // Refuse with 409 if the two divers already occupy the same synchro entry
-    const synchroConflict = await db
+    // Refuse with 409 if the two divers share an entry (synchro pair or team)
+    const sharedEntry = await db
       .selectFrom("entry_diver as ed1")
       .innerJoin("entry_diver as ed2", (join) =>
         join.onRef("ed1.entry_id", "=", "ed2.entry_id").onRef("ed1.position", "!=", "ed2.position"),
@@ -341,9 +341,12 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
       .limit(1)
       .executeTakeFirst();
 
-    if (synchroConflict) {
+    if (sharedEntry) {
       return Response.json(
-        { error: "Divers share a synchro entry; cannot merge without dropping participant" },
+        {
+          error:
+            "Divers share an entry (synchro pair or team); cannot merge without dropping a participant",
+        },
         { status: 409, headers: ADMIN_HEADERS },
       );
     }

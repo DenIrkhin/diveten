@@ -156,9 +156,14 @@ const VALID_APPARATUS: Record<string, true> = {
   platform: true,
   synchro_3m: true,
   synchro_10m: true,
+  team: true,
+  handstand: true,
 };
 const VALID_ROUND: Record<string, true> = { prelim: true, semi: true, final: true };
 const VALID_CHECK: Record<string, true> = { ok: true, failed: true, skipped: true };
+const VALID_STATUS: Record<string, true> = { ranked: true, exhibition: true, visitor: true };
+/** One diver, a synchro pair, or a team of up to four. */
+const MAX_ENTRY_DIVERS = 4;
 
 function validateIngestPayload(
   payload: unknown,
@@ -284,15 +289,20 @@ function validateIngestPayload(
       if (!isInteger(entry.rank)) {
         return { ok: false, error: "Entry rank must be an integer" };
       }
-      if (typeof entry.exhibition !== "boolean") {
-        return { ok: false, error: "Entry exhibition must be a boolean" };
+      if (typeof entry.status !== "string" || !Object.hasOwn(VALID_STATUS, entry.status)) {
+        return { ok: false, error: "Entry status must be 'ranked', 'exhibition', or 'visitor'" };
       }
       if (
         !Array.isArray(entry.divers) ||
-        (entry.divers.length !== 1 && entry.divers.length !== 2)
+        entry.divers.length < 1 ||
+        entry.divers.length > MAX_ENTRY_DIVERS
       ) {
-        return { ok: false, error: "Entry divers must contain 1 or 2 diver names" };
+        return {
+          ok: false,
+          error: `Entry divers must contain 1 to ${MAX_ENTRY_DIVERS} diver names`,
+        };
       }
+      const entryDivers = entry.divers.length;
       for (const diver of entry.divers) {
         if (typeof diver !== "string" || normalizeName(diver).length === 0) {
           return { ok: false, error: "Diver name cannot normalize to empty string" };
@@ -328,6 +338,18 @@ function validateIngestPayload(
         if (dive.height !== null && typeof dive.height !== "string") {
           return { ok: false, error: "Dive height must be a string or null" };
         }
+        if (
+          !Array.isArray(dive.diverIndexes) ||
+          !dive.diverIndexes.every(
+            (index, at, all) =>
+              isInteger(index) && index >= 0 && index < entryDivers && all.indexOf(index) === at,
+          )
+        ) {
+          return {
+            ok: false,
+            error: "Dive diverIndexes must be distinct indexes into the entry's divers",
+          };
+        }
         if (typeof dive.code !== "string") {
           return { ok: false, error: "Dive code must be a string" };
         }
@@ -349,8 +371,8 @@ function validateIngestPayload(
         if (!isFiniteNumber(dive.runningTotal)) {
           return { ok: false, error: "Dive runningTotal must be a finite number" };
         }
-        if (!isInteger(dive.rankAfter)) {
-          return { ok: false, error: "Dive rankAfter must be an integer" };
+        if (dive.rankAfter !== null && !isInteger(dive.rankAfter)) {
+          return { ok: false, error: "Dive rankAfter must be an integer or null" };
         }
         if (typeof dive.performed !== "boolean") {
           return { ok: false, error: "Dive performed must be a boolean" };

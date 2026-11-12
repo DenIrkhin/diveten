@@ -1,4 +1,4 @@
-import type { EventTable } from "../db.ts";
+import type { EntryTable, EventTable } from "../db.ts";
 
 const NOT_HIDDEN =
   "NOT EXISTS (SELECT 1 FROM entry_diver hx JOIN diver hd ON hd.id = hx.diver_id WHERE hx.entry_id = en.id AND hd.hidden = 1)";
@@ -39,7 +39,7 @@ export interface EntryRow {
   rank: number | null;
   total: number;
   carried_total: number | null;
-  status: "ranked" | "exhibition";
+  status: EntryTable["status"];
   club: string | null;
   club_id: string | null;
 }
@@ -55,6 +55,8 @@ export interface DiveRow {
   round_no: number;
   code: string;
   height: string | null;
+  /** JSON array of entry_diver positions who did a team dive; null when every diver did. */
+  diver_positions: string | null;
   dd: number;
   scores: string;
   penalty: number | null;
@@ -83,7 +85,7 @@ export interface DiverResultRow {
   entry_ordinal: number;
   rank: number | null;
   total: number;
-  status: "ranked" | "exhibition";
+  status: EntryTable["status"];
   club: string | null;
   club_id: string | null;
 }
@@ -176,6 +178,10 @@ export async function getEvent(
     .first<EventDetail>();
 }
 
+/**
+ * Ranked and visitor entries by rank in printed order (a visitor repeats the next diver's rank and
+ * is printed first), then exhibition entries.
+ */
 export async function listVisibleEntries(db: D1Database, eventId: string): Promise<EntryRow[]> {
   const res = await db
     .prepare(
@@ -224,7 +230,7 @@ export async function getVisibleEntry(
 export async function listDives(db: D1Database, entryId: string): Promise<DiveRow[]> {
   const res = await db
     .prepare(
-      "SELECT round_no, code, height, dd, scores, penalty, points, running_total, rank_after, performed FROM dive WHERE entry_id = ?1 ORDER BY round_no",
+      "SELECT round_no, code, height, diver_positions, dd, scores, penalty, points, running_total, rank_after, performed FROM dive WHERE entry_id = ?1 ORDER BY round_no",
     )
     .bind(entryId)
     .all<DiveRow>();

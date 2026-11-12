@@ -1,7 +1,7 @@
 import type { BookletDive, BookletEntry, BookletEvent, ParsedBooklet } from "../domain/types.ts";
 
 /** Stamped on every booklet the CLI parses; a stored file with a lower version can be re-read. */
-export const BOOKLET_PARSER_VERSION = "1.1.0";
+export const BOOKLET_PARSER_VERSION = "1.2.0";
 
 const VERSION = /^(\d+)\.(\d+)\.(\d+)$/;
 
@@ -37,6 +37,7 @@ function projectDive(dive: BookletDive): DiveProjection {
   return {
     roundNo: dive.roundNo,
     height: dive.height,
+    diverIndexes: [...dive.diverIndexes],
     code: dive.code,
     dd: dive.dd,
     scores: [...dive.scores],
@@ -52,7 +53,7 @@ function projectDive(dive: BookletDive): DiveProjection {
 function projectEntry(entry: BookletEntry): EntryProjection {
   return {
     rank: entry.rank,
-    exhibition: entry.exhibition,
+    status: entry.status,
     divers: [...entry.divers],
     group: entry.group,
     club: entry.club,

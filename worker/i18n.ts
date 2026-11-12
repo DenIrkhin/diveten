@@ -328,6 +328,10 @@ export type AppKey =
   | "noEventsMatching"
   | "exhibition"
   | "exhibitionTitle"
+  | "visitor"
+  | "visitorTitle"
+  | "colTeam"
+  | "colDiver"
   | "colRound"
   | "colDive"
   | "colDd"
@@ -406,6 +410,10 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     noEventsMatching: "Aucune épreuve ne correspond à ce filtre.",
     exhibition: "HC",
     exhibitionTitle: "Hors concours",
+    visitor: "V",
+    visitorTitle: "Visiteur",
+    colTeam: "Équipe",
+    colDiver: "Plongeur",
     colRound: "#",
     colDive: "Plongeon",
     colDd: "DD",
@@ -483,6 +491,10 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     noEventsMatching: "No events match this filter.",
     exhibition: "EX",
     exhibitionTitle: "Exhibition",
+    visitor: "V",
+    visitorTitle: "Visitor",
+    colTeam: "Team",
+    colDiver: "Diver",
     colRound: "#",
     colDive: "Dive",
     colDd: "DD",
@@ -557,6 +569,8 @@ export function boardLabel(apparatus: EventTable["apparatus"], lang: Lang): stri
       return "Synchro 10 m";
     case "team":
       return lang === "fr" ? "Équipe" : "Team";
+    case "handstand":
+      return lang === "fr" ? "Équilibre" : "Handstand";
     case null:
       return lang === "fr" ? "Autres" : "Other";
   }
@@ -572,7 +586,9 @@ export function eventLabel(
   },
   lang: Lang,
 ): string {
-  if (e.apparatus === null || e.round === null) return e.title;
+  // A team and the handstand event print no round.
+  const roundless = e.apparatus === "team" || e.apparatus === "handstand";
+  if (e.apparatus === null || (e.round === null && !roundless)) return e.title;
 
   const trimmedTitle = e.title.trimStart();
   let sexWord = "";
@@ -593,8 +609,12 @@ export function eventLabel(
     .trim();
 
   const board = boardLabel(e.apparatus, lang);
-  const roundWord = ROUND_LABELS[e.round][lang];
+  const roundWord = e.round === null ? "" : ROUND_LABELS[e.round][lang];
 
+  // French puts the sex after the noun: `Équipe mixte`, `Mixed Team`.
+  if (e.apparatus === "team" && lang === "fr") {
+    return [board, sexWord.toLowerCase(), ageGroup, roundWord].filter(Boolean).join(" ");
+  }
   return [sexWord, ageGroup, board, roundWord].filter(Boolean).join(" ");
 }
 

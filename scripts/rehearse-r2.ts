@@ -1458,14 +1458,17 @@ async function rehearse(
       "0003_results_fingerprint.sql",
     ];
     const migrationApplied = applied.filter((name) => migrationOutput.includes(name));
-    // The table lists every migration; only 0003 may be new for this database.
+    // The table lists every migration; 0003 and later are new for this database.
     check("migration0003Applied", migrationOutput.includes("0003_results_fingerprint.sql"));
     await startWorker(ctx, "worker-branch", branchRoot, persist, workerPort, settings);
     const branchChild = ctx.children.length - 1;
     db = await openDb(persist);
+    const branchMigrations = (await readdir(join(branchRoot, "db", "migrations"))).filter((name) =>
+      name.endsWith(".sql"),
+    ).length;
     check(
       "branchMigrationsCompleteAfterUpgrade",
-      scalar(db, "SELECT count(*) FROM d1_migrations") === 3,
+      scalar(db, "SELECT count(*) FROM d1_migrations") === branchMigrations,
     );
     check("meetSourceBackfilled", scalar(db, "SELECT count(*) FROM meet_source") === CORPUS_SIZE);
 
