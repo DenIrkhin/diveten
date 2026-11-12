@@ -181,6 +181,7 @@ sequenceDiagram
   - Result table column headers, not the page title, stick beneath the 56 px mobile bar on viewports below 1280 px or to the top of the viewport on desktop (1280 px and above).
   - Canonical routes: `/meets`, `/meets/:slug`, `/meets/:slug/:eventOrdinal`, `/meets/:slug/:eventOrdinal/:entryOrdinal`, `/clubs`, `/clubs/:id`, `/athletes`, `/athletes/:id`. Legacy `/divers` and `/divers/:id` return `301` to `/athletes` and `/athletes/:id` with query string intact.
   - Server search and sort: `/meets` supports `q` (name/venue) and sort (`name`, `dates`, `events`, `athletes`; default `dates desc`); `/clubs` supports `q` (code/name) and sort (`code`, `name`, `athletes`, `meets`; default `code asc`); dates sort uses valid UTC start dates with missing/invalid dates kept last in both directions. Explicit language (`lang=fr|en`) is retained across search and sort form submissions.
+  - Interactive navigation links, shell and brand controls, breadcrumbs, search/sort controls, and content links provide a minimum touch target size of 44×44 px.
 - Original files and parsed data live in R2 and D1, never in git. Tests and docs use made-up names.
 - Link to the original PDF; do not re-host it.
 - No World Aquatics data (its terms forbid collection).

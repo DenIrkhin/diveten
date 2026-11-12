@@ -171,8 +171,11 @@ main {
   }
 
   .rail-brand {
-    display: flex;
+    display: inline-flex;
     align-items: center;
+    min-inline-size: 44px;
+    min-block-size: 44px;
+    max-inline-size: 100%;
     gap: 12px;
     color: var(--rail-text);
     font-weight: 700;
@@ -262,6 +265,12 @@ main {
   .app-shell[data-rail="collapsed"] .rail-brand-text {
     display: none;
   }
+  .app-shell[data-rail="collapsed"] .rail-brand {
+    justify-content: center;
+    width: 44px;
+    padding: 0;
+  }
+
 
   .app-shell[data-rail="collapsed"] .rail-header {
     justify-content: center;
@@ -365,8 +374,11 @@ main {
 
 .mobile-brand,
 .drawer-brand {
-  display: flex;
+  display: inline-flex;
   align-items: center;
+  min-inline-size: 44px;
+  min-block-size: 44px;
+  max-inline-size: 100%;
   gap: 10px;
   font-weight: 700;
   font-size: 1.15rem;
@@ -540,6 +552,23 @@ main {
   padding: 0;
   margin: 0;
   gap: 8px;
+}
+
+#main a,
+.breadcrumb-item a {
+  display: inline-flex;
+  align-items: center;
+  min-inline-size: 44px;
+  min-block-size: 44px;
+  max-inline-size: 100%;
+  white-space: normal;
+  overflow-wrap: break-word;
+}
+
+#main .num a,
+#main td.num a,
+#main th.num a {
+  justify-content: flex-end;
 }
 
 .breadcrumb-item a {
