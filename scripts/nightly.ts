@@ -684,7 +684,6 @@ export async function runProcessGroup(
   const stdoutChunks: Buffer[] = [];
   const stderrChunks: Buffer[] = [];
   let aborted = false;
-  let forceKillTimer: ReturnType<typeof setTimeout> | undefined;
 
   child.stdout?.on("data", (chunk: Buffer | string) => {
     stdoutChunks.push(typeof chunk === "string" ? Buffer.from(chunk) : chunk);
@@ -698,19 +697,20 @@ export async function runProcessGroup(
     const pid = child.pid;
     if (pid !== undefined) {
       killProcessGroup(pid, "SIGTERM");
-      forceKillTimer = setTimeout(() => {
-        killProcessGroup(pid, "SIGKILL");
-      }, 500);
+      killProcessGroup(pid, "SIGKILL");
     }
   };
 
-  opts.signal?.addEventListener("abort", onAbort, { once: true });
+  if (opts.signal?.aborted) {
+    onAbort();
+  } else {
+    opts.signal?.addEventListener("abort", onAbort, { once: true });
+  }
 
   let settled = false;
   const finish = (exitCode: number | null, signal: NodeJS.Signals | null, errText?: string) => {
     if (settled) return;
     settled = true;
-    clearTimeout(forceKillTimer);
     opts.signal?.removeEventListener("abort", onAbort);
     const stdout = Buffer.concat(stdoutChunks).toString("utf8");
     const stderr = errText

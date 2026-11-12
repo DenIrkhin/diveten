@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { execSync } from "node:child_process";
 import { existsSync, readFileSync, watch } from "node:fs";
 import { chmod, copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -910,6 +911,119 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
     };
     expect(isAlive(recorded.parentPid)).toBe(false);
     expect(isAlive(recorded.childPid)).toBe(false);
+  });
+
+  test("cancellation stops a SIGTERM-ignoring descendant even when its leader closes first", async () => {
+    const f1Dir = join(tempRoot, "f1-repro");
+    await mkdir(f1Dir, { recursive: true, mode: 0o700 });
+    const descendantPidFile = join(f1Dir, "descendant.pid");
+    const leaderPidFile = join(f1Dir, "leader.pid");
+    const heartbeatFile = join(f1Dir, "heartbeat.txt");
+    const descendantScript = join(f1Dir, "descendant.sh");
+    const leaderScript = join(f1Dir, "leader.sh");
+
+    await writeFile(
+      descendantScript,
+      `#!/bin/sh
+trap '' TERM
+echo $$ > "${descendantPidFile}"
+exec <&- >&- 2>&-
+for i in $(seq 1 50); do
+  echo "$(date +%s%N)" >> "${heartbeatFile}"
+  sleep 0.1
+done
+`,
+      { mode: 0o755 },
+    );
+
+    await writeFile(
+      leaderScript,
+      `#!/bin/sh
+echo $$ > "${leaderPidFile}"
+"${descendantScript}" &
+echo "READY"
+wait
+`,
+      { mode: 0o755 },
+    );
+
+    let leaderPid: number | undefined;
+    let descendantPid: number | undefined;
+
+    const countHeartbeats = () => {
+      if (!existsSync(heartbeatFile)) return 0;
+      return readFileSync(heartbeatFile, "utf8").trim().split("\n").filter(Boolean).length;
+    };
+
+    const isProcessActive = (pid: number) => {
+      try {
+        process.kill(pid, 0);
+      } catch {
+        return false;
+      }
+      try {
+        const psOut = execSync(`ps -o stat= -p ${pid}`).toString("utf8").trim();
+        if (!psOut || psOut.includes("Z")) return false;
+        return true;
+      } catch {
+        return false;
+      }
+    };
+
+    try {
+      const ac = new AbortController();
+      const cmdPromise = runProcessGroup("/bin/sh", [leaderScript], {
+        cwd: f1Dir,
+        env: process.env as Record<string, string | undefined>,
+        signal: ac.signal,
+      });
+
+      // Real child process handshake requires short poll against the OS filesystem
+      const start = Date.now();
+      while (Date.now() - start < 5000) {
+        if (existsSync(descendantPidFile) && existsSync(leaderPidFile) && countHeartbeats() >= 2) {
+          break;
+        }
+        const { promise, resolve } = Promise.withResolvers<void>();
+        setTimeout(resolve, 50);
+        await promise;
+      }
+      expect(existsSync(descendantPidFile)).toBe(true);
+      expect(existsSync(leaderPidFile)).toBe(true);
+      leaderPid = Number(readFileSync(leaderPidFile, "utf8").trim());
+      descendantPid = Number(readFileSync(descendantPidFile, "utf8").trim());
+
+      ac.abort();
+      const res = await cmdPromise;
+
+      expect(res.timedOut).toBe(true);
+      expect(isProcessActive(descendantPid)).toBe(false);
+
+      const heartbeatsAtSettle = countHeartbeats();
+      // Verify real external process heartbeat ceases to advance after group SIGKILL
+      const { promise: settlePromise, resolve: resolveSettle } = Promise.withResolvers<void>();
+      setTimeout(resolveSettle, 200);
+      await settlePromise;
+      const heartbeatsAfter = countHeartbeats();
+      expect(heartbeatsAfter).toBe(heartbeatsAtSettle);
+    } finally {
+      if (descendantPid) {
+        try {
+          process.kill(-descendantPid, "SIGKILL");
+        } catch {}
+        try {
+          process.kill(descendantPid, "SIGKILL");
+        } catch {}
+      }
+      if (leaderPid) {
+        try {
+          process.kill(-leaderPid, "SIGKILL");
+        } catch {}
+        try {
+          process.kill(leaderPid, "SIGKILL");
+        } catch {}
+      }
+    }
   });
 
   test("real --schedule subprocess exits under 5s while detached child completes and writes report", async () => {
