@@ -134,6 +134,7 @@ Migrations live in `db/migrations/*.sql` and are applied before running code:
 - **Local development / CI**:
   `bunx wrangler d1 migrations apply diveten --local`
   Applies migrations to local D1 SQLite before `bun test` runs.
+  The Ubuntu continuous-integration job installs `poppler-utils` before `bun test`, so booklet-import regression tests use the real `pdftotext` extractor.
 - **Production deploy**:
   `deploy.yml` applies remote migrations (`--remote`) before running
   `wrangler deploy`. If a migration fails, deployment halts. Deployments do not cancel in-progress runs.

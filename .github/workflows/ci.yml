@@ -40,5 +40,20 @@ jobs:
       - name: Apply local D1 migrations
         run: bunx wrangler d1 migrations apply diveten --local
 
+      - name: Install poppler-utils
+        run: |
+          for attempt in 1 2 3 4 5; do
+            if sudo apt-get update && sudo apt-get install -y --no-install-recommends poppler-utils; then
+              pdftotext -v
+              exit 0
+            fi
+            if [ "$attempt" -eq 5 ]; then
+              echo "::error::Failed to install poppler-utils after 5 attempts."
+              exit 1
+            fi
+            echo "apt-get attempt $attempt failed; retrying in 60s..."
+            sleep 60
+          done
+
       - name: Test (bun test)
         run: bun run test
