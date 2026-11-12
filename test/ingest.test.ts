@@ -9,6 +9,7 @@ import {
   fetchWithBoundedRedirects,
   isHostAllowed,
 } from "../ingest/sources.ts";
+import type { IngestStateResponse } from "../src/ingest/types.ts";
 import { parseIssBooklet } from "../src/parsers/iss-booklet.ts";
 import { createTestWorker, resetWorkerBundleCache } from "./helpers/worker.ts";
 
@@ -463,7 +464,13 @@ describe("ingest sources discovery and download", () => {
           stateCallCount++;
           if (stateCallCount === 1) {
             return Response.json({
-              files: [{ sha256: pdfSha, url: `http://127.0.0.1:${server.port}/test.pdf` }],
+              files: [
+                {
+                  sha256: pdfSha,
+                  url: `http://127.0.0.1:${server.port}/test.pdf`,
+                  parser_version: "1.0.0",
+                },
+              ],
               observations: [],
             });
           }
@@ -519,12 +526,24 @@ describe("ingest sources discovery and download", () => {
           stateCallCount++;
           if (stateCallCount === 1) {
             return Response.json({
-              files: [{ sha256: pdfSha, url: `http://127.0.0.1:${server.port}/test.pdf` }],
+              files: [
+                {
+                  sha256: pdfSha,
+                  url: `http://127.0.0.1:${server.port}/test.pdf`,
+                  parser_version: "1.0.0",
+                },
+              ],
               observations: [],
             });
           }
           return Response.json({
-            files: [{ sha256: pdfSha, url: `http://127.0.0.1:${server.port}/test.pdf` }],
+            files: [
+              {
+                sha256: pdfSha,
+                url: `http://127.0.0.1:${server.port}/test.pdf`,
+                parser_version: "1.0.0",
+              },
+            ],
             observations: [
               {
                 sourceFileId: "s1",
@@ -638,7 +657,13 @@ describe("ingest sources discovery and download", () => {
           stateCallCount++;
           if (stateCallCount === 1) {
             return Response.json({
-              files: [{ sha256: pdfSha, url: `http://127.0.0.1:${server.port}/test.pdf` }],
+              files: [
+                {
+                  sha256: pdfSha,
+                  url: `http://127.0.0.1:${server.port}/test.pdf`,
+                  parser_version: "1.0.0",
+                },
+              ],
               observations: [],
             });
           }
@@ -700,12 +725,24 @@ describe("ingest sources discovery and download", () => {
           stateCallCount++;
           if (stateCallCount === 1) {
             return Response.json({
-              files: [{ sha256: pdfSha, url: `http://127.0.0.1:${server.port}/test.pdf` }],
+              files: [
+                {
+                  sha256: pdfSha,
+                  url: `http://127.0.0.1:${server.port}/test.pdf`,
+                  parser_version: "1.0.0",
+                },
+              ],
               observations: [],
             });
           }
           return Response.json({
-            files: [{ sha256: pdfSha, url: `http://127.0.0.1:${server.port}/test.pdf` }],
+            files: [
+              {
+                sha256: pdfSha,
+                url: `http://127.0.0.1:${server.port}/test.pdf`,
+                parser_version: "1.0.0",
+              },
+            ],
             observations: [
               {
                 sourceFileId: "s1",
@@ -734,7 +771,7 @@ describe("ingest sources discovery and download", () => {
         }
         if (url.pathname === "/destination") {
           destHits++;
-          return Response.json({ inserted: 1 });
+          return Response.json({ inserted: 1, rowsWritten: 3 });
         }
         return new Response("Not Found", { status: 404 });
       },
@@ -1104,10 +1141,16 @@ describe("ingest resilience, raw PUT upload, and failure isolation", () => {
       if (rawObj) {
         expect(new Uint8Array(await rawObj.arrayBuffer())).toEqual(pdfBytes);
       }
-      expect(logged).toEqual([
-        JSON.stringify({ kind: "booklet", sha256: pdfSha, problems: 0 }),
-        JSON.stringify(summary),
-      ]);
+      expect(logged).toHaveLength(3);
+      expect(JSON.parse(logged[0])).toMatchObject({
+        kind: "booklet",
+        sha256: pdfSha,
+        problems: 0,
+        operation: "inserted",
+      });
+      expect(JSON.parse(logged[0]).rowsWritten).toBeGreaterThan(0);
+      expect(JSON.parse(logged[1])).toMatchObject({ kind: "candidates", inserted: 1 });
+      expect(logged[2]).toBe(JSON.stringify(summary));
     } finally {
       logSpy.mockRestore();
       if (origEnv !== undefined) process.env.INGEST_TOKEN = origEnv;
@@ -1180,11 +1223,21 @@ describe("ingest resilience, raw PUT upload, and failure isolation", () => {
     expect(brokenHits).toBe(1); // 404 attempted once
     expect(stderrText).toContain("broken-404.pdf");
     const lines = stdoutText.trim().split("\n");
-    expect(lines).toHaveLength(2);
-    const bookletLine = JSON.parse(lines[0]) as { kind: string; problems: number };
+    expect(lines).toHaveLength(3);
+    const bookletLine = JSON.parse(lines[0]) as {
+      kind: string;
+      problems: number;
+      operation: string;
+      rowsWritten: number;
+    };
     expect(bookletLine.kind).toBe("booklet");
     expect(bookletLine.problems).toBe(0);
-    const summaryLine = JSON.parse(lines[1]) as {
+    expect(bookletLine.operation).toBe("inserted");
+    expect(bookletLine.rowsWritten).toBeGreaterThan(0);
+    const candidateLine = JSON.parse(lines[1]) as { kind: string; inserted: number };
+    expect(candidateLine.kind).toBe("candidates");
+    expect(candidateLine.inserted).toBe(1);
+    const summaryLine = JSON.parse(lines[2]) as {
       ingested: number;
       failed: number;
       candidatesInserted: number;
@@ -1472,5 +1525,337 @@ describe("ingest resilience, raw PUT upload, and failure isolation", () => {
       if (server) server.stop(true);
       await worker.dispose();
     }
+  });
+});
+
+describe("ingest --reread of stored booklets", () => {
+  let server: ReturnType<typeof Bun.serve> | undefined;
+  let worker: Awaited<ReturnType<typeof createTestWorker>>;
+  let origEnv: string | undefined;
+  let logged: string[];
+  let logSpy: ReturnType<typeof spyOn>;
+  let sourceSiteHits: number;
+  let rawPuts: number;
+  let candidatePosts: number;
+  let postHook: ((req: Request, bodyText: string) => Promise<Response | null>) | undefined;
+
+  const baseFixture = readFileSync(resolve(__dirname, "fixtures/iss-booklet-ingest.txt"), "utf-8");
+
+  interface Stored {
+    sha256: string;
+    bytes: Uint8Array;
+    text: string;
+  }
+
+  function sha256Of(bytes: Uint8Array): string {
+    const hasher = new Bun.CryptoHasher("sha256");
+    hasher.update(bytes);
+    return hasher.digest("hex").toLowerCase();
+  }
+
+  // Seeds a stored file as an old parser read it: first event without a sex, version 1.0.0.
+  async function seedOld(name: string): Promise<Stored> {
+    const text = baseFixture.replaceAll("Rencontre Test 2026", `Rencontre Test 2026 - ${name}`);
+    const bytes = buildCourierPdf(text);
+    const sha256 = sha256Of(bytes);
+    await worker.raw.put(`iss_booklet/${sha256}.pdf`, bytes);
+    const booklet = parseIssBooklet(text);
+    booklet.events[0].sex = null;
+    const res = await worker.fetch("/api/ingest", {
+      method: "POST",
+      headers: { authorization: "Bearer test-token", "content-type": "application/json" },
+      body: JSON.stringify({
+        source: {
+          url: `https://diving.ca/${name}.pdf`,
+          sha256,
+          fetchedAt: "2026-03-02T16:00:00Z",
+          parserVersion: "1.0.0",
+        },
+        booklet,
+      }),
+    });
+    expect(res.status).toBe(201);
+    return { sha256, bytes, text };
+  }
+
+  async function versions(): Promise<Record<string, string>> {
+    const rows = await worker.db.prepare("SELECT sha256, parser_version FROM source_file").all<{
+      sha256: string;
+      parser_version: string;
+    }>();
+    return Object.fromEntries(rows.results.map((r) => [r.sha256, r.parser_version]));
+  }
+
+  async function reread(extra: string[] = [], http = { retryDelaysMs: [1, 1] }) {
+    if (!server) throw new Error("no server");
+    return runIngest(
+      ["--local", "--reread", "--api-url", `http://127.0.0.1:${server.port}`, ...extra],
+      { http },
+    );
+  }
+
+  function bookletLines(): Array<Record<string, unknown>> {
+    return logged
+      .filter((line) => line.includes('"kind":"booklet"'))
+      .map((line) => JSON.parse(line) as Record<string, unknown>);
+  }
+
+  beforeEach(async () => {
+    resetWorkerBundleCache();
+    worker = await createTestWorker({ ingestToken: "test-token" });
+    sourceSiteHits = 0;
+    rawPuts = 0;
+    candidatePosts = 0;
+    postHook = undefined;
+    logged = [];
+    logSpy = spyOn(console, "log").mockImplementation((msg?: unknown) => {
+      logged.push(String(msg ?? ""));
+    });
+    origEnv = process.env.INGEST_TOKEN;
+    process.env.INGEST_TOKEN = "test-token";
+    server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      async fetch(req) {
+        const url = new URL(req.url);
+        if (!url.pathname.startsWith("/api/")) {
+          sourceSiteHits++;
+          return new Response("Not Found", { status: 404 });
+        }
+        if (req.method === "PUT" && url.pathname.startsWith("/api/ingest/raw/")) rawPuts++;
+        if (url.pathname === "/api/ingest/candidates") candidatePosts++;
+        const bodyText = req.method === "POST" ? await req.text() : null;
+        if (bodyText !== null && url.pathname === "/api/ingest" && postHook) {
+          const hooked = await postHook(req, bodyText);
+          if (hooked) return hooked;
+        }
+        return worker.fetch(url.pathname + url.search, {
+          method: req.method,
+          headers: req.headers,
+          body: bodyText ?? req.body,
+        });
+      },
+    });
+  });
+
+  afterEach(async () => {
+    logSpy.mockRestore();
+    if (origEnv !== undefined) process.env.INGEST_TOKEN = origEnv;
+    else delete process.env.INGEST_TOKEN;
+    server?.stop(true);
+    server = undefined;
+    await worker.dispose();
+  });
+
+  test("re-reads stored bytes without a source page, source-site request or raw upload, one booklet by default", async () => {
+    const stored = [await seedOld("A"), await seedOld("B"), await seedOld("C")];
+    const order = stored.map((s) => s.sha256).sort();
+
+    const first = await reread();
+    expect(first).toMatchObject({ ingested: 1, skipped: 0, deferred: 2, failed: 0 });
+    const afterFirst = await versions();
+    expect(afterFirst[order[0]]).toBe("1.1.0");
+    expect(afterFirst[order[1]]).toBe("1.0.0");
+    expect(afterFirst[order[2]]).toBe("1.0.0");
+    const line = bookletLines()[0];
+    expect(line).toMatchObject({ kind: "booklet", sha256: order[0], operation: "reread" });
+    expect(line.rowsWritten as number).toBeGreaterThan(0);
+    expect(typeof line.elapsedSeconds).toBe("number");
+
+    // The old parse had no sex on the first event; the stored bytes now give it back.
+    const ev = await worker.db
+      .prepare("SELECT sex FROM event WHERE meet_id = ? AND source_ordinal = 0")
+      .bind(`${order[0]}:meet`)
+      .first<{ sex: string | null }>();
+    expect(ev?.sex).toBe("F");
+
+    const second = await reread(["--max-booklets", "5"]);
+    expect(second).toMatchObject({ ingested: 2, skipped: 1, deferred: 0, failed: 0 });
+    expect(Object.values(await versions()).every((v) => v === "1.1.0")).toBe(true);
+
+    expect(sourceSiteHits).toBe(0);
+    expect(rawPuts).toBe(0);
+  });
+
+  test("a second run changes nothing, sends no candidate write and reports zero counts", async () => {
+    await seedOld("A");
+    await seedOld("B");
+    await reread(["--max-booklets", "2"]);
+    const snapshot = async () =>
+      JSON.stringify(
+        (await worker.db.prepare("SELECT * FROM source_file ORDER BY id").all()).results,
+      );
+    const stateBefore = await snapshot();
+    const postsBefore = candidatePosts;
+    logged.length = 0;
+
+    const summary = await reread();
+    expect(summary).toEqual({
+      ingested: 0,
+      skipped: 2,
+      unsupported: 0,
+      deferred: 0,
+      failed: 0,
+      candidatesInserted: 0,
+    });
+    expect(candidatePosts).toBe(postsBefore);
+    expect(bookletLines()).toEqual([]);
+    expect(await snapshot()).toBe(stateBefore);
+  });
+
+  test("corrupt stored bytes cannot update a version", async () => {
+    const a = await seedOld("A");
+    await worker.raw.put(`iss_booklet/${a.sha256}.pdf`, buildCourierPdf("not the stored booklet"));
+    const errors: string[] = [];
+    const errSpy = spyOn(console, "error").mockImplementation((msg?: unknown) => {
+      errors.push(String(msg ?? ""));
+    });
+    try {
+      const summary = await reread();
+      expect(summary).toMatchObject({ ingested: 0, failed: 1, deferred: 0 });
+    } finally {
+      errSpy.mockRestore();
+    }
+    expect(errors.join("\n")).toContain("does not match its SHA-256");
+    expect((await versions())[a.sha256]).toBe("1.0.0");
+    expect(sourceSiteHits).toBe(0);
+    expect(rawPuts).toBe(0);
+    expect(candidatePosts).toBe(0);
+  });
+
+  test("every attempt costs one slot: a missing stored file and a lost response still count", async () => {
+    const stored = [await seedOld("A"), await seedOld("B"), await seedOld("C")];
+    const order = stored.map((s) => s.sha256).sort();
+    await worker.raw.delete(`iss_booklet/${order[0]}.pdf`);
+    const errSpy = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      // The first file has no bytes: it fails, takes the only slot, the others wait.
+      expect(await reread()).toMatchObject({ ingested: 0, failed: 1, deferred: 2 });
+      expect(sourceSiteHits).toBe(0);
+
+      // The other files' POSTs commit but every answer is lost.
+      postHook = async (req, bodyText) => {
+        const forwarded = await worker.fetch("/api/ingest", {
+          method: "POST",
+          headers: req.headers,
+          body: bodyText,
+        });
+        await forwarded.arrayBuffer();
+        return new Response("lost answer", { status: 503 });
+      };
+      const candidatesBefore = candidatePosts;
+      const lost = await reread(["--max-booklets", "3"]);
+      expect(lost).toMatchObject({ ingested: 0, failed: 3, deferred: 0, candidatesInserted: 1 });
+      // Every acknowledgement was lost, yet the committed rows reached reconciliation.
+      expect(candidatePosts).toBe(candidatesBefore + 1);
+      const candidateRows = await worker.db.prepare("SELECT status FROM merge_candidate").all();
+      expect(candidateRows.results).toHaveLength(1);
+      const v = await versions();
+      expect(v[order[0]]).toBe("1.0.0");
+      expect(v[order[1]]).toBe("1.1.0");
+      expect(v[order[2]]).toBe("1.1.0");
+
+      // The next run finds the committed files current and skips them.
+      postHook = undefined;
+      logged.length = 0;
+      expect(await reread()).toMatchObject({ ingested: 0, skipped: 2, failed: 1, deferred: 0 });
+    } finally {
+      errSpy.mockRestore();
+    }
+    expect(rawPuts).toBe(0);
+  });
+
+  test("a skipped answer for an outdated file leaves its row cost unknown, not zero", async () => {
+    const a = await seedOld("A");
+    const noCandidates = await worker.db.prepare("SELECT 1 FROM merge_candidate").all();
+    expect(noCandidates.results).toHaveLength(0);
+    let bookletPosts = 0;
+    postHook = async (req, bodyText) => {
+      bookletPosts++;
+      if (bookletPosts > 1) return null;
+      // The first POST commits at the Worker, but its answer is replaced by a retryable 503;
+      // the retry then finds the file already current and is skipped.
+      const committed = await worker.fetch("/api/ingest", {
+        method: "POST",
+        headers: req.headers,
+        body: bodyText,
+      });
+      expect(committed.status).toBe(201);
+      await committed.arrayBuffer();
+      return new Response("lost answer", { status: 503 });
+    };
+    const summary = await reread();
+    expect(bookletPosts).toBe(2);
+    expect(summary).toMatchObject({
+      ingested: 0,
+      skipped: 1,
+      failed: 0,
+      deferred: 0,
+      candidatesInserted: 1,
+    });
+    expect(candidatePosts).toBe(1);
+    expect(bookletLines()).toEqual([
+      expect.objectContaining({
+        sha256: a.sha256,
+        operation: "skipped",
+        rowsWritten: null,
+      }),
+    ]);
+    expect((await versions())[a.sha256]).toBe("1.1.0");
+    const stored = await worker.db.prepare("SELECT status FROM merge_candidate").all();
+    expect(stored.results).toHaveLength(1);
+    const state = await worker.fetch("/api/ingest/state", {
+      headers: { authorization: "Bearer test-token" },
+    });
+    const observations = ((await state.json()) as IngestStateResponse).observations;
+    expect(observations.filter((o) => o.sex === "F")).toHaveLength(4);
+
+    // The next invocation finds everything current: no write, no candidate request.
+    const snapshot = async () =>
+      JSON.stringify([
+        (await worker.db.prepare("SELECT * FROM source_file ORDER BY id").all()).results,
+        (await worker.db.prepare("SELECT * FROM merge_candidate ORDER BY id").all()).results,
+      ]);
+    const before = await snapshot();
+    logged.length = 0;
+    expect(await reread()).toEqual({
+      ingested: 0,
+      skipped: 1,
+      unsupported: 0,
+      deferred: 0,
+      failed: 0,
+      candidatesInserted: 0,
+    });
+    expect(candidatePosts).toBe(1);
+    expect(bookletLines()).toEqual([]);
+    expect(await snapshot()).toBe(before);
+  });
+
+  test("validates --reread and --max-booklets", () => {
+    const env = { INGEST_TOKEN: "tok" };
+    const local = ["--local", "--api-url", "http://127.0.0.1:8787"];
+    const parsed = parseCliArgs([...local, "--reread"], env);
+    expect(parsed).toMatchObject({ reread: true, maxBooklets: undefined, sourcePages: [] });
+    expect(parseCliArgs([...local, "--reread", "--max-booklets", "26"], env).maxBooklets).toBe(26);
+    expect(() => parseCliArgs([...local, "--max-booklets", "3"], env)).toThrow(
+      "--max-booklets requires --reread",
+    );
+    for (const bad of ["0", "-1", "1.5", "abc", "", "9007199254740993"]) {
+      expect(() => parseCliArgs([...local, "--reread", "--max-booklets", bad], env)).toThrow(
+        "--max-booklets must be a positive integer",
+      );
+    }
+    expect(() => parseCliArgs([...local, "--reread", "--max-booklets"], env)).toThrow(
+      "--max-booklets requires a value",
+    );
+    // Local rereads stay on loopback, and an explicit source page is still checked.
+    expect(() =>
+      parseCliArgs(["--local", "--reread", "--api-url", "https://remote.example.com"], env),
+    ).toThrow("Refusing non-loopback API URL");
+    expect(() =>
+      parseCliArgs([...local, "--reread", "--source-page", "https://remote.example.com"], env),
+    ).toThrow("Refusing non-loopback source page");
+    // Ordinary local ingest still needs a source page.
+    expect(() => parseCliArgs(local, env)).toThrow("--local mode requires at least one");
   });
 });

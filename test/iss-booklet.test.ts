@@ -48,7 +48,7 @@ describe("parseIssBooklet on a clean booklet", () => {
     const { events } = await fixture("iss-booklet-meet.txt");
     expect(eventTitled(events, "Filles A - Groupe 1 M Finales")).toMatchObject({
       sex: "F",
-      ageGroup: "A - Groupe",
+      ageGroup: "A",
       apparatus: "1m",
       round: "final",
       judges: 7,
@@ -178,7 +178,7 @@ describe("parseEventTitle", () => {
   test.each([
     [
       "Femmes C1 - Group 1 M Prelims",
-      { sex: "F", ageGroup: "C1 - Group", apparatus: "1m", round: "prelim" },
+      { sex: "F", ageGroup: "C1", apparatus: "1m", round: "prelim" },
     ],
     [
       "Garçons B - Group Tier II 3 M Finals",
@@ -186,7 +186,7 @@ describe("parseEventTitle", () => {
     ],
     [
       "Filles A - Groupe Plate-forme Finales",
-      { sex: "F", ageGroup: "A - Groupe", apparatus: "platform", round: "final" },
+      { sex: "F", ageGroup: "A", apparatus: "platform", round: "final" },
     ],
     [
       "Gender inclusive Senior 1 M Finales",
@@ -202,5 +202,80 @@ describe("parseEventTitle", () => {
     ],
   ])("%s", (title, expected) => {
     expect(parseEventTitle(title)).toEqual(expected);
+  });
+});
+
+describe("parseEventTitle on bilingual titles", () => {
+  test.each([
+    ["Boys-Garçons C - Group 1 M Finals", "M", "C", "1m", "final"],
+    ["Boys - Garçons C1 - Group Platform Finals", "M", "C1", "platform", "final"],
+    ["Garçons-Boys B - Groupe 3 M Finales", "M", "B", "3m", "final"],
+    ["Girls-Filles A - Group 1 M Prelims", "F", "A", "1m", "prelim"],
+    ["Filles - Girls D2 - Groupe Plate-forme Finales", "F", "D2", "platform", "final"],
+    ["Mens-Hommes Open 3 M Finals", "M", "Open", "3m", "final"],
+    ["Hommes-Mens D1 - Group 1 M Finals", "M", "D1", "1m", "final"],
+    ["Womens-Femmes B - Group Platform Prelims", "F", "B", "platform", "prelim"],
+    ["Femmes-Womens Open 3 M Finals", "F", "Open", "3m", "final"],
+    ["Hommes-Men 1m Final", "M", "", "1m", "final"],
+    ["Femmes-Women 3m Prelim", "F", "", "3m", "prelim"],
+    ["Open Mixed 3 M Synchro Finals", "X", "", "synchro_3m", "final"],
+    ["Mixed Senior 1 M Finals", "X", "Senior", "1m", "final"],
+  ] as const)("%s", (title, sex, ageGroup, apparatus, round) => {
+    expect(parseEventTitle(title)).toEqual({ sex, ageGroup, apparatus, round });
+  });
+
+  test("keeps a title it cannot place visible", () => {
+    expect(parseEventTitle("Mens-Hommes Open 3 M Repechage")).toMatchObject({
+      sex: "M",
+      round: null,
+    });
+  });
+});
+
+describe("parseIssBooklet on a bilingual booklet", () => {
+  test("reads sex, age group, apparatus and round of every bilingual title", async () => {
+    const { events } = await fixture("iss-booklet-bilingual.txt");
+    expect(
+      events.map(({ title, sex, ageGroup, apparatus, round }) => [
+        title,
+        sex,
+        ageGroup,
+        apparatus,
+        round,
+      ]),
+    ).toEqual([
+      ["Mens-Hommes A - Group 1 M Prelims", "M", "A", "1m", "prelim"],
+      ["Womens-Femmes Open 3 M Finals", "F", "Open", "3m", "final"],
+      ["Boys - Garçons C1 - Group Platform Finals", "M", "C1", "platform", "final"],
+      ["Garçons-Boys B - Groupe 1m Finals", "M", "B", "1m", "final"],
+      ["Filles-Girls D - Groupe 3 M Finales", "F", "D", "3m", "final"],
+      ["Hommes-Men 1m Final", "M", "", "1m", "final"],
+      ["Femmes-Women 10m Prelim", "F", "", "platform", "prelim"],
+      ["Open Mixed 3 M Synchro Finals", "X", "", "synchro_3m", "final"],
+      ["Womens-Femmes A - Group 3 M Finals", "F", "A", "3m", "final"],
+    ]);
+  });
+
+  test("takes the English header on either side of the French one, and both footers, as page furniture", async () => {
+    const text = await Bun.file(`${import.meta.dir}/fixtures/iss-booklet-bilingual.txt`).text();
+    const { events, problems, meet } = parseIssBooklet(text);
+    expect(meet.name).toBe("Championnat Exemple Bilingue 2026");
+    expect(meet.venue).toBe("Piscine Exemple, Ville Fictive");
+    expect(events.every((event) => event.entries.length === 1)).toBe(true);
+    const lines = text.split("\n");
+    const surprise = lines.findIndex((line) => line.startsWith("SURPRISE")) + 1;
+    // The unknown body line, and an English header away from the header block, stay problems.
+    expect(problems).toEqual([
+      { line: surprise, reason: "unrecognized line" },
+      { line: surprise + 1, reason: "unrecognized line" },
+    ]);
+  });
+
+  test("leaves English-only pages unread", async () => {
+    const { events } = await fixture("iss-booklet-bilingual.txt");
+    const names = events.flatMap((event) => event.entries.flatMap((entry) => entry.divers));
+    expect(names).not.toContain("ANGLAIS, Aaron");
+    expect(events.map((event) => event.title)).not.toContain("Mens-Hommes B - Group 3 M Finals");
+    expect(events.map((event) => event.title)).not.toContain("Mixed Team Event");
   });
 });

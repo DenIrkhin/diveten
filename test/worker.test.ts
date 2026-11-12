@@ -8,6 +8,7 @@ import { generateCandidates } from "../src/match/names.ts";
 import { parseIssBooklet } from "../src/parsers/iss-booklet.ts";
 import { getVisibleClub, listEvents } from "../worker/app/data.ts";
 import { formatDateRange } from "../worker/i18n.ts";
+import { storeBookletAtomic } from "../worker/store.ts";
 import {
   createTestJwtIssuer,
   createTestWorker,
@@ -3803,7 +3804,7 @@ describe("Worker raw PDF upload (/api/ingest/raw/:sha256)", () => {
       body: pdfBytes,
     });
     expect(wrongMethod.status).toBe(405);
-    expect(wrongMethod.headers.get("allow")).toBe("PUT");
+    expect(wrongMethod.headers.get("allow")).toBe("GET, PUT");
 
     for (const badPath of [
       "/api/ingest/raw",
@@ -3948,5 +3949,674 @@ describe("Worker raw PDF upload (/api/ingest/raw/:sha256)", () => {
       }),
     });
     expect(postMissing.status).toBe(409);
+  });
+});
+
+describe("Worker re-read of stored booklets and one meet per set of results", () => {
+  let jwtIssuer: TestJwtIssuer;
+  let worker: TestWorker;
+
+  const SHA_A = "a1".repeat(32);
+  const SHA_B = "b2".repeat(32);
+  const ingestHeaders = {
+    authorization: "Bearer r2-ingest-token",
+    "content-type": "application/json",
+  };
+  const DECISION_TABLES = ["diver_alias", "club", "club_alias", "merge_candidate"];
+  const ALL_TABLES = [
+    "source_file",
+    "meet",
+    "meet_source",
+    "event",
+    "entry",
+    "entry_diver",
+    "dive",
+    "diver",
+    "diver_alias",
+    "club",
+    "club_alias",
+    "merge_candidate",
+  ];
+
+  beforeEach(async () => {
+    resetWorkerBundleCache();
+    jwtIssuer = await createTestJwtIssuer("r2-test-aud");
+    worker = await createTestWorker({
+      ingestToken: "r2-ingest-token",
+      accessIssuer: jwtIssuer.issuer,
+      accessAud: jwtIssuer.audience,
+      ownerEmail: "owner@example.com",
+    });
+  });
+
+  afterEach(async () => {
+    jwtIssuer.close();
+    await worker.dispose();
+  });
+
+  const fresh = (): ParsedBooklet => parseIssBooklet(fixtureText);
+  // What the 1.0.0 parser stored: the first event had no sex.
+  const legacy = (): ParsedBooklet => {
+    const booklet = fresh();
+    booklet.events[0].sex = null;
+    return booklet;
+  };
+  // The same printed results in a differently laid-out file.
+  const shifted = (booklet: ParsedBooklet): ParsedBooklet => {
+    const copy = structuredClone(booklet);
+    for (const event of copy.events) {
+      event.line += 40;
+      for (const entry of event.entries) {
+        entry.line += 40;
+        for (const dive of entry.dives) dive.line += 40;
+      }
+    }
+    copy.problems = [{ line: 3, reason: "unrecognized line" }];
+    return copy;
+  };
+
+  const post = async (
+    sha: string,
+    booklet: ParsedBooklet,
+    options: { version?: string; reread?: unknown; fetchedAt?: string; url?: string } = {},
+  ) => {
+    await worker.raw.put(`iss_booklet/${sha}.pdf`, `bytes ${sha}`);
+    return worker.fetch("/api/ingest", {
+      method: "POST",
+      headers: ingestHeaders,
+      body: JSON.stringify({
+        source: {
+          url: options.url ?? `https://diving.ca/${sha.slice(0, 8)}.pdf`,
+          sha256: sha,
+          fetchedAt: options.fetchedAt ?? "2026-03-02T16:00:00Z",
+          parserVersion: options.version ?? "1.1.0",
+        },
+        booklet,
+        ...(options.reread === undefined ? {} : { reread: options.reread }),
+      }),
+    });
+  };
+
+  const adminPost = async (path: string, body: unknown) => {
+    const token = await jwtIssuer.signToken({ email: "owner@example.com" });
+    return worker.fetch(path, {
+      method: "POST",
+      headers: {
+        "cf-access-jwt-assertion": token,
+        "content-type": "application/json",
+        origin: worker.url.origin,
+      },
+      body: JSON.stringify(body),
+    });
+  };
+
+  const publish = async (sha: string) => {
+    expect((await adminPost(`/admin/api/meets/${sha}/publish`, { published: true })).status).toBe(
+      200,
+    );
+  };
+
+  const viewer = async () => ({
+    "cf-access-jwt-assertion": await jwtIssuer.signToken({ email: "viewer@example.com" }),
+  });
+
+  const dump = async (tables: string[]): Promise<string> => {
+    const out: Record<string, unknown[]> = {};
+    for (const table of tables) {
+      out[table] = (await worker.db.prepare(`SELECT * FROM ${table} ORDER BY rowid`).all()).results;
+    }
+    return JSON.stringify(out);
+  };
+
+  const count = async (table: string, where = "1 = 1"): Promise<number> =>
+    (
+      await worker.db.prepare(`SELECT count(*) AS c FROM ${table} WHERE ${where}`).first<{
+        c: number;
+      }>()
+    )?.c ?? -1;
+
+  const aliasOf = async (normalized: string) => {
+    const row = await worker.db
+      .prepare("SELECT id, diver_id FROM diver_alias WHERE normalized = ?")
+      .bind(normalized)
+      .first<{ id: string; diver_id: string }>();
+    if (row === null) throw new Error(`no alias ${normalized}`);
+    return row;
+  };
+
+  test("an older-version re-read replaces results in place and keeps every admin decision", async () => {
+    expect((await post(SHA_A, legacy(), { version: "1.0.0" })).status).toBe(201);
+
+    const elodie = await aliasOf("FICTIF, ELODIE");
+    const elodi = await aliasOf("FICTIF, ELODI");
+    const zoe = await aliasOf("CALQUE, ZOE");
+    const zo = await aliasOf("CALQUE, ZO");
+    const pair = (a: { id: string }, b: { id: string }) =>
+      a.id < b.id
+        ? { aliasA: a.id, aliasB: b.id, score: 1 }
+        : { aliasA: b.id, aliasB: a.id, score: 1 };
+    const candRes = await worker.fetch("/api/ingest/candidates", {
+      method: "POST",
+      headers: ingestHeaders,
+      body: JSON.stringify({ candidates: [pair(elodie, elodi), pair(zoe, zo)] }),
+    });
+    expect(candRes.status).toBe(200);
+    expect(((await candRes.json()) as { inserted: number }).inserted).toBe(2);
+    const candidateFor = async (a: { id: string }, b: { id: string }) =>
+      (
+        await worker.db
+          .prepare(
+            "SELECT id FROM merge_candidate WHERE alias_a IN (?1, ?2) AND alias_b IN (?1, ?2)",
+          )
+          .bind(a.id, b.id)
+          .first<{ id: string }>()
+      )?.id;
+    const merge = await adminPost(
+      `/admin/api/candidates/${await candidateFor(elodie, elodi)}/merge`,
+      { keepDiverId: elodie.diver_id },
+    );
+    expect(merge.status).toBe(200);
+    const reject = await adminPost(
+      `/admin/api/candidates/${await candidateFor(zoe, zo)}/reject`,
+      {},
+    );
+    expect(reject.status).toBe(200);
+    expect((await adminPost(`/admin/api/divers/${zo.diver_id}/hide`, {})).status).toBe(200);
+    await publish(SHA_A);
+
+    const before = await dump(DECISION_TABLES);
+    const hiddenBefore = JSON.stringify(
+      (await worker.db.prepare("SELECT id, display_name, hidden FROM diver ORDER BY id").all())
+        .results,
+    );
+    const sourceBefore = await worker.db
+      .prepare("SELECT url, fetched_at FROM source_file WHERE id = ?")
+      .bind(SHA_A)
+      .first<{ url: string; fetched_at: string }>();
+    // The old parse had no sex evidence for CALQUE, ZO (first event only).
+    expect(
+      (
+        await worker.db.prepare("SELECT sex FROM diver WHERE id = ?").bind(zo.diver_id).first<{
+          sex: string;
+        }>()
+      )?.sex,
+    ).toBe("X");
+
+    const res = await post(SHA_A, fresh(), {
+      version: "1.1.0",
+      reread: true,
+      fetchedAt: "2099-01-01T00:00:00Z",
+      url: "https://other.example.org/x.pdf",
+    });
+    expect(res.status).toBe(201);
+    const body = (await res.json()) as { status: string; operation: string; rowsWritten: number };
+    expect(body).toMatchObject({ status: "ingested", operation: "reread" });
+    expect(body.rowsWritten).toBeGreaterThan(0);
+
+    // Old rows are gone, new ones carry the new parse under the same meet id and slug.
+    expect(await count("meet")).toBe(1);
+    expect(await count("event")).toBe(2);
+    expect(await count("event", `substr(id, 1, 71) = '${SHA_A}:event:'`)).toBe(2);
+    expect(await count("entry")).toBe(6);
+    expect(await count("dive")).toBe(6);
+    const first = await worker.db
+      .prepare("SELECT sex FROM event WHERE meet_id = ? AND source_ordinal = 0")
+      .bind(`${SHA_A}:meet`)
+      .first<{ sex: string }>();
+    expect(first?.sex).toBe("F");
+    expect(
+      (
+        await worker.db.prepare("SELECT sex FROM diver WHERE id = ?").bind(zo.diver_id).first<{
+          sex: string;
+        }>()
+      )?.sex,
+    ).toBe("F");
+
+    const meetRow = await worker.db
+      .prepare("SELECT slug, published, source_file_id, results_fingerprint FROM meet")
+      .first<{
+        slug: string;
+        published: number;
+        source_file_id: string;
+        results_fingerprint: string;
+      }>();
+    expect(meetRow).toMatchObject({ slug: SHA_A, published: 1, source_file_id: SHA_A });
+    expect(meetRow?.results_fingerprint).toMatch(/^[0-9a-f]{64}$/);
+    const source = await worker.db
+      .prepare("SELECT url, fetched_at, parser_version FROM source_file WHERE id = ?")
+      .bind(SHA_A)
+      .first<{ url: string; fetched_at: string; parser_version: string }>();
+    expect(source).toEqual({ ...sourceBefore, parser_version: "1.1.0" });
+
+    // Divers, aliases, clubs, hidden flags and merge decisions are untouched.
+    expect(await dump(DECISION_TABLES)).toBe(before);
+    expect(
+      JSON.stringify(
+        (await worker.db.prepare("SELECT id, display_name, hidden FROM diver ORDER BY id").all())
+          .results,
+      ),
+    ).toBe(hiddenBefore);
+
+    // The same version again, even with a different body, writes nothing; an older one too.
+    const settled = await dump(ALL_TABLES);
+    const different = fresh();
+    different.events[0].entries[0].total += 5;
+    for (const version of ["1.1.0", "1.0.5", "1.0.0"]) {
+      const skipped = await post(SHA_A, different, { version, reread: true });
+      expect(skipped.status).toBe(200);
+      expect(await skipped.json()).toEqual({ status: "skipped", sha256: SHA_A, rowsWritten: 0 });
+    }
+    const ordinary = await post(SHA_A, different, { version: "1.2.0" });
+    expect(ordinary.status).toBe(200);
+    expect(await dump(ALL_TABLES)).toBe(settled);
+  });
+
+  test("a re-read of an unknown hash or with malformed fields is refused", async () => {
+    expect((await post(SHA_A, fresh(), { reread: true })).status).toBe(409);
+    expect(await count("source_file")).toBe(0);
+    expect((await post(SHA_A, fresh(), { reread: "yes" })).status).toBe(400);
+    expect((await post(SHA_A, fresh(), { version: "banana" })).status).toBe(400);
+    expect((await post(SHA_A, fresh(), { version: "1.0" })).status).toBe(400);
+  });
+
+  test("the state endpoint reports every file's parser version", async () => {
+    await post(SHA_A, legacy(), { version: "1.0.0" });
+    const res = await worker.fetch("/api/ingest/state", { headers: ingestHeaders });
+    const state = (await res.json()) as {
+      files: Array<{ sha256: string; url: string; parser_version: string }>;
+    };
+    expect(state.files).toEqual([
+      { sha256: SHA_A, url: `https://diving.ca/${SHA_A.slice(0, 8)}.pdf`, parser_version: "1.0.0" },
+    ]);
+  });
+
+  test("identical results from another file become a second source of the same meet", async () => {
+    expect((await post(SHA_A, fresh())).status).toBe(201);
+    const stateBefore = (await (
+      await worker.fetch("/api/ingest/state", { headers: ingestHeaders })
+    ).json()) as { observations: unknown[] };
+    const resultsBefore = await dump([
+      "event",
+      "entry",
+      "entry_diver",
+      "dive",
+      "diver",
+      "diver_alias",
+    ]);
+
+    const res = await post(SHA_B, shifted(fresh()), { url: "https://www.plongeon.qc.ca/s/b.pdf" });
+    expect(res.status).toBe(201);
+    expect(await res.json()).toMatchObject({ status: "ingested", operation: "linked" });
+    expect(await count("source_file")).toBe(2);
+    expect(await count("meet")).toBe(1);
+    expect(await count("meet_source", `meet_id = '${SHA_A}:meet'`)).toBe(2);
+    expect(await dump(["event", "entry", "entry_diver", "dive", "diver", "diver_alias"])).toBe(
+      resultsBefore,
+    );
+    const stateAfter = (await (
+      await worker.fetch("/api/ingest/state", { headers: ingestHeaders })
+    ).json()) as { observations: unknown[] };
+    expect(stateAfter.observations).toEqual(stateBefore.observations);
+
+    // Posting that second file again is an ordinary skip.
+    const again = await post(SHA_B, shifted(fresh()));
+    expect(await again.json()).toEqual({ status: "skipped", sha256: SHA_B, rowsWritten: 0 });
+
+    await publish(SHA_A);
+    const headers = await viewer();
+    const page = await worker.fetch(`/meets/${SHA_A}`, { headers });
+    expect(page.status).toBe(200);
+    const html = await page.text();
+    expect(html).toContain(`https://diving.ca/${SHA_A.slice(0, 8)}.pdf`);
+    expect(html).not.toContain("www.plongeon.qc.ca/s/b.pdf");
+    for (const suffix of ["", "/0", "/0/1"]) {
+      const old = await worker.fetch(`/meets/${SHA_B}${suffix}?sex=F`, {
+        headers,
+        redirect: "manual",
+      });
+      expect(old.status).toBe(301);
+      expect(old.headers.get("location")).toBe(`/meets/${SHA_A}${suffix}?sex=F`);
+    }
+  });
+
+  const seedLegacyPair = async () => {
+    expect(
+      (
+        await post(SHA_A, legacy(), {
+          version: "1.0.0",
+          fetchedAt: "2026-03-01T00:00:00Z",
+          url: "https://diving.ca/a.pdf",
+        })
+      ).status,
+    ).toBe(201);
+    const other = legacy();
+    other.events[0].entries[0].total += 1;
+    expect(
+      (
+        await post(SHA_B, other, {
+          version: "1.0.0",
+          fetchedAt: "2026-03-05T00:00:00Z",
+          url: "https://www.plongeon.qc.ca/s/b.pdf",
+        })
+      ).status,
+    ).toBe(201);
+    // Legacy meets have no fingerprint yet.
+    await worker.db.prepare("UPDATE meet SET results_fingerprint = NULL").run();
+  };
+
+  test("two legacy meets that read equal merge into the older one with publication kept", async () => {
+    await seedLegacyPair();
+    await publish(SHA_B);
+
+    const first = await post(SHA_A, fresh(), { version: "1.1.0", reread: true });
+    expect(first.status).toBe(201);
+    expect(await count("meet")).toBe(2);
+    const second = await post(SHA_B, shifted(fresh()), { version: "1.1.0", reread: true });
+    expect(second.status).toBe(201);
+    expect(await second.json()).toMatchObject({ operation: "reread" });
+
+    const meets = await worker.db
+      .prepare("SELECT id, slug, published, source_file_id FROM meet")
+      .all<{ id: string; slug: string; published: number; source_file_id: string }>();
+    expect(meets.results).toEqual([
+      { id: `${SHA_A}:meet`, slug: SHA_A, published: 1, source_file_id: SHA_B },
+    ]);
+    expect(await count("meet_source", `meet_id = '${SHA_A}:meet'`)).toBe(2);
+    expect(await count("event")).toBe(2);
+    expect(await count("event", `substr(id, 1, 71) = '${SHA_A}:event:'`)).toBe(2);
+    expect(await count("entry")).toBe(6);
+    expect(await count("dive")).toBe(6);
+    expect(await count("source_file", "parser_version = '1.1.0'")).toBe(2);
+
+    const headers = await viewer();
+    const canonical = await worker.fetch(`/meets/${SHA_A}`, { headers });
+    expect(canonical.status).toBe(200);
+    // The displayed result set came from the second file, so its original is the one linked.
+    expect(await canonical.text()).toContain("www.plongeon.qc.ca/s/b.pdf");
+    const old = await worker.fetch(`/meets/${SHA_B}/1?x=1`, { headers, redirect: "manual" });
+    expect(old.status).toBe(301);
+    expect(old.headers.get("location")).toBe(`/meets/${SHA_A}/1?x=1`);
+    const state = (await (
+      await worker.fetch("/api/ingest/state", { headers: ingestHeaders })
+    ).json()) as { observations: Array<{ sourceFileId: string }> };
+    expect(new Set(state.observations.map((o) => o.sourceFileId))).toEqual(new Set([SHA_B]));
+  });
+
+  test("merged meets that were never published stay inaccessible under every URL", async () => {
+    await seedLegacyPair();
+    await post(SHA_A, fresh(), { version: "1.1.0", reread: true });
+    await post(SHA_B, shifted(fresh()), { version: "1.1.0", reread: true });
+    expect(await count("meet")).toBe(1);
+    expect(await count("meet", "published = 1")).toBe(0);
+    const headers = await viewer();
+    for (const sha of [SHA_A, SHA_B]) {
+      expect((await worker.fetch(`/meets/${sha}`, { headers, redirect: "manual" })).status).toBe(
+        404,
+      );
+      expect((await worker.fetch(`/meets/${sha}/0`, { headers, redirect: "manual" })).status).toBe(
+        404,
+      );
+    }
+  });
+
+  test("a failing replacement rolls back version, links, fingerprint, results and publication", async () => {
+    expect((await post(SHA_A, legacy(), { version: "1.0.0" })).status).toBe(201);
+    await publish(SHA_A);
+    const before = await dump(ALL_TABLES);
+    await worker.db
+      .prepare(
+        `CREATE TRIGGER test_abort_reread BEFORE INSERT ON dive
+         WHEN NEW.round_no = 1
+         BEGIN
+           SELECT RAISE(ABORT, 'test-trigger-abort');
+         END;`,
+      )
+      .run();
+
+    const res = await post(SHA_A, fresh(), { version: "1.1.0", reread: true });
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ error: "Internal Server Error" });
+    expect(await dump(ALL_TABLES)).toBe(before);
+
+    await worker.db.prepare("DROP TRIGGER test_abort_reread").run();
+    const retry = await post(SHA_A, fresh(), { version: "1.1.0", reread: true });
+    expect(retry.status).toBe(201);
+    expect(await count("source_file", "parser_version = '1.1.0'")).toBe(1);
+  });
+
+  test("two simultaneous re-reads of one source commit once and lose no results", async () => {
+    expect((await post(SHA_A, legacy(), { version: "1.0.0" })).status).toBe(201);
+    const [one, two] = await Promise.all([
+      post(SHA_A, fresh(), { version: "1.1.0", reread: true }),
+      post(SHA_A, fresh(), { version: "1.1.0", reread: true }),
+    ]);
+    const statuses = [one.status, two.status];
+    expect(statuses.filter((s) => s === 201)).toHaveLength(1);
+    expect(statuses.filter((s) => s === 200 || s === 409)).toHaveLength(1);
+    expect(await count("source_file", "parser_version = '1.1.0'")).toBe(1);
+    expect(await count("meet")).toBe(1);
+    expect(await count("event")).toBe(2);
+    expect(await count("entry")).toBe(6);
+    expect(await count("dive")).toBe(6);
+  });
+
+  // A re-read replaces booklet A's entries while an admin merge folds the old entry owner into
+  // another diver. The batch must refresh the diver that owns the old aliases at commit time.
+  describe("with an admin merge racing the batch", () => {
+    const OLD_ALIAS = "MERGE, OLD";
+    const KEPT_ALIAS = "MERGE, KEPT";
+    const bookletOf = (meet: string, sex: "F" | "M" | null, diver: string): ParsedBooklet => {
+      const booklet = structuredClone(fresh());
+      const event = booklet.events[0];
+      event.sex = sex;
+      event.entries = [{ ...event.entries[0], divers: [diver], club: "CLUBX" }];
+      booklet.meet.name = meet;
+      booklet.events = [event];
+      booklet.problems = [];
+      return booklet;
+    };
+
+    // The kept diver's own results sit in a second meet; its event sex is the only evidence it has.
+    async function seed(w: TestWorker, keptEventSex: "M" | null) {
+      const store = async (sha: string, booklet: ParsedBooklet, version: string) => {
+        await w.raw.put(`iss_booklet/${sha}.pdf`, `bytes ${sha}`);
+        const res = await w.fetch("/api/ingest", {
+          method: "POST",
+          headers: ingestHeaders,
+          body: JSON.stringify({
+            source: {
+              url: `https://diving.ca/${sha.slice(0, 8)}.pdf`,
+              sha256: sha,
+              fetchedAt: "2026-03-02T16:00:00Z",
+              parserVersion: version,
+            },
+            booklet,
+          }),
+        });
+        expect(res.status).toBe(201);
+      };
+      await store(SHA_A, bookletOf("Race Meet One", "F", OLD_ALIAS), "1.0.0");
+      await store(SHA_B, bookletOf("Race Meet Two", keptEventSex, KEPT_ALIAS), "1.1.0");
+    }
+
+    async function merge(w: TestWorker) {
+      const row = async (normalized: string) => {
+        const found = await w.db
+          .prepare("SELECT id, diver_id FROM diver_alias WHERE normalized = ?")
+          .bind(normalized)
+          .first<{ id: string; diver_id: string }>();
+        if (found === null) throw new Error(`no alias ${normalized}`);
+        return found;
+      };
+      const old = await row(OLD_ALIAS);
+      const kept = await row(KEPT_ALIAS);
+      const [aliasA, aliasB] = old.id < kept.id ? [old.id, kept.id] : [kept.id, old.id];
+      const created = await w.fetch("/api/ingest/candidates", {
+        method: "POST",
+        headers: ingestHeaders,
+        body: JSON.stringify({ candidates: [{ aliasA, aliasB, score: 1 }] }),
+      });
+      expect(created.status).toBe(200);
+      const candidate = await w.db
+        .prepare("SELECT id FROM merge_candidate WHERE alias_a = ? AND alias_b = ?")
+        .bind(aliasA, aliasB)
+        .first<{ id: string }>();
+      const token = await jwtIssuer.signToken({ email: "owner@example.com" });
+      const res = await w.fetch(`/admin/api/candidates/${candidate?.id}/merge`, {
+        method: "POST",
+        headers: {
+          "cf-access-jwt-assertion": token,
+          "content-type": "application/json",
+          origin: w.url.origin,
+        },
+        body: JSON.stringify({ keepDiverId: kept.diver_id }),
+      });
+      expect(res.status).toBe(200);
+      return { old, kept };
+    }
+
+    // The incoming results omit both the old and the kept diver.
+    const incoming = () => bookletOf("Race Meet One", "F", "OTHER, PERSON");
+    const source = {
+      url: `https://diving.ca/${SHA_A.slice(0, 8)}.pdf`,
+      sha256: SHA_A,
+      fetchedAt: "2026-03-02T16:00:00Z",
+      parserVersion: "1.1.0",
+    };
+
+    async function businessState(w: TestWorker) {
+      const q = async (sql: string) => JSON.stringify((await w.db.prepare(sql).all()).results);
+      return {
+        aliases: await q(
+          "SELECT da.normalized, d.display_name, d.sex FROM diver_alias da JOIN diver d ON d.id = da.diver_id ORDER BY da.normalized",
+        ),
+        candidates: await q("SELECT status FROM merge_candidate"),
+        versions: await q("SELECT sha256, parser_version FROM source_file ORDER BY sha256"),
+        results: await q(
+          "SELECT ev.sex, da.normalized FROM entry_diver ed JOIN entry en ON en.id = ed.entry_id JOIN event ev ON ev.id = en.event_id JOIN diver_alias da ON da.id = ed.alias_id ORDER BY da.normalized, ev.sex",
+        ),
+      };
+    }
+
+    async function raceAndAssert(keptEventSex: "M" | null, expectedSex: "M" | "X") {
+      await seed(worker, keptEventSex);
+      // A promise barrier on the real D1 batch: the store's reads are done, the batch is held.
+      const atBatch = Promise.withResolvers<void>();
+      const gate = Promise.withResolvers<void>();
+      const heldDb = {
+        prepare: (query: string) => worker.db.prepare(query),
+        batch: async (statements: D1PreparedStatement[]) => {
+          atBatch.resolve();
+          await gate.promise;
+          return worker.db.batch(statements);
+        },
+      } as unknown as D1Database;
+      const pending = storeBookletAtomic(heldDb, source, incoming(), { reread: true });
+      await atBatch.promise;
+      const { old, kept } = await merge(worker);
+      gate.resolve();
+      expect(await pending).toMatchObject({ status: "ingested", operation: "reread" });
+
+      // The old diver stays deleted; its alias and the decision belong to the kept diver.
+      expect(await count("diver", `id = '${old.diver_id}'`)).toBe(0);
+      expect((await aliasOf(OLD_ALIAS)).diver_id).toBe(kept.diver_id);
+      expect(await count("merge_candidate", "status = 'merged'")).toBe(1);
+      expect(await count("source_file", "parser_version = '1.1.0'")).toBe(2);
+      const keptDiver = await worker.db
+        .prepare("SELECT sex FROM diver WHERE id = ?")
+        .bind(kept.diver_id)
+        .first<{ sex: string }>();
+      expect(keptDiver?.sex).toBe(expectedSex);
+
+      // The Worker's canonical observation of the kept diver agrees with the stored sex.
+      const state = await worker.fetch("/api/ingest/state", {
+        headers: { authorization: ingestHeaders.authorization },
+      });
+      const body: { observations: DiverObservation[] } = await state.json();
+      const keptRows = body.observations.filter((o) => o.diverId === kept.diver_id);
+      expect(keptRows.map((o) => o.sex)).toEqual([expectedSex]);
+
+      // A merge that completes before the re-read ends in the same business state.
+      const control = await createTestWorker({
+        ingestToken: "r2-ingest-token",
+        accessIssuer: jwtIssuer.issuer,
+        accessAud: jwtIssuer.audience,
+        ownerEmail: "owner@example.com",
+      });
+      try {
+        await seed(control, keptEventSex);
+        await merge(control);
+        const controlResult = await storeBookletAtomic(control.db, source, incoming(), {
+          reread: true,
+        });
+        expect(controlResult).toMatchObject({ status: "ingested", operation: "reread" });
+        expect(await businessState(worker)).toEqual(await businessState(control));
+      } finally {
+        await control.dispose();
+      }
+    }
+
+    test("a re-read refreshes a concurrently merged old entry owner", async () => {
+      await raceAndAssert("M", "M");
+    });
+
+    test("a re-read clears sex when a concurrently merged owner loses its last F/M evidence", async () => {
+      await raceAndAssert(null, "X");
+    });
+  });
+
+  test("raw originals can be read back only with the ingest token", async () => {
+    const bytes = new TextEncoder().encode("%PDF-1.4 stored original");
+    const digest = new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
+    const put = await worker.fetch(`/api/ingest/raw/${digest}`, {
+      method: "PUT",
+      headers: { authorization: "Bearer r2-ingest-token", "content-type": "application/pdf" },
+      body: bytes,
+    });
+    expect(put.status).toBe(200);
+
+    const ok = await worker.fetch(`/api/ingest/raw/${digest}`, {
+      headers: { authorization: "Bearer r2-ingest-token" },
+    });
+    expect(ok.status).toBe(200);
+    expect(ok.headers.get("content-type")).toBe("application/pdf");
+    expect(ok.headers.get("cache-control")).toBe("no-store");
+    expect(new Uint8Array(await ok.arrayBuffer())).toEqual(bytes);
+
+    const missing = await worker.fetch(`/api/ingest/raw/${"0".repeat(64)}`, {
+      headers: { authorization: "Bearer r2-ingest-token" },
+    });
+    expect(missing.status).toBe(404);
+    expect((await worker.fetch(`/api/ingest/raw/${digest}`)).status).toBe(401);
+    expect(
+      (
+        await worker.fetch(`/api/ingest/raw/${digest}`, {
+          headers: { authorization: "Bearer wrong-token" },
+        })
+      ).status,
+    ).toBe(401);
+    expect(
+      (
+        await worker.fetch("/api/ingest/raw/not-a-hash", {
+          headers: { authorization: "Bearer r2-ingest-token" },
+        })
+      ).status,
+    ).toBe(400);
+    const wrongMethod = await worker.fetch(`/api/ingest/raw/${digest}`, {
+      method: "DELETE",
+      headers: { authorization: "Bearer r2-ingest-token" },
+    });
+    expect(wrongMethod.status).toBe(405);
+    expect(wrongMethod.headers.get("allow")).toBe("GET, PUT");
+
+    const unconfigured = await createTestWorker({});
+    try {
+      const res = await unconfigured.fetch(`/api/ingest/raw/${digest}`, {
+        headers: { authorization: "Bearer anything" },
+      });
+      expect(res.status).toBe(503);
+    } finally {
+      await unconfigured.dispose();
+    }
   });
 });

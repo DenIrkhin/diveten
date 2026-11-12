@@ -24,6 +24,12 @@ export interface MeetTable {
   level: string | null;
   source_file_id: string;
   published: Generated<number>; // 0 | 1
+  results_fingerprint: Generated<string | null>;
+}
+
+export interface MeetSourceTable {
+  meet_id: string;
+  source_file_id: string;
 }
 
 export interface EventTable {
@@ -110,10 +116,10 @@ export interface MergeCandidateTable {
   status: "open" | "merged" | "rejected";
   resolution_key: string | null;
 }
-
 export interface Database {
   source_file: SourceFileTable;
   meet: MeetTable;
+  meet_source: MeetSourceTable;
   event: EventTable;
   club: ClubTable;
   club_alias: ClubAliasTable;
@@ -143,6 +149,13 @@ export async function executeBatch(d1: D1Database, queries: CompiledQuery[]): Pr
   if (queries.length === 0) return [];
   const stmts = queries.map((q) => toD1PreparedStatement(d1, q));
   return await d1.batch(stmts);
+}
+
+/** D1 `meta.rows_written` summed over a batch's statement results. */
+export function sumRowsWritten(results: D1Result[]): number {
+  let total = 0;
+  for (const result of results) total += result.meta.rows_written ?? 0;
+  return total;
 }
 
 export function buildSexRefreshQuery(

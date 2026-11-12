@@ -136,6 +136,7 @@ the run.
      ```bash
      gh secret set DIVETEN_HC_INGEST_URL -R DenIrkhin/diveten
      ```
+
 ## 9. Migration and deployment order
 
 Migrations live in `db/migrations/*.sql` and are applied before running code:
@@ -147,12 +148,19 @@ Migrations live in `db/migrations/*.sql` and are applied before running code:
 - **Production deploy**:
   `deploy.yml` applies remote migrations (`--remote`) before running
   `wrangler deploy`. If a migration fails, deployment halts. Deployments do not cancel in-progress runs.
+- **Order**: `0001_booklet_store`, `0002_meet_published`, then `0003_results_fingerprint`. `0003` adds
+  `meet.results_fingerprint` (NULL until a real parse supplies it) and the `meet_source` table, and links
+  every existing meet to its file. It does not reparse or delete any data. Applying the migrations twice
+  leaves the second run with nothing to apply.
 
 ## 10. Ingest semantics and limits
 
 - **Immutable sources**: A PDF's lowercase SHA-256 is its unique identifier and `source_file.id`.
-  Re-ingesting an existing hash returns `{ "status": "skipped" }` with no database modifications.
-  A modified PDF or reprint with a new hash is a separate source.
+  An ordinary ingest of an existing hash returns `{ "status": "skipped" }` with no database
+  modifications. A modified PDF or reprint with a new hash is a separate source, unless its parsed
+  results equal those of a stored meet (same `results_fingerprint`): then it is recorded as another
+  file of that meet in `meet_source` and no results are written. A stored file is re-parsed only by an
+  explicit re-read (below).
 - **Provenance & divergent entries**: Original raw PDFs are uploaded via authenticated
   `PUT /api/ingest/raw/<sha256>` (25 MiB cap, SHA-256 verified against the path, idempotent `stored`
   or `exists` without overwriting) into private bucket `diveten-raw/iss_booklet/<sha256>.pdf` before
@@ -166,7 +174,7 @@ Migrations live in `db/migrations/*.sql` and are applied before running code:
   prepared batch exceeds 40 statements, or when an indivisible row exceeds the 256 KiB JSON
   parameter bound.
 - **Acquisition modes**: The API endpoint (`--api-url`, or `INGEST_API_URL`) is the separately configured DiveTen origin (`https://diveten.i-den.click` in production). Production API requests require HTTPS, while local mode (`--local`) requires HTTP loopback (`127.0.0.1` or `localhost`). All API requests reject redirects (`redirect: "error"`); any redirect fails immediately to prevent cross-origin data exposure or protocol downgrades. Outbound HTTP calls use a shared 30-second attempt timeout and retry up to three attempts (5 s then 15 s) only for network errors, timeouts, 429, and 5xx; non-429 4xx, syntax errors, and non-retriable policy errors fail immediately on the first attempt, and URL cleanup does not turn permanent HTTP or parse/policy failures into retries. Failed booklets are isolated in the summary `failed` count so later valid booklets still ingest. Publisher acquisition is governed separately: production source pages, discovered PDFs, and source redirects are restricted to approved publisher hosts (`plongeon.qc.ca`, `diving.ca`) and must use HTTPS. One exception: a booklet download may follow a redirect from an approved host to Squarespace's file host `static1.squarespace.com`, because every Plongeon Québec booklet link (`/s/<file>.pdf`) answers with a redirect there. That host is never accepted as a source page, a discovered PDF link or a first request, and a source page may not redirect to it. Source redirects remain bounded (up to 5 redirects) and allowlisted. Relative PDF links in source pages are resolved against the final fetched page URL after following redirects. Discovered HTTP PDF links on approved hosts are upgraded to HTTPS and stripped of fragments before deduplication. In local mode, at least one `--source-page` is required, and all source page and PDF link targets must be HTTP loopback (`127.0.0.1` or `localhost`).
-- **Parser diagnostics**: Discrepancies or unrecognized lines are preserved in `source_file.problems`. Newly parsed booklets with problems output an anonymized diagnostic record to stderr (`{sha256, problems, lines}`) without diver names or reasons. Existing-hash skips do not reparse.
+- **Parser diagnostics**: Discrepancies or unrecognized lines are preserved in `source_file.problems`. Newly parsed booklets with problems output an anonymized diagnostic record to stderr (`{sha256, problems, lines}`) without diver names or reasons. A known hash is not reparsed unless a manual re-read asks for it (below).
 - **Local command** (after running `bunx wrangler d1 migrations apply diveten --local --persist-to <dir>` and starting `wrangler dev --persist-to <dir>`):
 
   ```bash
@@ -174,6 +182,53 @@ Migrations live in `db/migrations/*.sql` and are applied before running code:
   ```
 
 - **Default source and per-run cap**: `DEFAULT_SOURCE_PAGES` defaults to `https://www.plongeon.qc.ca/saison-2025-2026` until R2–R4 add diving.ca pages back. `runIngest` caps new booklets at `MAX_NEW_BOOKLETS_PER_RUN = 5` per run to stay inside Workers Free's 100,000 D1 row writes per day. An attempted new parsed-booklet POST reserves a slot even if its final result is uncertain, because the transaction may have committed on the server before an acknowledgement was lost in transit; a validated idempotent acknowledgement (`ingested` or `skipped`) counts as confirmed ingestion. Under this safety tradeoff, an unconfirmed or exhausted POST error can leave fewer than five confirmed booklets in the run while still consuming budget. Once the budget of five attempted new booklets is reached, additional unseen PDFs are counted as `deferred` before PDF text extraction or raw upload and wait for the next night.
+
+- **Re-reading stored booklets (manual only)**: when `BOOKLET_PARSER_VERSION` (`src/ingest/booklet.ts`,
+  now `1.1.0`) rises, stored files keep their older `parser_version` until they are re-read.
+  `INGEST_TOKEN=<token> bun run ingest --reread --api-url https://diveten.i-den.click` reads each
+  outdated file from `GET /api/ingest/raw/<sha256>`, checks its SHA-256, parses it and POSTs it with
+  `reread: true`. It never opens a source page, never downloads from a source site and never uploads a
+  stored file again. The server replaces a meet's result rows only when the stored version is older; an
+  equal or newer version is a skip that writes nothing. Divers, aliases, clubs, hidden flags, merge
+  decisions and publication are kept. A file whose results now equal another meet's merges into the older
+  meet (the one fetched first), and the former URL redirects to it.
+  `--reread` attempts **one** booklet per run. `--max-booklets N` (only valid with `--reread`, a
+  positive integer) sets the number of attempts: one per outdated file in hash order, and an attempt counts
+  even when it fails. Repeat until the summary shows `deferred 0` and `failed 0`. A booklet cap is not a
+  daily-quota meter: check the remaining D1 writes first. In the local rehearsal one booklet wrote up to
+  about 12,600 rows and all 26 stored booklets about 195,000, so on Workers Free (100,000 rows a day) keep
+  one booklet per run and wait for the next UTC day between runs; a Workers Paid run can use a larger
+  number. Each booklet's stdout line carries `operation`, `rowsWritten` (D1 `meta.rows_written`) and
+  `elapsedSeconds`; a `candidates` line reports the reconciliation writes. If a POST for a file that was
+  outdated comes back `skipped`, its `rowsWritten` is `null`: that answer cannot prove an earlier
+  request (whose acknowledgement was lost) wrote nothing, so never read it as zero. The final summary keeps
+  the six counters of the nightly. Candidate reconciliation also runs after an uncertain booklet POST (a
+  lost or `skipped` answer may hide a committed write), and a re-read that attempted no booklet POST, or
+  an invocation where every file is already current, sends no candidate request.
+- **Local rehearsal of the upgrade**:
+  `bun scripts/rehearse-r2.ts --manifest <corpus.json> --output <dir> --runs 3`. The manifest lists the 26
+  stored booklets (`sha256`, `url`, `parser_version`, `pdfPath`) and sits beside the matching PDFs and the
+  production source inventory; all of it stays outside git, and the script refuses any other set. The
+  script has no production mode: every server binds to 127.0.0.1, tokens are generated per run, and the
+  child tools get an empty `HOME` and an allowlisted environment. Each run stores the corpus with the Base
+  (`03af717`) Worker and CLI (parser 1.0.0) into an empty local D1/R2, makes sample admin decisions, then
+  upgrades that same state in place (migration 0003, the branch Worker, `--reread` one booklet at a time),
+  checks the invariants, and finishes with a second `--reread` that must change nothing. Inside each run
+  the checks compare raw records: the original divers (id, name, hidden flag), aliases, clubs, club
+  aliases, merge candidates and the immutable `source_file` columns must all still be there with their
+  exact values, and the sample meets keep their raw id, slug, city and level; the discarded sample diver
+  must not come back, and every diver's sex (including divers without F/M results) must match its
+  evidence. Between runs only normalized values are compared, because generated ids and local ports
+  differ; that comparison includes the complete stored `source_file` metadata (kind, status, raw key,
+  hash, version) and the full stored parser diagnostics, not only their count. It writes
+  `run-<n>/report.json` and `report.md` (counts, hashes, assertions, timings; no names or PDF text) and an
+  `aggregate.md` that says PASS only when every assertion held and the three normalized reports have the
+  same digest. Only run-specific values are left out of that comparison: times, run-created timestamps,
+  ports and the hashes of raw records. Each run stops both Workers and reads their complete private logs
+  before it is accepted: any Worker error record, even one the CLI recovered from by retrying, fails the
+  run, and so does a child process that cannot be stopped or private work that cannot be removed (the
+  command then exits nonzero and writes no PASS). Row-write figures
+  are what the local D1 reported; they are not a production quota guarantee.
 
 ## 11. Formik nightly runner and GitHub fallback
 
@@ -198,6 +253,11 @@ Nightly ingestion runs on Formik via `scripts/nightly.ts` from a pinned `omp` ch
    - Reports post via `bun /Users/Shared/01dev/omp-sessions/report.ts --session <sessionId> --job diveten-nightly --outcome <ok|update|failed> --summary <words> --details <absolute-run-log>`. `failed` wins on any stage error, nonzero ingest exit, `failed > 0`, missing summary, timeout, or failed ping/reporter; otherwise `update` when `ingested > 0 || deferred > 0`, else `ok`. Summaries report all six counts in words (`<n> stored; <n> skipped; <n> unsupported; <n> deferred; <n> failed; <n> candidate pairs added`) plus each newly stored booklet's SHA-256 and problem count.
    - Handled interrupt or termination signals (SIGINT/SIGTERM) remain failed attempts through reporting and release the owned lock after stopping command descendants. A termination signal received during final-state persistence is also failed, corrects an already-delivered success through the bounded failure pass, and persists a failed current result before owned-lock release when the state path is writable. A failed final-state save fails the run, names the state error in its log, stdout, and correction report, pings Healthchecks `/fail`, releases the lock, and leaves the faulted state path untouched; repair the filesystem cause without deleting state or resetting the attempt cap. Hard crashes still require confirming the recorded PID and any child processes are gone before removing a stale `run.lock`. Never delete a live lock or reset `state.json` to bypass the daily attempt cap.
    - For isolated testing, `bun scripts/nightly.ts --local` reads `$HOME/.config/diveten-nightly/config.json` requiring a `local` object (`apiUrl`, `sourcePages`, `ingestToken`, `healthchecksUrl`, `reportCommand`), enforces loopback HTTP URLs, ignores production env vars/Keychain, and passes `--local` to ingest. Production mode rejects any config containing `local`.
+5. **Manual re-read dispatch**: `ingest.yml` has two dispatch inputs, `reread` (boolean, default `false`) and
+   `reread_max_booklets` (number, default `1`). With the defaults the run is exactly the ordinary ingest.
+   With `reread: true` it runs `bun run ingest --reread --max-booklets <reread_max_booklets>` (the number must be a
+   positive integer, otherwise the step fails before ingesting). The input is a booklet cap, not a quota meter:
+   see the daily-write caveat above. The scheduled Formik runner never re-reads.
 
 ## 12. Admin decisions
 

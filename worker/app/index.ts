@@ -229,11 +229,25 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
     return htmlResponse(renderMeetsPage(ctx, meets, state), 200, request.method, setCookie);
   }
 
+  // A source file whose meet was merged into another keeps its URL: send it to the canonical slug.
+  const canonicalMeetRedirect = (slug: string, suffix: string): Response => {
+    const headers = new Headers({
+      location: `/meets/${slug}${suffix}${url.search}`,
+      "cache-control": "no-store",
+      "x-robots-tag": "noindex",
+    });
+    if (setCookie) headers.append("set-cookie", setCookie);
+    return new Response(null, { status: 301, headers });
+  };
+
   const meetMatch = pathname.match(/^\/meets\/([0-9a-f]{64})$/);
   if (meetMatch) {
     const meet = await getPublishedMeet(env.DB, meetMatch[1]);
     if (!meet) {
       return htmlResponse(renderNotFoundPage(ctx), 404, request.method, setCookie);
+    }
+    if (meet.slug !== meetMatch[1]) {
+      return canonicalMeetRedirect(meet.slug, "");
     }
     const events = await listEvents(env.DB, meet.id);
     const sexParam = url.searchParams.get("sex");
@@ -254,6 +268,9 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
       : null;
     if (!meet) {
       return htmlResponse(renderNotFoundPage(ctx), 404, request.method, setCookie);
+    }
+    if (meet.slug !== eventMatch[1]) {
+      return canonicalMeetRedirect(meet.slug, `/${ordinal}`);
     }
     const event = await getEvent(env.DB, meet.id, ordinal);
     if (!event) {
@@ -281,6 +298,9 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
         : null;
     if (!meet) {
       return htmlResponse(renderNotFoundPage(ctx), 404, request.method, setCookie);
+    }
+    if (meet.slug !== entryMatch[1]) {
+      return canonicalMeetRedirect(meet.slug, `/${eventOrdinal}/${entryOrdinal}`);
     }
     const event = await getEvent(env.DB, meet.id, eventOrdinal);
     if (!event) {

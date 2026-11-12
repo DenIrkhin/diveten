@@ -1,13 +1,20 @@
 import { sql } from "kysely";
+import { compareParserVersions, parseParserVersion } from "../src/ingest/booklet.ts";
 import type {
   DiverObservation,
   IngestRequestBody,
+  IngestResponse,
   IngestStateResponse,
 } from "../src/ingest/types.ts";
 import { normalizeName } from "../src/match/names.ts";
-import { createDb, executeBatch } from "./db.ts";
+import { createDb, executeBatch, sumRowsWritten } from "./db.ts";
 import type { Bindings } from "./index.ts";
-import { chunkJsonArray, PayloadTooLargeError, storeBookletAtomic } from "./store.ts";
+import {
+  chunkJsonArray,
+  PayloadTooLargeError,
+  StoreConflictError,
+  storeBookletAtomic,
+} from "./store.ts";
 
 const MAX_BODY_BYTES = 8 * 1024 * 1024; // 8 MiB limit
 const MAX_RAW_BODY_BYTES = 25 * 1024 * 1024; // 25 MiB limit
@@ -179,6 +186,14 @@ function validateIngestPayload(
 
   if (typeof source.parserVersion !== "string" || source.parserVersion.trim() === "") {
     return { ok: false, error: "source.parserVersion must be a nonempty string" };
+  }
+  try {
+    parseParserVersion(source.parserVersion);
+  } catch {
+    return { ok: false, error: "source.parserVersion must be a dotted numeric version" };
+  }
+  if (payload.reread !== undefined && typeof payload.reread !== "boolean") {
+    return { ok: false, error: "reread must be a boolean" };
   }
 
   // Meet
@@ -358,10 +373,10 @@ export async function handleIngest(request: Request, env: Bindings): Promise<Res
   const pathname = url.pathname;
 
   if (pathname === "/api/ingest/raw" || pathname.startsWith("/api/ingest/raw/")) {
-    if (request.method !== "PUT") {
+    if (request.method !== "PUT" && request.method !== "GET") {
       return Response.json(
         { error: "Method Not Allowed" },
-        { status: 405, headers: { allow: "PUT", ...COMMON_HEADERS } },
+        { status: 405, headers: { allow: "GET, PUT", ...COMMON_HEADERS } },
       );
     }
 
@@ -373,6 +388,17 @@ export async function handleIngest(request: Request, env: Bindings): Promise<Res
       );
     }
     const expectedSha256 = rawSha.toLowerCase();
+
+    if (request.method === "GET") {
+      const object = await env.RAW.get(`iss_booklet/${expectedSha256}.pdf`);
+      if (!object) {
+        return Response.json({ error: "Not Found" }, { status: 404, headers: COMMON_HEADERS });
+      }
+      return new Response(object.body, {
+        status: 200,
+        headers: { ...COMMON_HEADERS, "content-type": "application/pdf" },
+      });
+    }
 
     const bodyResult = await readBodyWithCap(request, MAX_RAW_BODY_BYTES);
     if (!bodyResult.ok) {
@@ -440,16 +466,37 @@ export async function handleIngest(request: Request, env: Bindings): Promise<Res
     }
 
     const { source, booklet } = validation.data;
+    const reread = validation.data.reread === true;
     const sha256 = source.sha256.toLowerCase();
     const db = createDb(env.DB);
     // Check if source sha256 is already known
     const existing = await db
       .selectFrom("source_file")
-      .select("id")
+      .select(["id", "parser_version"])
       .where("sha256", "=", sha256)
       .executeTakeFirst();
     if (existing?.id) {
-      return Response.json({ status: "skipped", sha256 }, { status: 200, headers: COMMON_HEADERS });
+      // A known hash is skipped unless this is an explicit re-read of an older parser version.
+      let outdated = false;
+      if (reread) {
+        try {
+          outdated = compareParserVersions(existing.parser_version, source.parserVersion) < 0;
+        } catch {
+          return Response.json(
+            { error: "Stored parser version is invalid" },
+            { status: 500, headers: COMMON_HEADERS },
+          );
+        }
+      }
+      if (!outdated) {
+        const skipped: IngestResponse = { status: "skipped", sha256, rowsWritten: 0 };
+        return Response.json(skipped, { status: 200, headers: COMMON_HEADERS });
+      }
+    } else if (reread) {
+      return Response.json(
+        { error: "Cannot re-read a source that is not stored" },
+        { status: 409, headers: COMMON_HEADERS },
+      );
     }
 
     // Check private raw object in R2
@@ -463,7 +510,7 @@ export async function handleIngest(request: Request, env: Bindings): Promise<Res
     }
 
     try {
-      const result = await storeBookletAtomic(env.DB, { ...source, sha256 }, booklet);
+      const result = await storeBookletAtomic(env.DB, { ...source, sha256 }, booklet, { reread });
       if (result.status === "skipped") {
         return Response.json(result, { status: 200, headers: COMMON_HEADERS });
       }
@@ -471,6 +518,9 @@ export async function handleIngest(request: Request, env: Bindings): Promise<Res
     } catch (err) {
       if (err instanceof PayloadTooLargeError) {
         return Response.json({ error: err.message }, { status: 413, headers: COMMON_HEADERS });
+      }
+      if (err instanceof StoreConflictError) {
+        return Response.json({ error: err.message }, { status: 409, headers: COMMON_HEADERS });
       }
       console.error("Failed to store booklet atomically");
       return Response.json(
@@ -491,7 +541,7 @@ export async function handleIngest(request: Request, env: Bindings): Promise<Res
     const db = createDb(env.DB);
     const files = await db
       .selectFrom("source_file")
-      .select(["sha256", "url"])
+      .select(["sha256", "url", "parser_version"])
       .orderBy("sha256")
       .execute();
 
@@ -587,7 +637,10 @@ export async function handleIngest(request: Request, env: Bindings): Promise<Res
     }
 
     if (validPairs.length === 0) {
-      return Response.json({ inserted: 0 }, { status: 200, headers: COMMON_HEADERS });
+      return Response.json(
+        { inserted: 0, rowsWritten: 0 },
+        { status: 200, headers: COMMON_HEADERS },
+      );
     }
 
     const db = createDb(env.DB);
@@ -631,7 +684,10 @@ export async function handleIngest(request: Request, env: Bindings): Promise<Res
       for (const res of results) {
         inserted += res.meta.changes ?? 0;
       }
-      return Response.json({ inserted }, { status: 200, headers: COMMON_HEADERS });
+      return Response.json(
+        { inserted, rowsWritten: sumRowsWritten(results) },
+        { status: 200, headers: COMMON_HEADERS },
+      );
     } catch (err) {
       if (err instanceof PayloadTooLargeError) {
         return Response.json({ error: err.message }, { status: 413, headers: COMMON_HEADERS });
