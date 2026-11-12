@@ -261,10 +261,10 @@ export async function extractTextFromPdf(pdfPath: string): Promise<string> {
   return stdout;
 }
 
-// Workers Free allows 100,000 D1 rows written a day, and one booklet writes up to about 9,000.
+// Workers Free allows 100,000 D1 rows written a day, so a nightly run attempts at most five new booklets.
 export const MAX_NEW_BOOKLETS_PER_RUN = 5;
-// A manual `--reread` attempts one stored booklet unless `--max-booklets` says otherwise: the
-// operator checks the remaining daily writes before choosing a larger number.
+// A manual `--reread` attempts one stored booklet unless `--max-booklets` says otherwise. The cap counts
+// attempts, not rows: the operator checks the remaining daily D1 writes before choosing a larger number.
 export const DEFAULT_REREAD_BOOKLETS = 1;
 
 function parseStateResponse(text: string, context: string): IngestStateResponse {

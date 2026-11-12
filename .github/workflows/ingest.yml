@@ -12,7 +12,7 @@ on:
         type: boolean
         default: false
       reread_max_booklets:
-        description: Stored booklets a re-read run may attempt (each attempt writes up to about 9,000 D1 rows)
+        description: Maximum stored booklets to attempt; check remaining D1 write quota first
         type: number
         default: 1
 
