@@ -228,15 +228,20 @@ export function layout(
       <header class="mobile-header">
         <div class="mobile-bar">
           <button type="button" class="menu-btn" popovertarget="app-menu" aria-label="${escapeHtml(t.openMenu)}">${ICON_MENU}</button>
-          <a class="mobile-brand" href="/meets">DiveTen</a>
+          <a class="mobile-brand" href="/meets">
+            <img class="mobile-brand-mark" src="/favicon.svg" width="32" height="32" alt="">
+            <span>DiveTen</span>
+          </a>
         </div>
       </header>
       <div id="app-menu" class="app-drawer" popover="auto">
         <div class="drawer-header">
-          <a class="drawer-brand" href="/meets">DiveTen</a>
+          <a class="drawer-brand" href="/meets">
+            <img class="drawer-brand-mark" src="/favicon.svg" width="32" height="32" alt="">
+            <span>DiveTen</span>
+          </a>
           <button type="button" class="menu-btn close-btn" popovertarget="app-menu" popovertargetaction="hide" autofocus aria-label="${escapeHtml(t.closeMenu)}">${ICON_X}</button>
         </div>
-        <nav class="drawer-nav" aria-label="${escapeHtml(t.menu)}">
           <a href="/meets" class="drawer-nav-item"${activeNav === "meets" ? ' aria-current="page"' : ""}>
             ${ICON_CALENDAR_DAYS}
             <span>${escapeHtml(t.navMeets)}</span>

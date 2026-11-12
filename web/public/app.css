@@ -314,8 +314,9 @@ main {
   position: sticky;
   top: 0;
   z-index: 20;
-  background: var(--surface);
-  border-bottom: 1px solid var(--border);
+  background: var(--rail-bg);
+  color: var(--rail-text);
+  border-bottom: 1px solid var(--rail-border);
 }
 
 .mobile-bar {
@@ -334,23 +335,62 @@ main {
   min-height: 44px;
   padding: 8px;
   background: transparent;
-  color: var(--text);
+  color: var(--rail-text);
   border: 1px solid transparent;
   border-radius: 6px;
   cursor: pointer;
 }
 
 .menu-btn:hover {
-  background: var(--surface-hover);
+  background: var(--rail-hover);
+  color: var(--rail-text);
 }
 
-.mobile-brand {
+.mobile-brand,
+.drawer-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   font-weight: 700;
   font-size: 1.15rem;
-  color: var(--text);
+  color: var(--rail-text);
   text-decoration: none;
 }
 
+.mobile-brand-mark,
+.drawer-brand-mark {
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+}
+
+.app-sidebar a,
+.mobile-header a,
+.app-drawer a {
+  color: var(--rail-text);
+}
+
+.app-sidebar a:hover,
+.app-sidebar a:focus-visible,
+.mobile-header a:hover,
+.mobile-header a:focus-visible,
+.app-drawer a:hover,
+.app-drawer a:focus-visible {
+  color: var(--rail-text);
+}
+
+.mobile-brand:hover,
+.drawer-brand:hover,
+.rail-brand:hover {
+  color: var(--rail-text);
+  text-decoration: none;
+}
+
+.lang-switch a:hover {
+  background: var(--rail-hover);
+  color: var(--rail-text);
+  text-decoration: none;
+}
 @media (min-width: 1280px) {
   .mobile-header {
     display: none !important;
