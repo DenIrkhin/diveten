@@ -107,7 +107,7 @@ const ICON_PANEL_LEFT_OPEN = svgIcon(
 function railToggleHref(url: URL, collapsed: boolean): string {
   const target = new URL(url.href);
   target.searchParams.set("rail", collapsed ? "expanded" : "collapsed");
-  return `${target.pathname}${target.search}`;
+  return target.href;
 }
 
 export function buildQueryHref(url: URL, updates: Record<string, string | null>): string {

@@ -3520,6 +3520,66 @@ describe("Worker results pages behind Cloudflare Access", () => {
     });
     expect(invalidRes.status).toBe(200);
     expect(invalidRes.headers.get("set-cookie") ?? "").not.toContain("diveten-app-rail");
+
+    // Synthetic double-slash 404 link serialization check
+    const doubleSlash404Url = `${worker.url.origin}//outside.invalid/path?keep=1&lang=fr`;
+    const res404 = await worker.fetch(doubleSlash404Url, { headers });
+    expect(res404.status).toBe(404);
+    const html404 = await res404.text();
+
+    const decodeAttr = (val: string) =>
+      val
+        .replace(/&amp;/g, "&")
+        .replace(/&#39;/g, "'")
+        .replace(/&quot;/g, '"')
+        .replace(/&lt;/g, "<")
+        .replace(/&gt;/g, ">");
+
+    const frMatch = html404.match(/<a\s+[^>]*href="([^"]*)"[^>]*>\s*FR\s*<\/a>/i);
+    const enMatch = html404.match(/<a\s+[^>]*href="([^"]*)"[^>]*>\s*EN\s*<\/a>/i);
+    const railMatch = html404.match(/<a\s+[^>]*href="([^"]*[?&](?:amp;)?rail=[^"]*)"/i);
+
+    expect(frMatch).not.toBeNull();
+    expect(enMatch).not.toBeNull();
+    expect(railMatch).not.toBeNull();
+
+    const frHref = decodeAttr(frMatch?.[1] ?? "");
+    const enHref = decodeAttr(enMatch?.[1] ?? "");
+    const railHref = decodeAttr(railMatch?.[1] ?? "");
+
+    const frUrl = new URL(frHref);
+    const enUrl = new URL(enHref);
+    const railUrl = new URL(railHref);
+
+    expect(frUrl.origin).toBe(worker.url.origin);
+    expect(frUrl.pathname.replace(/^\/+/, "/")).toBe("/outside.invalid/path");
+    expect(frUrl.searchParams.get("keep")).toBe("1");
+    expect(frUrl.searchParams.get("lang")).toBe("fr");
+
+    expect(enUrl.origin).toBe(worker.url.origin);
+    expect(enUrl.pathname.replace(/^\/+/, "/")).toBe("/outside.invalid/path");
+    expect(enUrl.searchParams.get("keep")).toBe("1");
+    expect(enUrl.searchParams.get("lang")).toBe("en");
+
+    expect(railUrl.origin).toBe(worker.url.origin);
+    expect(railUrl.pathname.replace(/^\/+/, "/")).toBe("/outside.invalid/path");
+    expect(railUrl.searchParams.get("keep")).toBe("1");
+    expect(railUrl.searchParams.get("lang")).toBe("fr");
+    expect(railUrl.searchParams.get("rail")).toBe("collapsed");
+
+    // Follow the verified same-origin rail toggle URL only after same-origin assertion
+    const followRes = await worker.fetch(railUrl.href, {
+      headers,
+      redirect: "manual",
+    });
+    expect(followRes.status).toBe(302);
+    expect(followRes.headers.get("set-cookie")).toContain("diveten-app-rail=collapsed");
+    const locAfterFollow = new URL(followRes.headers.get("location") ?? "");
+    expect(locAfterFollow.origin).toBe(worker.url.origin);
+    expect(locAfterFollow.pathname.replace(/^\/+/, "/")).toBe("/outside.invalid/path");
+    expect(locAfterFollow.searchParams.get("keep")).toBe("1");
+    expect(locAfterFollow.searchParams.get("lang")).toBe("fr");
+    expect(locAfterFollow.searchParams.has("rail")).toBe(false);
   });
 
   test("invalid dates render a readable profile and meet without disclosing owner email", async () => {

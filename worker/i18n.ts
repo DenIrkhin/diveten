@@ -25,7 +25,7 @@ export function resolveLang(request: Request): { lang: Lang; setCookie: string |
 export function langSwitchHref(url: URL, lang: Lang): string {
   const next = new URL(url.href);
   next.searchParams.set("lang", lang);
-  return `${next.pathname}${next.search}`;
+  return next.href;
 }
 
 export function fmt(template: string, vars: Record<string, string | number>): string {
