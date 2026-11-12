@@ -800,20 +800,25 @@ h2 {
 /* Tables general */
 .table-wrap {
   width: 100%;
+  max-width: 100%;
   margin: 16px 0;
 }
 
 table {
   width: 100%;
+  max-width: 100%;
   border-collapse: collapse;
   font-size: 0.95rem;
+  table-layout: fixed;
 }
 
 th, td {
-  padding: 10px 12px;
+  padding: 10px 8px;
   text-align: left;
   border-bottom: 1px solid var(--border);
   vertical-align: middle;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 th {
@@ -826,6 +831,37 @@ th {
   text-align: right;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+table.event-table .col-rank {
+  width: 44px;
+  text-align: center;
+}
+
+table.event-table .col-club {
+  width: 74px;
+}
+
+table.event-table .col-total {
+  width: 68px;
+}
+
+@media (min-width: 640px) {
+  table.responsive-table,
+  table.dives-table {
+    table-layout: auto;
+  }
+  th, td {
+    padding: 10px 12px;
+  }
+  .dives-table th,
+  .dives-table td {
+    padding: 8px 5px;
+    font-size: 0.88rem;
+  }
+  .dives-table .score {
+    padding: 0 2px;
+  }
 }
 
 /* Responsive Table for Meets and Clubs */
