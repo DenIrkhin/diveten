@@ -164,7 +164,7 @@ Migrations live in `db/migrations/*.sql` and are applied before running code:
   INGEST_TOKEN=m2-local-token bun run ingest --local --api-url http://127.0.0.1:8787 --source-page http://127.0.0.1:8791/season
   ```
 
-- **Default source and per-run cap**: `DEFAULT_SOURCE_PAGES` defaults to `https://www.plongeon.qc.ca/saison-2025-2026` until R2–R4 add diving.ca pages back. `runIngest` caps new booklets at `MAX_NEW_BOOKLETS_PER_RUN = 5` per run to stay inside Workers Free's 100,000 D1 row writes per day; once five new booklets are ingested in a run, additional unseen PDFs are counted as `deferred` before PDF text extraction or raw upload and wait for the next night.
+- **Default source and per-run cap**: `DEFAULT_SOURCE_PAGES` defaults to `https://www.plongeon.qc.ca/saison-2025-2026` until R2–R4 add diving.ca pages back. `runIngest` caps new booklets at `MAX_NEW_BOOKLETS_PER_RUN = 5` per run to stay inside Workers Free's 100,000 D1 row writes per day. An attempted new parsed-booklet POST reserves a slot even if its final result is uncertain, because the transaction may have committed on the server before an acknowledgement was lost in transit; a validated idempotent acknowledgement (`ingested` or `skipped`) counts as confirmed ingestion. Under this safety tradeoff, an unconfirmed or exhausted POST error can leave fewer than five confirmed booklets in the run while still consuming budget. Once the budget of five attempted new booklets is reached, additional unseen PDFs are counted as `deferred` before PDF text extraction or raw upload and wait for the next night.
 
 ## 11. Formik nightly runner and GitHub fallback
 

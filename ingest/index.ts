@@ -260,7 +260,7 @@ export async function runIngest(
     let unsupportedCount = 0;
     let deferredCount = 0;
     let failedCount = 0;
-
+    let newBookletAttempts = 0;
     // 3. Process each PDF
     for (let i = 0; i < pdfUrls.length; i++) {
       if (http?.signal?.aborted) {
@@ -277,7 +277,7 @@ export async function runIngest(
           continue;
         }
 
-        if (ingestedCount >= maxNewBooklets) {
+        if (newBookletAttempts >= maxNewBooklets) {
           deferredCount++;
           continue;
         }
@@ -347,6 +347,7 @@ export async function runIngest(
           booklet,
         };
 
+        newBookletAttempts++;
         const resJson = await requestWithRetry(
           ingestUrl,
           {
@@ -375,20 +376,18 @@ export async function runIngest(
           http,
         );
 
-        if (resJson.status === "ingested") {
-          ingestedCount++;
-          knownShas.add(sha256);
-          console.log(
-            JSON.stringify({
-              kind: "booklet",
-              sha256,
-              problems:
-                typeof resJson.problems === "number" ? resJson.problems : booklet.problems.length,
-            }),
-          );
-        } else if (resJson.status === "skipped") {
-          skippedCount++;
-        }
+        ingestedCount++;
+        knownShas.add(sha256);
+        console.log(
+          JSON.stringify({
+            kind: "booklet",
+            sha256,
+            problems:
+              "problems" in resJson && typeof resJson.problems === "number"
+                ? resJson.problems
+                : booklet.problems.length,
+          }),
+        );
       } catch (err) {
         if (http?.signal?.aborted) {
           throw err;

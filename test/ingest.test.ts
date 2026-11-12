@@ -1329,4 +1329,148 @@ describe("ingest resilience, raw PUT upload, and failure isolation", () => {
       else delete process.env.INGEST_TOKEN;
     }
   });
+
+  test("enforces booklet budget across lost and exhausted POST responses without exceeding cap", async () => {
+    resetWorkerBundleCache();
+    const worker = await createTestWorker({ ingestToken: "test-token" });
+    const fixturePath = resolve(__dirname, "fixtures/iss-booklet-ingest.txt");
+    const baseFixture = readFileSync(fixturePath, "utf-8");
+
+    const booklets: Array<{ id: number; sha256: string; pdfBytes: Uint8Array }> = [];
+    for (let i = 0; i < 6; i++) {
+      const text = baseFixture.replaceAll("Rencontre Test 2026", `Rencontre Test 2026 - Meet ${i}`);
+      const pdfBytes = buildCourierPdf(text);
+      const hasher = new Bun.CryptoHasher("sha256");
+      hasher.update(pdfBytes);
+      const sha256 = hasher.digest("hex").toLowerCase();
+      booklets.push({ id: i, sha256, pdfBytes });
+    }
+
+    const postAttemptsBySha: Record<string, number> = {};
+    server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      async fetch(req) {
+        const url = new URL(req.url);
+
+        if (url.pathname === "/source-page") {
+          const html = booklets
+            .map((b) => `<a href="/booklet-${b.id}.pdf">Booklet ${b.id}</a>`)
+            .join("\n");
+          return new Response(html, { headers: { "content-type": "text/html" } });
+        }
+
+        const bookletMatch = url.pathname.match(/^\/booklet-(\d+)\.pdf$/);
+        if (bookletMatch) {
+          const id = parseInt(bookletMatch[1], 10);
+          const b = booklets.find((item) => item.id === id);
+          if (b) {
+            return new Response(b.pdfBytes, { headers: { "content-type": "application/pdf" } });
+          }
+        }
+
+        if (url.pathname === "/api/ingest" && req.method === "POST") {
+          const bodyText = await req.text();
+          const payload = JSON.parse(bodyText);
+          const sha256 = String(payload?.source?.sha256 ?? "");
+          postAttemptsBySha[sha256] = (postAttemptsBySha[sha256] ?? 0) + 1;
+          const attempt = postAttemptsBySha[sha256];
+
+          const workerRes = await worker.fetch("/api/ingest", {
+            method: "POST",
+            headers: req.headers,
+            body: bodyText,
+          });
+
+          if (sha256 === booklets[0].sha256 && attempt === 1) {
+            await workerRes.arrayBuffer();
+            return new Response("Simulated response loss", { status: 503 });
+          }
+
+          if (sha256 === booklets[1].sha256 && attempt <= 3) {
+            await workerRes.arrayBuffer();
+            return new Response("Simulated exhausted response loss", { status: 503 });
+          }
+
+          return workerRes;
+        }
+
+        if (url.pathname.startsWith("/api/")) {
+          return worker.fetch(url.pathname + url.search, {
+            method: req.method,
+            headers: req.headers,
+            body: req.body,
+          });
+        }
+
+        return new Response("Not Found", { status: 404 });
+      },
+    });
+
+    const loggedBookletLines: string[] = [];
+    const logSpy = spyOn(console, "log").mockImplementation((...args: unknown[]) => {
+      const line = args
+        .map((a) => (typeof a === "object" ? JSON.stringify(a) : String(a)))
+        .join(" ");
+      if (line.includes('"kind":"booklet"') || line.includes('"kind": "booklet"')) {
+        loggedBookletLines.push(line);
+      }
+    });
+
+    const origEnv = process.env.INGEST_TOKEN;
+    process.env.INGEST_TOKEN = "test-token";
+
+    try {
+      const summary = await runIngest(
+        [
+          "--local",
+          "--api-url",
+          `http://127.0.0.1:${server.port}`,
+          "--source-page",
+          `http://127.0.0.1:${server.port}/source-page`,
+        ],
+        {
+          maxNewBooklets: 5,
+          http: { retryDelaysMs: [1, 2] },
+        },
+      );
+
+      const d1Rows = await worker.db.prepare("SELECT id, sha256 FROM source_file").all();
+      expect(d1Rows.results.length).toBe(5);
+      const storedShas = new Set(
+        d1Rows.results.map((r: Record<string, unknown>) => String(r.sha256).toLowerCase()),
+      );
+      expect(storedShas.has(booklets[0].sha256)).toBe(true);
+      expect(storedShas.has(booklets[1].sha256)).toBe(true);
+      expect(storedShas.has(booklets[2].sha256)).toBe(true);
+      expect(storedShas.has(booklets[3].sha256)).toBe(true);
+      expect(storedShas.has(booklets[4].sha256)).toBe(true);
+      expect(storedShas.has(booklets[5].sha256)).toBe(false);
+
+      expect(summary.ingested).toBe(4);
+      expect(summary.skipped).toBe(0);
+      expect(summary.unsupported).toBe(0);
+      expect(summary.deferred).toBe(1);
+      expect(summary.failed).toBe(1);
+
+      expect(loggedBookletLines.length).toBe(4);
+      const parsedBookletRecords = loggedBookletLines.map((l) => JSON.parse(l));
+      const recordShas = parsedBookletRecords.map((r) => r.sha256);
+      expect(recordShas).toContain(booklets[0].sha256);
+      expect(recordShas).not.toContain(booklets[1].sha256);
+      expect(recordShas).toContain(booklets[2].sha256);
+      expect(recordShas).toContain(booklets[3].sha256);
+      expect(recordShas).toContain(booklets[4].sha256);
+      expect(recordShas).not.toContain(booklets[5].sha256);
+
+      const booklet0Record = parsedBookletRecords.find((r) => r.sha256 === booklets[0].sha256);
+      expect(typeof booklet0Record?.problems).toBe("number");
+    } finally {
+      logSpy.mockRestore();
+      if (origEnv !== undefined) process.env.INGEST_TOKEN = origEnv;
+      else delete process.env.INGEST_TOKEN;
+      if (server) server.stop(true);
+      await worker.dispose();
+    }
+  });
 });
