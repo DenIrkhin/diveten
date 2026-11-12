@@ -116,6 +116,9 @@ export async function createTestWorker(options: TestWorkerOptions = {}): Promise
   const appCssPath = resolve(__dirname, "../../web/public/app.css");
   const adminJsPath = resolve(__dirname, "../../web/public/admin.js");
   const adminCssPath = resolve(__dirname, "../../web/public/admin.css");
+  const faviconSvgPath = resolve(__dirname, "../../web/public/favicon.svg");
+  const faviconPngPath = resolve(__dirname, "../../web/public/favicon.png");
+  const appleTouchIconPath = resolve(__dirname, "../../web/public/apple-touch-icon.png");
 
   let appCss = "";
   let adminJs = "";
@@ -129,7 +132,9 @@ export async function createTestWorker(options: TestWorkerOptions = {}): Promise
   try {
     adminCss = readFileSync(adminCssPath, "utf-8");
   } catch {}
-
+  const faviconSvg = readFileSync(faviconSvgPath, "utf-8");
+  const faviconPngB64 = readFileSync(faviconPngPath).toString("base64");
+  const appleTouchIconB64 = readFileSync(appleTouchIconPath).toString("base64");
   const envBindings: Record<string, unknown> = {
     DB: { type: "d1", id: `m2-test-${id}` },
     RAW: { type: "r2", name: `m2-test-raw-${id}` },
@@ -176,7 +181,15 @@ export async function createTestWorker(options: TestWorkerOptions = {}): Promise
             modules: {
               "index.js": {
                 type: "esm",
-                contents: `export default {
+                contents: `function decodeB64(b64) {
+                  const bin = atob(b64);
+                  const bytes = new Uint8Array(bin.length);
+                  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+                  return bytes;
+                }
+                const FAVICON_PNG = decodeB64(${JSON.stringify(faviconPngB64)});
+                const APPLE_TOUCH_ICON = decodeB64(${JSON.stringify(appleTouchIconB64)});
+                export default {
                   fetch(req) {
                     const url = new URL(req.url);
                     if (url.pathname === "/app.css") {
@@ -195,6 +208,24 @@ export async function createTestWorker(options: TestWorkerOptions = {}): Promise
                       return new Response(${JSON.stringify(adminCss)}, {
                         status: 200,
                         headers: { "content-type": "text/css; charset=utf-8" }
+                      });
+                    }
+                    if (url.pathname === "/favicon.svg") {
+                      return new Response(${JSON.stringify(faviconSvg)}, {
+                        status: 200,
+                        headers: { "content-type": "image/svg+xml; charset=utf-8" }
+                      });
+                    }
+                    if (url.pathname === "/favicon.png") {
+                      return new Response(FAVICON_PNG, {
+                        status: 200,
+                        headers: { "content-type": "image/png" }
+                      });
+                    }
+                    if (url.pathname === "/apple-touch-icon.png") {
+                      return new Response(APPLE_TOUCH_ICON, {
+                        status: 200,
+                        headers: { "content-type": "image/png" }
                       });
                     }
                     return new Response("Not Found", { status: 404 });
