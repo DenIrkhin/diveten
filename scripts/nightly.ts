@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { closeSync, openSync } from "node:fs";
+import { closeSync, openSync, readFileSync, unlinkSync } from "node:fs";
 import { appendFile, mkdir, open, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -408,17 +408,13 @@ export async function writeJsonAtomic(
   }
 }
 
-async function readLockRecord(lockPath: string): Promise<LockRecord | null> {
-  let rawText: string;
+function parseLockRecord(rawText: string): LockRecord | null {
+  let parsed: unknown;
   try {
-    rawText = await readFile(lockPath, "utf8");
-  } catch (err) {
-    if (isPlainObject(err) && err.code === "ENOENT") {
-      return null;
-    }
-    throw err;
+    parsed = JSON.parse(rawText);
+  } catch {
+    return null;
   }
-  const parsed: unknown = JSON.parse(rawText);
   if (
     !isPlainObject(parsed) ||
     typeof parsed.runId !== "string" ||
@@ -436,6 +432,19 @@ async function readLockRecord(lockPath: string): Promise<LockRecord | null> {
     startedAt: parsed.startedAt,
     trigger: parsed.trigger,
   };
+}
+
+async function readLockRecord(lockPath: string): Promise<LockRecord | null> {
+  let rawText: string;
+  try {
+    rawText = await readFile(lockPath, "utf8");
+  } catch (err) {
+    if (isPlainObject(err) && err.code === "ENOENT") {
+      return null;
+    }
+    throw err;
+  }
+  return parseLockRecord(rawText);
 }
 
 async function claimLockExclusive(lockPath: string, record: LockRecord): Promise<boolean> {
@@ -469,11 +478,20 @@ async function handoffLockRecord(
   await writeJsonAtomic(lockPath, childRecord, 0o600);
 }
 
-async function releaseLockIfOwned(lockPath: string, runId: string, pid: number): Promise<void> {
+function releaseLockIfOwned(lockPath: string, runId: string, pid: number): void {
   try {
-    const current = await readLockRecord(lockPath);
+    let rawText: string;
+    try {
+      rawText = readFileSync(lockPath, "utf8");
+    } catch (err) {
+      if (isPlainObject(err) && err.code === "ENOENT") {
+        return;
+      }
+      return;
+    }
+    const current = parseLockRecord(rawText);
     if (current && current.runId === runId && current.pid === pid) {
-      await unlink(lockPath);
+      unlinkSync(lockPath);
     }
   } catch (err) {
     if (isPlainObject(err) && err.code === "ENOENT") {
@@ -984,16 +1002,11 @@ async function executeOwnedRun(params: {
   let interruptedSignal: NodeJS.Signals | undefined;
   let activeCleanupController: AbortController | undefined;
   let failurePassRan = false;
-  let cleanupInterruptedByFirstSignal = false;
-
   const onProcessSignal = (sig: NodeJS.Signals) => {
     const isFirstSignal = interruptedSignal === undefined;
     interruptedSignal = sig;
     if (isFirstSignal) {
       workController.abort(new Error(`Terminated by ${sig}`));
-      if (activeCleanupController) {
-        cleanupInterruptedByFirstSignal = true;
-      }
     }
     if (activeCleanupController) {
       activeCleanupController.abort(new Error(`Terminated by ${sig}`));
@@ -1294,7 +1307,9 @@ async function executeOwnedRun(params: {
           finalOutcome = "failed";
           reportDelivered = false;
 
-          if (interruptedSignal) {
+          if (stageError?.stage === "state") {
+            // Retain already known state-write error in failure report/log
+          } else if (interruptedSignal) {
             stageError = { stage: "signal", message: `Terminated by ${interruptedSignal}` };
           } else if (!stageError) {
             stageError = { stage: "cleanup", message: reason };
@@ -1497,18 +1512,45 @@ async function executeOwnedRun(params: {
           activeCleanupController = undefined;
         }
 
-        if (cleanupInterruptedByFirstSignal && !failurePassRan) {
-          await runFailurePass(`Terminated by ${interruptedSignal}`);
+        const reconcileTermination = async () => {
+          if (interruptedSignal !== undefined) {
+            finalOutcome = "failed";
+            if (stageError?.stage !== "state") {
+              stageError = { stage: "signal", message: `Terminated by ${interruptedSignal}` };
+            }
+            if (!failurePassRan) {
+              await runFailurePass(`Terminated by ${interruptedSignal}`);
+            }
+          }
+        };
+
+        await reconcileTermination();
+
+        const completedAt = nowFn().toISOString();
+        if (interruptedSignal !== undefined) {
+          await reconcileTermination();
         }
+        const terminationSnapshot = interruptedSignal;
 
         const finalState: NightlyState = {
           ...startedState,
           succeeded: startedState.succeeded || (finalOutcome !== "failed" && reportDelivered),
           lastOutcome: finalOutcome,
-          lastCompletedAt: nowFn().toISOString(),
+          lastCompletedAt: completedAt,
         };
         try {
           await writeJsonAtomic(statePath, finalState, 0o600);
+
+          if (terminationSnapshot === undefined && interruptedSignal !== undefined) {
+            await reconcileTermination();
+            const correctedState: NightlyState = {
+              ...startedState,
+              succeeded: startedState.succeeded,
+              lastOutcome: "failed",
+              lastCompletedAt: nowFn().toISOString(),
+            };
+            await writeJsonAtomic(statePath, correctedState, 0o600);
+          }
         } catch (stateErr) {
           const safeStateMsg = redactSecrets(
             stateErr instanceof Error ? stateErr.message : String(stateErr),
@@ -1528,7 +1570,7 @@ async function executeOwnedRun(params: {
     } finally {
       clearTimeout(cleanupTimer);
       try {
-        await releaseLockIfOwned(lockPath, runId, process.pid);
+        releaseLockIfOwned(lockPath, runId, process.pid);
       } finally {
         process.off("SIGINT", onProcessSignal);
         process.off("SIGTERM", onProcessSignal);
@@ -1537,7 +1579,7 @@ async function executeOwnedRun(params: {
   }
 
   if (emitForegroundStatus && startedState) {
-    if (finalOutcome === "failed" || !reportDelivered) {
+    if (finalOutcome === "failed" || !reportDelivered || interruptedSignal !== undefined) {
       stdoutFn(
         formatSingleLine(`failed ${stageError?.message ?? "nightly run failed"} log=${logPath}`),
       );
@@ -1546,9 +1588,8 @@ async function executeOwnedRun(params: {
     }
   }
 
-  return finalOutcome === "failed" || !reportDelivered ? 1 : 0;
+  return finalOutcome === "failed" || !reportDelivered || interruptedSignal !== undefined ? 1 : 0;
 }
-
 export async function runNightly(argv: string[], deps: NightlyDeps = {}): Promise<number> {
   const nowFn = deps.now ?? (() => new Date());
   const env = deps.env ?? process.env;
@@ -1696,7 +1737,7 @@ export async function runNightly(argv: string[], deps: NightlyDeps = {}): Promis
     const stateUnderLock = await loadNightlyState(statePath);
     const recheck = evaluateEligibility(stateUnderLock, nowFn(), parsedArgs.trigger);
     if (!recheck.eligible) {
-      await releaseLockIfOwned(lockPath, runId, process.pid);
+      releaseLockIfOwned(lockPath, runId, process.pid);
       stdoutFn(`skipped ${recheck.reason}`);
       return 0;
     }
@@ -1740,7 +1781,7 @@ export async function runNightly(argv: string[], deps: NightlyDeps = {}): Promis
         await handle.terminate().catch(() => {});
         handle.closeHandles();
       }
-      await releaseLockIfOwned(lockPath, runId, process.pid);
+      releaseLockIfOwned(lockPath, runId, process.pid);
     }
     stdoutFn(`failed ${err instanceof Error ? err.message : String(err)}`);
     return 1;

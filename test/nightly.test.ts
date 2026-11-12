@@ -1440,6 +1440,190 @@ process.exit(code);
     await runCase("SIGTERM", true);
   });
 
+  test("termination during final state persistence corrects a delivered success and permits a later clock retry", async () => {
+    const caseDir = join(tempRoot, "f4-state-signal");
+    const caseHome = join(caseDir, "home");
+    const configDir = join(caseHome, ".config", "diveten-nightly");
+    await mkdir(configDir, { recursive: true, mode: 0o700 });
+
+    const lockPath = join(configDir, "run.lock");
+    const statePath = join(configDir, "state.json");
+    const configPath = join(configDir, "config.json");
+    const reportsLogFile = join(caseDir, "reports.jsonl");
+
+    const pings: string[] = [];
+    const testServer = Bun.serve({
+      port: 0,
+      fetch(req) {
+        const url = new URL(req.url);
+        if (url.pathname === "/api/health") return Response.json({ ok: true });
+        if (url.pathname.startsWith("/hc")) {
+          pings.push(url.pathname);
+          return new Response("ok", { status: 200 });
+        }
+        return new Response("ok");
+      },
+    });
+
+    await writeFile(
+      configPath,
+      JSON.stringify(
+        {
+          sessionId: TEST_SESSION_ID,
+          local: {
+            apiUrl: `http://127.0.0.1:${testServer.port}`,
+            sourcePages: [`http://127.0.0.1:${testServer.port}/season`],
+            ingestToken: "local-token-secret",
+            healthchecksUrl: `http://127.0.0.1:${testServer.port}/hc`,
+            reportCommand: ["mock-reporter"],
+          },
+        },
+        null,
+        2,
+      ),
+    );
+
+    const runnerChildScript = join(caseDir, "runner-child.ts");
+    await writeFile(
+      runnerChildScript,
+      `import { appendFileSync } from "node:fs";
+import { runNightly } from "${resolve(REPO_ROOT, "scripts/nightly.ts")}";
+
+let initialReportDelivered = false;
+let logLineDeliveredCalled = false;
+let signalSent = false;
+const fixedDate = new Date(2026, 10, 12, 6, 0, 0);
+
+const injectedRunCommand = async (
+  cmd: string,
+  args: string[],
+  _opts: { cwd: string; env: Record<string, string | undefined>; signal?: AbortSignal },
+) => {
+  if (cmd === "git" || (args[0] === "install" && args[1] === "--frozen-lockfile")) {
+    return { exitCode: 0, signal: null, stdout: "", stderr: "", timedOut: false };
+  }
+  if (cmd === "pdftotext") {
+    return { exitCode: 0, signal: null, stdout: "pdftotext version 26.10.0\\n", stderr: "", timedOut: false };
+  }
+  if (args[0] === "run" && args[1] === "ingest") {
+    return {
+      exitCode: 0,
+      signal: null,
+      stdout: [
+        JSON.stringify({ kind: "booklet", sha256: "a".repeat(64), problems: 0 }),
+        JSON.stringify({
+          ingested: 1,
+          skipped: 0,
+          unsupported: 0,
+          deferred: 0,
+          failed: 0,
+          candidatesInserted: 0,
+        }),
+      ].join("\\n") + "\\n",
+      stderr: "",
+      timedOut: false,
+    };
+  }
+  if (cmd === "mock-reporter") {
+    appendFileSync(${JSON.stringify(reportsLogFile)}, JSON.stringify(args) + "\\n");
+    initialReportDelivered = true;
+    return { exitCode: 0, signal: null, stdout: "", stderr: "", timedOut: false };
+  }
+  throw new Error("Unexpected command: " + cmd + " " + args.join(" "));
+};
+
+const code = await runNightly(["--local"], {
+  homeDir: ${JSON.stringify(caseHome)},
+  repoDir: ${JSON.stringify(REPO_ROOT)},
+  now: () => {
+    if (initialReportDelivered && !logLineDeliveredCalled) {
+      logLineDeliveredCalled = true;
+    } else if (initialReportDelivered && logLineDeliveredCalled && !signalSent) {
+      signalSent = true;
+      process.kill(process.pid, "SIGTERM");
+    }
+    return fixedDate;
+  },
+  runCommand: injectedRunCommand,
+  hardLimitMs: 10000,
+  cleanupReserveMs: 5000,
+  healthTimeoutMs: 2000,
+  healthPollIntervalMs: 100,
+});
+process.exit(code);
+`,
+    );
+
+    let runnerChild: ChildProcess | undefined;
+    try {
+      runnerChild = spawn(process.execPath, [runnerChildScript], {
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+
+      const stdoutChunks: Buffer[] = [];
+      runnerChild.stdout?.on("data", (chunk: Buffer) => stdoutChunks.push(chunk));
+
+      const { promise: exitPromise, resolve: resolveExit } = Promise.withResolvers<number | null>();
+      runnerChild.on("close", (code) => resolveExit(code));
+      const exitCode = await exitPromise;
+
+      const stdoutOutput = Buffer.concat(stdoutChunks).toString("utf8");
+
+      expect(exitCode).toBe(1);
+      expect(stdoutOutput.trim().startsWith("failed")).toBe(true);
+      expect(stdoutOutput).not.toContain("completed");
+
+      const state = await loadNightlyState(statePath);
+      expect(state).not.toBeNull();
+      expect(state?.attempts).toBe(1);
+      expect(state?.date).toBe("2026-11-12");
+      expect(state?.lastAttemptHour).toBe(6);
+      expect(state?.lastOutcome).toBe("failed");
+      expect(state?.succeeded).toBe(false);
+
+      const nextHour = new Date(2026, 10, 12, 7, 0, 0);
+      const eligibility = evaluateEligibility(state, nextHour, "clock");
+      expect(eligibility.eligible).toBe(true);
+
+      const reportLines = readFileSync(reportsLogFile, "utf8").trim().split("\n").filter(Boolean);
+      expect(reportLines.length).toBe(2);
+
+      const lastReport = JSON.parse(reportLines[1]) as string[];
+      expect(lastReport).toContain("--outcome");
+      expect(lastReport[lastReport.indexOf("--outcome") + 1]).toBe("failed");
+
+      const summaryIdx = lastReport.indexOf("--summary");
+      expect(summaryIdx).toBeGreaterThanOrEqual(0);
+      const summary = lastReport[summaryIdx + 1];
+      expect(summary).toContain("stored");
+      expect(summary).toContain("skipped");
+      expect(summary).toContain("unsupported");
+      expect(summary).toContain("deferred");
+      expect(summary).toContain("failed");
+      expect(summary).toContain("candidate pairs added");
+      expect(summary).toContain("0 problems");
+
+      const detailsIdx = lastReport.indexOf("--details");
+      expect(detailsIdx).toBeGreaterThanOrEqual(0);
+      const detailsPath = lastReport[detailsIdx + 1];
+      expect(detailsPath.startsWith("/")).toBe(true);
+      expect(existsSync(detailsPath)).toBe(true);
+
+      expect(pings.length).toBeGreaterThanOrEqual(1);
+      expect(pings[pings.length - 1]).toBe("/hc/fail");
+
+      expect(existsSync(lockPath)).toBe(false);
+    } finally {
+      if (runnerChild?.pid) {
+        try {
+          process.kill(runnerChild.pid, "SIGKILL");
+        } catch {}
+      }
+      testServer.stop(true);
+      await rm(caseDir, { recursive: true, force: true });
+    }
+  });
+
   test("real --schedule subprocess exits under 5s while detached child completes and writes report", async () => {
     // Prepare isolated bare origin and clean checkout repo (CI-safe offline bun.lock + pdftotext shim)
     const bareOrigin = join(tempRoot, "origin.git");
