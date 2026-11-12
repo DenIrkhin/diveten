@@ -285,19 +285,51 @@ export const ADMIN_TEXT: Record<Lang, Record<AdminKey, string>> = {
 
 export type AppKey =
   | "navMeets"
-  | "navDivers"
+  | "navClubs"
+  | "navAthletes"
   | "language"
+  | "skipToContent"
+  | "openMenu"
+  | "closeMenu"
+  | "navigation"
+  | "menu"
+  | "collapseRail"
+  | "expandRail"
+  | "breadcrumbs"
   | "noMeets"
+  | "noMeetsFound"
+  | "noClubs"
+  | "noAthletes"
   | "noDate"
   | "originalPdf"
   | "colRank"
-  | "colDiver"
+  | "colAthlete"
   | "colClub"
   | "colTotal"
+  | "colMeet"
+  | "colDates"
+  | "colEvents"
+  | "colAthletes"
+  | "colMeets"
+  | "colName"
+  | "colCode"
+  | "sortBy"
+  | "sortDirection"
+  | "sortAsc"
+  | "sortDesc"
+  | "applySort"
+  | "clearSearch"
+  | "searchPlaceholder"
+  | "filterAll"
+  | "filterGirls"
+  | "filterBoys"
+  | "filterMixed"
+  | "filterEvents"
+  | "noEventsMatching"
   | "exhibition"
   | "exhibitionTitle"
   | "colRound"
-  | "colCode"
+  | "colDive"
   | "colDd"
   | "colScores"
   | "colPenalty"
@@ -311,31 +343,71 @@ export type AppKey =
   | "searchLabel"
   | "search"
   | "searchHint"
-  | "noDivers"
   | "tooMany"
   | "clubs"
   | "results"
-  | "hideRequest"
-  | "hideSubject"
-  | "hideBody"
+  | "clubAthletes"
+  | "clubMeets"
+  | "latestMeet"
+  | "meetCountSingle"
+  | "meetCountPlural"
+  | "scoreRound"
+  | "scoreDd"
+  | "scorePenalty"
+  | "scorePoints"
+  | "scoreTotal"
+  | "scoreRank"
+  | "privacyNotice"
   | "notFound";
 
 export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
   fr: {
     navMeets: "Compétitions",
-    navDivers: "Plongeurs",
+    navClubs: "Clubs",
+    navAthletes: "Athlètes",
     language: "Langue",
+    skipToContent: "Passer au contenu",
+    openMenu: "Ouvrir le menu",
+    closeMenu: "Fermer le menu",
+    navigation: "Navigation",
+    menu: "Menu",
+    collapseRail: "Réduire le panneau",
+    expandRail: "Développer le panneau",
+    breadcrumbs: "Fil d'Ariane",
     noMeets: "Aucune compétition publiée.",
+    noMeetsFound: "Aucune compétition trouvée.",
+    noClubs: "Aucun club trouvé.",
+    noAthletes: "Aucun athlète trouvé.",
     noDate: "Date inconnue",
     originalPdf: "Résultats originaux (PDF)",
     colRank: "Rang",
-    colDiver: "Plongeur",
+    colAthlete: "Athlète",
     colClub: "Club",
     colTotal: "Total",
+    colMeet: "Compétition",
+    colDates: "Dates",
+    colEvents: "Épreuves",
+    colAthletes: "Athlètes",
+    colMeets: "Compétitions",
+    colName: "Nom",
+    colCode: "Code",
+    sortBy: "Trier par",
+    sortDirection: "Ordre",
+    sortAsc: "Croissant",
+    sortDesc: "Décroissant",
+    applySort: "Appliquer",
+    clearSearch: "Effacer la recherche",
+    searchPlaceholder: "Rechercher…",
+    filterAll: "Toutes",
+    filterGirls: "Filles",
+    filterBoys: "Garçons",
+    filterMixed: "Mixte",
+    filterEvents: "Filtrer les épreuves",
+    noEventsMatching: "Aucune épreuve ne correspond à ce filtre.",
     exhibition: "HC",
     exhibitionTitle: "Hors concours",
     colRound: "#",
-    colCode: "Plongeon",
+    colDive: "Plongeon",
     colDd: "DD",
     colScores: "Notes des juges",
     colPenalty: "Pénalité",
@@ -344,35 +416,75 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     colRankAfter: "Rang",
     notPerformed: "Non exécuté",
     carried: "Points reportés : {points}",
-    droppedNote: "Les notes grisées ne comptent pas.",
+    droppedNote: "Les notes barrées ne comptent pas.",
     finalRank: "Rang final : {rank}",
-    searchLabel: "Nom du plongeur",
+    searchLabel: "Nom de l'athlète",
     search: "Rechercher",
     searchHint: "Au moins 2 lettres.",
-    noDivers: "Aucun plongeur trouvé.",
     tooMany: "Plus de 50 résultats; précisez la recherche.",
     clubs: "Club(s)",
     results: "Résultats",
-    hideRequest: "Demander le masquage de ce plongeur",
-    hideSubject: "DiveTen : masquer un plongeur",
-    hideBody: "Plongeur : {name} ({id})",
+    clubAthletes: "Athlètes",
+    clubMeets: "Compétitions",
+    latestMeet: "Dernière compétition",
+    meetCountSingle: "1 compétition",
+    meetCountPlural: "{count} compétitions",
+    scoreRound: "Tour",
+    scoreDd: "DD",
+    scorePenalty: "Pén.",
+    scorePoints: "Points",
+    scoreTotal: "Cumul",
+    scoreRank: "Rang",
+    privacyNotice: "Pour masquer ce profil, demandez à la personne qui vous a invité.",
     notFound: "Page introuvable.",
   },
   en: {
     navMeets: "Meets",
-    navDivers: "Divers",
+    navClubs: "Clubs",
+    navAthletes: "Athletes",
     language: "Language",
+    skipToContent: "Skip to content",
+    openMenu: "Open menu",
+    closeMenu: "Close menu",
+    navigation: "Navigation",
+    menu: "Menu",
+    collapseRail: "Collapse sidebar",
+    expandRail: "Expand sidebar",
+    breadcrumbs: "Breadcrumbs",
     noMeets: "No published meets.",
+    noMeetsFound: "No meets found.",
+    noClubs: "No clubs found.",
+    noAthletes: "No athlete found.",
     noDate: "Date unknown",
     originalPdf: "Original results (PDF)",
     colRank: "Rank",
-    colDiver: "Diver",
+    colAthlete: "Athlete",
     colClub: "Club",
     colTotal: "Total",
+    colMeet: "Meet",
+    colDates: "Dates",
+    colEvents: "Events",
+    colAthletes: "Athletes",
+    colMeets: "Meets",
+    colName: "Name",
+    colCode: "Code",
+    sortBy: "Sort by",
+    sortDirection: "Direction",
+    sortAsc: "Ascending",
+    sortDesc: "Descending",
+    applySort: "Apply",
+    clearSearch: "Clear search",
+    searchPlaceholder: "Search…",
+    filterAll: "All",
+    filterGirls: "Girls",
+    filterBoys: "Boys",
+    filterMixed: "Mixed",
+    filterEvents: "Filter events",
+    noEventsMatching: "No events match this filter.",
     exhibition: "EX",
     exhibitionTitle: "Exhibition",
     colRound: "#",
-    colCode: "Dive",
+    colDive: "Dive",
     colDd: "DD",
     colScores: "Judges' scores",
     colPenalty: "Penalty",
@@ -381,18 +493,26 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     colRankAfter: "Rank",
     notPerformed: "Not performed",
     carried: "Carried points: {points}",
-    droppedNote: "Greyed scores do not count.",
+    droppedNote: "Struck-through scores do not count.",
     finalRank: "Final rank: {rank}",
-    searchLabel: "Diver name",
+    searchLabel: "Athlete name",
     search: "Search",
     searchHint: "At least 2 letters.",
-    noDivers: "No diver found.",
     tooMany: "More than 50 results; narrow the search.",
     clubs: "Club(s)",
     results: "Results",
-    hideRequest: "Ask to hide this diver",
-    hideSubject: "DiveTen: hide a diver",
-    hideBody: "Diver: {name} ({id})",
+    clubAthletes: "Athletes",
+    clubMeets: "Meets",
+    latestMeet: "Latest meet",
+    meetCountSingle: "1 meet",
+    meetCountPlural: "{count} meets",
+    scoreRound: "Round",
+    scoreDd: "DD",
+    scorePenalty: "Pen.",
+    scorePoints: "Points",
+    scoreTotal: "Total",
+    scoreRank: "Rank",
+    privacyNotice: "To hide this profile, ask the person who invited you.",
     notFound: "Page not found.",
   },
 };
@@ -417,6 +537,11 @@ const ROUND_LABELS: Record<NonNullable<EventTable["round"]>, { fr: string; en: s
   semi: { fr: "Demi-finale", en: "Semifinal" },
   final: { fr: "Finale", en: "Final" },
 };
+
+export function roundLabel(round: EventTable["round"], lang: Lang): string | null {
+  if (!round) return null;
+  return ROUND_LABELS[round]?.[lang] ?? null;
+}
 
 export function boardLabel(apparatus: EventTable["apparatus"], lang: Lang): string {
   switch (apparatus) {
@@ -473,19 +598,36 @@ export function eventLabel(
   return [sexWord, ageGroup, board, roundWord].filter(Boolean).join(" ");
 }
 
+function parseUtcDate(s: string): Date | null {
+  if (!s || typeof s !== "string") return null;
+  const d = new Date(s.includes("T") ? s : `${s}T00:00:00Z`);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
 export function formatDateRange(start: string | null, end: string | null, lang: Lang): string {
   if (!start && !end) return APP_TEXT[lang].noDate;
+  const startDate = start ? parseUtcDate(start) : null;
+  const endDate = end ? parseUtcDate(end) : null;
+  if (start && !startDate) return APP_TEXT[lang].noDate;
+  if (end && !endDate) return APP_TEXT[lang].noDate;
+  if (startDate && endDate && startDate.getTime() > endDate.getTime()) {
+    return APP_TEXT[lang].noDate;
+  }
+
   const formatter = new Intl.DateTimeFormat(lang === "fr" ? "fr-CA" : "en-CA", {
     day: "numeric",
     month: "long",
     year: "numeric",
     timeZone: "UTC",
   });
-  if (start && (!end || start === end)) {
-    return formatter.format(new Date(`${start}T00:00:00Z`));
+  if (startDate && (!endDate || startDate.getTime() === endDate.getTime())) {
+    return formatter.format(startDate);
   }
-  if (!start && end) {
-    return formatter.format(new Date(`${end}T00:00:00Z`));
+  if (!startDate && endDate) {
+    return formatter.format(endDate);
   }
-  return formatter.formatRange(new Date(`${start}T00:00:00Z`), new Date(`${end}T00:00:00Z`));
+  if (startDate && endDate) {
+    return formatter.formatRange(startDate, endDate);
+  }
+  return APP_TEXT[lang].noDate;
 }

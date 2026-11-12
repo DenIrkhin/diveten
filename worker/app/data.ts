@@ -9,9 +9,12 @@ export interface PublishedMeetRow {
   venue: string | null;
   start_date: string | null;
   end_date: string | null;
+  event_count: number;
+  athlete_count: number;
 }
 
-export interface PublishedMeetDetail extends PublishedMeetRow {
+export interface PublishedMeetDetail
+  extends Omit<PublishedMeetRow, "event_count" | "athlete_count"> {
   id: string;
   source_url: string;
 }
@@ -23,9 +26,10 @@ export interface EventRow {
   age_group: string;
   apparatus: EventTable["apparatus"];
   round: EventTable["round"];
+  entry_count: number;
 }
 
-export interface EventDetail extends EventRow {
+export interface EventDetail extends Omit<EventRow, "entry_count"> {
   id: string;
 }
 
@@ -37,6 +41,7 @@ export interface EntryRow {
   carried_total: number | null;
   status: "ranked" | "exhibition";
   club: string | null;
+  club_id: string | null;
 }
 
 export interface EntryDiverRow {
@@ -80,12 +85,41 @@ export interface DiverResultRow {
   total: number;
   status: "ranked" | "exhibition";
   club: string | null;
+  club_id: string | null;
 }
+
+export interface ClubRow {
+  id: string;
+  code: string;
+  name: string;
+  athlete_count: number;
+  meet_count: number;
+}
+
+export interface ClubAthleteRow {
+  id: string;
+  display_name: string;
+  latest_meet_slug: string;
+  latest_meet_name: string;
+  latest_meet_start_date: string | null;
+  latest_meet_end_date: string | null;
+}
+
+export type ClubMeetRow = Omit<PublishedMeetRow, "event_count" | "athlete_count">;
 
 export async function listPublishedMeets(db: D1Database): Promise<PublishedMeetRow[]> {
   const res = await db
     .prepare(
-      "SELECT slug, name, venue, start_date, end_date FROM meet WHERE published = 1 ORDER BY start_date IS NULL, start_date DESC, name",
+      `SELECT m.slug, m.name, m.venue, m.start_date, m.end_date,
+              COUNT(DISTINCT e.id) AS event_count,
+              COUNT(DISTINCT ed.diver_id) AS athlete_count
+       FROM meet m
+       LEFT JOIN event e ON e.meet_id = m.id
+       LEFT JOIN entry en ON en.event_id = e.id AND ${NOT_HIDDEN}
+       LEFT JOIN entry_diver ed ON ed.entry_id = en.id
+       WHERE m.published = 1
+       GROUP BY m.id
+       ORDER BY date(m.start_date) IS NULL, date(m.start_date) DESC, m.name, m.slug`,
     )
     .all<PublishedMeetRow>();
   return res.results;
@@ -106,7 +140,13 @@ export async function getPublishedMeet(
 export async function listEvents(db: D1Database, meetId: string): Promise<EventRow[]> {
   const res = await db
     .prepare(
-      "SELECT source_ordinal, title, sex, age_group, apparatus, round FROM event WHERE meet_id = ?1 ORDER BY source_ordinal",
+      `SELECT e.source_ordinal, e.title, e.sex, e.age_group, e.apparatus, e.round,
+              COUNT(DISTINCT en.id) AS entry_count
+       FROM event e
+       LEFT JOIN entry en ON en.event_id = e.id AND ${NOT_HIDDEN}
+       WHERE e.meet_id = ?1
+       GROUP BY e.id
+       ORDER BY e.source_ordinal`,
     )
     .bind(meetId)
     .all<EventRow>();
@@ -129,7 +169,13 @@ export async function getEvent(
 export async function listVisibleEntries(db: D1Database, eventId: string): Promise<EntryRow[]> {
   const res = await db
     .prepare(
-      `SELECT en.id, en.source_ordinal, en.rank, en.total, en.carried_total, en.status, c.code AS club FROM entry en LEFT JOIN club c ON c.id = en.club_id WHERE en.event_id = ?1 AND ${NOT_HIDDEN} ORDER BY en.status = 'exhibition', en.rank IS NULL, en.rank, en.source_ordinal`,
+      `SELECT en.id, en.source_ordinal, en.rank, en.total, en.carried_total, en.status,
+              COALESCE(c.code, en.raw_club) AS club,
+              c.id AS club_id
+       FROM entry en
+       LEFT JOIN club c ON c.id = en.club_id
+       WHERE en.event_id = ?1 AND ${NOT_HIDDEN}
+       ORDER BY en.status = 'exhibition', en.rank IS NULL, en.rank, en.source_ordinal`,
     )
     .bind(eventId)
     .all<EntryRow>();
@@ -153,7 +199,13 @@ export async function getVisibleEntry(
 ): Promise<EntryRow | null> {
   return db
     .prepare(
-      `SELECT en.id, en.source_ordinal, en.rank, en.total, en.carried_total, en.status, c.code AS club FROM entry en LEFT JOIN club c ON c.id = en.club_id WHERE en.event_id = ?1 AND ${NOT_HIDDEN} AND en.source_ordinal = ?2 ORDER BY en.status = 'exhibition', en.rank IS NULL, en.rank, en.source_ordinal`,
+      `SELECT en.id, en.source_ordinal, en.rank, en.total, en.carried_total, en.status,
+              COALESCE(c.code, en.raw_club) AS club,
+              c.id AS club_id
+       FROM entry en
+       LEFT JOIN club c ON c.id = en.club_id
+       WHERE en.event_id = ?1 AND ${NOT_HIDDEN} AND en.source_ordinal = ?2
+       ORDER BY en.status = 'exhibition', en.rank IS NULL, en.rank, en.source_ordinal`,
     )
     .bind(eventId, ordinal)
     .first<EntryRow>();
@@ -200,14 +252,108 @@ export async function listDiverResults(db: D1Database, diverId: string): Promise
     .prepare(
       `SELECT m.slug, m.name, m.start_date, m.end_date,
               e.source_ordinal AS event_ordinal, e.title, e.sex, e.age_group, e.apparatus, e.round,
-              en.source_ordinal AS entry_ordinal, en.rank, en.total, en.status, c.code AS club
-       FROM entry_diver ed JOIN entry en ON en.id = ed.entry_id
-       JOIN event e ON e.id = en.event_id JOIN meet m ON m.id = e.meet_id
+              en.source_ordinal AS entry_ordinal, en.rank, en.total, en.status,
+              COALESCE(c.code, en.raw_club) AS club,
+              c.id AS club_id
+       FROM entry_diver ed
+       JOIN entry en ON en.id = ed.entry_id
+       JOIN event e ON e.id = en.event_id
+       JOIN meet m ON m.id = e.meet_id
        LEFT JOIN club c ON c.id = en.club_id
        WHERE ed.diver_id = ?1 AND m.published = 1 AND ${NOT_HIDDEN}
-       ORDER BY m.start_date IS NULL, m.start_date DESC, m.name, e.source_ordinal`,
+       ORDER BY date(m.start_date) IS NULL, date(m.start_date) DESC, m.name, m.slug, e.source_ordinal`,
     )
     .bind(diverId)
     .all<DiverResultRow>();
+  return res.results;
+}
+
+export async function listVisibleClubs(db: D1Database): Promise<ClubRow[]> {
+  const res = await db
+    .prepare(
+      `SELECT c.id, c.code, c.name,
+              COUNT(DISTINCT ed.diver_id) AS athlete_count,
+              COUNT(DISTINCT m.id) AS meet_count
+       FROM club c
+       JOIN entry en ON en.club_id = c.id
+       JOIN event e ON e.id = en.event_id
+       JOIN meet m ON m.id = e.meet_id
+       JOIN entry_diver ed ON ed.entry_id = en.id
+       WHERE m.published = 1 AND ${NOT_HIDDEN}
+       GROUP BY c.id, c.code, c.name
+       HAVING COUNT(DISTINCT ed.diver_id) > 0
+       ORDER BY c.code ASC, c.name ASC`,
+    )
+    .all<ClubRow>();
+  return res.results;
+}
+
+export async function getVisibleClub(db: D1Database, id: string): Promise<ClubRow | null> {
+  return db
+    .prepare(
+      `SELECT c.id, c.code, c.name,
+              COUNT(DISTINCT ed.diver_id) AS athlete_count,
+              COUNT(DISTINCT m.id) AS meet_count
+       FROM club c
+       JOIN entry en ON en.club_id = c.id
+       JOIN event e ON e.id = en.event_id
+       JOIN meet m ON m.id = e.meet_id
+       JOIN entry_diver ed ON ed.entry_id = en.id
+       WHERE c.id = ?1 AND m.published = 1 AND ${NOT_HIDDEN}
+       GROUP BY c.id, c.code, c.name`,
+    )
+    .bind(id)
+    .first<ClubRow>();
+}
+
+export async function listClubAthletes(db: D1Database, clubId: string): Promise<ClubAthleteRow[]> {
+  const res = await db
+    .prepare(
+      `WITH ranked_entries AS (
+         SELECT
+           d.id AS diver_id,
+           d.display_name,
+           m.slug AS latest_meet_slug,
+           m.name AS latest_meet_name,
+           m.start_date AS latest_meet_start_date,
+           m.end_date AS latest_meet_end_date,
+           ROW_NUMBER() OVER (
+             PARTITION BY d.id
+             ORDER BY date(m.start_date) IS NULL, date(m.start_date) DESC, m.name, m.slug, en.source_ordinal
+           ) AS rn
+         FROM entry en
+         JOIN event e ON e.id = en.event_id
+         JOIN meet m ON m.id = e.meet_id
+         JOIN entry_diver ed ON ed.entry_id = en.id
+         JOIN diver d ON d.id = ed.diver_id
+         WHERE en.club_id = ?1
+           AND m.published = 1
+           AND d.hidden = 0
+           AND ${NOT_HIDDEN}
+       )
+       SELECT diver_id AS id, display_name, latest_meet_slug, latest_meet_name, latest_meet_start_date, latest_meet_end_date
+       FROM ranked_entries
+       WHERE rn = 1
+       ORDER BY display_name ASC`,
+    )
+    .bind(clubId)
+    .all<ClubAthleteRow>();
+  return res.results;
+}
+
+export async function listClubMeets(db: D1Database, clubId: string): Promise<ClubMeetRow[]> {
+  const res = await db
+    .prepare(
+      `SELECT DISTINCT m.slug, m.name, m.venue, m.start_date, m.end_date
+       FROM meet m
+       JOIN event e ON e.meet_id = m.id
+       JOIN entry en ON en.event_id = e.id
+       WHERE en.club_id = ?1
+         AND m.published = 1
+         AND ${NOT_HIDDEN}
+       ORDER BY date(m.start_date) IS NULL, date(m.start_date) DESC, m.name, m.slug`,
+    )
+    .bind(clubId)
+    .all<ClubMeetRow>();
   return res.results;
 }

@@ -2970,13 +2970,13 @@ describe("Worker results pages behind Cloudflare Access", () => {
     expect((await worker.fetch(`/meets/${shaA}`, { headers })).status).toBe(200);
     expect((await worker.fetch(`/meets/${shaB}`, { headers })).status).toBe(404);
 
-    const calqueSearchHtml = await (await worker.fetch("/divers?q=calque", { headers })).text();
+    const calqueSearchHtml = await (await worker.fetch("/athletes?q=calque", { headers })).text();
     expect(calqueSearchHtml).not.toContain("CALQUE");
     const calque = await worker.db
       .prepare("SELECT diver_id FROM diver_alias WHERE normalized = 'CALQUE, ZOE'")
       .first<{ diver_id: string }>();
     expect(calque).not.toBeNull();
-    expect((await worker.fetch(`/divers/${calque?.diver_id}`, { headers })).status).toBe(404);
+    expect((await worker.fetch(`/athletes/${calque?.diver_id}`, { headers })).status).toBe(404);
 
     const alice = await worker.db
       .prepare("SELECT diver_id FROM diver_alias WHERE normalized = 'EXEMPLE, ALICE'")
@@ -2984,10 +2984,10 @@ describe("Worker results pages behind Cloudflare Access", () => {
     expect(alice).not.toBeNull();
     const aliceId = alice?.diver_id ?? "";
 
-    const aliceSearchHtml = await (await worker.fetch("/divers?q=exemple", { headers })).text();
-    expect(aliceSearchHtml).toContain(`/divers/${aliceId}`);
+    const aliceSearchHtml = await (await worker.fetch("/athletes?q=exemple", { headers })).text();
+    expect(aliceSearchHtml).toContain(`/athletes/${aliceId}`);
 
-    const aliceRes = await worker.fetch(`/divers/${aliceId}`, { headers });
+    const aliceRes = await worker.fetch(`/athletes/${aliceId}`, { headers });
     expect(aliceRes.status).toBe(200);
     expect(await aliceRes.text()).toContain("Rencontre Exemple 2026");
 
@@ -3003,16 +3003,16 @@ describe("Worker results pages behind Cloudflare Access", () => {
     });
     expect(hideRes.status).toBe(200);
 
-    expect((await worker.fetch(`/divers/${aliceId}`, { headers })).status).toBe(404);
+    expect((await worker.fetch(`/athletes/${aliceId}`, { headers })).status).toBe(404);
 
     const eventRes = await worker.fetch(`/meets/${shaA}/0`, { headers });
     expect(eventRes.status).toBe(200);
     expect(await eventRes.text()).not.toContain("EXEMPLE");
 
     const aliceSearchAfterHide = await (
-      await worker.fetch("/divers?q=exemple", { headers })
+      await worker.fetch("/athletes?q=exemple", { headers })
     ).text();
-    expect(aliceSearchAfterHide).not.toContain(`/divers/${aliceId}`);
+    expect(aliceSearchAfterHide).not.toContain(`/athletes/${aliceId}`);
   });
 
   test("language choice is kept in a cookie", async () => {
@@ -3039,6 +3039,629 @@ describe("Worker results pages behind Cloudflare Access", () => {
     const enHtml = await enEventRes.text();
     expect(enHtml).toContain('<html lang="en">');
     expect(enHtml).toContain("Girls A 1 m Final");
+  });
+
+  test("canonical athlete and club routes require Access and legacy athlete URLs redirect", async () => {
+    // Unauthenticated requests are denied
+    expect((await worker.fetch("/athletes", { redirect: "manual" })).status).toBe(401);
+    expect((await worker.fetch("/clubs", { redirect: "manual" })).status).toBe(401);
+    expect((await worker.fetch("/divers", { redirect: "manual" })).status).toBe(401);
+    expect(
+      (
+        await worker.fetch("/divers/11111111-1111-1111-1111-111111111111", {
+          redirect: "manual",
+        })
+      ).status,
+    ).toBe(401);
+
+    const headers = await viewerHeaders();
+
+    // Authenticated legacy list returns 301 preserving query string
+    const legacyListGet = await worker.fetch("/divers?q=maquette&lang=en", {
+      headers,
+      redirect: "manual",
+    });
+    expect(legacyListGet.status).toBe(301);
+    expect(legacyListGet.headers.get("location")).toBe("/athletes?q=maquette&lang=en");
+
+    const legacyListHead = await worker.fetch("/divers?q=maquette&lang=en", {
+      method: "HEAD",
+      headers,
+      redirect: "manual",
+    });
+    expect(legacyListHead.status).toBe(301);
+    expect(legacyListHead.headers.get("location")).toBe("/athletes?q=maquette&lang=en");
+    expect(await legacyListHead.text()).toBe("");
+
+    // Authenticated legacy detail returns 301 preserving UUID and query
+    const sampleUuid = "12345678-1234-1234-1234-123456789abc";
+    const legacyDetailGet = await worker.fetch(`/divers/${sampleUuid}?lang=fr`, {
+      headers,
+      redirect: "manual",
+    });
+    expect(legacyDetailGet.status).toBe(301);
+    expect(legacyDetailGet.headers.get("location")).toBe(`/athletes/${sampleUuid}?lang=fr`);
+
+    const legacyDetailHead = await worker.fetch(`/divers/${sampleUuid}?lang=fr`, {
+      method: "HEAD",
+      headers,
+      redirect: "manual",
+    });
+    expect(legacyDetailHead.status).toBe(301);
+    expect(legacyDetailHead.headers.get("location")).toBe(`/athletes/${sampleUuid}?lang=fr`);
+    expect(await legacyDetailHead.text()).toBe("");
+
+    // Canonical routes are protected and return 200
+    const athletesRes = await worker.fetch("/athletes", { headers });
+    expect(athletesRes.status).toBe(200);
+
+    const clubsRes = await worker.fetch("/clubs", { headers });
+    expect(clubsRes.status).toBe(200);
+
+    // Unknown club and unknown athlete return 404
+    expect(
+      (await worker.fetch("/athletes/99999999-9999-9999-9999-999999999999", { headers })).status,
+    ).toBe(404);
+    expect(
+      (await worker.fetch("/clubs/99999999-9999-9999-9999-999999999999", { headers })).status,
+    ).toBe(404);
+  });
+
+  test("club counts and latest meets exclude unpublished and whole hidden entries", async () => {
+    const sha1 = "1".repeat(64);
+    const sha2 = "2".repeat(64);
+    const sha3 = "3".repeat(64);
+
+    const insertSource = async (id: string, sha: string) => {
+      await worker.db
+        .prepare(
+          "INSERT INTO source_file (id, url, sha256, fetched_at, kind, parser_version, status, raw_key, problems) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(
+          id,
+          `https://results.example.invalid/${sha}.pdf`,
+          sha,
+          "2026-03-01T00:00:00Z",
+          "iss_booklet",
+          "1.0.0",
+          "ingested",
+          `iss_booklet/${sha}.pdf`,
+          "[]",
+        )
+        .run();
+    };
+
+    const insertMeet = async (
+      id: string,
+      slug: string,
+      name: string,
+      start: string | null,
+      end: string | null,
+      published: number,
+      sourceId: string,
+    ) => {
+      await worker.db
+        .prepare(
+          "INSERT INTO meet (id, slug, name, venue, start_date, end_date, published, source_file_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(id, slug, name, "Bassin Fictif", start, end, published, sourceId)
+        .run();
+    };
+
+    await insertSource("sf-pub1", sha1);
+    await insertSource("sf-pub2", sha2);
+    await insertSource("sf-unpub", sha3);
+
+    await insertMeet("m-pub1", sha1, "Meet 1", "2026-06-01", "2026-06-02", 1, "sf-pub1");
+    await insertMeet("m-pub2", sha2, "Meet 2", "2026-07-01", "2026-07-02", 1, "sf-pub2");
+    await insertMeet(
+      "m-unpub",
+      sha3,
+      "Unpublished Meet",
+      "2026-08-01",
+      "2026-08-02",
+      0,
+      "sf-unpub",
+    );
+
+    const clubVisId = "11111111-0000-0000-0000-000000000001";
+    const clubUnpubId = "11111111-0000-0000-0000-000000000002";
+    const clubHidId = "11111111-0000-0000-0000-000000000003";
+
+    await worker.db
+      .prepare("INSERT INTO club (id, code, name) VALUES (?, ?, ?), (?, ?, ?), (?, ?, ?)")
+      .bind(
+        clubVisId,
+        "CLUBVIS",
+        "Club Visible",
+        clubUnpubId,
+        "CLUBUNP",
+        "Club Unpublished",
+        clubHidId,
+        "CLUBHID",
+        "Club Masque",
+      )
+      .run();
+
+    const dAlpha = "22222222-0000-0000-0000-000000000001";
+    const dBeta = "22222222-0000-0000-0000-000000000002";
+    const dHidden = "22222222-0000-0000-0000-000000000003";
+    const dUnpub = "22222222-0000-0000-0000-000000000004";
+
+    await worker.db
+      .prepare(
+        "INSERT INTO diver (id, display_name, sex, hidden) VALUES (?, ?, 'M', 0), (?, ?, 'M', 0), (?, ?, 'M', 1), (?, ?, 'M', 0)",
+      )
+      .bind(
+        dAlpha,
+        "ALPHA, Arthur",
+        dBeta,
+        "BETA, Boris",
+        dHidden,
+        "MASQUE, Delta",
+        dUnpub,
+        "UNPUB, Uma",
+      )
+      .run();
+
+    await worker.db
+      .prepare(
+        "INSERT INTO diver_alias (id, diver_id, raw_name, normalized) VALUES ('da1', ?, 'Arthur Alpha', 'ALPHA, ARTHUR'), ('da2', ?, 'Boris Beta', 'BETA, BORIS'), ('da3', ?, 'Delta Masque', 'MASQUE, DELTA'), ('da4', ?, 'Uma Unpub', 'UNPUB, UMA')",
+      )
+      .bind(dAlpha, dBeta, dHidden, dUnpub)
+      .run();
+
+    // Events
+    await worker.db
+      .prepare(
+        "INSERT INTO event (id, meet_id, source_ordinal, source_line, title, sex, age_group, apparatus, round) VALUES ('e1', 'm-pub1', 0, 10, '1m Final', 'M', 'Open', '1m', 'final'), ('e2', 'm-pub1', 1, 20, '3m Final', 'M', 'Open', '3m', 'final'), ('e3', 'm-pub2', 0, 10, 'Platform Final', 'M', 'Open', 'platform', 'final'), ('e4', 'm-unpub', 0, 10, '1m Final', 'M', 'Open', '1m', 'final')",
+      )
+      .run();
+
+    // Entries
+    // en1: dAlpha in e1 (m-pub1)
+    await worker.db
+      .prepare(
+        "INSERT INTO entry (id, event_id, source_ordinal, source_line, group_name, club_id, total, status) VALUES ('en1', 'e1', 0, 11, 'Open', ?, 300.0, 'ranked'), ('en2', 'e1', 1, 12, 'Open', ?, 280.0, 'ranked'), ('en3', 'e1', 2, 13, 'Open', ?, 250.0, 'ranked'), ('en4', 'e2', 0, 21, 'Open', ?, 310.0, 'ranked'), ('en5', 'e3', 0, 11, 'Open', ?, 320.0, 'ranked'), ('en6', 'e3', 1, 12, 'Open', ?, 290.0, 'ranked'), ('en7', 'e4', 0, 11, 'Open', ?, 200.0, 'ranked')",
+      )
+      .bind(clubVisId, clubVisId, clubHidId, clubVisId, clubVisId, clubVisId, clubUnpubId)
+      .run();
+
+    await worker.db
+      .prepare(
+        "INSERT INTO entry_diver (entry_id, position, diver_id, alias_id, raw_name) VALUES ('en1', 0, ?, 'da1', 'Arthur Alpha'), ('en2', 0, ?, 'da2', 'Boris Beta'), ('en3', 0, ?, 'da3', 'Delta Masque'), ('en4', 0, ?, 'da1', 'Arthur Alpha'), ('en5', 0, ?, 'da1', 'Arthur Alpha'), ('en6', 0, ?, 'da2', 'Boris Beta'), ('en6', 1, ?, 'da3', 'Delta Masque'), ('en7', 0, ?, 'da4', 'Uma Unpub')",
+      )
+      .bind(dAlpha, dBeta, dHidden, dAlpha, dAlpha, dBeta, dHidden, dUnpub)
+      .run();
+
+    const headers = await viewerHeaders();
+
+    // /clubs list: only clubVis appears
+    const clubsHtml = await (await worker.fetch("/clubs", { headers })).text();
+    expect(clubsHtml).toContain("CLUBVIS");
+    expect(clubsHtml).toContain("Club Visible");
+    expect(clubsHtml).not.toContain("CLUBUNP");
+    expect(clubsHtml).not.toContain("CLUBHID");
+
+    // Detail for clubVis: distinct counts = 2 athletes, 2 meets
+    const clubVisHtml = await (await worker.fetch(`/clubs/${clubVisId}`, { headers })).text();
+    expect(clubVisHtml).toContain("2 athlètes");
+    expect(clubVisHtml).toContain("2 compétitions");
+    expect(clubVisHtml).toContain("ALPHA, Arthur");
+    expect(clubVisHtml).toContain("BETA, Boris");
+    expect(clubVisHtml).not.toContain("MASQUE, Delta");
+
+    // Latest meet for Alpha is Meet 2
+    expect(clubVisHtml).toContain(`/meets/${sha2}`);
+    // Latest meet for Beta is Meet 1
+    expect(clubVisHtml).toContain(`/meets/${sha1}`);
+
+    // Unpublished-only club and hidden-only club answer 404
+    expect((await worker.fetch(`/clubs/${clubUnpubId}`, { headers })).status).toBe(404);
+    expect((await worker.fetch(`/clubs/${clubHidId}`, { headers })).status).toBe(404);
+
+    // Hide Boris Beta using real admin action
+    const ownerToken = await jwtIssuer.signToken({ email: "owner@example.com" });
+    const hideRes = await worker.fetch(`/admin/api/divers/${dBeta}/hide`, {
+      method: "POST",
+      headers: {
+        "cf-access-jwt-assertion": ownerToken,
+        "content-type": "application/json",
+        origin: worker.url.origin,
+      },
+      body: JSON.stringify({}),
+    });
+    expect(hideRes.status).toBe(200);
+
+    // Re-check clubVis: athlete count shrinks to 1, Boris is gone
+    const clubVisAfterHide = await (await worker.fetch(`/clubs/${clubVisId}`, { headers })).text();
+    expect(clubVisAfterHide).toContain("1 athlète");
+    expect(clubVisAfterHide).toContain("ALPHA, Arthur");
+    expect(clubVisAfterHide).not.toContain("BETA, Boris");
+  });
+
+  test("meets query controls and stored-sex filters select public results", async () => {
+    const shaTen = "a".repeat(64);
+    const shaTwo = "b".repeat(64);
+
+    const insertSource = async (id: string, sha: string) => {
+      await worker.db
+        .prepare(
+          "INSERT INTO source_file (id, url, sha256, fetched_at, kind, parser_version, status, raw_key, problems) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(
+          id,
+          `https://results.example.invalid/${sha}.pdf`,
+          sha,
+          "2026-03-01T00:00:00Z",
+          "iss_booklet",
+          "1.0.0",
+          "ingested",
+          `iss_booklet/${sha}.pdf`,
+          "[]",
+        )
+        .run();
+    };
+
+    const insertMeet = async (
+      id: string,
+      slug: string,
+      name: string,
+      venue: string,
+      start: string,
+      end: string,
+      sourceId: string,
+    ) => {
+      await worker.db
+        .prepare(
+          "INSERT INTO meet (id, slug, name, venue, start_date, end_date, published, source_file_id) VALUES (?, ?, ?, ?, ?, ?, 1, ?)",
+        )
+        .bind(id, slug, name, venue, start, end, sourceId)
+        .run();
+    };
+
+    await insertSource("sf-ten", shaTen);
+    await insertSource("sf-two", shaTwo);
+
+    await insertMeet(
+      "m-ten",
+      shaTen,
+      "Meet Ten Events",
+      "Grand Bassin",
+      "2026-05-01",
+      "2026-05-03",
+      "sf-ten",
+    );
+    await insertMeet(
+      "m-two",
+      shaTwo,
+      "Meet Two Events",
+      "Petit Bassin",
+      "2026-09-01",
+      "2026-09-02",
+      "sf-two",
+    );
+
+    const d1 = "33333333-0000-0000-0000-000000000001";
+    const d2 = "33333333-0000-0000-0000-000000000002";
+    const d3 = "33333333-0000-0000-0000-000000000003";
+    const d4 = "33333333-0000-0000-0000-000000000004";
+    const dh = "33333333-0000-0000-0000-000000000005";
+
+    await worker.db
+      .prepare(
+        "INSERT INTO diver (id, display_name, sex, hidden) VALUES (?, 'Diver 1', 'F', 0), (?, 'Diver 2', 'F', 0), (?, 'Diver 3', 'M', 0), (?, 'Diver 4', 'X', 0), (?, 'Diver Hidden', 'F', 1)",
+      )
+      .bind(d1, d2, d3, d4, dh)
+      .run();
+
+    await worker.db
+      .prepare(
+        "INSERT INTO diver_alias (id, diver_id, raw_name, normalized) VALUES ('da-1', ?, 'D1', 'DIVER 1'), ('da-2', ?, 'D2', 'DIVER 2'), ('da-3', ?, 'D3', 'DIVER 3'), ('da-4', ?, 'D4', 'DIVER 4'), ('da-h', ?, 'DH', 'DIVER HIDDEN')",
+      )
+      .bind(d1, d2, d3, d4, dh)
+      .run();
+
+    // 2 events in m-two
+    await worker.db
+      .prepare(
+        "INSERT INTO event (id, meet_id, source_ordinal, source_line, title, sex, age_group, apparatus, round) VALUES ('e-two-0', 'm-two', 0, 1, 'Girls 1m', 'F', 'Open', '1m', 'final'), ('e-two-1', 'm-two', 1, 2, 'Boys 3m', 'M', 'Open', '3m', 'final')",
+      )
+      .run();
+
+    // 10 events in m-ten: 3 F, 3 M, 2 X, 2 null sex
+    for (let i = 0; i < 10; i++) {
+      const sex = i < 3 ? "F" : i < 6 ? "M" : i < 8 ? "X" : null;
+      await worker.db
+        .prepare(
+          "INSERT INTO event (id, meet_id, source_ordinal, source_line, title, sex, age_group, apparatus, round) VALUES (?, 'm-ten', ?, ?, ?, ?, 'Open', '1m', 'final')",
+        )
+        .bind(`e-ten-${i}`, i, i + 1, `Event ${i}`, sex)
+        .run();
+    }
+
+    // Entries in m-two
+    await worker.db
+      .prepare(
+        "INSERT INTO entry (id, event_id, source_ordinal, source_line, group_name, total, status) VALUES ('en-two-0', 'e-two-0', 0, 10, 'Open', 100.0, 'ranked'), ('en-two-1', 'e-two-1', 0, 11, 'Open', 110.0, 'ranked')",
+      )
+      .run();
+    await worker.db
+      .prepare(
+        "INSERT INTO entry_diver (entry_id, position, diver_id, alias_id, raw_name) VALUES ('en-two-0', 0, ?, 'da-1', 'D1'), ('en-two-1', 0, ?, 'da-3', 'D3')",
+      )
+      .bind(d1, d3)
+      .run();
+
+    // Entries in m-ten:
+    // in e-ten-0 (sex F):
+    // 1 visible entry with d1
+    // 1 synchro entry with d2 and dh (hidden partner -> suppressed!)
+    await worker.db
+      .prepare(
+        "INSERT INTO entry (id, event_id, source_ordinal, source_line, group_name, total, status) VALUES ('en-ten-0a', 'e-ten-0', 0, 10, 'Open', 200.0, 'ranked'), ('en-ten-0b', 'e-ten-0', 1, 11, 'Open', 210.0, 'ranked'), ('en-ten-3', 'e-ten-3', 0, 12, 'Open', 220.0, 'ranked'), ('en-ten-6', 'e-ten-6', 0, 13, 'Open', 230.0, 'ranked'), ('en-ten-8', 'e-ten-8', 0, 14, 'Open', 240.0, 'ranked')",
+      )
+      .run();
+    await worker.db
+      .prepare(
+        "INSERT INTO entry_diver (entry_id, position, diver_id, alias_id, raw_name) VALUES ('en-ten-0a', 0, ?, 'da-1', 'D1'), ('en-ten-0b', 0, ?, 'da-2', 'D2'), ('en-ten-0b', 1, ?, 'da-h', 'DH'), ('en-ten-3', 0, ?, 'da-3', 'D3'), ('en-ten-6', 0, ?, 'da-4', 'D4'), ('en-ten-8', 0, ?, 'da-1', 'D1')",
+      )
+      .bind(d1, d2, dh, d3, d4, d1)
+      .run();
+
+    const headers = await viewerHeaders();
+
+    // Default newest-first: m-two (September 2026) comes before m-ten (May 2026)
+    const defaultMeetsHtml = await (await worker.fetch("/meets", { headers })).text();
+    const posTwo = defaultMeetsHtml.indexOf("Meet Two Events");
+    const posTen = defaultMeetsHtml.indexOf("Meet Ten Events");
+    expect(posTwo).toBeLessThan(posTen);
+
+    // Search q=Ten
+    const searchTenHtml = await (await worker.fetch("/meets?q=Ten", { headers })).text();
+    expect(searchTenHtml).toContain("Meet Ten Events");
+    expect(searchTenHtml).not.toContain("Meet Two Events");
+
+    // Search venue q=Grand
+    const searchVenueHtml = await (await worker.fetch("/meets?q=Grand", { headers })).text();
+    expect(searchVenueHtml).toContain("Meet Ten Events");
+    expect(searchVenueHtml).not.toContain("Meet Two Events");
+
+    // Numerical sort: events asc (2 before 10)
+    const sortEventsAscHtml = await (
+      await worker.fetch("/meets?sort=events&dir=asc", { headers })
+    ).text();
+    expect(sortEventsAscHtml.indexOf("Meet Two Events")).toBeLessThan(
+      sortEventsAscHtml.indexOf("Meet Ten Events"),
+    );
+
+    // Numerical sort: events desc (10 before 2)
+    const sortEventsDescHtml = await (
+      await worker.fetch("/meets?sort=events&dir=desc", { headers })
+    ).text();
+    expect(sortEventsDescHtml.indexOf("Meet Ten Events")).toBeLessThan(
+      sortEventsDescHtml.indexOf("Meet Two Events"),
+    );
+
+    // Stored-sex filters on Meet Ten
+    // All (default): includes all 10 events, including null sex
+    const meetAllHtml = await (await worker.fetch(`/meets/${shaTen}`, { headers })).text();
+    expect(meetAllHtml).toContain(`/meets/${shaTen}/0`);
+    expect(meetAllHtml).toContain(`/meets/${shaTen}/8`); // null-sex event
+    expect(meetAllHtml).toContain(`/meets/${shaTen}/9`); // null-sex event
+
+    // Sex F: only 3 events (Event 0, 1, 2)
+    const meetFHtml = await (await worker.fetch(`/meets/${shaTen}?sex=F`, { headers })).text();
+    expect(meetFHtml).toContain(`/meets/${shaTen}/0`);
+    expect(meetFHtml).toContain(`/meets/${shaTen}/1`);
+    expect(meetFHtml).toContain(`/meets/${shaTen}/2`);
+    expect(meetFHtml).not.toContain(`/meets/${shaTen}/3`);
+    expect(meetFHtml).not.toContain(`/meets/${shaTen}/8`); // null-sex excluded
+
+    // Event 0 visible entry count is 1 (en-ten-0b was suppressed because of hidden partner)
+    expect(meetFHtml).toContain('<span class="entry-count">1</span>');
+
+    // Sex M: only 3 events (Event 3, 4, 5)
+    const meetMHtml = await (await worker.fetch(`/meets/${shaTen}?sex=M`, { headers })).text();
+    expect(meetMHtml).toContain(`/meets/${shaTen}/3`);
+    expect(meetMHtml).not.toContain(`/meets/${shaTen}/0`);
+    expect(meetMHtml).not.toContain(`/meets/${shaTen}/8`);
+
+    // Sex X: only 2 events (Event 6, 7)
+    const meetXHtml = await (await worker.fetch(`/meets/${shaTen}?sex=X`, { headers })).text();
+    expect(meetXHtml).toContain(`/meets/${shaTen}/6`);
+    expect(meetXHtml).toContain(`/meets/${shaTen}/7`);
+    expect(meetXHtml).not.toContain(`/meets/${shaTen}/0`);
+
+    // Sex X on Meet Two has 0 events -> empty state
+    const meetTwoXHtml = await (
+      await worker.fetch(`/meets/${shaTwo}?sex=X&lang=fr`, { headers })
+    ).text();
+    expect(meetTwoXHtml).toContain("Aucune épreuve ne correspond à ce filtre.");
+  });
+
+  test("rail preference redirects preserve page state and remain same-origin", async () => {
+    const headers = await viewerHeaders();
+
+    // Valid rail preference 302s and sets cookie, preserving other query parameters
+    const res = await worker.fetch("/meets?lang=fr&q=maquette&sort=name&dir=asc&rail=collapsed", {
+      headers,
+      redirect: "manual",
+    });
+    expect(res.status).toBe(302);
+    expect(res.headers.get("set-cookie")).toContain(
+      "diveten-app-rail=collapsed; Max-Age=31536000; Path=/; HttpOnly; SameSite=Lax",
+    );
+    const location = res.headers.get("location") ?? "";
+    const parsedLocation = new URL(location);
+    expect(parsedLocation.origin).toBe(worker.url.origin);
+    expect(parsedLocation.pathname).toBe("/meets");
+    expect(parsedLocation.searchParams.get("lang")).toBe("fr");
+    expect(parsedLocation.searchParams.get("q")).toBe("maquette");
+    expect(parsedLocation.searchParams.get("sort")).toBe("name");
+    expect(parsedLocation.searchParams.get("dir")).toBe("asc");
+    expect(parsedLocation.searchParams.has("rail")).toBe(false);
+
+    // Double-slash pathname remains same-origin
+    const doubleSlashRes = await worker.fetch(`${worker.url.origin}//meets?rail=expanded`, {
+      headers,
+      redirect: "manual",
+    });
+    const locStr = doubleSlashRes.headers.get("location");
+    expect(locStr).not.toBeNull();
+    const doubleLocation = new URL(locStr ?? "");
+    expect(doubleLocation.origin).toBe(worker.url.origin);
+    expect(doubleSlashRes.headers.get("set-cookie")).toContain("diveten-app-rail=expanded");
+
+    // Invalid rail preference does not set cookie and does not redirect
+    const invalidRes = await worker.fetch("/meets?rail=bogus", {
+      headers,
+      redirect: "manual",
+    });
+    expect(invalidRes.status).toBe(200);
+    expect(invalidRes.headers.get("set-cookie") ?? "").not.toContain("diveten-app-rail");
+  });
+
+  test("invalid dates render a readable profile and meet without disclosing owner email", async () => {
+    const shaA = `${"d".repeat(63)}1`;
+    const shaB = `${"d".repeat(63)}2`;
+    const shaC = `${"d".repeat(63)}3`;
+    const shaD = `${"d".repeat(63)}4`;
+
+    const insertSource = async (id: string, sha: string) => {
+      await worker.db
+        .prepare(
+          "INSERT INTO source_file (id, url, sha256, fetched_at, kind, parser_version, status, raw_key, problems) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(
+          id,
+          `https://results.example.invalid/${sha}.pdf`,
+          sha,
+          "2026-03-01T00:00:00Z",
+          "iss_booklet",
+          "1.0.0",
+          "ingested",
+          `iss_booklet/${sha}.pdf`,
+          "[]",
+        )
+        .run();
+    };
+
+    const insertMeet = async (
+      id: string,
+      slug: string,
+      name: string,
+      start: string | null,
+      end: string | null,
+      sourceId: string,
+    ) => {
+      await worker.db
+        .prepare(
+          "INSERT INTO meet (id, slug, name, venue, start_date, end_date, published, source_file_id) VALUES (?, ?, ?, 'Atelier Fictif', ?, ?, 1, ?)",
+        )
+        .bind(id, slug, name, start, end, sourceId)
+        .run();
+    };
+
+    await insertSource("sf-da", shaA);
+    await insertSource("sf-db", shaB);
+    await insertSource("sf-dc", shaC);
+    await insertSource("sf-dd", shaD);
+
+    // Invalid start date
+    await insertMeet("m-da", shaA, "Rencontre Date Invalide Start", "invalid-start", null, "sf-da");
+    // Invalid end date
+    await insertMeet(
+      "m-db",
+      shaB,
+      "Rencontre Date Invalide End",
+      "2026-06-01",
+      "invalid-end",
+      "sf-db",
+    );
+    // Reversed range
+    await insertMeet("m-dc", shaC, "Rencontre Date Reversed", "2026-07-20", "2026-07-10", "sf-dc");
+    // Valid single date
+    await insertMeet("m-dd", shaD, "Rencontre Date Valide", "2026-08-15", "2026-08-15", "sf-dd");
+
+    const diverId = "44444444-0000-0000-0000-000000000001";
+    await worker.db
+      .prepare(
+        "INSERT INTO diver (id, display_name, sex, hidden) VALUES (?, 'ALPHA, TestDates', 'M', 0)",
+      )
+      .bind(diverId)
+      .run();
+    await worker.db
+      .prepare(
+        "INSERT INTO diver_alias (id, diver_id, raw_name, normalized) VALUES ('da-td', ?, 'TestDates Alpha', 'ALPHA, TESTDATES')",
+      )
+      .bind(diverId)
+      .run();
+
+    // Events and entries
+    for (const [mId, evId, enId] of [
+      ["m-da", "ev-da", "en-da"],
+      ["m-db", "ev-db", "en-db"],
+      ["m-dc", "ev-dc", "en-dc"],
+      ["m-dd", "ev-dd", "en-dd"],
+    ]) {
+      await worker.db
+        .prepare(
+          "INSERT INTO event (id, meet_id, source_ordinal, source_line, title, sex, age_group, apparatus, round) VALUES (?, ?, 0, 1, '1m Final', 'M', 'Open', '1m', 'final')",
+        )
+        .bind(evId, mId)
+        .run();
+      await worker.db
+        .prepare(
+          "INSERT INTO entry (id, event_id, source_ordinal, source_line, group_name, total, status) VALUES (?, ?, 0, 10, 'Open', 200.0, 'ranked')",
+        )
+        .bind(enId, evId)
+        .run();
+      await worker.db
+        .prepare(
+          "INSERT INTO entry_diver (entry_id, position, diver_id, alias_id, raw_name) VALUES (?, 0, ?, 'da-td', 'TestDates Alpha')",
+        )
+        .bind(enId, diverId)
+        .run();
+    }
+
+    const headers = await viewerHeaders();
+
+    // Invalid start: FR "Date inconnue", EN "Date unknown"
+    const meetFrA = await (await worker.fetch(`/meets/${shaA}?lang=fr`, { headers })).text();
+    expect(meetFrA).toContain("Date inconnue");
+    const meetEnA = await (await worker.fetch(`/meets/${shaA}?lang=en`, { headers })).text();
+    expect(meetEnA).toContain("Date unknown");
+
+    // Invalid end
+    const meetFrB = await (await worker.fetch(`/meets/${shaB}?lang=fr`, { headers })).text();
+    expect(meetFrB).toContain("Date inconnue");
+
+    // Reversed range
+    const meetFrC = await (await worker.fetch(`/meets/${shaC}?lang=fr`, { headers })).text();
+    expect(meetFrC).toContain("Date inconnue");
+
+    // Valid single date
+    const meetFrD = await (await worker.fetch(`/meets/${shaD}?lang=fr`, { headers })).text();
+    expect(meetFrD).toContain("15 août 2026");
+
+    // Athlete profile renders without error and contains privacy sentence without email
+    const profileFr = await (
+      await worker.fetch(`/athletes/${diverId}?lang=fr`, { headers })
+    ).text();
+    expect(profileFr).toContain("ALPHA, TestDates");
+    expect(profileFr).not.toContain("mailto:");
+    expect(profileFr).not.toContain("@");
+    expect(profileFr).toContain(
+      "Pour masquer ce profil, demandez à la personne qui vous a invité.",
+    );
+
+    const profileEn = await (
+      await worker.fetch(`/athletes/${diverId}?lang=en`, { headers })
+    ).text();
+    expect(profileEn).not.toContain("mailto:");
+    expect(profileEn).not.toContain("@");
+    expect(profileEn).toContain("To hide this profile, ask the person who invited you.");
   });
 });
 
