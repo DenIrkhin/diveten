@@ -199,35 +199,41 @@ body:has(#admin-menu:popover-open) {
 }
 
 .lang-switch {
-  display: flex;
-  gap: 0.5rem;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.18);
 }
 
 .lang-switch a {
-  flex: 1;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   min-height: 44px;
   padding: 0 0.75rem;
-  border: 1px solid var(--rail-border);
   border-radius: 6px;
-  color: var(--rail-muted-foreground);
+  color: var(--rail-foreground);
   font-size: 0.85rem;
-  font-weight: 500;
+  font-weight: 600;
+  letter-spacing: 0.04em;
   text-decoration: none;
 }
 
 .lang-switch a:hover {
-  background-color: rgba(255, 255, 255, 0.08);
+  background-color: rgba(255, 255, 255, 0.1);
   color: var(--rail-foreground);
 }
 
 .lang-switch a[aria-current="true"] {
   background-color: var(--rail-foreground);
-  border-color: var(--rail-foreground);
   color: var(--rail);
-  font-weight: 700;
+}
+
+.lang-switch a:focus-visible {
+  outline-offset: 1px;
 }
 
 .sign-out-link {

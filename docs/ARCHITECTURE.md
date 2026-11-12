@@ -73,14 +73,14 @@ D1 (SQLite). Migrations in `db/migrations/*.sql`, applied with `wrangler d1 migr
 source_file      id (sha256), url, sha256, fetched_at, kind, parser_version, status, raw_key, problems
 meet             id, slug (sha256), name, city, venue, start_date, end_date, level, source_file_id (the file whose result rows are shown), published (0|1), results_fingerprint (sha256 of the parsed results, NULL until a parse supplies it)
 meet_source      meet_id, source_file_id (every file that printed the meet's results; source_file_id is unique)
-event            id, meet_id, source_ordinal, source_line, title, sex, age_group, apparatus, round, judges
+event            id, meet_id, source_ordinal, source_line, title, sex, age_group, apparatus (1m | 3m | platform | synchro_3m | synchro_10m | team | handstand), round, judges
 club             id, code, name
 club_alias       club_id, raw_code, normalized
 diver            id, display_name, sex, hidden
 diver_alias      id, diver_id, raw_name, normalized
-entry            id, event_id, source_ordinal, source_line, group_name, club_id, raw_club, rank, carried_total, total, status
-entry_diver      entry_id, position (0|1), diver_id, alias_id, raw_name
-dive             entry_id, round_no, code, height, dd, scores (JSON text), penalty, points, running_total, rank_after, performed, check_status
+entry            id, event_id, source_ordinal, source_line, group_name, club_id, raw_club (a team's name), rank, carried_total, total, status (ranked | exhibition | visitor)
+entry_diver      entry_id, position (0, 0–1 for a synchro pair, 0–3 for a team), diver_id, alias_id, raw_name
+dive             entry_id, round_no, code, height, diver_positions (JSON positions of who did a team dive; NULL when every diver did), dd, scores (JSON text), penalty, points, running_total, rank_after, performed, check_status
 merge_candidate  id, alias_a, alias_b, score, status (open | merged | rejected), resolution_key
 ```
 
@@ -103,11 +103,14 @@ Parser rules taken from real booklets:
   each counted score: (5.5 + 5.5 + 5.5 − 3 × 2) × 1.7 = 17.85.
 - A line of all `0.0` with an unchanged total is a dive not performed. Store `performed = 0`; it is
   not a failed dive.
-- Panels of 3, 5 and 7 judges appear, often in the same booklet. With 3 judges every score counts;
+- Panels of 2, 3, 5 and 7 judges appear, often in the same booklet. With 3 judges every score counts;
   with 5, drop one highest and one lowest; with 7, two of each; the middle three count either way.
   A 3-judge meet scored on a 5-seat panel fills the empty seats with `0.0` and `10.0`, which the
   drop removes. Synchro panels score differently; the sum check skips them until their rule is
-  written.
+  written. The Handstand skill event (`Boys C Handstand Event`, junior development meets) has 2
+  judges scoring out of 10: both count and their sum is scaled to three judges, × 1.5 × DD
+  (`9.5 9.5` at DD 1.0 = 28.50). Its title has no board or round; it is its own event kind,
+  `handstand`.
 - Synchro pairs come as `LAST1;LAST2,FIRST1;FIRST2`.
 - Platform dives start with the height (`5M`, `7.5M`, `10M`). `pdftotext` glues a `10.0` to the
   score before it (`9.510.0`) and sometimes prints a dot before the dive code.
@@ -117,9 +120,18 @@ Parser rules taken from real booklets:
   one of its event exactly is read once.
 - A junior or senior final can start from the diver's prelim compulsory dives: its first running
   total is that carried amount plus the first dive's points.
-- `[EX]` before the rank marks an exhibition diver. The group is read by its shape (`B - Groupe`,
-  `C - Group T2`, `Senior`, `12-14 ESP`): one space can separate it from the name or the club, and
-  the club can be two words or empty.
+- `[EX]` before the rank marks an exhibition diver and `[V]` a visitor (Diving Canada rule 1.3.3:
+  "designated as Visitor in all results"). Both repeat the next diver's rank (rule 4.2.5.3); the app
+  shows a visitor's printed rank with a `V` tag, in printed order. The group is read by its shape
+  (`B - Groupe`, `C - Group T2`, `Senior`, `12-14 ESP`): one space can separate it from the name or
+  the club, and the club can be two words or empty.
+- Team events (`Mixed Team Event`) print their own pages, headed `Ex. Rank [Club] Total` over
+  `Ex. # [Club] Total`: `rank. TEAM total`, then one line per dive, `LAST, First height code DD scores
+  points [penalty]`, with no running total and no rank after. A synchro dive prints the partner's
+  name alone on the next line; a long name can touch the height with one space. A team entry keeps
+  the team's name as `raw_club` (no club is made from it), its members (every diver named on its dive
+  lines, 3–4) as `entry_diver` rows, and who did each dive as `dive.diver_positions`. Its running
+  total is computed, and its total must equal the sum of its dives.
 - The same diver can appear twice in one booklet with a different spelling or club code (with and
   without an accent, `CLUBX` and `ESPCLUBX`). One source file is one immutable transaction identified
   by its lowercase SHA-256. Nonempty normalized names (`Unicode NFKD`, stripped combining marks, upper-cased,
@@ -143,10 +155,11 @@ Parser rules taken from real booklets:
   without diver names, problem reasons, or raw source text.
 - Parser version `1.1.0` reads the bilingual Diving Canada titles (`Boys-Garçons`, `Girls-Filles`,
   `Mens-Hommes`, `Womens-Femmes`, their reversed forms, `Open Mixed`) and the English column header and
-  footers printed next to the French ones. The version is `BOOKLET_PARSER_VERSION` in
-  `src/ingest/booklet.ts`; the CLI stamps it on every parse. Pages with only an English header, Mixed Team
-  pages, entries without an age group, `[V]` marks, points-only dive lines and two-/five-judge panels are
-  still not read: this version adds no coverage for them, and unknown lines stay in `problems`.
+  footers printed next to the French ones. Version `1.2.0` adds `[V]` visitor entries, Mixed Team pages
+  and the 2-judge Handstand event (all three above). The version is `BOOKLET_PARSER_VERSION` in
+  `src/ingest/booklet.ts`; the CLI stamps it on every parse. Pages with only an English header, entries
+  without an age group, synchro events printed without a running total and points-only dive lines are
+  still not read, and unknown lines stay in `problems`.
 - A stored booklet is re-read only on request. `bun run ingest --reread` (and the manual
   workflow input `reread`) fetches each stored file whose `parser_version` is older than the current one
   from the authenticated `GET /api/ingest/raw/<sha256>` route, checks its SHA-256, parses it and POSTs it
@@ -205,6 +218,7 @@ sequenceDiagram
 - Results app UI uses a responsive cyan shell (`#164e63` light / `#083344` dark, active `#155e75` / `#164e63`, indicator `#67e8f9`):
   - At `1280 px` and above: a `240 px` left rail collapsible to `64 px` via cookie `diveten-app-rail=collapsed|expanded` (`Path=/; Max-Age=31536000; SameSite=Lax; HttpOnly`). The collapse/expand link (`rail=collapsed|expanded`) is consumed and 302-redirected to the resulting absolute URL with other query parameters intact. Generated preference/language links and the rail redirect retain the original origin, pathname (including a double-slash pathname), and unrelated query parameters. Both language controls remain reachable in the collapsed rail state, and the brand link retains its accessible name when collapsed.
   - Below `1280 px`: a sticky `56 px` mobile bar painted in the cyan rail colour (`#164e63` light / `#083344` dark) with the shared local blue/white 10 brand mark and menu button opening a native `popover="auto"` left drawer (`width: min(85vw, 320px)`) whose three destinations are grouped in a labelled navigation landmark; no tablet tabs.
+  - Rail and drawer footers stack a FR/EN segmented control (two equal 44 px options, the current one filled and marked `aria-current`) above the collapse link (20 px icon plus a one-line label; icon-only with `aria-label` and `title` when collapsed). Detail pages open with a top bar holding the breadcrumbs: `64 px` tall from `1280 px` (level with the rail brand block), `48 px` below, inset like the page content. Ancestors are muted links and chevrons separate the steps; the current page is plain text in the text colour. Every crumb stays on one line and ends with an ellipsis when too long, with the full text in `title`. Below `640 px` only the parent and the current page show.
   - Below `640 px`: meets and clubs lists, as well as club-detail athlete and meet lists, render as readable cards, and dives display a 3-group card layout (row 1: round, dive code, degree of difficulty; row 2: wrapping judge scores with struck-through dropped scores; row 3: penalty, points, running total, and rank with per-cell wrapping, where each phone footer cell stacks its label over its wrapping value while all footer cells remain in the third card group). At `640 px` and above dives remain an 8-column semantic table.
   - Result table column headers, not the page title, stick beneath the 56 px mobile bar on viewports below 1280 px or to the top of the viewport on desktop (1280 px and above).
   - Event-table numeric total links stay on one line, and the table reserves their intrinsic width.

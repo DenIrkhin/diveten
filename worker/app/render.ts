@@ -50,6 +50,7 @@ const APPARATUS_ORDER: Array<EventTable["apparatus"]> = [
   "synchro_3m",
   "synchro_10m",
   "team",
+  "handstand",
   null,
 ];
 
@@ -93,16 +94,18 @@ const ICON_MENU = svgIcon(
 const ICON_X = svgIcon(20, "menu-icon", '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>');
 
 const ICON_PANEL_LEFT_CLOSE = svgIcon(
-  16,
-  "nav-icon rail-toggle-icon",
+  20,
+  "rail-toggle-icon",
   '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path d="m16 15-3-3 3-3"/>',
 );
 
 const ICON_PANEL_LEFT_OPEN = svgIcon(
-  16,
-  "nav-icon rail-toggle-icon",
+  20,
+  "rail-toggle-icon",
   '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path d="m14 9 3 3-3 3"/>',
 );
+
+const ICON_CHEVRON_RIGHT = svgIcon(16, "breadcrumb-sep", '<path d="m9 18 6-6-6-6"/>');
 
 function railToggleHref(url: URL, collapsed: boolean): string {
   const target = new URL(url.href);
@@ -122,34 +125,61 @@ export function buildQueryHref(url: URL, updates: Record<string, string | null>)
   return `${target.pathname}${target.search}`;
 }
 
+/** One step of the breadcrumb trail. `label` is plain text; it is escaped when rendered. */
 export interface BreadcrumbItem {
   label: string;
   href?: string;
 }
 
+/**
+ * Renders the trail. The last crumb is the current page and never a link. On phones only the
+ * parent and the current crumb stay visible; the earlier ones are marked collapsible.
+ */
 function renderBreadcrumbs(crumbs: BreadcrumbItem[], t: (typeof APP_TEXT)["fr" | "en"]): string {
   if (crumbs.length === 0) return "";
+  const last = crumbs.length - 1;
   const items = crumbs
     .map((c, i) => {
-      const isLast = i === crumbs.length - 1;
-      if (isLast || !c.href) {
-        return `<li class="breadcrumb-item" aria-current="page">${c.label}</li>`;
-      }
-      return `<li class="breadcrumb-item"><a href="${escapeHtml(c.href)}">${c.label}</a></li>`;
+      const label = escapeHtml(c.label);
+      const role =
+        i === last
+          ? " breadcrumb-current"
+          : i === last - 1
+            ? " breadcrumb-parent"
+            : " breadcrumb-collapsible";
+      const sep = i > 0 ? ICON_CHEVRON_RIGHT : "";
+      const content =
+        i === last || !c.href
+          ? `<span class="breadcrumb-text"${i === last ? ' aria-current="page"' : ""} title="${label}">${label}</span>`
+          : `<a class="breadcrumb-text" href="${escapeHtml(c.href)}" title="${label}">${label}</a>`;
+      return `<li class="breadcrumb-item${role}">${sep}${content}</li>`;
     })
-    .join('<li class="breadcrumb-sep" aria-hidden="true">/</li>');
-  return `<nav class="breadcrumbs" aria-label="${escapeHtml(t.breadcrumbs)}"><ol class="breadcrumb-list">${items}</ol></nav>`;
+    .join("");
+  return `<header class="app-topbar"><nav class="breadcrumbs" aria-label="${escapeHtml(t.breadcrumbs)}"><ol class="breadcrumb-list">${items}</ol></nav></header>`;
+}
+
+function renderLangSwitch(lang: Lang, url: URL, t: (typeof APP_TEXT)["fr" | "en"]): string {
+  const option = (code: Lang, name: string) => {
+    const current = code === lang ? ' aria-current="true"' : "";
+    const href = escapeHtml(langSwitchHref(url, code));
+    return `<a href="${href}" hreflang="${code}" lang="${code}" title="${name}"${current}>${code.toUpperCase()}</a>`;
+  };
+  return `<nav class="lang-switch" aria-label="${escapeHtml(t.language)}">${option("fr", "Français")}${option("en", "English")}</nav>`;
 }
 
 function rankBadge(
   rank: number | null,
-  status: "ranked" | "exhibition",
+  status: EntryRow["status"],
   t: (typeof APP_TEXT)["fr" | "en"],
 ): string {
   if (status === "exhibition") {
     return `<abbr title="${escapeHtml(t.exhibitionTitle)}">${escapeHtml(t.exhibition)}</abbr>`;
   }
   if (rank === null) return "";
+  // A visitor keeps the printed rank, which repeats the next diver's: no medal, a `V` tag.
+  if (status === "visitor") {
+    return `${rank} <abbr class="tag-visitor" title="${escapeHtml(t.visitorTitle)}">${escapeHtml(t.visitor)}</abbr>`;
+  }
   if (rank === 1) return '<span class="medal medal-1">1</span>';
   if (rank === 2) return '<span class="medal medal-2">2</span>';
   if (rank === 3) return '<span class="medal medal-3">3</span>';
@@ -169,11 +199,13 @@ export function layout(
 ): string {
   const { lang, url, railCollapsed } = ctx;
   const t = APP_TEXT[lang];
-  const frHref = escapeHtml(langSwitchHref(url, "fr"));
-  const enHref = escapeHtml(langSwitchHref(url, "en"));
+  const langSwitch = renderLangSwitch(lang, url, t);
   const toggleHref = escapeHtml(railToggleHref(url, railCollapsed));
-  const toggleLabel = railCollapsed ? t.expandRail : t.collapseRail;
+  const toggleLabel = escapeHtml(railCollapsed ? t.expandRail : t.collapseRail);
   const toggleIcon = railCollapsed ? ICON_PANEL_LEFT_OPEN : ICON_PANEL_LEFT_CLOSE;
+  const toggleLink = railCollapsed
+    ? `<a href="${toggleHref}" class="rail-toggle-link" aria-label="${toggleLabel}" title="${toggleLabel}">${toggleIcon}</a>`
+    : `<a href="${toggleHref}" class="rail-toggle-link">${toggleIcon}<span class="rail-toggle-label">${toggleLabel}</span></a>`;
   const breadcrumbsHtml = breadcrumbs ? renderBreadcrumbs(breadcrumbs, t) : "";
 
   return `<!doctype html>
@@ -214,14 +246,8 @@ export function layout(
         </a>
       </nav>
       <div class="rail-footer">
-        <nav class="lang-switch" aria-label="${escapeHtml(t.language)}">
-          <a href="${frHref}"${lang === "fr" ? ' aria-current="true"' : ""}>FR</a>
-          <a href="${enHref}"${lang === "en" ? ' aria-current="true"' : ""}>EN</a>
-        </nav>
-        <a href="${toggleHref}" class="rail-toggle-link" aria-label="${escapeHtml(toggleLabel)}">
-          ${toggleIcon}
-          <span class="nav-label">${escapeHtml(toggleLabel)}</span>
-        </a>
+        ${langSwitch}
+        ${toggleLink}
       </div>
     </aside>
     <div class="app-main-wrap">
@@ -257,10 +283,7 @@ export function layout(
           </a>
         </nav>
         <div class="drawer-footer">
-          <nav class="lang-switch" aria-label="${escapeHtml(t.language)}">
-            <a href="${frHref}"${lang === "fr" ? ' aria-current="true"' : ""}>FR</a>
-            <a href="${enHref}"${lang === "en" ? ' aria-current="true"' : ""}>EN</a>
-          </nav>
+          ${langSwitch}
         </div>
       </div>
       ${breadcrumbsHtml}
@@ -531,10 +554,7 @@ export function renderClubPage(
   return layout(ctx, {
     title: `${club.code} — ${club.name}`,
     activeNav: "clubs",
-    breadcrumbs: [
-      { label: escapeHtml(t.navClubs), href: "/clubs" },
-      { label: escapeHtml(club.name) },
-    ],
+    breadcrumbs: [{ label: t.navClubs, href: "/clubs" }, { label: club.name }],
     body,
   });
 }
@@ -605,10 +625,7 @@ export function renderMeetPage(
   return layout(ctx, {
     title: meet.name,
     activeNav: "meets",
-    breadcrumbs: [
-      { label: escapeHtml(t.navMeets), href: "/meets" },
-      { label: escapeHtml(meet.name) },
-    ],
+    breadcrumbs: [{ label: t.navMeets, href: "/meets" }, { label: meet.name }],
     body: `<div class="header-card">
   <h1>${escapeHtml(meet.name)}</h1>
   <p class="meta">${escapeHtml(meta)}</p>
@@ -628,6 +645,8 @@ export function renderEventPage(
 ): string {
   const t = APP_TEXT[ctx.lang];
   const label = eventLabel(event, ctx.lang);
+  // A team row shows the team's name with its members under it, and no club column.
+  const team = event.apparatus === "team";
   const diversByEntry = new Map<string, EntryDiverRow[]>();
   for (const d of entryDivers) {
     const list = diversByEntry.get(d.entry_id) ?? [];
@@ -646,6 +665,14 @@ export function renderEventPage(
         .join(" / ");
       const totalHref = `/meets/${encodeURIComponent(meet.slug)}/${event.source_ordinal}/${en.source_ordinal}`;
       const rowClass = en.status === "exhibition" ? ' class="exhibition"' : "";
+      const totalCell = `<td class="num col-total"><a href="${totalHref}">${escapeHtml(en.total.toFixed(2))}</a></td>`;
+      if (team) {
+        return `<tr${rowClass}>
+  <td class="col-rank">${rankHtml}</td>
+  <td class="col-athlete"><span class="team-name">${escapeHtml(en.club ?? "")}</span><span class="team-members">${diverLinks}</span></td>
+  ${totalCell}
+</tr>`;
+      }
       const clubHtml = en.club
         ? en.club_id
           ? `<a href="/clubs/${encodeURIComponent(en.club_id)}">${escapeHtml(en.club)}</a>`
@@ -654,8 +681,8 @@ export function renderEventPage(
       return `<tr${rowClass}>
   <td class="col-rank">${rankHtml}</td>
   <td class="col-athlete">${diverLinks}</td>
-  <td class="col-club">${clubHtml}</td>
-  <td class="num col-total"><a href="${totalHref}">${escapeHtml(en.total.toFixed(2))}</a></td>
+  <td class="col-club"${en.club ? ` title="${escapeHtml(en.club)}"` : ""}>${clubHtml}</td>
+  ${totalCell}
 </tr>`;
     })
     .join("");
@@ -668,8 +695,8 @@ export function renderEventPage(
   <thead>
     <tr>
       <th class="col-rank">${escapeHtml(t.colRank)}</th>
-      <th class="col-athlete">${escapeHtml(t.colAthlete)}</th>
-      <th class="col-club">${escapeHtml(t.colClub)}</th>
+      <th class="col-athlete">${escapeHtml(team ? t.colTeam : t.colAthlete)}</th>
+      ${team ? "" : `<th class="col-club">${escapeHtml(t.colClub)}</th>`}
       <th class="num col-total">${escapeHtml(t.colTotal)}</th>
     </tr>
   </thead>
@@ -682,9 +709,9 @@ export function renderEventPage(
     title: `${label} — ${meet.name}`,
     activeNav: "meets",
     breadcrumbs: [
-      { label: escapeHtml(t.navMeets), href: "/meets" },
-      { label: escapeHtml(meet.name), href: `/meets/${encodeURIComponent(meet.slug)}` },
-      { label: escapeHtml(label) },
+      { label: t.navMeets, href: "/meets" },
+      { label: meet.name, href: `/meets/${encodeURIComponent(meet.slug)}` },
+      { label },
     ],
     body,
   });
@@ -700,26 +727,45 @@ export function renderDivesPage(
 ): string {
   const t = APP_TEXT[ctx.lang];
   const label = eventLabel(event, ctx.lang);
-  const diverLinks = divers
-    .map(
-      (d) =>
-        `<a href="/athletes/${encodeURIComponent(d.diver_id)}">${escapeHtml(d.display_name)}</a>`,
-    )
-    .join(" / ");
+  // A team entry prints who did each dive and no rank after it.
+  const team = event.apparatus === "team";
+  const diverLink = (d: EntryDiverRow) =>
+    `<a href="/athletes/${encodeURIComponent(d.diver_id)}">${escapeHtml(d.display_name)}</a>`;
+  const diverLinks = divers.map(diverLink).join(" / ");
 
-  const rankText =
-    entry.status === "exhibition" ? t.exhibition : entry.rank !== null ? String(entry.rank) : "-";
+  const rankHtml =
+    entry.status === "exhibition"
+      ? escapeHtml(t.exhibition)
+      : entry.rank === null
+        ? "-"
+        : entry.status === "visitor"
+          ? rankBadge(entry.rank, entry.status, t)
+          : String(entry.rank);
 
-  const clubHtml = entry.club
-    ? entry.club_id
-      ? `<p class="meta"><a href="/clubs/${encodeURIComponent(entry.club_id)}">${escapeHtml(entry.club)}</a></p>`
-      : `<p class="meta">${escapeHtml(entry.club)}</p>`
-    : "";
+  const clubHtml =
+    entry.club && !team
+      ? entry.club_id
+        ? `<p class="meta"><a href="/clubs/${encodeURIComponent(entry.club_id)}">${escapeHtml(entry.club)}</a></p>`
+        : `<p class="meta">${escapeHtml(entry.club)}</p>`
+      : "";
 
   const carriedHtml =
     entry.carried_total !== null
       ? `<p class="meta">${escapeHtml(fmt(t.carried, { points: entry.carried_total.toFixed(2) }))}</p>`
       : "";
+
+  const columns = [
+    { cls: "dive-col-round", head: t.colRound },
+    ...(team ? [{ cls: "dive-col-diver", head: t.colDiver }] : []),
+    { cls: "dive-col-code", head: t.colDive },
+    { cls: "dive-col-dd num", head: t.colDd },
+    { cls: "dive-col-scores", head: t.colScores },
+    { cls: "dive-col-penalty num", head: t.colPenalty },
+    { cls: "dive-col-points num", head: t.colPoints },
+    { cls: "dive-col-running num", head: t.colRunning },
+    ...(team ? [] : [{ cls: "dive-col-rank num", head: t.colRankAfter }]),
+  ];
+  const byPosition = new Map(divers.map((d) => [d.position, d]));
 
   const rowsHtml = dives
     .map((dv) => {
@@ -733,6 +779,18 @@ export function renderDivesPage(
       } catch {
         parsedScores = [];
       }
+      let positions: number[] = [];
+      try {
+        const raw = dv.diver_positions === null ? [] : JSON.parse(dv.diver_positions);
+        if (Array.isArray(raw)) positions = raw.filter((v): v is number => typeof v === "number");
+      } catch {
+        positions = [];
+      }
+      const whoHtml = positions
+        .map((p) => byPosition.get(p))
+        .filter((d): d is EntryDiverRow => d !== undefined)
+        .map(diverLink)
+        .join(" / ");
       const dropped = droppedScoreIndexes(parsedScores);
       const scoresHtml = parsedScores
         .map(
@@ -743,39 +801,52 @@ export function renderDivesPage(
       const penaltyText = dv.penalty !== null && dv.penalty !== 0 ? `-${Math.abs(dv.penalty)}` : "";
       const pointsText = dv.performed === 0 ? t.notPerformed : dv.points.toFixed(2);
       const rowClass = dv.performed === 0 ? ' class="not-performed"' : "";
-      return `<tr${rowClass} role="row">
-  <td class="dive-col-round" role="cell" aria-colindex="1"><span class="dive-cell-label">${escapeHtml(t.scoreRound)} </span>${dv.round_no}</td>
-  <td class="dive-col-code" role="cell" aria-colindex="2">${escapeHtml(codeText)}</td>
-  <td class="dive-col-dd num" role="cell" aria-colindex="3"><span class="dive-cell-label">${escapeHtml(t.scoreDd)} </span>${dv.dd.toFixed(1)}</td>
-  <td class="dive-col-scores" role="cell" aria-colindex="4"><span class="dive-cell-label">${escapeHtml(t.colScores)} </span><div class="scores-wrap">${scoresHtml}</div></td>
-  <td class="dive-col-penalty num" role="cell" aria-colindex="5">${penaltyText ? `<span class="dive-cell-label">${escapeHtml(t.scorePenalty)} </span>${escapeHtml(penaltyText)}` : ""}</td>
-  <td class="dive-col-points num" role="cell" aria-colindex="6"><span class="dive-cell-label">${escapeHtml(t.scorePoints)} </span>${escapeHtml(pointsText)}</td>
-  <td class="dive-col-running num" role="cell" aria-colindex="7"><span class="dive-cell-label">${escapeHtml(t.scoreTotal)} </span>${dv.running_total.toFixed(2)}</td>
-  <td class="dive-col-rank num" role="cell" aria-colindex="8"><span class="dive-cell-label">${escapeHtml(t.scoreRank)} </span>${dv.rank_after !== null ? String(dv.rank_after) : ""}</td>
-</tr>`;
+      const cells: Record<string, string> = {
+        "dive-col-round": `<span class="dive-cell-label">${escapeHtml(t.scoreRound)} </span>${dv.round_no}`,
+        "dive-col-diver": whoHtml,
+        "dive-col-code": escapeHtml(codeText),
+        "dive-col-dd num": `<span class="dive-cell-label">${escapeHtml(t.scoreDd)} </span>${dv.dd.toFixed(1)}`,
+        "dive-col-scores": `<span class="dive-cell-label">${escapeHtml(t.colScores)} </span><div class="scores-wrap">${scoresHtml}</div>`,
+        "dive-col-penalty num": penaltyText
+          ? `<span class="dive-cell-label">${escapeHtml(t.scorePenalty)} </span>${escapeHtml(penaltyText)}`
+          : "",
+        "dive-col-points num": `<span class="dive-cell-label">${escapeHtml(t.scorePoints)} </span>${escapeHtml(pointsText)}`,
+        "dive-col-running num": `<span class="dive-cell-label">${escapeHtml(t.scoreTotal)} </span>${dv.running_total.toFixed(2)}`,
+        "dive-col-rank num": `<span class="dive-cell-label">${escapeHtml(t.scoreRank)} </span>${dv.rank_after !== null ? String(dv.rank_after) : ""}`,
+      };
+      const cellsHtml = columns
+        .map(
+          (c, i) =>
+            `  <td class="${c.cls}" role="cell" aria-colindex="${i + 1}">${cells[c.cls]}</td>`,
+        )
+        .join("\n");
+      return `<tr${rowClass} role="row">\n${cellsHtml}\n</tr>`;
     })
     .join("");
 
+  const headsHtml = columns
+    .map(
+      (c, i) =>
+        `<th class="${c.cls}" role="columnheader" aria-colindex="${i + 1}">${escapeHtml(c.head)}</th>`,
+    )
+    .join("\n        ");
+  const heading = team ? escapeHtml(entry.club ?? "") : diverLinks;
+  const membersHtml = team ? `<p class="meta team-members">${diverLinks}</p>` : "";
+
   const body = `<div class="header-card">
-  <h1>${diverLinks}</h1>
+  <h1>${heading}</h1>
+  ${membersHtml}
   <p class="meta"><a href="/meets/${encodeURIComponent(meet.slug)}/${event.source_ordinal}">${escapeHtml(label)}</a> · <a href="/meets/${encodeURIComponent(meet.slug)}">${escapeHtml(meet.name)}</a></p>
   ${clubHtml}
-  <p class="rank-summary">${escapeHtml(fmt(t.finalRank, { rank: rankText }))} — ${escapeHtml(entry.total.toFixed(2))}</p>
+  <p class="rank-summary">${escapeHtml(t.finalRank).replace("{rank}", rankHtml)} — ${escapeHtml(entry.total.toFixed(2))}</p>
   ${carriedHtml}
   <p class="meta dropped-note">${escapeHtml(t.droppedNote)}</p>
 </div>
 <div class="table-wrap">
-  <table class="dives-table" role="table" aria-colcount="8">
+  <table class="dives-table${team ? " team-dives" : ""}" role="table" aria-colcount="${columns.length}">
     <thead role="rowgroup">
       <tr role="row">
-        <th class="dive-col-round" role="columnheader" aria-colindex="1">${escapeHtml(t.colRound)}</th>
-        <th class="dive-col-code" role="columnheader" aria-colindex="2">${escapeHtml(t.colDive)}</th>
-        <th class="dive-col-dd num" role="columnheader" aria-colindex="3">${escapeHtml(t.colDd)}</th>
-        <th class="dive-col-scores" role="columnheader" aria-colindex="4">${escapeHtml(t.colScores)}</th>
-        <th class="dive-col-penalty num" role="columnheader" aria-colindex="5">${escapeHtml(t.colPenalty)}</th>
-        <th class="dive-col-points num" role="columnheader" aria-colindex="6">${escapeHtml(t.colPoints)}</th>
-        <th class="dive-col-running num" role="columnheader" aria-colindex="7">${escapeHtml(t.colRunning)}</th>
-        <th class="dive-col-rank num" role="columnheader" aria-colindex="8">${escapeHtml(t.colRankAfter)}</th>
+        ${headsHtml}
       </tr>
     </thead>
     <tbody role="rowgroup">
@@ -784,18 +855,15 @@ export function renderDivesPage(
   </table>
 </div>`;
 
-  const titleNames = divers.map((d) => d.display_name).join(" / ");
+  const titleNames = team ? (entry.club ?? "") : divers.map((d) => d.display_name).join(" / ");
   return layout(ctx, {
     title: `${titleNames} — ${label}`,
     activeNav: "meets",
     breadcrumbs: [
-      { label: escapeHtml(t.navMeets), href: "/meets" },
-      { label: escapeHtml(meet.name), href: `/meets/${encodeURIComponent(meet.slug)}` },
-      {
-        label: escapeHtml(label),
-        href: `/meets/${encodeURIComponent(meet.slug)}/${event.source_ordinal}`,
-      },
-      { label: diverLinks },
+      { label: t.navMeets, href: "/meets" },
+      { label: meet.name, href: `/meets/${encodeURIComponent(meet.slug)}` },
+      { label, href: `/meets/${encodeURIComponent(meet.slug)}/${event.source_ordinal}` },
+      { label: titleNames },
     ],
     body,
   });
@@ -850,11 +918,11 @@ export function renderAthletePage(
 ): string {
   const t = APP_TEXT[ctx.lang];
 
-  // Distinct clubs
+  // Distinct clubs. A team's name is not a club.
   const clubLinks: string[] = [];
   const seenClubs = new Set<string>();
   for (const r of results) {
-    if (r.club && !seenClubs.has(r.club)) {
+    if (r.club && r.apparatus !== "team" && !seenClubs.has(r.club)) {
       seenClubs.add(r.club);
       if (r.club_id) {
         clubLinks.push(
@@ -911,7 +979,7 @@ export function renderAthletePage(
           const rankHtml = rankBadge(r.rank, r.status, t);
           const rowClass = r.status === "exhibition" ? ' class="exhibition"' : "";
           return `<tr${rowClass}>
-  <td><a href="${eventHref}">${escapeHtml(eventLabel(r, ctx.lang))}</a></td>
+  <td><a href="${eventHref}">${escapeHtml(eventLabel(r, ctx.lang))}</a>${r.apparatus === "team" && r.club ? ` <span class="result-team">· ${escapeHtml(r.club)}</span>` : ""}</td>
   <td class="col-rank">${rankHtml}</td>
   <td class="num"><a href="${divesHref}">${escapeHtml(r.total.toFixed(2))}</a></td>
 </tr>`;
@@ -954,10 +1022,7 @@ ${privacyHtml}`;
   return layout(ctx, {
     title: athlete.display_name,
     activeNav: "athletes",
-    breadcrumbs: [
-      { label: escapeHtml(t.navAthletes), href: "/athletes" },
-      { label: escapeHtml(athlete.display_name) },
-    ],
+    breadcrumbs: [{ label: t.navAthletes, href: "/athletes" }, { label: athlete.display_name }],
     body,
   });
 }

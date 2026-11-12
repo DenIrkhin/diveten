@@ -61,7 +61,7 @@ describe("parseIssBooklet on a clean booklet", () => {
     const [first, second] = eventTitled(events, "Garçons B - Groupe Plate-forme Finales").entries;
     expect(first).toMatchObject({
       rank: 1,
-      exhibition: false,
+      status: "ranked",
       divers: ["TESTEUR, Damien"],
       group: "B - Groupe",
       club: "CLUBX",
@@ -69,7 +69,7 @@ describe("parseIssBooklet on a clean booklet", () => {
     });
     expect(second).toMatchObject({
       rank: 2,
-      exhibition: true,
+      status: "exhibition",
       divers: ["MAQUETTE, Félix"],
       group: "B - Groupe",
       club: "CLUBY",
@@ -160,6 +160,108 @@ describe("parseIssBooklet on synchro", () => {
   });
 });
 
+describe("parseIssBooklet on visitors", () => {
+  test("reads a [V] entry first in its event and one after another entry, each with its own dives", async () => {
+    const { events, problems } = await fixture("iss-booklet-visitor.txt");
+    expect(problems).toEqual([]);
+    expect(events).toHaveLength(1);
+    const entries = events[0].entries;
+    expect(entries.map((entry) => [entry.status, entry.rank, entry.divers[0]])).toEqual([
+      ["visitor", 1, "VISITEUR, Vera"],
+      ["ranked", 1, "EXEMPLE, Alice"],
+      ["ranked", 2, "FICTIF, Béatrice"],
+      ["visitor", 3, "INVITÉE, Iris"],
+      ["ranked", 3, "MODÈLE, Chloé"],
+    ]);
+    expect(entries.map((entry) => entry.dives.map((dive) => dive.runningTotal))).toEqual([
+      [46, 80.85],
+      [43, 77],
+      [37.8, 69],
+      [34.5, 64.5],
+      [29.6, 58.4],
+    ]);
+    expect(entries.flatMap((entry) => entry.dives).every((dive) => dive.check === "ok")).toBe(true);
+  });
+});
+
+describe("parseIssBooklet on a team event", () => {
+  test("reads each team, its members and who did each dive, the synchro partner included", async () => {
+    const { events, problems } = await fixture("iss-booklet-team.txt");
+    expect(problems).toEqual([]);
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({
+      title: "Mixed Team Event",
+      sex: "X",
+      ageGroup: "",
+      apparatus: "team",
+      round: null,
+      judges: 5,
+    });
+    const [first, second] = events[0].entries;
+    expect(first).toMatchObject({
+      rank: 1,
+      status: "ranked",
+      club: "CLUBX - CLUBY",
+      group: "",
+      total: 254.9,
+      divers: ["ALPHA, Ana", "BRAVO, Ben", "CHARLIE, Cléo", "LONGUENOM-DOUBLEBARIL, MAXIMILIE"],
+    });
+    expect(first.dives.map((dive) => [dive.diverIndexes, dive.height, dive.code])).toEqual([
+      [[0], "3M", "401B"],
+      [[1], "5M", "203C"],
+      [[0, 2], "3M", "201B"],
+      [[3], "3M", "105B"],
+      [[1], "7.5M", "405C"],
+      [[2, 1], "3M", "101B"],
+    ]);
+    expect(second.divers).toEqual(["DELTA, Dora", "ECHO, Eli", "FOXTROT, Fay"]);
+  });
+
+  test("reads a name touching the height and a penalty, and computes the running total", async () => {
+    const { events } = await fixture("iss-booklet-team.txt");
+    const dives = events[0].entries[0].dives;
+    expect(dives[3]).toMatchObject({ code: "105B", points: 46.8, check: "ok" });
+    expect(dives[4]).toMatchObject({ code: "405C", penalty: 2, points: 35.1, check: "ok" });
+    expect(dives.map((dive) => [dive.runningTotal, dive.rankAfter])).toEqual([
+      [42, null],
+      [82, null],
+      [131, null],
+      [177.8, null],
+      [212.9, null],
+      [254.9, null],
+    ]);
+  });
+
+  test("checks a team's total against the sum of its dives", async () => {
+    const text = await Bun.file(`${import.meta.dir}/fixtures/iss-booklet-team.txt`).text();
+    const { problems } = parseIssBooklet(text.replace(/254\.90$/gm, "250.00"));
+    expect(problems).toEqual([{ line: 41, reason: "team total: expected 254.90, printed 250.00" }]);
+  });
+});
+
+describe("parseIssBooklet on a handstand event", () => {
+  test("reads the title as a handstand event and scores 2-judge dives", async () => {
+    const { events, problems } = await fixture("iss-booklet-handstand.txt");
+    expect(problems).toEqual([]);
+    expect(events[0]).toMatchObject({
+      sex: "M",
+      ageGroup: "C",
+      apparatus: "handstand",
+      round: null,
+      judges: 2,
+    });
+    const dives = events[0].entries.flatMap((entry) => entry.dives);
+    expect(dives.map((dive) => [dive.scores, dive.points, dive.check])).toEqual([
+      [[10, 10], 30, "ok"],
+      [[8, 7.5], 23.25, "ok"],
+      [[8, 8], 24, "ok"],
+      [[9.5, 9.5], 28.5, "ok"],
+      [[5.5, 5], 15.75, "ok"],
+      [[0, 0], 0, "ok"],
+    ]);
+  });
+});
+
 describe("parseIssBooklet on an event printed twice", () => {
   test("reads the repeated pages once and keeps divers tied at a rank", async () => {
     const { events, problems } = await fixture("iss-booklet-reprint.txt");
@@ -196,6 +298,9 @@ describe("parseEventTitle", () => {
       "Hommes Senior Synchro 10 M Finales",
       { sex: "M", ageGroup: "Senior", apparatus: "synchro_10m", round: "final" },
     ],
+    ["Mixed Team Event", { sex: "X", ageGroup: "", apparatus: "team", round: null }],
+    ["Boys C Handstand Event", { sex: "M", ageGroup: "C", apparatus: "handstand", round: null }],
+    ["Girls D Handstand Event", { sex: "F", ageGroup: "D", apparatus: "handstand", round: null }],
     [
       "Relais Exemple Finales",
       { sex: null, ageGroup: "Relais Exemple", apparatus: null, round: "final" },

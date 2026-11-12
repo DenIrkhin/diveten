@@ -2,10 +2,23 @@
 // `pdftotext -layout` text, so every record and problem can be found in the source.
 
 export type Sex = "F" | "M" | "X";
-export type Apparatus = "1m" | "3m" | "platform" | "synchro_3m" | "synchro_10m";
+/** The event kind: a board, a platform, synchro, a team event or the handstand skill event. */
+export type Apparatus =
+  | "1m"
+  | "3m"
+  | "platform"
+  | "synchro_3m"
+  | "synchro_10m"
+  | "team"
+  | "handstand";
 export type Round = "prelim" | "semi" | "final";
 /** `skipped`: a synchro dive, whose panel rule is not written yet. */
 export type DiveCheck = "ok" | "failed" | "skipped";
+/**
+ * `exhibition`: `[EX]` before the rank. `visitor`: `[V]` before the rank (DPC rule 1.3.3). Both
+ * keep the printed rank, which repeats the next ranked diver's.
+ */
+export type EntryStatus = "ranked" | "exhibition" | "visitor";
 
 export interface BookletMeet {
   name: string;
@@ -18,8 +31,13 @@ export interface BookletDive {
   line: number;
   /** 1-based position of the dive in its entry. */
   roundNo: number;
-  /** Platform height as printed (`5M`, `7.5M`, `10M`); null on springboard. */
+  /** Height as printed (`5M`, `7.5M`, `10M`, and `1M`/`3M` on team pages); null when not printed. */
   height: string | null;
+  /**
+   * Who did the dive in a team event: indexes into the entry's `divers`, one diver or two for a
+   * synchro dive. Empty when every diver of the entry did it (individual and synchro events).
+   */
+  diverIndexes: number[];
   code: string;
   dd: number;
   scores: number[];
@@ -27,8 +45,10 @@ export interface BookletDive {
   penalty: number;
   /** As printed, after the penalty. */
   points: number;
+  /** As printed; computed from the points on team pages, which print none. */
   runningTotal: number;
-  rankAfter: number;
+  /** Rank after the dive as printed; null on team pages, which print none. */
+  rankAfter: number | null;
   /** False for a line of all 0.0 with 0.00 points: the dive was not performed. */
   performed: boolean;
   check: DiveCheck;
@@ -37,12 +57,15 @@ export interface BookletDive {
 export interface BookletEntry {
   line: number;
   rank: number;
-  /** `[EX]` before the rank: an exhibition diver. */
-  exhibition: boolean;
-  /** One name, or two for a synchro pair, as `LAST, First`. */
+  status: EntryStatus;
+  /**
+   * One name, or two for a synchro pair, as `LAST, First`. A team lists every member named on its
+   * dive lines, in order of first appearance.
+   */
   divers: string[];
+  /** As printed; empty for a team. */
   group: string;
-  /** As printed; empty when the booklet shows none. */
+  /** As printed; empty when the booklet shows none. A team's name. */
   club: string;
   total: number;
   /** Points a final starts from: its first running total minus the first dive's points. */
