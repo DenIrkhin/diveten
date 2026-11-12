@@ -8,6 +8,7 @@ import { generateCandidates } from "../src/match/names.ts";
 import { parseIssBooklet } from "../src/parsers/iss-booklet.ts";
 import { getVisibleClub, listEvents } from "../worker/app/data.ts";
 import { formatDateRange } from "../worker/i18n.ts";
+import { storeBookletAtomic } from "../worker/store.ts";
 import {
   createTestJwtIssuer,
   createTestWorker,
@@ -4397,6 +4398,171 @@ describe("Worker re-read of stored booklets and one meet per set of results", ()
     expect(await count("event")).toBe(2);
     expect(await count("entry")).toBe(6);
     expect(await count("dive")).toBe(6);
+  });
+
+  // A re-read replaces booklet A's entries while an admin merge folds the old entry owner into
+  // another diver. The batch must refresh the diver that owns the old aliases at commit time.
+  describe("with an admin merge racing the batch", () => {
+    const OLD_ALIAS = "MERGE, OLD";
+    const KEPT_ALIAS = "MERGE, KEPT";
+    const bookletOf = (meet: string, sex: "F" | "M" | null, diver: string): ParsedBooklet => {
+      const booklet = structuredClone(fresh());
+      const event = booklet.events[0];
+      event.sex = sex;
+      event.entries = [{ ...event.entries[0], divers: [diver], club: "CLUBX" }];
+      booklet.meet.name = meet;
+      booklet.events = [event];
+      booklet.problems = [];
+      return booklet;
+    };
+
+    // The kept diver's own results sit in a second meet; its event sex is the only evidence it has.
+    async function seed(w: TestWorker, keptEventSex: "M" | null) {
+      const store = async (sha: string, booklet: ParsedBooklet, version: string) => {
+        await w.raw.put(`iss_booklet/${sha}.pdf`, `bytes ${sha}`);
+        const res = await w.fetch("/api/ingest", {
+          method: "POST",
+          headers: ingestHeaders,
+          body: JSON.stringify({
+            source: {
+              url: `https://diving.ca/${sha.slice(0, 8)}.pdf`,
+              sha256: sha,
+              fetchedAt: "2026-03-02T16:00:00Z",
+              parserVersion: version,
+            },
+            booklet,
+          }),
+        });
+        expect(res.status).toBe(201);
+      };
+      await store(SHA_A, bookletOf("Race Meet One", "F", OLD_ALIAS), "1.0.0");
+      await store(SHA_B, bookletOf("Race Meet Two", keptEventSex, KEPT_ALIAS), "1.1.0");
+    }
+
+    async function merge(w: TestWorker) {
+      const row = async (normalized: string) => {
+        const found = await w.db
+          .prepare("SELECT id, diver_id FROM diver_alias WHERE normalized = ?")
+          .bind(normalized)
+          .first<{ id: string; diver_id: string }>();
+        if (found === null) throw new Error(`no alias ${normalized}`);
+        return found;
+      };
+      const old = await row(OLD_ALIAS);
+      const kept = await row(KEPT_ALIAS);
+      const [aliasA, aliasB] = old.id < kept.id ? [old.id, kept.id] : [kept.id, old.id];
+      const created = await w.fetch("/api/ingest/candidates", {
+        method: "POST",
+        headers: ingestHeaders,
+        body: JSON.stringify({ candidates: [{ aliasA, aliasB, score: 1 }] }),
+      });
+      expect(created.status).toBe(200);
+      const candidate = await w.db
+        .prepare("SELECT id FROM merge_candidate WHERE alias_a = ? AND alias_b = ?")
+        .bind(aliasA, aliasB)
+        .first<{ id: string }>();
+      const token = await jwtIssuer.signToken({ email: "owner@example.com" });
+      const res = await w.fetch(`/admin/api/candidates/${candidate?.id}/merge`, {
+        method: "POST",
+        headers: {
+          "cf-access-jwt-assertion": token,
+          "content-type": "application/json",
+          origin: w.url.origin,
+        },
+        body: JSON.stringify({ keepDiverId: kept.diver_id }),
+      });
+      expect(res.status).toBe(200);
+      return { old, kept };
+    }
+
+    // The incoming results omit both the old and the kept diver.
+    const incoming = () => bookletOf("Race Meet One", "F", "OTHER, PERSON");
+    const source = {
+      url: `https://diving.ca/${SHA_A.slice(0, 8)}.pdf`,
+      sha256: SHA_A,
+      fetchedAt: "2026-03-02T16:00:00Z",
+      parserVersion: "1.1.0",
+    };
+
+    async function businessState(w: TestWorker) {
+      const q = async (sql: string) => JSON.stringify((await w.db.prepare(sql).all()).results);
+      return {
+        aliases: await q(
+          "SELECT da.normalized, d.display_name, d.sex FROM diver_alias da JOIN diver d ON d.id = da.diver_id ORDER BY da.normalized",
+        ),
+        candidates: await q("SELECT status FROM merge_candidate"),
+        versions: await q("SELECT sha256, parser_version FROM source_file ORDER BY sha256"),
+        results: await q(
+          "SELECT ev.sex, da.normalized FROM entry_diver ed JOIN entry en ON en.id = ed.entry_id JOIN event ev ON ev.id = en.event_id JOIN diver_alias da ON da.id = ed.alias_id ORDER BY da.normalized, ev.sex",
+        ),
+      };
+    }
+
+    async function raceAndAssert(keptEventSex: "M" | null, expectedSex: "M" | "X") {
+      await seed(worker, keptEventSex);
+      // A promise barrier on the real D1 batch: the store's reads are done, the batch is held.
+      const atBatch = Promise.withResolvers<void>();
+      const gate = Promise.withResolvers<void>();
+      const heldDb = {
+        prepare: (query: string) => worker.db.prepare(query),
+        batch: async (statements: D1PreparedStatement[]) => {
+          atBatch.resolve();
+          await gate.promise;
+          return worker.db.batch(statements);
+        },
+      } as unknown as D1Database;
+      const pending = storeBookletAtomic(heldDb, source, incoming(), { reread: true });
+      await atBatch.promise;
+      const { old, kept } = await merge(worker);
+      gate.resolve();
+      expect(await pending).toMatchObject({ status: "ingested", operation: "reread" });
+
+      // The old diver stays deleted; its alias and the decision belong to the kept diver.
+      expect(await count("diver", `id = '${old.diver_id}'`)).toBe(0);
+      expect((await aliasOf(OLD_ALIAS)).diver_id).toBe(kept.diver_id);
+      expect(await count("merge_candidate", "status = 'merged'")).toBe(1);
+      expect(await count("source_file", "parser_version = '1.1.0'")).toBe(2);
+      const keptDiver = await worker.db
+        .prepare("SELECT sex FROM diver WHERE id = ?")
+        .bind(kept.diver_id)
+        .first<{ sex: string }>();
+      expect(keptDiver?.sex).toBe(expectedSex);
+
+      // The Worker's canonical observation of the kept diver agrees with the stored sex.
+      const state = await worker.fetch("/api/ingest/state", {
+        headers: { authorization: ingestHeaders.authorization },
+      });
+      const body: { observations: DiverObservation[] } = await state.json();
+      const keptRows = body.observations.filter((o) => o.diverId === kept.diver_id);
+      expect(keptRows.map((o) => o.sex)).toEqual([expectedSex]);
+
+      // A merge that completes before the re-read ends in the same business state.
+      const control = await createTestWorker({
+        ingestToken: "r2-ingest-token",
+        accessIssuer: jwtIssuer.issuer,
+        accessAud: jwtIssuer.audience,
+        ownerEmail: "owner@example.com",
+      });
+      try {
+        await seed(control, keptEventSex);
+        await merge(control);
+        const controlResult = await storeBookletAtomic(control.db, source, incoming(), {
+          reread: true,
+        });
+        expect(controlResult).toMatchObject({ status: "ingested", operation: "reread" });
+        expect(await businessState(worker)).toEqual(await businessState(control));
+      } finally {
+        await control.dispose();
+      }
+    }
+
+    test("a re-read refreshes a concurrently merged old entry owner", async () => {
+      await raceAndAssert("M", "M");
+    });
+
+    test("a re-read clears sex when a concurrently merged owner loses its last F/M evidence", async () => {
+      await raceAndAssert(null, "X");
+    });
   });
 
   test("raw originals can be read back only with the ingest token", async () => {

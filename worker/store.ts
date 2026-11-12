@@ -462,7 +462,8 @@ export async function storeBookletAtomic(
   let meetId = `${sha256}:meet`;
   let operation: "inserted" | "reread" | "linked" = "inserted";
   let results: ResultStatements | null = null;
-  let oldDiverIds: string[] = [];
+  // Alias IDs, not diver IDs: a concurrent admin merge can move an alias to another diver.
+  let oldAliasIds: string[] = [];
 
   if (stored === undefined && matching !== undefined) {
     // 2. New file, results already stored: record the file against that meet and stop.
@@ -570,16 +571,16 @@ export async function storeBookletAtomic(
       const affected = loser === undefined ? [survivor.id] : [survivor.id, loser.id];
       slug = survivor.slug;
       meetId = survivor.id;
-      oldDiverIds = (
+      oldAliasIds = (
         await db
           .selectFrom("entry_diver as ed")
           .innerJoin("entry as en", "en.id", "ed.entry_id")
           .innerJoin("event as ev", "ev.id", "en.event_id")
-          .select("ed.diver_id")
+          .select("ed.alias_id")
           .distinct()
           .where("ev.meet_id", "in", affected)
           .execute()
-      ).map((row) => row.diver_id);
+      ).map((row) => row.alias_id);
       // The guard also pins the loser's fingerprint through the matching-meet check above.
       const entryIds = sql`SELECT en.id FROM entry en JOIN event ev ON ev.id = en.event_id WHERE ev.meet_id IN (${sql.join(affected)})`;
       queries.push(
@@ -619,8 +620,10 @@ export async function storeBookletAtomic(
       const targetSelect = sql`SELECT da.diver_id FROM json_each(${chunk}) j JOIN diver_alias da ON da.normalized = j.value`;
       queries.push(buildSexRefreshQuery(db, targetSelect));
     }
-    for (const chunk of chunkJsonArray(oldDiverIds)) {
-      queries.push(buildSexRefreshQuery(db, sql`SELECT value FROM json_each(${chunk})`));
+    // The current owner of each old alias is resolved inside the batch, after any admin merge.
+    for (const chunk of chunkJsonArray(oldAliasIds)) {
+      const ownerSelect = sql`SELECT da.diver_id FROM json_each(${chunk}) j JOIN diver_alias da ON da.id = j.value`;
+      queries.push(buildSexRefreshQuery(db, ownerSelect));
     }
   }
 

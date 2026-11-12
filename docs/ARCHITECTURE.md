@@ -164,8 +164,10 @@ Parser rules taken from real booklets:
 - One changed booklet is one atomic D1 batch of at most 40 statements. It replaces the result rows and the
   `source_file` parse record together, or not at all; a guard in the first statement aborts the whole
   batch when the version, the file-to-meet link or the fingerprints changed since they were read. Divers,
-  aliases, clubs, hidden flags and merge decisions are never touched, and derived sex is recomputed from
-  the preserved evidence. The response reports the batch's D1 `rows_written`.
+  aliases, clubs, hidden flags and merge decisions are never touched. Derived sex is recomputed from the
+  preserved evidence for the names in the new results and for the current owner of every alias the old
+  entries used; that owner is resolved inside the batch, so an admin merge that moved the alias to
+  another diver in the meantime is still refreshed. The response reports the batch's D1 `rows_written`.
 - Private handler failures log fixed operation context only, omitting exception objects, stack traces, database diagnostics, and personal data. Handled failures return generic error payloads marked `no-store` with `X-Robots-Tag: noindex`.
 
 ## Live meets
