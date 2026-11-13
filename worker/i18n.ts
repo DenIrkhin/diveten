@@ -548,6 +548,7 @@ const ROUND_LABELS: Record<NonNullable<EventTable["round"]>, { fr: string; en: s
   prelim: { fr: "Préliminaires", en: "Prelims" },
   semi: { fr: "Demi-finale", en: "Semifinal" },
   final: { fr: "Finale", en: "Final" },
+  repechage: { fr: "Repêchage", en: "Repechage" },
 };
 
 export function roundLabel(round: EventTable["round"], lang: Lang): string | null {
@@ -571,6 +572,10 @@ export function boardLabel(apparatus: EventTable["apparatus"], lang: Lang): stri
       return lang === "fr" ? "Équipe" : "Team";
     case "handstand":
       return lang === "fr" ? "Équilibre" : "Handstand";
+    case "high_diving":
+      return lang === "fr" ? "Haut vol" : "High diving";
+    case "rip":
+      return lang === "fr" ? "Concours de rip" : "Rip contest";
     case null:
       return lang === "fr" ? "Autres" : "Other";
   }
@@ -586,8 +591,9 @@ export function eventLabel(
   },
   lang: Lang,
 ): string {
-  // A team and the handstand event print no round.
-  const roundless = e.apparatus === "team" || e.apparatus === "handstand";
+  // A team, the handstand event and high diving print no round.
+  const roundless =
+    e.apparatus === "team" || e.apparatus === "handstand" || e.apparatus === "high_diving";
   if (e.apparatus === null || (e.round === null && !roundless)) return e.title;
 
   const trimmedTitle = e.title.trimStart();

@@ -1,4 +1,4 @@
-import { droppedScoreIndexes } from "../../src/domain/scoring.ts";
+import { droppedScoreIndexes, droppedSynchroScoreIndexes } from "../../src/domain/scoring.ts";
 import type { EventTable } from "../db.ts";
 import {
   APP_TEXT,
@@ -51,6 +51,8 @@ const APPARATUS_ORDER: Array<EventTable["apparatus"]> = [
   "synchro_10m",
   "team",
   "handstand",
+  "high_diving",
+  "rip",
   null,
 ];
 
@@ -729,6 +731,10 @@ export function renderDivesPage(
   const label = eventLabel(event, ctx.lang);
   // A team entry prints who did each dive and no rank after it.
   const team = event.apparatus === "team";
+  // Synchro panels drop scores within the execution and synchronization groups; a rip contest
+  // counts every score.
+  const synchro = event.apparatus === "synchro_3m" || event.apparatus === "synchro_10m";
+  const rip = event.apparatus === "rip";
   const diverLink = (d: EntryDiverRow) =>
     `<a href="/athletes/${encodeURIComponent(d.diver_id)}">${escapeHtml(d.display_name)}</a>`;
   const diverLinks = divers.map(diverLink).join(" / ");
@@ -791,7 +797,11 @@ export function renderDivesPage(
         .filter((d): d is EntryDiverRow => d !== undefined)
         .map(diverLink)
         .join(" / ");
-      const dropped = droppedScoreIndexes(parsedScores);
+      const dropped = rip
+        ? new Set<number>()
+        : synchro
+          ? droppedSynchroScoreIndexes(parsedScores)
+          : droppedScoreIndexes(parsedScores);
       const scoresHtml = parsedScores
         .map(
           (s, idx) =>

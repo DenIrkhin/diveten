@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { generateKeyPair, SignJWT } from "jose";
-import type { BookletEntry, ParsedBooklet } from "../src/domain/types.ts";
+import type { BookletDive, BookletEntry, ParsedBooklet } from "../src/domain/types.ts";
 import type { DiverObservation } from "../src/ingest/types.ts";
 import { generateCandidates } from "../src/match/names.ts";
 import { parseIssBooklet } from "../src/parsers/iss-booklet.ts";
@@ -2925,8 +2925,9 @@ describe("Worker results pages behind Cloudflare Access", () => {
     await worker.dispose();
   });
 
-  const ingest = async (text: string, sha: string) => {
-    const booklet = parseIssBooklet(text);
+  const ingest = async (text: string, sha: string) => ingestBooklet(parseIssBooklet(text), sha);
+
+  const ingestBooklet = async (booklet: ParsedBooklet, sha: string) => {
     await worker.raw.put(`iss_booklet/${sha}.pdf`, "synthetic pdf bytes");
     const res = await worker.fetch("/api/ingest", {
       method: "POST",
@@ -3158,6 +3159,254 @@ describe("Worker results pages behind Cloudflare Access", () => {
       await worker.fetch(`/meets/${shaH}/0?lang=en`, { headers })
     ).text();
     expect(handstandEnHtml).toContain("<h1>Boys C Handstand</h1>");
+  });
+
+  test("high diving, the rip contest, repechage and mixed-club synchro pairs reach the results pages", async () => {
+    const sha = "6".repeat(64);
+    const dive = (
+      line: number,
+      roundNo: number,
+      code: string,
+      dd: number,
+      scores: number[],
+      points: number,
+      runningTotal: number,
+      rankAfter: number | null,
+    ): BookletDive => ({
+      line,
+      roundNo,
+      height: null,
+      diverIndexes: [],
+      code,
+      dd,
+      scores,
+      penalty: 0,
+      points,
+      runningTotal,
+      rankAfter,
+      performed: true,
+      check: "ok",
+    });
+    const synchroNine = [6.0, 6.5, 7.0, 5.5, 7.0, 7.5, 6.5, 8.0, 6.0];
+    const synchroSeven = [6.0, 5.0, 7.0, 8.5, 6.5, 5.5, 7.5];
+    const booklet: ParsedBooklet = {
+      meet: { name: "Coupe Fictive 2026", venue: "", startDate: "2026-02-14", endDate: null },
+      problems: [],
+      events: [
+        {
+          line: 10,
+          title: "Womens-Femmes Open Synchro 3 M Final",
+          sex: "F",
+          ageGroup: "Open",
+          apparatus: "synchro_3m",
+          round: "final",
+          judges: 9,
+          entries: [
+            {
+              line: 12,
+              rank: 1,
+              status: "ranked",
+              // A pair from two clubs: no club is stored for the entry.
+              divers: ["EXEMPLE, Alice", "FICTIVE, Béa"],
+              group: "",
+              club: "",
+              total: 80.4,
+              carriedTotal: 0,
+              dives: [
+                dive(13, 1, "401C/201B", 2.0, synchroNine, 40.2, 40.2, null),
+                dive(14, 2, "305C", 2.0, synchroNine, 40.2, 80.4, null),
+              ],
+            },
+          ],
+        },
+        {
+          line: 20,
+          title: "Mens-Hommes Open Synchro Platform Final",
+          sex: "M",
+          ageGroup: "Open",
+          apparatus: "synchro_10m",
+          round: "final",
+          judges: 7,
+          entries: [
+            {
+              line: 22,
+              rank: 1,
+              status: "ranked",
+              divers: ["ESSAI, Éric", "MODÈLE, Marc"],
+              group: "",
+              club: "CLUBX",
+              total: 38.4,
+              carriedTotal: 0,
+              dives: [dive(23, 1, "107B", 2.0, synchroSeven, 38.4, 38.4, 1)],
+            },
+          ],
+        },
+        {
+          line: 30,
+          title: "Girls-Filles High Diving Haut Vol",
+          sex: "F",
+          ageGroup: "",
+          apparatus: "high_diving",
+          round: null,
+          judges: null,
+          entries: [
+            {
+              line: 32,
+              rank: 1,
+              status: "ranked",
+              divers: ["MODÈLE, Chloé"],
+              group: "",
+              club: "CLUBX",
+              total: 51.6,
+              carriedTotal: 0,
+              dives: [
+                {
+                  ...dive(33, 1, "H100A", 2.4, [7.0, 7.5, 7.0, 8.0, 6.5, 7.0, 7.5], 51.6, 51.6, 1),
+                  height: "20M",
+                },
+              ],
+            },
+          ],
+        },
+        {
+          line: 40,
+          title: "Rip Contest - Final",
+          sex: "X",
+          ageGroup: "",
+          apparatus: "rip",
+          round: "final",
+          judges: 5,
+          entries: [
+            {
+              line: 42,
+              rank: 1,
+              status: "ranked",
+              divers: ["TEST, Dana"],
+              group: "Open",
+              club: "CLUBY",
+              total: 38.4,
+              carriedTotal: 0,
+              dives: [dive(43, 1, "103B", 2.0, [6.0, 6.5, 7.0, 6.0, 6.5], 38.4, 38.4, 1)],
+            },
+          ],
+        },
+        {
+          line: 50,
+          title: "Mens-Hommes Open 3 M Repechage",
+          sex: "M",
+          ageGroup: "Open",
+          apparatus: "3m",
+          round: "repechage",
+          judges: 7,
+          entries: [
+            {
+              line: 52,
+              rank: 1,
+              status: "ranked",
+              divers: ["ESSAI, Éric"],
+              group: "Open",
+              club: "CLUBX",
+              total: 30,
+              carriedTotal: 0,
+              dives: [dive(53, 1, "105B", 2.0, [5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0], 30, 30, 1)],
+            },
+          ],
+        },
+      ],
+    };
+    await ingestBooklet(booklet, sha);
+    await publish(sha, true);
+    const headers = await viewerHeaders();
+
+    expect(
+      await worker.db
+        .prepare("SELECT apparatus, round FROM event WHERE meet_id = ? ORDER BY source_ordinal")
+        .bind(`${sha}:meet`)
+        .all(),
+    ).toMatchObject({
+      results: [
+        { apparatus: "synchro_3m", round: "final" },
+        { apparatus: "synchro_10m", round: "final" },
+        { apparatus: "high_diving", round: null },
+        { apparatus: "rip", round: "final" },
+        { apparatus: "3m", round: "repechage" },
+      ],
+    });
+
+    // The mixed-club pair stores no club and makes no club or club alias out of an empty name.
+    expect(
+      await worker.db
+        .prepare("SELECT club_id, raw_club, group_name FROM entry WHERE id = ?")
+        .bind(`${sha}:event:0:entry:0`)
+        .first(),
+    ).toEqual({ club_id: null, raw_club: null, group_name: "" });
+    expect(
+      (await worker.db.prepare("SELECT code FROM club ORDER BY code").all<{ code: string }>())
+        .results,
+    ).toEqual([{ code: "CLUBX" }, { code: "CLUBY" }]);
+    expect(
+      await worker.db.prepare("SELECT count(*) AS c FROM club_alias WHERE normalized = ''").first(),
+    ).toEqual({ c: 0 });
+    expect(
+      await worker.db
+        .prepare("SELECT code, rank_after FROM dive WHERE entry_id = ? ORDER BY round_no")
+        .bind(`${sha}:event:0:entry:0`)
+        .all(),
+    ).toMatchObject({
+      results: [
+        { code: "401C/201B", rank_after: null },
+        { code: "305C", rank_after: null },
+      ],
+    });
+
+    // Each new kind has its own section and label, in both languages.
+    const meetHtml = await (await worker.fetch(`/meets/${sha}`, { headers })).text();
+    expect(meetHtml).toContain("<h2>Haut vol</h2>");
+    expect(meetHtml).toContain("<h2>Concours de rip</h2>");
+    expect(meetHtml).toContain("Filles Haut vol");
+    expect(meetHtml).toContain("Mixte Concours de rip Finale");
+    expect(meetHtml).toContain("Hommes Open 3 m Repêchage");
+    const meetEnHtml = await (await worker.fetch(`/meets/${sha}?lang=en`, { headers })).text();
+    expect(meetEnHtml).toContain("<h2>High diving</h2>");
+    expect(meetEnHtml).toContain("<h2>Rip contest</h2>");
+    expect(meetEnHtml).toContain("Girls High diving");
+    expect(meetEnHtml).toContain("Mixed Rip contest Final");
+    expect(meetEnHtml).toContain("Men Open 3 m Repechage");
+
+    // The synchro pair shows both divers and an empty club cell.
+    const synchroHtml = await (await worker.fetch(`/meets/${sha}/0`, { headers })).text();
+    expect(synchroHtml).toContain("<h1>Femmes Open Synchro 3 m Finale</h1>");
+    expect(synchroHtml).toMatch(/EXEMPLE, Alice<\/a> \/ <a [^>]+>FICTIVE, Béa<\/a>/);
+    expect(synchroHtml).toContain('<td class="col-club"></td>');
+
+    // Synchro dive pages mark the scores the synchro panel rules drop.
+    const scoreSpans = (scores: number[], dropped: number[]) =>
+      scores
+        .map(
+          (s, i) =>
+            `<span class="score${dropped.includes(i) ? " dropped" : ""}">${s.toFixed(1)}</span>`,
+        )
+        .join(" ");
+    const synchroDivesHtml = await (await worker.fetch(`/meets/${sha}/0/0`, { headers })).text();
+    expect(synchroDivesHtml).toContain("401C/201B");
+    // 9 judges: execution 1-4 and synchronization 5-9 each drop their highest and lowest.
+    expect(synchroDivesHtml).toContain(scoreSpans(synchroNine, [2, 3, 7, 8]));
+    const synchroSevenHtml = await (await worker.fetch(`/meets/${sha}/1/0`, { headers })).text();
+    // 7 judges: judges 1-2 count, judges 3-7 drop their highest and lowest.
+    expect(synchroSevenHtml).toContain(scoreSpans(synchroSeven, [3, 5]));
+
+    const highDivingHtml = await (await worker.fetch(`/meets/${sha}/2/0`, { headers })).text();
+    expect(highDivingHtml).toContain("<title>MODÈLE, Chloé — Filles Haut vol");
+    expect(highDivingHtml).toContain("20 m H100A");
+    expect(highDivingHtml).toContain(scoreSpans([7.0, 7.5, 7.0, 8.0, 6.5, 7.0, 7.5], [0, 3, 4, 6]));
+
+    const ripHtml = await (await worker.fetch(`/meets/${sha}/3?lang=en`, { headers })).text();
+    expect(ripHtml).toContain("<h1>Mixed Rip contest Final</h1>");
+    // A rip contest counts every score: none is marked dropped.
+    const ripDivesHtml = await (await worker.fetch(`/meets/${sha}/3/0`, { headers })).text();
+    expect(ripDivesHtml).toContain(scoreSpans([6.0, 6.5, 7.0, 6.0, 6.5], []));
+    const repechageHtml = await (await worker.fetch(`/meets/${sha}/4?lang=en`, { headers })).text();
+    expect(repechageHtml).toContain("<h1>Men Open 3 m Repechage</h1>");
   });
 
   test("language choice is kept in a cookie", async () => {

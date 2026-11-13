@@ -158,8 +158,15 @@ const VALID_APPARATUS: Record<string, true> = {
   synchro_10m: true,
   team: true,
   handstand: true,
+  high_diving: true,
+  rip: true,
 };
-const VALID_ROUND: Record<string, true> = { prelim: true, semi: true, final: true };
+const VALID_ROUND: Record<string, true> = {
+  prelim: true,
+  semi: true,
+  final: true,
+  repechage: true,
+};
 const VALID_CHECK: Record<string, true> = { ok: true, failed: true, skipped: true };
 const VALID_STATUS: Record<string, true> = { ranked: true, exhibition: true, visitor: true };
 /** One diver, a synchro pair, or a team of up to four. */
@@ -269,7 +276,10 @@ function validateIngestPayload(
       ev.round !== null &&
       (typeof ev.round !== "string" || !Object.hasOwn(VALID_ROUND, ev.round))
     ) {
-      return { ok: false, error: "Event round must be 'prelim', 'semi', 'final', or null" };
+      return {
+        ok: false,
+        error: "Event round must be 'prelim', 'semi', 'final', 'repechage', or null",
+      };
     }
     if (ev.judges !== null && !isPositiveInteger(ev.judges)) {
       return { ok: false, error: "Event judges must be a positive integer or null" };
