@@ -15,9 +15,10 @@
 //   8788  the app as the owner: forwards to 8787 and adds the Access token to every request
 //   8789  booklet page for the ingest: links to the PDFs under their original file names
 //
-// A load writes temp/dev-local/load-report.md. Nothing is published: loaded meets wait in local
-// /admin. The script prints `dev-local ready` once the app answers, then serves until Ctrl-C or
-// SIGTERM, which stops every child. It never passes `--remote`.
+// A load writes temp/dev-local/load-report.md, then puts each booklet's original link back in the
+// local D1, so the app and /admin show the real site. Nothing is published: loaded meets wait in
+// local /admin. The script prints `dev-local ready` once the app answers, then serves until Ctrl-C
+// or SIGTERM, which stops every child. It never passes `--remote`.
 
 import { type ChildProcess, spawn } from "node:child_process";
 import { once } from "node:events";
@@ -181,6 +182,8 @@ interface Booklet {
   path: string;
   /** The link on the booklet page, as the ingest resolves it. */
   url: string;
+  /** Where the booklet was published; null for a PDF from --pdf-dir. */
+  sourceUrl: string | null;
 }
 
 function fileNameOf(url: string): string {
@@ -242,6 +245,7 @@ async function bookletsFromSourcePages(): Promise<Booklet[]> {
         name,
         path: join(PDF_CACHE, `${sha256}.pdf`),
         url: bookletUrl(sha256, name),
+        sourceUrl: url,
       });
     }
   } finally {
@@ -261,7 +265,7 @@ async function bookletsFromDir(dir: string): Promise<Booklet[]> {
     const sha256 = new Bun.CryptoHasher("sha256")
       .update(await Bun.file(path).bytes())
       .digest("hex");
-    booklets.push({ sha256, name, path, url: bookletUrl(sha256, name) });
+    booklets.push({ sha256, name, path, url: bookletUrl(sha256, name), sourceUrl: null });
   }
   console.log(`Found ${booklets.length} PDFs in ${dir}`);
   return booklets;
@@ -533,6 +537,37 @@ async function runLoad(booklets: readonly Booklet[], ingestToken: string): Promi
   return { summary, results };
 }
 
+/**
+ * Puts each booklet's original link back in the local D1. The ingest stores the loopback link it
+ * downloaded from in `source_file.url`, which the app and /admin show and link. Returns the number
+ * of rows changed.
+ */
+export async function restoreSourceUrls(
+  booklets: ReadonlyArray<Pick<Booklet, "sha256" | "sourceUrl">>,
+): Promise<number> {
+  const quote = (text: string) => `'${text.replaceAll("'", "''")}'`;
+  const values = booklets.flatMap((b) =>
+    b.sourceUrl === null ? [] : [`(${quote(b.sha256)}, ${quote(b.sourceUrl)})`],
+  );
+  if (values.length === 0) return 0;
+  // Local D1 reports no change count, so RETURNING lists the rows changed.
+  const sql =
+    `UPDATE source_file SET url = v.column2 FROM (VALUES ${values.join(", ")}) AS v ` +
+    "WHERE source_file.sha256 = v.column1 AND source_file.url <> v.column2 RETURNING sha256";
+  const proc = Bun.spawn(
+    ["bunx", "wrangler", "d1", "execute", "diveten", "--local", "--json", "--command", sql],
+    { cwd: REPO_ROOT, env: childEnv(), stdin: "ignore", stdout: "pipe", stderr: "pipe" },
+  );
+  const [out, err, code] = await Promise.all([
+    new Response(proc.stdout).text(),
+    new Response(proc.stderr).text(),
+    proc.exited,
+  ]);
+  if (code !== 0) throw new Error(`restoring the source links failed: ${err.trim() || out.trim()}`);
+  const [result] = JSON.parse(out) as Array<{ results?: unknown[] }>;
+  return result?.results?.length ?? 0;
+}
+
 function summaryLine(s: IngestSummary): string {
   const n = (value: number) => value.toLocaleString("en-US");
   return (
@@ -733,6 +768,10 @@ async function main(): Promise<void> {
         opts.pdfDir ?? `the default source pages (${DEFAULT_SOURCE_PAGES.join(", ")})`,
       );
       console.log(`Report: ${REPORT_FILE}`);
+      if (opts.pdfDir === null) {
+        const restored = await restoreSourceUrls(booklets);
+        console.log(`Restored the original source link on ${restored} booklets`);
+      }
       if (load.summary.failed > 0) {
         console.error(`${load.summary.failed} booklets failed; see the report`);
       }
@@ -761,7 +800,9 @@ async function main(): Promise<void> {
   }
 }
 
-main().catch((err) => {
-  console.error(err instanceof Error ? err.message : err);
-  process.exit(1);
-});
+if (import.meta.main) {
+  main().catch((err) => {
+    console.error(err instanceof Error ? err.message : err);
+    process.exit(1);
+  });
+}

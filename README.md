@@ -45,8 +45,10 @@ http://127.0.0.1:8788/admin. Cloudflare Access only runs at Cloudflare's edge, s
 loopback stand-in for it on port 8786 that signs one token for `owner@example.com`, and port 8788
 adds that token to every request. The Worker itself listens on 8787 and the booklet page for a load
 on 8789, all on 127.0.0.1. A load publishes nothing: new meets wait in `/admin`. It prints a table
-per booklet and writes it, with the problem lines, to `temp/dev-local/load-report.md`. The script
-prints `dev-local ready` when the app answers and serves until Ctrl-C.
+per booklet and writes it, with the problem lines, to `temp/dev-local/load-report.md`. Booklets from
+the source pages then get their original link back in the local D1, so the app and `/admin` show and
+link the real site, as in production. The script prints `dev-local ready` when the app answers and
+serves until Ctrl-C.
 
 Query the local D1 while it runs, or after:
 
