@@ -10,6 +10,18 @@ export interface TestWorkerOptions {
   accessIssuer?: string;
   accessAud?: string;
   ownerEmail?: string;
+  /** Last migration file to apply (e.g. `0004_visitor_team_handstand.sql`); every one when unset. */
+  migrationsThrough?: string;
+}
+
+const MIGRATIONS_DIR = resolve(__dirname, "../../db/migrations");
+
+/** Applies one file of `db/migrations/` statement by statement, as the test worker does. */
+export async function applyMigration(db: D1Database, file: string): Promise<void> {
+  const migrationSql = readFileSync(resolve(MIGRATIONS_DIR, file), "utf-8");
+  for (const statement of unstable_splitSqlQuery(migrationSql)) {
+    await db.prepare(statement).run();
+  }
 }
 
 export interface TestWorker {
@@ -243,15 +255,12 @@ export async function createTestWorker(options: TestWorkerOptions = {}): Promise
   const db = (await mf.getD1Database("DB")) as unknown as D1Database;
   const raw = (await mf.getR2Bucket("RAW")) as unknown as R2Bucket;
 
-  const migrationsDir = resolve(__dirname, "../../db/migrations");
-  const migrationFiles = readdirSync(migrationsDir)
+  const migrationFiles = readdirSync(MIGRATIONS_DIR)
     .filter((name) => name.endsWith(".sql"))
+    .filter((name) => options.migrationsThrough === undefined || name <= options.migrationsThrough)
     .sort();
   for (const file of migrationFiles) {
-    const migrationSql = readFileSync(resolve(migrationsDir, file), "utf-8");
-    for (const statement of unstable_splitSqlQuery(migrationSql)) {
-      await db.prepare(statement).run();
-    }
+    await applyMigration(db, file);
   }
 
   const fetchFn = async (path: string, init?: RequestInit): Promise<Response> => {

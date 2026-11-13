@@ -1372,16 +1372,20 @@ async function executeOwnedRun(params: {
     const ingestPass = await runBudgetedPass("ingest", []);
     ingestSummary = ingestPass.parsed.summary;
     storedBooklets = ingestPass.parsed.booklets;
-    if (ingestPass.failure) throw ingestPass.failure;
-
-    // Re-read stored booklets with an older parser version after a clean new-booklet pass.
-    if (ingestSummary && ingestSummary.failed === 0) {
-      const rereadPass = await runBudgetedPass("reread", ["--reread"]);
-      rereadSummary = rereadPass.parsed.summary;
-      if (rereadPass.failure) throw rereadPass.failure;
-    } else {
-      await logLine("Re-read pass skipped: the new-booklet pass had failed booklets");
+    // Without a summary the new-booklet pass spent the rest of the day, and a deadline or signal
+    // leaves no time: the re-read is skipped and the failure reported.
+    if (ingestPass.failure && (!ingestSummary || ingestPass.failure.stage === "deadline")) {
+      throw ingestPass.failure;
     }
+
+    // Re-read stored booklets with an older parser version with the rows left, even after failed
+    // new booklets: the row budget already charged them, and after a reload migration the re-read
+    // is the only way stored meets come back, so one dead source link must not block it. Failed
+    // booklets in either pass still fail the run.
+    const rereadPass = await runBudgetedPass("reread", ["--reread"]);
+    rereadSummary = rereadPass.parsed.summary;
+    if (ingestPass.failure) throw ingestPass.failure;
+    if (rereadPass.failure) throw rereadPass.failure;
   } catch (err) {
     if (err instanceof StageError) {
       stageError = { stage: err.stage, message: redactSecrets(err.message, secrets) };

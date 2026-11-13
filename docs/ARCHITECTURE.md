@@ -182,7 +182,7 @@ Parser rules taken from real booklets:
   high diving, the rip contest and the repechage round (all above). The version is
   `BOOKLET_PARSER_VERSION` in `src/ingest/booklet.ts`; the CLI stamps it on every parse. Unknown lines
   stay in `problems`.
-- The nightly run re-reads stored booklets in a second pass. After a clean new-booklet pass,
+- The nightly run re-reads stored booklets in a second pass. After a new-booklet pass that printed its summary,
   `scripts/nightly.ts` runs `bun run ingest --reread --max-rows <left>`, where `<left>` is what the UTC
   day's 90,000-row budget still holds (the D1 write quota resets at 00:00 UTC). It fetches each stored
   file whose `parser_version` is older than the current one from the authenticated

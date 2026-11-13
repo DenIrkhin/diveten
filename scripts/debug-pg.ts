@@ -701,12 +701,22 @@ async function main(): Promise<void> {
     await sql.close();
   }
 
-  if (downloadFailures > 0)
-    console.log(`\n${downloadFailures} PDFs could not be downloaded (see above).`);
   const target = opts.pgUrl === null ? `psql -h ${HOST} -p ${PORT} ${DATABASE}` : `psql '${url}'`;
   console.log(`\nLoaded into schema diveten. Connect with:\n  ${target}`);
   console.log("Views: diveten.booklet_summary, diveten.failed_checks, diveten.problems_by_reason");
   if (opts.pgUrl === null) console.log("Stop the cluster with: bun run debug:pg --stop");
+
+  // A partial load must not look complete.
+  const readErrors = rows.booklet.filter((b) => b.error !== null).length;
+  if (downloadFailures > 0) {
+    console.error(`\n${downloadFailures} PDFs could not be downloaded (see above).`);
+  }
+  if (readErrors > 0) {
+    console.error(
+      `${readErrors} booklets could not be read: see the error column of booklet_summary.`,
+    );
+  }
+  if (downloadFailures > 0 || readErrors > 0) process.exitCode = 1;
 }
 
 main().catch((err) => {

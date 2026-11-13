@@ -10,6 +10,7 @@ import { getVisibleClub, listEvents } from "../worker/app/data.ts";
 import { formatDateRange } from "../worker/i18n.ts";
 import { storeBookletAtomic } from "../worker/store.ts";
 import {
+  applyMigration,
   createTestJwtIssuer,
   createTestWorker,
   resetWorkerBundleCache,
@@ -4639,6 +4640,153 @@ describe("Worker re-read of stored booklets and one meet per set of results", ()
     const ordinary = await post(SHA_A, different, { version: "1.2.0" });
     expect(ordinary.status).toBe(200);
     expect(await dump(ALL_TABLES)).toBe(settled);
+  });
+
+  test("migration 0005 empties the results, keeps every decision, and a re-read restores the meet", async () => {
+    // A database at schema 0004, the shape production has before 0005.
+    await worker.dispose();
+    worker = await createTestWorker({
+      ingestToken: "r2-ingest-token",
+      accessIssuer: jwtIssuer.issuer,
+      accessAud: jwtIssuer.audience,
+      ownerEmail: "owner@example.com",
+      migrationsThrough: "0004_visitor_team_handstand.sql",
+    });
+    const eventSql = async () =>
+      (
+        await worker.db
+          .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'event'")
+          .first<{ sql: string }>()
+      )?.sql ?? "";
+    expect(await eventSql()).toContain("'handstand'");
+
+    expect((await post(SHA_A, fresh(), { version: "1.2.0" })).status).toBe(201);
+    const elodie = await aliasOf("FICTIF, ELODIE");
+    const elodi = await aliasOf("FICTIF, ELODI");
+    const zoe = await aliasOf("CALQUE, ZOE");
+    const zo = await aliasOf("CALQUE, ZO");
+    const pair = (a: { id: string }, b: { id: string }) =>
+      a.id < b.id
+        ? { aliasA: a.id, aliasB: b.id, score: 1 }
+        : { aliasA: b.id, aliasB: a.id, score: 1 };
+    const candRes = await worker.fetch("/api/ingest/candidates", {
+      method: "POST",
+      headers: ingestHeaders,
+      body: JSON.stringify({ candidates: [pair(elodie, elodi), pair(zoe, zo)] }),
+    });
+    expect(((await candRes.json()) as { inserted: number }).inserted).toBe(2);
+    const candidateFor = async (a: { id: string }, b: { id: string }) =>
+      (
+        await worker.db
+          .prepare(
+            "SELECT id FROM merge_candidate WHERE alias_a IN (?1, ?2) AND alias_b IN (?1, ?2)",
+          )
+          .bind(a.id, b.id)
+          .first<{ id: string }>()
+      )?.id;
+    expect(
+      (
+        await adminPost(`/admin/api/candidates/${await candidateFor(elodie, elodi)}/merge`, {
+          keepDiverId: elodie.diver_id,
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (await adminPost(`/admin/api/candidates/${await candidateFor(zoe, zo)}/reject`, {})).status,
+    ).toBe(200);
+    expect((await adminPost(`/admin/api/divers/${zo.diver_id}/hide`, {})).status).toBe(200);
+    const clubId = async (code: string) =>
+      (
+        await worker.db
+          .prepare("SELECT id FROM club WHERE code = ?")
+          .bind(code)
+          .first<{ id: string }>()
+      )?.id;
+    const clubX = await clubId("CLUBX");
+    expect(
+      (
+        await adminPost("/admin/api/clubs/merge", {
+          fromClubId: await clubId("ESPCLUBX"),
+          toClubId: clubX,
+        })
+      ).status,
+    ).toBe(200);
+    await publish(SHA_A);
+
+    const RESULT_TABLES = ["event", "entry", "entry_diver", "dive"];
+    const KEPT_TABLES = [
+      "meet_source",
+      "diver",
+      "diver_alias",
+      "club",
+      "club_alias",
+      "merge_candidate",
+    ];
+    const meetAndFile = async () =>
+      JSON.stringify({
+        meet: (
+          await worker.db
+            .prepare(
+              "SELECT id, slug, name, city, venue, start_date, end_date, level, source_file_id, published FROM meet ORDER BY id",
+            )
+            .all()
+        ).results,
+        source_file: (
+          await worker.db
+            .prepare(
+              "SELECT id, url, sha256, fetched_at, kind, status, raw_key, problems FROM source_file ORDER BY id",
+            )
+            .all()
+        ).results,
+      });
+    const resultCounts = async () => Promise.all(RESULT_TABLES.map((table) => count(table)));
+    const keptBefore = await dump(KEPT_TABLES);
+    const meetAndFileBefore = await meetAndFile();
+    const countsBefore = await resultCounts();
+    expect(countsBefore.every((n) => n > 0)).toBe(true);
+
+    await applyMigration(worker.db, "0005_reload_results.sql");
+
+    // The four results tables are empty and have no value list on apparatus or round.
+    expect(await resultCounts()).toEqual([0, 0, 0, 0]);
+    expect(await eventSql()).not.toContain("'handstand'");
+    // Meets (with publication), files, divers (with hidden flags), aliases, clubs, club aliases
+    // and merge decisions are kept; only the two reload markers change.
+    expect(await dump(KEPT_TABLES)).toBe(keptBefore);
+    expect(await meetAndFile()).toBe(meetAndFileBefore);
+    expect(await count("meet", "published = 1")).toBe(1);
+    expect(await count("meet", "results_fingerprint IS NULL")).toBe(1);
+    expect(await count("source_file", "parser_version = '0.0.0'")).toBe(1);
+    expect(await count("diver", `id = '${zo.diver_id}' AND hidden = 1`)).toBe(1);
+    const emptyMeet = await worker.fetch(`/meets/${SHA_A}`, { headers: await viewer() });
+    expect(emptyMeet.status).toBe(200);
+    expect(await emptyMeet.text()).not.toContain(`/meets/${SHA_A}/0"`);
+
+    // The re-read of the stored booklet writes its results again under the same meet.
+    const res = await post(SHA_A, fresh(), { version: "1.3.0", reread: true });
+    expect(res.status).toBe(201);
+    expect(await res.json()).toMatchObject({ status: "ingested", operation: "reread" });
+    expect(await resultCounts()).toEqual(countsBefore);
+    expect(await count("meet", "published = 1 AND results_fingerprint IS NOT NULL")).toBe(1);
+    expect(await count("source_file", "parser_version = '1.3.0'")).toBe(1);
+    const restoredMeet = await worker.fetch(`/meets/${SHA_A}`, { headers: await viewer() });
+    expect(await restoredMeet.text()).toContain(`/meets/${SHA_A}/0"`);
+
+    // The decisions still hold: same rows, the merged spelling counts for the kept diver, the
+    // merged club's entries point at the kept club, and the hidden diver stays hidden.
+    expect(await dump(KEPT_TABLES)).toBe(keptBefore);
+    expect(
+      await count(
+        "entry_diver",
+        `alias_id IN ('${elodie.id}', '${elodi.id}') AND diver_id <> '${elodie.diver_id}'`,
+      ),
+    ).toBe(0);
+    expect(await count("entry_diver", `alias_id = '${elodi.id}'`)).toBeGreaterThan(0);
+    expect(await count("entry", "raw_club = 'ESPCLUBX'")).toBeGreaterThan(0);
+    expect(await count("entry", `raw_club = 'ESPCLUBX' AND club_id IS NOT '${clubX}'`)).toBe(0);
+    expect(
+      (await worker.fetch(`/athletes/${zo.diver_id}`, { headers: await viewer() })).status,
+    ).toBe(404);
   });
 
   test("a re-read of an unknown hash or with malformed fields is refused", async () => {

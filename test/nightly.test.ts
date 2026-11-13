@@ -943,7 +943,7 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
       );
     });
 
-    test("failed booklets in the new-booklet pass skip the re-read and keep their rows", async () => {
+    test("failed booklets in the new-booklet pass still let the re-read run; the run is reported failed", async () => {
       const run1 = await runWithFakeIngest({
         homeDir,
         now: new Date(2026, 10, 11, 10, 0, 0),
@@ -952,16 +952,25 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
           stdout: ingestSummaryLine({ ingested: 1, skipped: 26, failed: 1, rowsWritten: 21_000 }),
           stderr: "Booklet failed",
         },
+        rereadPass: {
+          exitCode: 0,
+          stdout: ingestSummaryLine({ ingested: 4, skipped: 2, deferred: 20, rowsWritten: 40_000 }),
+        },
       });
       expect(run1.code).toBe(1);
-      expect(run1.ingestCalls).toHaveLength(1);
+      expect(run1.outcome).toBe("failed");
+      expect(run1.ingestCalls).toHaveLength(2);
+      // The re-read gets the rows the new-booklet pass left, its failed booklet's ceiling included.
+      expect(run1.ingestCalls[1].args).toContain("--reread");
+      expect(run1.ingestCalls[1].args.slice(-2)).toEqual(["--max-rows", "69000"]);
       expect(run1.summary).toBe(
-        "Nightly failed: 1 stored; 26 skipped; 0 unsupported; 0 deferred; 1 failed; 0 candidate pairs added; 21,000 rows written today of 90,000.",
+        "Nightly failed: 1 stored; 26 skipped; 0 unsupported; 0 deferred; 1 failed; 0 candidate pairs added; re-read 4, 20 still outdated; 61,000 rows written today of 90,000.",
       );
       expect(pings).toEqual(["/hc/budget/start", "/hc/budget/fail"]);
-      expect(run1.state?.rowsWrittenToday).toBe(21_000);
+      expect(run1.state?.succeeded).toBe(false);
+      expect(run1.state?.rowsWrittenToday).toBe(61_000);
       expect(run1.logText).toContain(
-        "Re-read pass skipped: the new-booklet pass had failed booklets",
+        "Re-read pass started: up to 69000 rows, 21000 of 90000 used on UTC date 2026-11-11",
       );
     });
 
