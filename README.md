@@ -6,8 +6,8 @@ meets publish, stores them as structured data, and shows them on a phone at
 
 It runs as one Cloudflare Worker (`worker/`) with a D1 database and an R2 bucket. Ingestion runs nightly
 on Formik via a pinned chat command schedule invoking `scripts/nightly.ts`: it finds new booklets, reads
-them with `pdftotext`, and posts the results to the Worker. On nights with nothing new it re-reads up to
-7 stored booklets that an older parser read.
+them with `pdftotext`, and posts the results to the Worker. Then it re-reads stored booklets that an older parser read.
+Both passes share a budget of 90,000 D1 rows a UTC day.
 
 ## Checks
 
@@ -24,6 +24,25 @@ bunx biome ci .
 
 CI runs the same checks on every pull request. Deploys run only from GitHub Actions after a merge
 to `main`.
+
+## Check a parse locally in Postgres
+
+`bun run debug:pg` reads every booklet on the source pages and loads the parse into a private local
+Postgres, so a parser change can be checked before anything reaches Cloudflare. It needs Homebrew
+`postgresql@18` and `pdftotext`, and never writes to Cloudflare.
+
+```bash
+bun run debug:pg                    # PDFs from the source pages, cached by SHA-256 in temp/debug-pg/pdfs/
+bun run debug:pg --pdf-dir <dir>    # the PDFs in <dir> instead; no network
+psql -h 127.0.0.1 -p 5499 diveten_debug -c 'select * from diveten.booklet_summary'
+bun run debug:pg --stop             # stop the cluster
+```
+
+The script creates and starts its own cluster on first use (data in `temp/debug-pg/data`, port 5499,
+127.0.0.1 only, trust auth). Each run drops and recreates schema `diveten`: tables `booklet`, `event`,
+`entry`, `dive` and `problem`, and views `booklet_summary` (worst booklet first), `failed_checks` (dives
+whose printed points or totals do not add up) and `problems_by_reason`. `--pg-url` points it at another
+loopback Postgres instead; port 5432 is refused.
 
 ## Docs
 

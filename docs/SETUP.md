@@ -140,13 +140,25 @@ Migrations live in `db/migrations/*.sql` and are applied before running code:
 - **Production deploy**:
   `deploy.yml` applies remote migrations (`--remote`) before running
   `wrangler deploy`. If a migration fails, deployment halts. Deployments do not cancel in-progress runs.
-- **Order**: `0001_booklet_store`, `0002_meet_published`, `0003_results_fingerprint`, then
-  `0004_visitor_team_handstand`. `0003` adds `meet.results_fingerprint` (NULL until a real parse
-  supplies it) and the `meet_source` table, and links every existing meet to its file. `0004` rebuilds
-  `event`, `entry`, `entry_diver` and `dive` to allow the `handstand` event kind, the `visitor` entry
-  status and team members past position 1, and adds `dive.diver_positions` (NULL for existing rows).
-  Neither reparses or deletes any data. Applying the migrations twice leaves the second run with
-  nothing to apply.
+- **Order**: `0001_booklet_store`, `0002_meet_published`, `0003_results_fingerprint`,
+  `0004_visitor_team_handstand`, then `0005_reload_results`. `0003` adds
+  `meet.results_fingerprint` (NULL until a real parse supplies it) and the `meet_source` table, and
+  links every existing meet to its file. `0004` rebuilds `event`, `entry`, `entry_diver` and `dive` to
+  allow the `handstand` event kind, the `visitor` entry status and team members past position 1, and
+  adds `dive.diver_positions` (NULL for existing rows). `0001`–`0004` neither reparse nor delete any data. Applying
+  the migrations twice leaves the second run with nothing to apply.
+- **`0005` empties the results and the nightly reloads them.** `0005` creates `event`, `entry`,
+  `entry_diver` and `dive` again with no value list on `event.apparatus` and `event.round` (for
+  `high_diving`, `rip` and `repechage`); from then on the Worker checks both, and a new kind needs no
+  migration. Copying the stored results into the new tables, as `0004` did, wrote 134,707 rows on a
+  local copy of the 26 stored booklets, more than the 100,000 rows a UTC day on Workers Free. So `0005`
+  drops the four tables and creates them empty instead: 71 rows written on that copy. It also clears
+  every `meet.results_fingerprint` and sets every `source_file.parser_version` to `0.0.0`, so the
+  nightly re-read pass rebuilds each stored booklet from the Worker's own copy of the PDF (§10). Meets,
+  files, divers, aliases, clubs, hidden flags, merge decisions and publication are kept. Until its
+  booklet is re-read, a meet is listed but shows no events, and athlete and club pages that only it
+  fed answer 404. New booklets and re-reads share the nightly's write budget of about 90,000 rows a
+  night, so the full reload takes about 4 nights.
 
 ## 10. Ingest semantics and limits
 
@@ -176,10 +188,10 @@ Migrations live in `db/migrations/*.sql` and are applied before running code:
   INGEST_TOKEN=m2-local-token bun run ingest --local --api-url http://127.0.0.1:8787 --source-page http://127.0.0.1:8791/season
   ```
 
-- **Default source and per-run cap**: `DEFAULT_SOURCE_PAGES` defaults to `https://www.plongeon.qc.ca/saison-2025-2026` until R2–R4 add diving.ca pages back. `runIngest` caps new booklets at `MAX_NEW_BOOKLETS_PER_RUN = 5` per run to stay inside Workers Free's 100,000 D1 row writes per day. An attempted new parsed-booklet POST reserves a slot even if its final result is uncertain, because the transaction may have committed on the server before an acknowledgement was lost in transit; a validated idempotent acknowledgement (`ingested` or `skipped`) counts as confirmed ingestion. Under this safety tradeoff, an unconfirmed or exhausted POST error can leave fewer than five confirmed booklets in the run while still consuming budget. Once the budget of five attempted new booklets is reached, additional unseen PDFs are counted as `deferred` before PDF text extraction or raw upload and wait for the next night.
+- **Default sources and row budget**: `DEFAULT_SOURCE_PAGES` (`ingest/sources.ts`) is the Plongeon Québec season page `https://www.plongeon.qc.ca/saison-2025-2026` and the two diving.ca result pages `https://diving.ca/international-and-national-event-results/` and `https://diving.ca/provincial-and-local-events/`. The diving.ca pages list every season; only links whose path or text names 2025 or 2026 are kept (42 booklets on 2026-11-12, counted once when both pages list them). `runIngest` writes at most `--max-rows` D1 rows a run (default `DEFAULT_MAX_ROWS = 90,000`: Workers Free's 100,000 rows a UTC day less 10,000 for admin and candidate writes; the nightly passes what is left of its UTC day, §11). Before each booklet it needs room for `BOOKLET_ROW_CEILING = 13,000` rows, rounded up from the largest booklet seen (12,603): when the rows used so far plus 13,000 would pass `--max-rows`, that booklet and every later one count as `deferred`, before PDF text extraction or raw upload, and wait for the next run. Rows used are the Worker's acknowledged `rowsWritten` for each booklet. An answer that cannot prove its rows counts the full 13,000: a `skipped` answer (an earlier, unacknowledged request may have written them) and a POST whose answer was lost or never came (the transaction may have committed before the acknowledgement was lost). A failure before the POST costs nothing. Candidate writes are not counted; the 10,000 spare rows cover them. The final summary line carries the rows used as `rowsWritten`. With the ceiling, a 90,000-row run always fits at least 6 booklets; new English booklets measured 782 to 11,029 rows each.
 
 - **Re-reading stored booklets (nightly second pass)**: when `BOOKLET_PARSER_VERSION` (`src/ingest/booklet.ts`,
-  now `1.2.0`) rises, stored files keep their older `parser_version` until they are re-read. The nightly
+  now `1.3.0`) rises, stored files keep their older `parser_version` until they are re-read. The nightly
   runner re-reads them on its own (§11); by hand, the same pass is
   `INGEST_TOKEN=<token> bun run ingest --reread --api-url https://diveten.i-den.click`. It reads each
   outdated file from `GET /api/ingest/raw/<sha256>`, checks its SHA-256, parses it and POSTs it with
@@ -188,18 +200,14 @@ Migrations live in `db/migrations/*.sql` and are applied before running code:
   equal or newer version is a skip that writes nothing. Divers, aliases, clubs, hidden flags, merge
   decisions and publication are kept. A file whose results now equal another meet's merges into the older
   meet (the one fetched first), and the former URL redirects to it.
-  `--reread` attempts **one** booklet per run. `--max-booklets N` (only valid with `--reread`, a
-  positive integer) sets the number of attempts: one per outdated file in hash order, and an attempt counts
-  even when it fails. Re-reading is complete when a pass shows `deferred 0` and `failed 0`. A booklet cap
-  is not a daily-quota meter. In the local rehearsal one booklet wrote up to about 12,600 rows (12,603 for
-  the largest stored booklet) and all 26 stored booklets about 195,000 (the 1.2.0 re-read of the 2026
-  Junior Development Nationals wrote 9,422 locally). On Workers Free (100,000 rows per UTC day) the
-  nightly pass uses `--max-booklets 7` (7 × 12,603 = 88,221 rows in the worst case) once per UTC day, so
-  the 26 stored booklets take at least 4 nights. A hand run spends the same daily quota and the runner
-  does not know about it. A manual `/schedule run` later the same UTC day, after the nightly already
-  re-read, can still store up to 5 new booklets and pass the free daily write limit. If that happens, D1
-  refuses writes until 00:00 UTC, the run reports failed, nothing half-written is kept (each booklet is
-  one batch), and the next night retries. Each booklet's stdout line carries `operation`, `rowsWritten` (D1 `meta.rows_written`) and
+  A re-read takes the outdated files in hash order inside the same row budget (`--max-rows` works
+  for both passes). Re-reading is complete when a pass shows `deferred 0` and `failed 0`. After
+  migration `0005` empties the results tables, re-reads measured 6,673 and 9,680 rows on a local copy,
+  and the reload of every booklet (about 52, about 300,000 rows) takes about 4 nights at 90,000 rows a
+  night. A hand run spends the same daily quota and the runner does not know about it; a manual
+  `/schedule run` only gets what is left of the nightly's UTC-day budget. If D1 still refuses writes
+  (after a hand run, say), the run reports failed, nothing half-written is kept (each booklet is one
+  batch), and the next night retries. Each booklet's stdout line carries `operation`, `rowsWritten` (D1 `meta.rows_written`) and
   `elapsedSeconds`; a `candidates` line reports the reconciliation writes. If a POST for a file that was
   outdated comes back `skipped`, its `rowsWritten` is `null`: that answer cannot prove an earlier
   request (whose acknowledgement was lost) wrote nothing, so never read it as zero. The final summary keeps
@@ -250,9 +258,9 @@ Nightly ingestion runs on Formik via `scripts/nightly.ts` from a pinned `omp` ch
    - Clock triggers use the OS local calendar date and hour: skip before 05:00 local time; run once per local day on success; retry failed runs on subsequent hourly ticks up to 3 attempts per local day (never twice in the same local hour). Skipped ticks consume no budget and send no report.
    - `/schedule run diveten-nightly` sets `CHAT_SCHEDULE_TRIGGER=manual` and starts immediately regardless of 05:00, earlier success today, same-hour suppression, or the 3-attempt cap, while still respecting a held `run.lock` (`skipped run in progress`). The chat displays the one-line answer.
    - Hard run limit is 45 minutes for the whole run, both ingest passes included (44m30s work budget, 30s cleanup reserve for process-group termination, Healthchecks `/fail`, reporting, and lock/state finalization). Cancellation force-terminates command descendants immediately before releasing the run lock; no child-process grace period is provided.
-   - **Re-read pass**: after the new-booklet pass `bun run ingest` exits `0` with `failed 0` and stores nothing (`ingested 0`), the runner runs a second pass, `bun run ingest --reread --max-booklets 7` (`REREAD_BOOKLETS_PER_DAY`), with the same environment. It re-reads at most 7 stored booklets whose `parser_version` is older than the current parser. The rule is one pass per **UTC** day, because the D1 write quota resets at 00:00 UTC: `state.json` records the spent day as `rereadUtcDate` (`YYYY-MM-DD`) before the pass starts, keeps it across the local-day reset, and a later run the same UTC day (clock or `/schedule run`) skips the pass. A new-booklet pass that may have stored booklets (it printed a booklet line, reported `failed > 0`, or printed no summary) skips the re-read and spends that UTC day before the run fails or ends, since those booklets used part of its writes; a retry the same UTC day never re-reads. A failed or interrupted pass still spends the day. The run log holds both passes (`ingest stdout:` and `reread stdout:`).
+   - **Daily row budget**: each run first runs the new-booklet pass, `bun run ingest --max-rows <left>`, then, when that pass ended clean (exit `0`, `failed 0`), the re-read pass, `bun run ingest --reread --max-rows <left>`, with the same environment. Both share one budget, `DAILY_ROW_BUDGET = 90,000` D1 rows per **UTC** day (the quota resets at 00:00 UTC; 10,000 of Workers Free's 100,000 stay free for admin and candidate writes), and `<left>` is what the day has not used yet, so the re-read gets what the new booklets left. `state.json` keeps `budgetUtcDate` (`YYYY-MM-DD`) and `rowsWrittenToday`; they survive the local-day reset, and every later run the same UTC day (an hourly retry or `/schedule run`) starts from what is left. While a pass runs, the state counts the whole budget as spent, so a crash never lets a later run write more that day; when the pass ends, it adds that pass's `rowsWritten` (uncertain booklets at their 13,000-row ceiling) and saves the state before any failure is reported. A pass that ends without a summary may have written rows it cannot count and spends the rest of the UTC day. The run log holds both passes (`ingest stdout:` and `reread stdout:`) and a `pass started` line with the rows each pass got.
 4. **Reports and recovery**:
-   - Reports post via `bun /Users/Shared/01dev/omp-sessions/report.ts --session <sessionId> --job diveten-nightly --outcome <ok|update|failed> --summary <words> --details <absolute-run-log>`. `failed` wins on any stage error, nonzero exit of either ingest pass, `failed > 0` in either pass, missing summary, timeout, or failed ping/reporter; otherwise `update` when `ingested > 0 || deferred > 0` in the new-booklet pass or the re-read pass re-read anything, else `ok`. Summaries report all six counts of the new-booklet pass in words (`<n> stored; <n> skipped; <n> unsupported; <n> deferred; <n> failed; <n> candidate pairs added`), then, when the re-read pass ran, `; re-read <n>, <m> still outdated` (`<n>` is its `ingested`, `<m>` its `deferred + failed`, since a failed re-read keeps its old parser version; `, <k> failed` is added when a re-read failed), plus each newly stored booklet's SHA-256 and problem count. Example: `0 stored; 26 skipped; 0 unsupported; 0 deferred; 0 failed; 0 candidate pairs added; re-read 7, 12 still outdated.`
+   - Reports post via `bun /Users/Shared/01dev/omp-sessions/report.ts --session <sessionId> --job diveten-nightly --outcome <ok|update|failed> --summary <words> --details <absolute-run-log>`. `failed` wins on any stage error, nonzero exit of either ingest pass, `failed > 0` in either pass, missing summary, timeout, or failed ping/reporter; otherwise `update` when `ingested > 0 || deferred > 0` in the new-booklet pass or the re-read pass re-read anything, else `ok`. Summaries report all six counts of the new-booklet pass in words (`<n> stored; <n> skipped; <n> unsupported; <n> deferred; <n> failed; <n> candidate pairs added`), then, when the re-read pass ran, `; re-read <n>, <m> still outdated` (`<n>` is its `ingested`, `<m>` its `deferred + failed`, since a failed re-read keeps its old parser version; `, <k> failed` is added when a re-read failed), then `; <rows> rows written today of 90,000` (the UTC day's `rowsWrittenToday` after this run), plus each newly stored booklet's SHA-256 and problem count. Example: `2 stored; 26 skipped; 0 unsupported; 0 deferred; 0 failed; 0 candidate pairs added; re-read 3, 20 still outdated; 50,000 rows written today of 90,000.`
    - Handled interrupt or termination signals (SIGINT/SIGTERM) remain failed attempts through reporting and release the owned lock after stopping command descendants. A termination signal received during final-state persistence is also failed, corrects an already-delivered success through the bounded failure pass, and persists a failed current result before owned-lock release when the state path is writable. A failed final-state save fails the run, names the state error in its log, stdout, and correction report, pings Healthchecks `/fail`, releases the lock, and leaves the faulted state path untouched; repair the filesystem cause without deleting state or resetting the attempt cap. Hard crashes still require confirming the recorded PID and any child processes are gone before removing a stale `run.lock`. Never delete a live lock or reset `state.json` to bypass the daily attempt cap.
    - For isolated testing, `bun scripts/nightly.ts --local` reads `$HOME/.config/diveten-nightly/config.json` requiring a `local` object (`apiUrl`, `sourcePages`, `ingestToken`, `healthchecksUrl`, `reportCommand`), enforces loopback HTTP URLs, ignores production env vars/Keychain, and passes `--local` to both ingest passes (the re-read pass gets no `--source-page`). Production mode rejects any config containing `local`.
 
