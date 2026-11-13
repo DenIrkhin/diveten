@@ -718,7 +718,10 @@ export function parseIssBooklet(text: string): ParsedBooklet {
   // The print date approximates the meet date because results are printed at the pool.
   if (meet.startDate === null) {
     const timetable = timetableDates(pages);
-    Object.assign(meet, dateSpan(timetable.length > 0 ? timetable : printDates));
+    if (timetable.length > 0) Object.assign(meet, dateSpan(timetable));
+    else if (printDates.length > 0) {
+      Object.assign(meet, dateSpan(printDates), { datesFromPrintStamps: true });
+    }
   }
 
   const parsed: BookletEvent[] = [];

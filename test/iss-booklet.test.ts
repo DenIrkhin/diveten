@@ -824,7 +824,11 @@ describe("parseIssBooklet on a booklet with no cover dates", () => {
     expect(problems).toEqual([]);
     expect(events).toHaveLength(3);
     // Results pages print 15/03/2026, 14/03/2026 and 2026-03-16; the roster page 20/03/2026.
-    expect(meet).toMatchObject({ startDate: "2026-03-14", endDate: "2026-03-16" });
+    expect(meet).toMatchObject({
+      startDate: "2026-03-14",
+      endDate: "2026-03-16",
+      datesFromPrintStamps: true,
+    });
   });
 
   test("keeps the cover dates when the booklet prints them", async () => {

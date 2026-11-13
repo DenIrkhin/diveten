@@ -182,7 +182,10 @@ Parser rules taken from real booklets:
   high diving, the rip contest and the repechage round (all above). Two `1.3.0` rules skip printed
   data, with one problem each: an individual event whose title names no sex is dropped (`event title
   names no sex`; the Westerns 2026 novelty pairs), and a page whose meet line names another meet is
-  skipped (`page of another meet`; that meet's own booklet reads it). The version is
+  skipped (`page of another meet`; that meet's own booklet reads it). A `1.3.0` booklet with no cover
+  dates takes the first and last day of its timetable rows, else of its results pages' `Imprimé:` print
+  stamps; print-stamp dates are left out of the results fingerprint, so two exports of the same
+  undated results printed on different days still link. The version is
   `BOOKLET_PARSER_VERSION` in `src/ingest/booklet.ts`; the CLI stamps it on every parse. Unknown lines
   stay in `problems`.
 - The nightly run re-reads stored booklets first, then stores new booklets with the rows left, so after

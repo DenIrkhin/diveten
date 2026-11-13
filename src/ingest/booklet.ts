@@ -78,12 +78,15 @@ function projectEvent(event: BookletEvent): EventProjection {
 /**
  * SHA-256 (lowercase hex) of the parsed results: meet fields and every event, entry and dive field
  * in printed order. Source line numbers and parser diagnostics are not part of it, so two files that
- * print the same results hash the same, however they were laid out.
+ * print the same results hash the same, however they were laid out. Dates read from print stamps
+ * hash as null: two exports of the same undated results printed on different days still match.
  */
 export async function resultsFingerprint(
   booklet: Pick<ParsedBooklet, "meet" | "events">,
 ): Promise<string> {
-  const { name, venue, startDate, endDate } = booklet.meet;
+  const { name, venue, datesFromPrintStamps } = booklet.meet;
+  const startDate = datesFromPrintStamps === true ? null : booklet.meet.startDate;
+  const endDate = datesFromPrintStamps === true ? null : booklet.meet.endDate;
   const projection = {
     meet: { name, venue, startDate, endDate },
     events: booklet.events.map(projectEvent),

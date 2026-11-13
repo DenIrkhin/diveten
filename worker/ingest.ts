@@ -225,6 +225,9 @@ function validateIngestPayload(
   if (meet.endDate !== null && typeof meet.endDate !== "string") {
     return { ok: false, error: "meet.endDate must be a string or null" };
   }
+  if (meet.datesFromPrintStamps !== undefined && meet.datesFromPrintStamps !== true) {
+    return { ok: false, error: "meet.datesFromPrintStamps must be true when present" };
+  }
 
   // Problems
   if (!Array.isArray(booklet.problems)) {

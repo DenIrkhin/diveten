@@ -31,6 +31,11 @@ export interface BookletMeet {
   venue: string;
   startDate: string | null;
   endDate: string | null;
+  /**
+   * Set when the dates are the results pages' print stamps: the booklet prints no meet dates. Two
+   * exports of the same results can be printed on different days.
+   */
+  datesFromPrintStamps?: true;
 }
 
 export interface BookletDive {
