@@ -4825,6 +4825,30 @@ describe("Worker re-read of stored booklets and one meet per set of results", ()
     expect(await count("source_file")).toBe(1);
   });
 
+  test("two print-stamp exports of the same results printed on different days share one meet", async () => {
+    const printedOn = (startDate: string, endDate: string): ParsedBooklet => {
+      const booklet = fresh();
+      booklet.meet = { ...booklet.meet, startDate, endDate, datesFromPrintStamps: true };
+      return booklet;
+    };
+    expect((await post(SHA_A, printedOn("2026-03-14", "2026-03-16"))).status).toBe(201);
+
+    const res = await post(SHA_B, printedOn("2026-04-14", "2026-04-16"), {
+      url: "https://www.plongeon.qc.ca/s/b.pdf",
+    });
+    expect(res.status).toBe(201);
+    expect(await res.json()).toMatchObject({ status: "ingested", operation: "linked" });
+    expect(await count("source_file")).toBe(2);
+    expect(await count("meet")).toBe(1);
+    expect(await count("meet_source", `meet_id = '${SHA_A}:meet'`)).toBe(2);
+    expect(
+      await worker.db
+        .prepare("SELECT start_date, end_date FROM meet WHERE id = ?")
+        .bind(`${SHA_A}:meet`)
+        .first(),
+    ).toEqual({ start_date: "2026-03-14", end_date: "2026-03-16" });
+  });
+
   test("the state endpoint reports every file's parser version", async () => {
     await post(SHA_A, legacy(), { version: "1.0.0" });
     const res = await worker.fetch("/api/ingest/state", { headers: ingestHeaders });
