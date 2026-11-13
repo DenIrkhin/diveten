@@ -1,5 +1,11 @@
 import { splitDiverNames } from "../domain/names.ts";
-import { expectedPoints, formatHundredths, hundredths } from "../domain/scoring.ts";
+import {
+  expectedPoints,
+  expectedRipPoints,
+  expectedSynchroPoints,
+  formatHundredths,
+  hundredths,
+} from "../domain/scoring.ts";
 import type {
   Apparatus,
   BookletDive,
@@ -15,26 +21,40 @@ import type {
 import { normalizeName } from "../match/names.ts";
 
 // Reads one ISS Meet Management Suite results booklet, as printed by `pdftotext -layout`. Only
-// "results by rank" pages are read: individual and synchro pages (column header `Ex. Range Nom`)
-// and team pages (`Ex. Rank Total` over `Ex. # Total`). Start lists, dive sheets and competitor
-// lists repeat the dives without scores. Every non-blank line of a results page is either
-// understood or listed in `problems` with its 1-based line number.
+// "results by rank" pages are read: individual and synchro pages (column header `Ex. Range Nom`,
+// or `Ex. Rank Name` alone in English-only booklets) and team pages (`Ex. Rank Total` over
+// `Ex. # Total`). Start lists, dive sheets and competitor lists repeat the dives without scores.
+// Every non-blank line of a results page is either understood or listed in `problems` with its
+// 1-based line number.
 
 const RESULTS_HEADER = /^\s*Ex\.\s+Range\s+Nom\b/;
-// Bilingual booklets print the English column header next to the French one.
+// Bilingual booklets print the English column header next to the French one; English-only
+// booklets print it alone.
 const ENGLISH_HEADER = /^\s*Ex\.\s+Rank\s+Name\b/;
 // Team pages print `Ex. Rank [Club] Total` over `Ex. # [Club] Total`.
 const TEAM_HEADER = /^\s*Ex\.\s+Rank\s+(?:Club\s+)?Total$/;
 const TEAM_SECOND_HEADER = /^\s*Ex\.\s+#\s+(?:Club\s+)?Total$/;
 const FOOTER =
-  /(?:Créé avec le(?:\s+\/\s+Created using the)?|Created using the)\s+ISS Meet Management Suite|Licensed to .*Page:\s*\d+$/;
+  /(?:Créé avec le(?:\s+\/\s+Created using the)?|Created using the)\s+ISS (?:Meet Management Suite|MMS)\b|Licensed to .*Page:\s*\d+$/;
 const REFEREE = /^\s*Referee:/;
+// An event judged by more than one panel names each panel's rounds: `PANEL A Rounds (1 ,2 ,3)`.
+const PANEL = /^\s*PANEL [A-Z] Rounds \(/;
 const JUDGE_LINE = /^\s*Judge \d+:/;
 const JUDGE_NUMBER = /Judge (\d+):/g;
-// [height] code DD scores points [penalty] running-total (rank after). pdftotext glues a 10.0 to
-// the score before it (`9.510.0`) and sometimes prints a dot before the code (`.201C`).
+// [height] code DD scores points [penalty] [running-total (rank after)]. Some booklets print the
+// points only, with no running total and no rank. pdftotext glues a 10.0 to the score before it
+// (`9.510.0`) and sometimes prints a dot or a backtick before the code. The code can start with
+// `H` (a handstand dive) or hold a letter `O` typed for a zero. A synchro pair whose divers did
+// different dives prints both codes (`401C   201B`). The DD can lose its last digit (`1.`), or be
+// blank on a not-performed line, whose first 0.0 is then read as the DD.
 const DIVE =
-  /^\s*(?:(\d+(?:\.\d)?M)\s+)?\.?(\d{3,4}[A-DF])\s+(\d\.\d)\s+((?:\d{1,2}\.\d\s*)+?)\s+(\d{1,3}\.\d{2})(?:\s+(-\d+(?:\.\d+)?))?\s+(\d{1,4}\.\d{2})\s+\((\d+)\)$/;
+  /^\s*(?:(\d+(?:\.\d)?M)\s+)?[.`]?(H?[\dO]{3,4}[A-DF](?:\s+[\dO]{3,4}[A-DF])?)\s+(\d\.\d?)\s+((?:\d{1,2}\.\d\s*)+?)\s+(\d{1,3}\.\d{2})(?:\s+(-\d+(?:\.\d+)?))?(?:\s+(\d{1,4}\.\d{2})\s+\((\d+)\))?$/;
+// A dive code alone on its line: the rest of the dive is wrapped onto the next line.
+const LONE_CODE = /^\s*(?:\d+(?:\.\d)?M\s+)?[.`]?H?[\dO]{3,4}[A-DF]$/;
+// A dive slot with no dive code: 0.0 scores and 0 or 0.00 points, sometimes behind a DD or the
+// clipped words of "Not performed" (`Not`, `. No 10M t F`), with or without a running total.
+const NOT_PERFORMED =
+  /^\s*(?:(?:\d+(?:\.\d)?M|Not|\.|No|t|F|\d\.\d)\s+)*?(?:0\.0\s+)+(?:0|0\.00)(?:\s+(\d{1,4}\.\d{2})\s+\(\d+\))?$/;
 const SCORE = /\d{1,2}\.\d/g;
 // `[EX]` (exhibition) or `[V]` (visitor) before the rank.
 const MARKS: Readonly<Record<string, EntryStatus>> = { "[EX]": "exhibition", "[V]": "visitor" };
@@ -42,7 +62,18 @@ const MARKS: Readonly<Record<string, EntryStatus>> = { "[EX]": "exhibition", "[V
 // separate it from the name or the club; the club can be empty or two words (`RIVE SUD`).
 const ENTRY =
   /^\s*(\[EX\]|\[V\])?\s*(\d+)\.\s+(\S.*?)\s+((?:[A-F]\d? - Groupe?(?: T2| ES)?|(?:Senior|Junior|Open|Other)(?: T2| ESP)?|\d{1,2}-\d{1,2} (?:ESP|PROV)))(?:\s+(\S.*?))?\s+(\d{1,4}\.\d{2})$/;
+// An entry printed without a group (synchro pairs, Canada Games, an Edmonton final):
+// `[mark]rank. LAST, First  CLUB  total`. The name holds `, `; a club written with commas has no
+// space after them (`CAMO,ARO`). Name and club split at the first run of 2+ spaces, and a name of
+// the full ISS name width touches the club with one space.
+const ENTRY_NO_GROUP = /^\s*(\[EX\]|\[V\])?\s*(\d+)\.\s+([^,\s][^,]*, \S.*?)\s+(\d{1,4}\.\d{2})$/;
+const NAME_WIDTH = 28;
 const ENTRY_LIKE = /^\s*(?:\[EX\]|\[V\])?\s*\d+\.\s/;
+// The second diver of a synchro pair, alone on the line after the entry: `LAST, First [club]`.
+const SYNCHRO_PARTNER = /^\s*(\p{L}[^,\d]*,.*?)(?:\s{2,}(\S.*?))?$/u;
+// An empty synchro slot: `19. Name  Club  0.00`, then a `Name` line and not-performed lines.
+const PLACEHOLDER_ENTRY = /^\s*\d+\.\s+Name\s+Club\s+0\.00$/;
+const PLACEHOLDER_NAME = /^\s*Name$/;
 // Team pages: `[mark]rank. TEAM total`, then one line per dive `LAST, First height code DD scores
 // points [penalty]` with no running total and no rank. A long name can touch the height with one
 // space. A synchro dive prints the partner's name alone on the next line.
@@ -52,38 +83,62 @@ const TEAM_DIVE =
 const TEAM_PARTNER = /^\s*(\p{L}[^,\d]*,[^\d]*\S)$/u;
 const DATE = /^\s*(\d{4}-\d{2}-\d{2})$/;
 
-// A complete bilingual prefix (`Boys-Garçons`, `Garçons-Boys`, `Mens-Hommes`, …) comes before the
-// single-language words so that no `-Garçons` is left in the age group. `Open Mixed` comes before
-// `Mixed` so that no `Open` is left behind.
+// A complete bilingual prefix (`Boys-Garçons`, `Garçons-Boys`, `Mens-Hommes`, `Men`s-Hommes`, …)
+// comes before the single-language words so that no `-Garçons` is left in the age group.
+// `Open Mixed` comes before `Mixed` so that no `Open` is left behind.
 const SEX_WORDS: ReadonlyArray<readonly [RegExp, Sex]> = [
   [
-    /^(?:(?:Boys|Mens?)\s*-\s*(?:Garçons|Hommes)|(?:Garçons|Hommes)\s*-\s*(?:Boys|Mens?))(?![\p{L}-])/u,
+    /^(?:(?:Boys|Mens?|Men[`'’]s)\s*-\s*(?:Garçons|Hommes)|(?:Garçons|Hommes)\s*-\s*(?:Boys|Mens?))(?![\p{L}-])/u,
     "M",
   ],
   [
-    /^(?:(?:Girls|Womens?)\s*-\s*(?:Filles|Femmes)|(?:Filles|Femmes)\s*-\s*(?:Girls|Womens?))(?![\p{L}-])/u,
+    /^(?:(?:Girls|Womens?|Women[`'’]s)\s*-\s*(?:Filles|Femmes)|(?:Filles|Femmes)\s*-\s*(?:Girls|Womens?))(?![\p{L}-])/u,
     "F",
   ],
   [/^Open Mixed\b/, "X"],
-  [/^(?:Filles|Femmes|Girls|Women)\b/, "F"],
-  [/^(?:Garçons|Hommes|Boys|Men)\b/, "M"],
+  [/^(?:Filles|Femmes|Girls|Womens?)\b/, "F"],
+  [/^(?:Garçons|Hommes|Boys|Mens?)\b/, "M"],
   [/^(?:Mixte|Mixed|Gender inclusive)\b/, "X"],
 ];
+// The round word ends the title, sometimes after ` - ` (`Rip Contest - Final`). The Canada Games
+// team event prints its stages as `Rd 1-3`, `Rd 4` and `Rd 5`.
 const ROUND_WORDS: ReadonlyArray<readonly [RegExp, Round]> = [
-  [/\s(?:Finales|Finale|Finals|Final)$/, "final"],
-  [/\s(?:Prélims|Prélim|Prelims|Prelim|Préliminaires|Preliminaries)$/, "prelim"],
-  [/\s(?:Demi-finales|Demi-finale|Semi-finals|Semifinals|Semi-final)$/, "semi"],
+  [/\s(?:-\s+)?(?:Finales|Finale|Finals|Final|Rd 5)$/, "final"],
+  [
+    /\s(?:-\s+)?(?:Prélims|Prélim|Prelims|Prelim|Préliminaires|Preliminaries|Preliminary|Rd 1-3)$/,
+    "prelim",
+  ],
+  [/\s(?:-\s+)?(?:Demi-finales|Demi-finale|Semi-finals|Semifinals|Semi-final|Rd 4)$/, "semi"],
+  [/\s(?:-\s+)?(?:Repêchage|Repechage)$/, "repechage"],
+];
+// Canada Games 2025 prints the apparatus in both languages (`1m springboard - 1m tremplin`,
+// `Platform - Plateforme`) and the team event's French name after the English one.
+const BILINGUAL_COPIES: ReadonlyArray<readonly [RegExp, string]> = [
+  [/\b([13])m springboard - \1m tremplin(?: artistique)?(?!\p{L})/iu, "$1 M"],
+  [/\bPlatform - Plate-?forme(?!\p{L})/iu, "Platform"],
+  [/\s+-\s+Epreuve par equipe mixte(?!\p{L})/iu, ""],
 ];
 const SYNCHRO = /\bSynchro\S*/i;
 const BOARD = /\b([13]) ?[Mm]\b/;
-const PLATFORM = /\b(?:Plate-?forme|Platform)\b|\b(?:5|7\.5|10) ?M\b/i;
-// Event kinds with no board in the title and no round: `Mixed Team Event`, `Boys C Handstand Event`.
+const PLATFORM = /\b(?:Plate-?forme|Platform(?:\(e\))?)(?!\p{L})|\b(?:5|7\.5|10) ?M\b/iu;
+// Event kinds with no board in the title: `Mixed Team Event`, `Boys C Handstand Event`,
+// `Girls-Filles High Diving Haut Vol`, `Rip Contest - Final`.
 const EVENT_KINDS: ReadonlyArray<readonly [RegExp, Apparatus]> = [
   [/\bTeam(?:\s+Event)?\b/i, "team"],
   [/\bHandstand(?:\s+Event)?\b/i, "handstand"],
+  [/\bHigh Diving(?:\s+Haut Vol)?\b/i, "high_diving"],
+  [/\bRip Contest\b/i, "rip"],
 ];
 /** Event kinds whose title prints no round. */
-const ROUNDLESS: Partial<Record<Apparatus, true>> = { team: true, handstand: true };
+const ROUNDLESS: Partial<Record<Apparatus, true>> = {
+  team: true,
+  handstand: true,
+  high_diving: true,
+};
+// Age groups whose events print no round (`Garçons A - Groupe Espoir Plate-forme`, `Women`s-Femmes
+// Artistic 3m …`). Anything else left over in a roundless title is a word the parser does not know.
+const ROUNDLESS_GROUP =
+  /^(?:(?:[A-F]\d?|Open|Senior|Junior|Artistic)(?: - Groupe?(?: Espoir)?)?)?$/;
 
 export interface EventTitle {
   sex: Sex | null;
@@ -95,6 +150,7 @@ export interface EventTitle {
 /** Splits an event title such as `Filles A - Groupe 1 M Finales` into its fields. */
 export function parseEventTitle(title: string): EventTitle {
   let rest = title.trim();
+  for (const [pattern, replacement] of BILINGUAL_COPIES) rest = rest.replace(pattern, replacement);
   let sex: Sex | null = null;
   for (const [pattern, value] of SEX_WORDS) {
     if (pattern.test(rest)) {
@@ -116,6 +172,8 @@ export function parseEventTitle(title: string): EventTitle {
   if (kind !== undefined) {
     rest = rest.replace(kind[0], "");
     apparatus = kind[1];
+    // The rip contest mixes girls and boys and its title names neither.
+    if (apparatus === "rip" && sex === null) sex = "X";
   }
   const synchro = SYNCHRO.test(rest);
   rest = rest.replace(SYNCHRO, "");
@@ -174,6 +232,38 @@ function readEntry(match: RegExpExecArray, line: number): BookletEntry {
     divers: splitDiverNames(name),
     group,
     club: (club ?? "").replace(/\s+/g, " "),
+    total: Number(total),
+    carriedTotal: 0,
+    dives: [],
+  };
+}
+
+/**
+ * An entry printed without a group. Null when name and club cannot be told apart: what follows
+ * the first 2+ space gap holds another gap (an unknown group, then a club), or a single space
+ * sits elsewhere than after a full-width name.
+ */
+function readEntryNoGroup(match: RegExpExecArray, line: number): BookletEntry | null {
+  const [, mark, rank, middle, total] = match;
+  const gap = /\s{2,}/.exec(middle);
+  let name: string;
+  let club: string;
+  if (gap !== null) {
+    name = middle.slice(0, gap.index);
+    club = middle.slice(gap.index + gap[0].length);
+    if (/\s{2,}/.test(club)) return null;
+  } else if (middle[NAME_WIDTH] === " ") {
+    name = middle.slice(0, NAME_WIDTH);
+    club = middle.slice(NAME_WIDTH + 1);
+  } else return null;
+  if (!name.includes(", ")) return null;
+  return {
+    line,
+    rank: Number(rank),
+    status: mark === undefined ? "ranked" : MARKS[mark],
+    divers: splitDiverNames(name),
+    group: "",
+    club,
     total: Number(total),
     carriedTotal: 0,
     dives: [],
@@ -244,6 +334,9 @@ function readTeamDive(
   return dive;
 }
 
+const isSynchroEvent = (event: BookletEvent): boolean =>
+  event.apparatus === "synchro_3m" || event.apparatus === "synchro_10m";
+
 function readDive(
   match: RegExpExecArray,
   line: number,
@@ -253,42 +346,49 @@ function readDive(
 ): BookletDive {
   const [, height, code, dd, scoresText, points, penalty, runningTotal, rankAfter] = match;
   const scores = (scoresText.match(SCORE) ?? []).map(Number);
+  // A blank DD: the first 0.0 score was read as the DD.
+  if (Number(dd) === 0) scores.unshift(0);
+  const previous = entry.dives.at(-1);
+  // A points-only line prints no running total: it is the sum of the points so far.
+  const printedTotal = runningTotal !== undefined;
   const dive: BookletDive = {
     line,
     roundNo: entry.dives.length + 1,
     height: height ?? null,
     diverIndexes: [],
-    code,
+    code: code.replaceAll("O", "0").replace(/\s+/, "/"),
     dd: Number(dd),
     scores,
     penalty: penalty === undefined ? 0 : Math.abs(Number(penalty)),
     points: Number(points),
-    runningTotal: Number(runningTotal),
-    rankAfter: Number(rankAfter),
+    runningTotal: printedTotal
+      ? Number(runningTotal)
+      : (hundredths(previous?.runningTotal ?? 0) + hundredths(Number(points))) / 100,
+    rankAfter: printedTotal ? Number(rankAfter) : null,
     performed: !(scores.every((score) => score === 0) && hundredths(Number(points)) === 0),
     check: "ok",
   };
-  const synchro =
-    event.apparatus === "synchro_3m" ||
-    event.apparatus === "synchro_10m" ||
-    entry.divers.length === 2;
-  if (synchro) {
-    dive.check = "skipped";
-    return dive;
-  }
+  const synchro = isSynchroEvent(event) || entry.divers.length === 2;
   const failures: string[] = [];
-  const expected = expectedPoints(scores, dive.dd, dive.penalty);
-  if (expected === null) failures.push(`panel of ${scores.length} judges has no rule`);
-  else if (expected !== hundredths(dive.points)) {
+  const expected = synchro
+    ? expectedSynchroPoints(scores, dive.dd, dive.penalty)
+    : event.apparatus === "rip"
+      ? expectedRipPoints(scores, dive.dd, dive.penalty)
+      : expectedPoints(scores, dive.dd, dive.penalty);
+  if (expected === null) {
+    // A synchro panel of another size than 7 or 9 judges has no rule yet.
+    if (synchro) dive.check = "skipped";
+    else failures.push(`panel of ${scores.length} judges has no rule`);
+  } else if (expected !== hundredths(dive.points)) {
     failures.push(`points: expected ${formatHundredths(expected)}, printed ${points}`);
   }
-  const previous = entry.dives.at(-1);
-  if (previous !== undefined) {
+  // A computed running total (points-only line) is checked by the entry total at the end.
+  if (printedTotal && previous !== undefined) {
     const total = hundredths(previous.runningTotal) + hundredths(dive.points);
     if (total !== hundredths(dive.runningTotal)) {
       failures.push(`running total: expected ${formatHundredths(total)}, printed ${runningTotal}`);
     }
-  } else {
+  } else if (printedTotal) {
     // A junior or senior final can start from the diver's carried prelim points.
     const carried = hundredths(dive.runningTotal) - hundredths(dive.points);
     if (carried > 0 && event.round === "final") entry.carriedTotal = carried / 100;
@@ -341,6 +441,27 @@ function adjacentHeader(page: readonly Line[], headerAt: number, pattern: RegExp
   return -1;
 }
 
+/** Words of a meet line, lower case, years left out. */
+function meetWords(text: string): Set<string> {
+  const words = text
+    .toLowerCase()
+    .replace(/\b(?:19|20)\d{2}\b/g, " ")
+    .split(/[^\p{L}\d]+/u);
+  return new Set(words.filter((word) => word !== ""));
+}
+
+/**
+ * Two meet lines name the same meet when the words of one hold the words of the other
+ * (`2025 Alberta Winter Provincial` and `Alberta Winter Provincial, Calgary AB`). A booklet can
+ * bind in pages of another meet, which are read in that meet's own booklet.
+ */
+function sameMeet(a: string, b: string): boolean {
+  const left = meetWords(a);
+  const right = meetWords(b);
+  const [small, big] = left.size <= right.size ? [left, right] : [right, left];
+  return [...small].every((word) => big.has(word));
+}
+
 /** Reads the `pdftotext -layout` text of one ISS results booklet. */
 export function parseIssBooklet(text: string): ParsedBooklet {
   const pages = splitPages(text);
@@ -351,12 +472,18 @@ export function parseIssBooklet(text: string): ParsedBooklet {
   let entry: BookletEntry | null = null;
   // The last team dive, until the next line: a lone name right under it is the synchro partner.
   let partnerFor: BookletDive | null = null;
+  // After an empty synchro slot (`Name  Club  0.00`): its `Name` and not-performed lines.
+  let emptySlot = false;
   const teamEntries = new Set<BookletEntry>();
+  // Individual events whose title names no sex: novelty events whose "divers" are not people.
+  const droppedTitles = new Set<string>();
 
   for (const page of pages) {
-    const headerAt = page.findIndex(
+    let headerAt = page.findIndex(
       (line) => RESULTS_HEADER.test(line.text) || TEAM_HEADER.test(line.text),
     );
+    const englishOnly = headerAt === -1;
+    if (englishOnly) headerAt = page.findIndex((line) => ENGLISH_HEADER.test(line.text));
     if (headerAt === -1) {
       previousTitle = null;
       entry = null;
@@ -364,11 +491,14 @@ export function parseIssBooklet(text: string): ParsedBooklet {
       continue;
     }
     const teamPage = TEAM_HEADER.test(page[headerAt].text);
-    const secondAt = adjacentHeader(page, headerAt, teamPage ? TEAM_SECOND_HEADER : ENGLISH_HEADER);
+    const secondAt = englishOnly
+      ? -1
+      : adjacentHeader(page, headerAt, teamPage ? TEAM_SECOND_HEADER : ENGLISH_HEADER);
     const top = page
       .slice(0, headerAt)
       .filter((line, at) => at !== secondAt && line.text.trim() !== "");
-    if (top.length < 3) {
+    // Title and meet, then the venue when the booklet prints one.
+    if (top.length < 2) {
       problems.push({ line: page[headerAt].no, reason: "unrecognized line" });
       previousTitle = null;
       entry = null;
@@ -376,15 +506,33 @@ export function parseIssBooklet(text: string): ParsedBooklet {
       continue;
     }
     const [titleLine, meetLine, venueLine, ...extra] = top;
-    for (const line of extra) problems.push({ line: line.no, reason: "unrecognized line" });
     if (meet.name === "") {
       meet.name = meetLine.text.trim();
-      meet.venue = venueLine.text.trim();
+      meet.venue = venueLine?.text.trim() ?? "";
+    } else if (!sameMeet(meet.name, meetLine.text)) {
+      problems.push({ line: meetLine.no, reason: "page of another meet" });
+      previousTitle = null;
+      entry = null;
+      partnerFor = null;
+      continue;
     }
+    for (const line of extra) problems.push({ line: line.no, reason: "unrecognized line" });
     const title = titleLine.text.trim();
+    if (title !== previousTitle) {
+      entry = null;
+      partnerFor = null;
+      emptySlot = false;
+    }
+    previousTitle = title;
+    if (droppedTitles.has(title)) continue;
     let event = events.get(title);
     if (event === undefined) {
       const fields = parseEventTitle(title);
+      if (!teamPage && fields.sex === null) {
+        problems.push({ line: titleLine.no, reason: "event title names no sex" });
+        droppedTitles.add(title);
+        continue;
+      }
       // The page header decides a team event: a title that says `Team` on an individual results
       // page, or a team page under another title, is reported and read by its header.
       const titleSaysTeam = fields.apparatus === "team";
@@ -394,7 +542,9 @@ export function parseIssBooklet(text: string): ParsedBooklet {
         teamPage !== titleSaysTeam ||
         event.sex === null ||
         event.apparatus === null ||
-        (event.round === null && ROUNDLESS[event.apparatus] !== true)
+        (event.round === null &&
+          ROUNDLESS[event.apparatus] !== true &&
+          !ROUNDLESS_GROUP.test(event.ageGroup))
       ) {
         problems.push({ line: titleLine.no, reason: "unrecognized event title" });
       }
@@ -404,15 +554,14 @@ export function parseIssBooklet(text: string): ParsedBooklet {
       problems.push({ line: titleLine.no, reason: "unrecognized event title" });
       if (teamPage) event.apparatus = "team";
     }
-    if (title !== previousTitle) {
-      entry = null;
-      partnerFor = null;
-    }
-    previousTitle = title;
 
-    for (const [at, line] of page.entries()) {
+    // A dive code alone on its line, until the next line completes it.
+    let wrapped: Line | null = null;
+    for (const [at, printed] of page.entries()) {
       if (at <= headerAt || at === secondAt) continue;
+      let line = printed;
       if (line.text.trim() === "" || FOOTER.test(line.text) || REFEREE.test(line.text)) continue;
+      if (PANEL.test(line.text)) continue;
       if (JUDGE_LINE.test(line.text)) {
         for (const judge of line.text.matchAll(JUDGE_NUMBER)) {
           event.judges = Math.max(event.judges ?? 0, Number(judge[1]));
@@ -446,11 +595,50 @@ export function parseIssBooklet(text: string): ParsedBooklet {
           continue;
         }
       } else {
+        if (wrapped !== null) {
+          const joined = { no: wrapped.no, text: `${wrapped.text} ${line.text.trim()}` };
+          if (DIVE.test(joined.text)) line = joined;
+          else problems.push({ line: wrapped.no, reason: "unrecognized line" });
+          wrapped = null;
+        }
+        if (LONE_CODE.test(line.text)) {
+          wrapped = line;
+          continue;
+        }
+        if (emptySlot && (PLACEHOLDER_NAME.test(line.text) || NOT_PERFORMED.test(line.text))) {
+          continue;
+        }
+        emptySlot = false;
         const dive = DIVE.exec(line.text);
         if (dive !== null) {
           if (entry === null)
             problems.push({ line: line.no, reason: "dive line without an entry" });
-          else entry.dives.push(readDive(dive, line.no, event, entry, problems));
+          // Two codes are one per diver of a synchro pair.
+          else if (/\s/.test(dive[2]) && !isSynchroEvent(event)) {
+            problems.push({ line: line.no, reason: "unrecognized line" });
+          } else entry.dives.push(readDive(dive, line.no, event, entry, problems));
+          continue;
+        }
+        // A slot with no dive code adds no dive; a printed running total must not move.
+        const notPerformed = NOT_PERFORMED.exec(line.text);
+        if (notPerformed !== null) {
+          const before = entry?.dives.at(-1)?.runningTotal ?? 0;
+          if (entry === null)
+            problems.push({ line: line.no, reason: "dive line without an entry" });
+          else if (
+            notPerformed[1] !== undefined &&
+            hundredths(Number(notPerformed[1])) !== hundredths(before)
+          ) {
+            problems.push({
+              line: line.no,
+              reason: `running total: expected ${before.toFixed(2)}, printed ${notPerformed[1]}`,
+            });
+          }
+          continue;
+        }
+        if (PLACEHOLDER_ENTRY.test(line.text)) {
+          entry = null;
+          emptySlot = true;
           continue;
         }
         const entryMatch = ENTRY.exec(line.text);
@@ -459,11 +647,34 @@ export function parseIssBooklet(text: string): ParsedBooklet {
           event.entries.push(entry);
           continue;
         }
+        const noGroup = ENTRY_NO_GROUP.exec(line.text);
+        const noGroupEntry = noGroup === null ? null : readEntryNoGroup(noGroup, line.no);
+        if (noGroupEntry !== null) {
+          entry = noGroupEntry;
+          event.entries.push(entry);
+          continue;
+        }
+        // A synchro pair printed on two lines: the partner follows the entry line.
+        const partner = SYNCHRO_PARTNER.exec(line.text);
+        if (
+          partner !== null &&
+          entry !== null &&
+          isSynchroEvent(event) &&
+          entry.divers.length === 1 &&
+          entry.dives.length === 0
+        ) {
+          entry.divers.push(partner[1].replace(/\s+/g, " ").trim());
+          const club = (partner[2] ?? "").replace(/\s+/g, " ");
+          // A pair from two clubs: no one club is claimed for it.
+          if (club !== "" && club !== entry.club) entry.club = "";
+          continue;
+        }
       }
       // An entry line we cannot read: its dives must not land on the entry before it.
       if (ENTRY_LIKE.test(line.text)) entry = null;
       problems.push({ line: line.no, reason: "unrecognized line" });
     }
+    if (wrapped !== null) problems.push({ line: wrapped.no, reason: "unrecognized line" });
   }
   if (meet.name === "") problems.push({ line: 1, reason: "no results pages" });
 

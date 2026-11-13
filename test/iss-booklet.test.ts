@@ -130,16 +130,13 @@ describe("parseIssBooklet on a booklet with errors", () => {
       { line: 13, reason: "unrecognized line" },
       { line: 14, reason: "dive line without an entry" },
       { line: 15, reason: "unrecognized line" },
-      { line: 18, reason: "unrecognized event title" },
+      { line: 18, reason: "event title names no sex" },
     ]);
   });
 
-  test("keeps the failing dives, marked failed", async () => {
+  test("keeps the failing dives, marked failed, and drops an individual event with no sex", async () => {
     const { events } = await fixture("iss-booklet-problems.txt");
-    expect(events.map((event) => event.title)).toEqual([
-      "Hommes Senior 1 M Finales",
-      "Relais Exemple Finales",
-    ]);
+    expect(events.map((event) => event.title)).toEqual(["Hommes Senior 1 M Finales"]);
     expect(events[0].entries.map((entry) => entry.divers)).toEqual([["ESSAI, Éloi"]]);
     expect(events[0].entries[0].dives.map((dive) => dive.check)).toEqual([
       "ok",
@@ -151,12 +148,24 @@ describe("parseIssBooklet on a booklet with errors", () => {
 });
 
 describe("parseIssBooklet on synchro", () => {
-  test("splits the pair into two divers and skips the sum check", async () => {
+  test("splits the pair into two divers and checks 9-judge dives by the synchro rule", async () => {
     const { events, problems } = await fixture("iss-booklet-synchro.txt");
     expect(problems).toEqual([]);
     expect(events[0].apparatus).toBe("synchro_3m");
     expect(events[0].entries[0].divers).toEqual(["ESQUISSE, Léa", "CROQUIS, Maude"]);
-    expect(events[0].entries[0].dives.map((dive) => dive.check)).toEqual(["skipped", "skipped"]);
+    expect(events[0].entries[0].dives.map((dive) => dive.check)).toEqual(["ok", "ok"]);
+  });
+
+  test("reports a synchro dive whose points break the rule, and checks its running total", async () => {
+    const text = await Bun.file(`${import.meta.dir}/fixtures/iss-booklet-synchro.txt`).text();
+    const { events, problems } = parseIssBooklet(
+      text.replace("63.00      63.00", "64.00      64.00"),
+    );
+    expect(problems).toEqual([
+      { line: 8, reason: "points: expected 63.00, printed 64.00" },
+      { line: 9, reason: "running total: expected 110.80, printed 109.80" },
+    ]);
+    expect(events[0].entries[0].dives.map((dive) => dive.check)).toEqual(["failed", "failed"]);
   });
 });
 
@@ -333,6 +342,21 @@ describe("parseEventTitle", () => {
       "Relais Exemple Finales",
       { sex: null, ageGroup: "Relais Exemple", apparatus: null, round: "final" },
     ],
+    ["Mens Open 3 M Finals", { sex: "M", ageGroup: "Open", apparatus: "3m", round: "final" }],
+    [
+      "Womens B - Group Tier II Platform Prelims",
+      { sex: "F", ageGroup: "B - Group Tier II", apparatus: "platform", round: "prelim" },
+    ],
+    [
+      "Garçons A - Groupe Espoir Plate-forme",
+      { sex: "M", ageGroup: "A - Groupe Espoir", apparatus: "platform", round: null },
+    ],
+    ["Rip Contest - Preliminary", { sex: "X", ageGroup: "", apparatus: "rip", round: "prelim" }],
+    ["Rip Contest - Final", { sex: "X", ageGroup: "", apparatus: "rip", round: "final" }],
+    [
+      "Open Other Tier II 1 M Prelims",
+      { sex: null, ageGroup: "Open Other Tier II", apparatus: "1m", round: "prelim" },
+    ],
   ])("%s", (title, expected) => {
     expect(parseEventTitle(title)).toEqual(expected);
   });
@@ -353,14 +377,38 @@ describe("parseEventTitle on bilingual titles", () => {
     ["Femmes-Women 3m Prelim", "F", "", "3m", "prelim"],
     ["Open Mixed 3 M Synchro Finals", "X", "", "synchro_3m", "final"],
     ["Mixed Senior 1 M Finals", "X", "Senior", "1m", "final"],
+    ["Boys-Garçons A Platform(e)", "M", "A", "platform", null],
+    ["Boys-Garçons B 3M", "M", "B", "3m", null],
+    ["Girls-Filles High Diving Haut Vol", "F", "", "high_diving", null],
+    ["Boys-Garçons A High Diving Haut Vol", "M", "A", "high_diving", null],
+    ["Men`s-Hommes 1m springboard - 1m tremplin Prelim", "M", "", "1m", "prelim"],
+    ["Women`s-Femmes Platform - Plateforme Final", "F", "", "platform", "final"],
+    [
+      "Women`s-Femmes Artistic 3m springboard - 3m tremplin artistique",
+      "F",
+      "Artistic",
+      "3m",
+      null,
+    ],
+    ["Mixed Team Event - Epreuve par equipe mixte Rd 1-3", "X", "", "team", "prelim"],
+    ["Mixed Team Event - Epreuve par equipe mixte Rd 4", "X", "", "team", "semi"],
+    ["Mixed Team Event - Epreuve par equipe mixte Rd 5", "X", "", "team", "final"],
   ] as const)("%s", (title, sex, ageGroup, apparatus, round) => {
     expect(parseEventTitle(title)).toEqual({ sex, ageGroup, apparatus, round });
   });
 
-  test("keeps a title it cannot place visible", () => {
-    expect(parseEventTitle("Mens-Hommes Open 3 M Repechage")).toMatchObject({
+  test("reads a repechage round", () => {
+    expect(parseEventTitle("Mens-Hommes Open 3 M Repechage")).toEqual({
       sex: "M",
-      round: null,
+      ageGroup: "Open",
+      apparatus: "3m",
+      round: "repechage",
+    });
+    expect(parseEventTitle("Womens-Femmes Open Platform Repechage")).toEqual({
+      sex: "F",
+      ageGroup: "Open",
+      apparatus: "platform",
+      round: "repechage",
     });
   });
 });
@@ -385,6 +433,7 @@ describe("parseIssBooklet on a bilingual booklet", () => {
       ["Hommes-Men 1m Final", "M", "", "1m", "final"],
       ["Femmes-Women 10m Prelim", "F", "", "platform", "prelim"],
       ["Open Mixed 3 M Synchro Finals", "X", "", "synchro_3m", "final"],
+      ["Mens-Hommes B - Group 3 M Finals", "M", "B", "3m", "final"],
       ["Womens-Femmes A - Group 3 M Finals", "F", "A", "3m", "final"],
     ]);
   });
@@ -404,11 +453,352 @@ describe("parseIssBooklet on a bilingual booklet", () => {
     ]);
   });
 
-  test("leaves English-only pages unread", async () => {
+  test("reads an English-only page; a team page with no entries adds nothing", async () => {
     const { events } = await fixture("iss-booklet-bilingual.txt");
-    const names = events.flatMap((event) => event.entries.flatMap((entry) => entry.divers));
-    expect(names).not.toContain("ANGLAIS, Aaron");
-    expect(events.map((event) => event.title)).not.toContain("Mens-Hommes B - Group 3 M Finals");
+    const english = eventTitled(events, "Mens-Hommes B - Group 3 M Finals");
+    expect(english.entries.map((entry) => entry.divers)).toEqual([["ANGLAIS, Aaron"]]);
+    expect(english.judges).toBe(7);
     expect(events.map((event) => event.title)).not.toContain("Mixed Team Event");
+  });
+});
+
+async function fixtureText(name: string): Promise<string> {
+  return Bun.file(`${import.meta.dir}/fixtures/${name}`).text();
+}
+
+/** 1-based number of the first line holding `needle`. */
+function lineOf(text: string, needle: string): number {
+  return text.split("\n").findIndex((line) => line.includes(needle)) + 1;
+}
+
+describe("parseIssBooklet on an English-only booklet", () => {
+  test("reads the English header alone, the ISS MMS footer and the PANEL line as page furniture", async () => {
+    const text = await fixtureText("iss-booklet-english.txt");
+    const { meet, events, problems } = parseIssBooklet(text);
+    expect(meet).toEqual({
+      name: "2026 Example Spring Provincials",
+      venue: "Example Pool, Fictive City",
+      startDate: "2026-05-15",
+      endDate: "2026-05-17",
+    });
+    expect(
+      events.map(({ title, sex, ageGroup, apparatus, round, judges }) => [
+        title,
+        sex,
+        ageGroup,
+        apparatus,
+        round,
+        judges,
+      ]),
+    ).toEqual([
+      ["Womens A - Group 1 M Prelims", "F", "A", "1m", "prelim", 5],
+      ["Mens Open Platform Finals", "M", "Open", "platform", "final", 5],
+    ]);
+    // The only problems: the event with no sex and the page of another meet, one line each.
+    expect(problems).toEqual([
+      { line: lineOf(text, "Open Other Tier II"), reason: "event title names no sex" },
+      { line: lineOf(text, "2025 Other Summer Provincials"), reason: "page of another meet" },
+    ]);
+    const names = events.flatMap((event) => event.entries.flatMap((entry) => entry.divers));
+    expect(names).toEqual(["EXEMPLE, Alice", "FICTIF, Béatrice", "MODÈLE, Hugo"]);
+  });
+
+  test("reads H codes, a backtick, a letter O for zero, a DD of `1.` and a blank DD", async () => {
+    const { events } = await fixture("iss-booklet-english.txt");
+    const [alice, beatrice] = events[0].entries;
+    expect(alice.dives.map((dive) => [dive.code, dive.dd, dive.points, dive.check])).toEqual([
+      ["201B", 1.6, 40, "ok"],
+      ["H100A", 1.8, 40.5, "ok"],
+      ["103C", 1.6, 32.8, "ok"],
+    ]);
+    expect(
+      beatrice.dives.map((dive) => [dive.height, dive.code, dive.dd, dive.scores, dive.performed]),
+    ).toEqual([
+      [null, "001B", 1, [7, 7.5, 7, 6.5, 7], true],
+      [null, "001B", 1, [6, 5.5, 5.5, 5.5, 5], true],
+      ["3M", "001B", 0, [0, 0, 0, 0, 0], false],
+    ]);
+    expect(beatrice.dives.every((dive) => dive.check === "ok")).toBe(true);
+  });
+
+  test("reads not-performed lines with no code as no dive, and checks their running total", async () => {
+    const text = await fixtureText("iss-booklet-english.txt");
+    const { events } = parseIssBooklet(text);
+    expect(events[1].entries[0].dives.map((dive) => dive.code)).toEqual(["107B"]);
+    const moved = text.replace(/(Not\s+0\.0 0\.0 0\.0\s+0\.00\s+)37\.50/, "$140.00");
+    expect(parseIssBooklet(moved).problems).toContainEqual({
+      line: lineOf(text, "Not "),
+      reason: "running total: expected 37.50, printed 40.00",
+    });
+  });
+
+  test("reports two dive codes outside a synchro event", async () => {
+    const text = await fixtureText("iss-booklet-english.txt");
+    const { problems } = parseIssBooklet(text.replace("201B    1.6", "201B 103B 1.6"));
+    expect(problems).toContainEqual({
+      line: lineOf(text, "201B    1.6"),
+      reason: "unrecognized line",
+    });
+  });
+});
+
+describe("parseIssBooklet on points-only dive lines", () => {
+  test("computes the running total, leaves the rank null and checks every dive", async () => {
+    const { meet, events, problems } = await fixture("iss-booklet-points-only.txt");
+    expect(problems).toEqual([]);
+    // A page top of title and meet: no venue.
+    expect(meet).toEqual({
+      name: "Espoir Exemple 2026",
+      venue: "",
+      startDate: "2026-02-14",
+      endDate: "2026-02-15",
+    });
+    const [girls, boys] = events;
+    expect(girls).toMatchObject({
+      sex: "F",
+      ageGroup: "A - Groupe Espoir",
+      apparatus: "1m",
+      round: "prelim",
+    });
+    // The standings page adds no entries; the second entry goes on across a page break.
+    expect(
+      girls.entries.map((entry) => [
+        entry.divers[0],
+        entry.total,
+        entry.dives.map((dive) => [dive.points, dive.runningTotal, dive.rankAfter]),
+      ]),
+    ).toEqual([
+      [
+        "EXEMPLE, Alice",
+        69.25,
+        [
+          [31.45, 31.45, null],
+          [37.8, 69.25, null],
+        ],
+      ],
+      [
+        "FICTIF, Béatrice",
+        44.2,
+        [
+          [23.8, 23.8, null],
+          [0, 23.8, null],
+          [20.4, 44.2, null],
+        ],
+      ],
+      [
+        "MODÈLE, Chloé",
+        48.45,
+        [
+          [25.2, 25.2, null],
+          [23.25, 48.45, null],
+        ],
+      ],
+    ]);
+    const beatrice = girls.entries[1];
+    expect(beatrice.dives[1]).toMatchObject({ code: "201C", performed: false });
+    expect(beatrice.dives[2]).toMatchObject({ penalty: 2, check: "ok" });
+    expect(boys).toMatchObject({
+      ageGroup: "A - Groupe Espoir",
+      apparatus: "platform",
+      round: null,
+    });
+    expect(
+      boys.entries[0].dives.map((dive) => [dive.height, dive.scores.length, dive.points]),
+    ).toEqual([
+      ["5M", 7, 91.8],
+      ["7.5M", 7, 46.2],
+    ]);
+    const checks = events.flatMap((event) => event.entries.flatMap((entry) => entry.dives));
+    expect(checks.every((dive) => dive.check === "ok")).toBe(true);
+  });
+
+  test("joins a dive code wrapped onto its own line with the line after it", async () => {
+    const text = await fixtureText("iss-booklet-points-only.txt");
+    const { events } = parseIssBooklet(text);
+    expect(events[0].entries[1].dives[0]).toMatchObject({
+      line: lineOf(text, "       401B"),
+      code: "401B",
+      dd: 1.4,
+      points: 23.8,
+    });
+  });
+
+  test("checks the entry total against the sum of the points", async () => {
+    const text = await fixtureText("iss-booklet-points-only.txt");
+    const wrong = text.replaceAll("44.20\n", "44.25\n");
+    const results = text.split("\n").findLastIndex((line) => line.includes("FICTIF, Béatrice")) + 1;
+    expect(parseIssBooklet(wrong).problems).toEqual([
+      { line: results, reason: "entry total: expected 44.20, printed 44.25" },
+    ]);
+  });
+});
+
+describe("parseIssBooklet on synchro pairs printed on two lines", () => {
+  test("reads both divers, the pair's club and the 9-judge dives", async () => {
+    const { events, problems } = await fixture("iss-booklet-synchro-pairs.txt");
+    expect(problems).toEqual([]);
+    const [men, women] = events;
+    expect(men).toMatchObject({ apparatus: "synchro_3m", round: "final", judges: 9 });
+    // The standings page adds no entries.
+    expect(men.entries.map((entry) => [entry.rank, entry.divers, entry.group, entry.club])).toEqual(
+      [
+        [1, ["HIBOU, Léo", "CHOUETTE, Noé"], "", ""],
+        [2, ["LAPIN, Marc", "RENARD, Élie"], "", "CLUBX"],
+      ],
+    );
+    expect(
+      men.entries[1].dives.map((dive) => [
+        dive.code,
+        dive.penalty,
+        dive.points,
+        dive.runningTotal,
+        dive.rankAfter,
+        dive.check,
+      ]),
+    ).toEqual([
+      ["401B", 0, 48.6, 48.6, null, "ok"],
+      ["5253B", 2, 52.8, 101.4, null, "ok"],
+    ]);
+    expect(women.entries.map((entry) => [entry.divers, entry.club])).toEqual([
+      [["TREMBLE, Zoé", "PIVOINE, Jade"], "CLUBX"],
+      [["ROSE, Iris", "LILAS, Ève"], "CLUBY"],
+    ]);
+  });
+
+  test("reads two codes, 7-judge dives and not-performed dives, and skips an empty slot", async () => {
+    const { events } = await fixture("iss-booklet-synchro-pairs.txt");
+    const [pair, zeros] = events[1].entries;
+    expect(
+      pair.dives.map((dive) => [dive.code, dive.scores.length, dive.points, dive.check]),
+    ).toEqual([
+      ["401C/201B", 7, 33.6, "ok"],
+      ["401B", 7, 49.8, "ok"],
+    ]);
+    expect(zeros.dives.map((dive) => [dive.performed, dive.check])).toEqual([
+      [false, "ok"],
+      [false, "ok"],
+    ]);
+    expect(events[1].entries).toHaveLength(2);
+  });
+
+  test("checks the pair's total against the sum of its points", async () => {
+    const text = await fixtureText("iss-booklet-synchro-pairs.txt");
+    const { problems } = parseIssBooklet(text.replaceAll(/101\.40$/gm, "101.45"));
+    const results = text.split("\n").findLastIndex((line) => line.includes("LAPIN, Marc")) + 1;
+    expect(problems).toEqual([
+      { line: results, reason: "entry total: expected 101.40, printed 101.45" },
+    ]);
+  });
+});
+
+describe("parseIssBooklet on entries printed without a group", () => {
+  test("splits name and club at a wide gap or at the full name width", async () => {
+    const { events, problems } = await fixture("iss-booklet-no-group.txt");
+    expect(problems).toEqual([]);
+    expect(
+      events.map(({ sex, ageGroup, apparatus, round, entries }) => [
+        sex,
+        ageGroup,
+        apparatus,
+        round,
+        entries.map((entry) => [entry.divers, entry.group, entry.club, entry.carriedTotal]),
+      ]),
+    ).toEqual([
+      [
+        "M",
+        "",
+        "1m",
+        "prelim",
+        [
+          [["ROY, Félix"], "", "TEAM EXAMPLE", 0],
+          [["LONGUENOM-DOUBLEBARIL, MAXIM"], "", "TEAM EXAMPLE", 0],
+        ],
+      ],
+      [
+        "M",
+        "A",
+        "3m",
+        "final",
+        [
+          [["ESSAI, Zoé"], "", "CLUBX", 202.5],
+          [["FICTIVENOM-EXEMPLE, JEAN-LUC"], "", "CLUBA,CLUBB,THE TEAM ON", 200],
+        ],
+      ],
+    ]);
+    const dives = events.flatMap((event) => event.entries.flatMap((entry) => entry.dives));
+    expect(dives.every((dive) => dive.check === "ok")).toBe(true);
+  });
+
+  test("reports a line whose name and club it cannot tell apart", async () => {
+    const text = await fixtureText("iss-booklet-no-group.txt");
+    const { problems } = parseIssBooklet(
+      text.replace("ROY, Félix                    TEAM EXAMPLE", "ROY, Félix TEAM EXAMPLE"),
+    );
+    const at = lineOf(text, "ROY, Félix");
+    expect(problems).toEqual([
+      { line: at, reason: "unrecognized line" },
+      { line: at + 1, reason: "dive line without an entry" },
+      { line: at + 2, reason: "dive line without an entry" },
+    ]);
+  });
+});
+
+describe("parseIssBooklet on a high diving event", () => {
+  test("reads the high diving kind with 7-judge points-only dives", async () => {
+    const { events, problems } = await fixture("iss-booklet-high-diving.txt");
+    expect(problems).toEqual([]);
+    expect(events[0]).toMatchObject({
+      sex: "F",
+      ageGroup: "",
+      apparatus: "high_diving",
+      round: null,
+      judges: null,
+    });
+    const dives = events[0].entries.flatMap((entry) => entry.dives);
+    expect(dives.map((dive) => dive.height)).toEqual([
+      "20M",
+      "15M",
+      "12M",
+      "20M",
+      "15M",
+      "12M",
+      "15M",
+      "20M",
+    ]);
+    expect(dives.every((dive) => dive.check === "ok")).toBe(true);
+    expect(events[0].entries.map((entry) => entry.dives.at(-1)?.runningTotal)).toEqual([
+      224.25, 182.2,
+    ]);
+  });
+});
+
+describe("parseIssBooklet on a rip contest", () => {
+  test("reads the rip kind, sex X, the round, and scores every judge", async () => {
+    const { events, problems } = await fixture("iss-booklet-rip.txt");
+    expect(problems).toEqual([]);
+    expect(
+      events.map(({ sex, ageGroup, apparatus, round }) => [sex, ageGroup, apparatus, round]),
+    ).toEqual([
+      ["X", "", "rip", "prelim"],
+      ["X", "", "rip", "final"],
+    ]);
+    const dives = events.flatMap((event) => event.entries.flatMap((entry) => entry.dives));
+    expect(dives.map((dive) => [dive.points, dive.performed, dive.check])).toEqual([
+      [56.4, true, "ok"],
+      [37.2, true, "ok"],
+      [0, false, "ok"],
+      [48.6, true, "ok"],
+    ]);
+  });
+
+  test("fails a rip dive printed with the drop-one-at-each-end value", async () => {
+    const text = await fixtureText("iss-booklet-rip.txt");
+    const { problems } = parseIssBooklet(text.replaceAll("56.40", "57.00"));
+    expect(problems).toEqual([
+      {
+        line: lineOf(text, "9.5 9.5 9.0 9.5 9.5"),
+        reason: "points: expected 56.40, printed 57.00",
+      },
+    ]);
   });
 });
