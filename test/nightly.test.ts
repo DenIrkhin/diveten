@@ -13,6 +13,7 @@ import {
   loadNightlyConfig,
   loadNightlyState,
   type NightlyDeps,
+  type NightlyState,
   normalizeTrigger,
   PRODUCTION_API_URL,
   parsePopplerVersion,
@@ -100,19 +101,22 @@ const NOTHING_OUTDATED: FakeIngestPass = {
 };
 
 // Drives one --local run end to end; the new-booklet pass and the --reread pass answer separately.
+// `now` may be a clock function, and `onIngest` sees each pass's args before it answers.
 async function runWithFakeIngest(input: {
   homeDir: string;
-  now: Date;
+  now: Date | (() => Date);
   manual?: boolean;
   newPass: FakeIngestPass;
   rereadPass?: FakeIngestPass;
+  onIngest?: (args: string[]) => void;
 }) {
   const ingestCalls: { args: string[]; env: Record<string, string | undefined> }[] = [];
   const reports: string[][] = [];
+  const { now } = input;
   const code = await runNightly(["--local"], {
     homeDir: input.homeDir,
     repoDir: REPO_ROOT,
-    now: () => input.now,
+    now: typeof now === "function" ? now : () => now,
     env: { ...process.env, CHAT_SCHEDULE_TRIGGER: input.manual ? "manual" : undefined },
     runCommand: async (cmd, args, opts) => {
       if (cmd === "pdftotext") {
@@ -126,6 +130,7 @@ async function runWithFakeIngest(input: {
       }
       if (args[0] === "run" && args[1] === "ingest") {
         ingestCalls.push({ args, env: opts.env });
+        input.onIngest?.(args);
         const pass = args.includes("--reread")
           ? (input.rereadPass ?? NOTHING_OUTDATED)
           : input.newPass;
@@ -1057,6 +1062,80 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
       expect(older?.rowsWrittenToday).toBeUndefined();
       const run2 = await runWithFakeIngest({ homeDir, now, newPass: nothingNew });
       expect(run2.ingestCalls.map((c) => maxRowsOf(c.args))).toEqual(["90000", "90000"]);
+    });
+
+    test("rows a pass writes after 00:00 UTC count for the new UTC day", async () => {
+      const statePath = join(homeDir, ".config", "diveten-nightly", "state.json");
+      const readState = () => JSON.parse(readFileSync(statePath, "utf8")) as NightlyState;
+      // 50,000 rows already used on 2026-11-11 by an earlier run that UTC day.
+      await writeJsonAtomic(statePath, {
+        date: "2026-11-12",
+        attempts: 1,
+        lastAttemptHour: 5,
+        succeeded: true,
+        budgetUtcDate: "2026-11-11",
+        rowsWrittenToday: 50_000,
+      });
+
+      // 1. Manual run at 23:50 UTC; the clock passes 00:00 UTC during the re-read pass.
+      let clock = new Date(Date.UTC(2026, 10, 11, 23, 50, 0));
+      const inFlight: Pick<NightlyState, "budgetUtcDate" | "rowsWrittenToday">[] = [];
+      const run1 = await runWithFakeIngest({
+        homeDir,
+        now: () => clock,
+        manual: true,
+        onIngest: (args) => {
+          const { budgetUtcDate, rowsWrittenToday } = readState();
+          inFlight.push({ budgetUtcDate, rowsWrittenToday });
+          if (args.includes("--reread")) clock = new Date(Date.UTC(2026, 10, 12, 0, 10, 0));
+        },
+        newPass: { exitCode: 0, stdout: ingestSummaryLine({ ingested: 1, rowsWritten: 20_000 }) },
+        rereadPass: {
+          exitCode: 0,
+          stdout: ingestSummaryLine({ ingested: 3, rowsWritten: 30_000 }),
+        },
+      });
+      expect(run1.code).toBe(0);
+      // The re-read gets the old day's 40,000; the new-booklet pass the new day's rest.
+      expect(run1.ingestCalls.map((c) => maxRowsOf(c.args))).toEqual(["40000", "60000"]);
+      // The re-read's run deadline falls after 00:00 UTC, so its crash marker spends the new day.
+      expect(inFlight).toEqual([
+        { budgetUtcDate: "2026-11-12", rowsWrittenToday: 90_000 },
+        { budgetUtcDate: "2026-11-12", rowsWrittenToday: 90_000 },
+      ]);
+      expect(run1.logText).toContain(
+        "Re-read pass ended after 00:00 UTC: its rows count for UTC date 2026-11-12",
+      );
+      expect(run1.logText).toContain(
+        "Ingest pass started: up to 60000 rows, 30000 of 90000 used on UTC date 2026-11-12",
+      );
+      expect(run1.summary).toContain("50,000 rows written today of 90,000");
+      expect(run1.state?.budgetUtcDate).toBe("2026-11-12");
+      expect(run1.state?.rowsWrittenToday).toBe(50_000);
+
+      // 2. A crash marker for 2026-11-12 left by a pass that started at 23:50 UTC: a run at 23:55
+      // UTC gets no rows and keeps the marker, so a run after 00:00 UTC gets none either.
+      await writeJsonAtomic(statePath, {
+        ...readState(),
+        budgetUtcDate: "2026-11-12",
+        rowsWrittenToday: DAILY_ROW_BUDGET,
+      });
+      const run2 = await runWithFakeIngest({
+        homeDir,
+        now: new Date(Date.UTC(2026, 10, 11, 23, 55, 0)),
+        manual: true,
+        newPass: nothingNew,
+      });
+      expect(run2.ingestCalls.map((c) => maxRowsOf(c.args))).toEqual(["0", "0"]);
+      expect(run2.state?.budgetUtcDate).toBe("2026-11-12");
+      expect(run2.state?.rowsWrittenToday).toBe(90_000);
+      const run3 = await runWithFakeIngest({
+        homeDir,
+        now: new Date(Date.UTC(2026, 10, 12, 0, 30, 0)),
+        manual: true,
+        newPass: nothingNew,
+      });
+      expect(run3.ingestCalls.map((c) => maxRowsOf(c.args))).toEqual(["0", "0"]);
     });
   });
 

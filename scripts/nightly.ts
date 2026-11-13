@@ -54,7 +54,10 @@ export interface NightlyState {
   lastRunId?: string;
   lastOutcome?: ReportOutcome;
   lastCompletedAt?: string;
-  /** UTC date (YYYY-MM-DD) that `rowsWrittenToday` counts for. */
+  /**
+   * UTC date (YYYY-MM-DD) that `rowsWrittenToday` counts for. A date after today is the marker of
+   * a pass that could run past 00:00 UTC and stopped without saving its rows: today is spent.
+   */
   budgetUtcDate?: string;
   /**
    * D1 rows the ingest passes used on `budgetUtcDate`, out of `DAILY_ROW_BUDGET`. A pass running
@@ -1336,24 +1339,50 @@ async function executeOwnedRun(params: {
       return { parsed, failure };
     };
 
-    const utcDate = nowFn().toISOString().slice(0, 10);
+    const utcDateOf = (date: Date) => date.toISOString().slice(0, 10);
     const runState: NightlyState = startedState;
-    let rowsToday =
-      runState.budgetUtcDate === utcDate ? (runState.rowsWrittenToday ?? DAILY_ROW_BUDGET) : 0;
+    const savedUtcDate = runState.budgetUtcDate;
+    // Rows the state from before this run counts for `utcDate`. A saved date after it is the crash
+    // marker of a pass that could run past 00:00 UTC, and that pass may have written on `utcDate`.
+    const rowsUsedBefore = (utcDate: string) => {
+      if (savedUtcDate === undefined || savedUtcDate < utcDate) return 0;
+      return savedUtcDate === utcDate
+        ? (runState.rowsWrittenToday ?? DAILY_ROW_BUDGET)
+        : DAILY_ROW_BUDGET;
+    };
+    let budgetUtcDate = utcDateOf(nowFn());
+    let rowsToday = rowsUsedBefore(budgetUtcDate);
     rowsWrittenToday = rowsToday;
-    const saveRowsToday = async (rows: number) => {
-      startedState = { ...runState, budgetUtcDate: utcDate, rowsWrittenToday: rows };
+    // A crash marker for a later day stays until that day: it already spends the earlier one.
+    const saveRowsToday = async (utcDate: string, rows: number) => {
+      startedState =
+        savedUtcDate !== undefined && savedUtcDate > utcDate
+          ? runState
+          : { ...runState, budgetUtcDate: utcDate, rowsWrittenToday: rows };
       await writeJsonAtomic(statePath, startedState, 0o600);
     };
-    // Each pass gets what is left of the day. While it runs, the state counts the whole budget as
-    // spent, so a crash mid-pass never lets a later run write more that UTC day. Afterwards the
-    // state keeps the rows the pass counted (`rowsWritten`, uncertain booklets at their ceiling);
-    // a pass without a summary may have written rows it cannot count and spends the whole day.
-    // The state is saved before a pass failure is thrown.
+    // Each pass gets what is left of the UTC day it starts on. While it runs, the state counts the
+    // whole budget as spent on the UTC day of the run's hard deadline, the last moment the pass can
+    // write, so a crash mid-pass never lets a later run write more that day, even when the pass
+    // ran past 00:00 UTC. Afterwards the state keeps the rows the pass counted (`rowsWritten`,
+    // uncertain booklets at their ceiling); a pass without a summary may have written rows it
+    // cannot count and spends the whole day. A pass that started before 00:00 UTC and ended after
+    // may have written all its rows on the new day, so they all count for it. The state is saved
+    // before a pass failure is thrown.
     const runBudgetedPass = async (stage: "ingest" | "reread", extraArgs: readonly string[]) => {
+      const label = stage === "ingest" ? "Ingest" : "Re-read";
+      const startUtcDate = utcDateOf(nowFn());
+      if (startUtcDate !== budgetUtcDate) {
+        // 00:00 UTC passed after the previous pass ended: its rows stay with the old day.
+        budgetUtcDate = startUtcDate;
+        rowsToday = rowsUsedBefore(budgetUtcDate);
+      }
       const remaining = Math.max(0, DAILY_ROW_BUDGET - rowsToday);
+      const deadlineUtcDate = utcDateOf(
+        new Date(nowFn().getTime() + Math.max(0, hardDeadlineMs - Date.now())),
+      );
       try {
-        await saveRowsToday(DAILY_ROW_BUDGET);
+        await saveRowsToday(deadlineUtcDate, DAILY_ROW_BUDGET);
       } catch (err) {
         throw new StageError(
           "state",
@@ -1361,15 +1390,23 @@ async function executeOwnedRun(params: {
         );
       }
       await logLine(
-        `${stage === "ingest" ? "Ingest" : "Re-read"} pass started: up to ${remaining} rows, ${rowsToday} of ${DAILY_ROW_BUDGET} used on UTC date ${utcDate}`,
+        `${label} pass started: up to ${remaining} rows, ${rowsToday} of ${DAILY_ROW_BUDGET} used on UTC date ${budgetUtcDate}`,
       );
       const pass = await runIngestPass(stage, [...extraArgs, "--max-rows", String(remaining)]);
+      const endUtcDate = utcDateOf(nowFn());
+      if (endUtcDate !== budgetUtcDate) {
+        await logLine(
+          `${label} pass ended after 00:00 UTC: its rows count for UTC date ${endUtcDate}`,
+        ).catch(() => {});
+        budgetUtcDate = endUtcDate;
+        rowsToday = rowsUsedBefore(budgetUtcDate);
+      }
       rowsToday = pass.parsed.summary
         ? rowsToday + pass.parsed.summary.rowsWritten
         : DAILY_ROW_BUDGET;
       rowsWrittenToday = rowsToday;
       try {
-        await saveRowsToday(rowsToday);
+        await saveRowsToday(budgetUtcDate, rowsToday);
       } catch (err) {
         const message = redactSecrets(err instanceof Error ? err.message : String(err), secrets);
         // The final state save retries; a pass failure stays the reported cause.
