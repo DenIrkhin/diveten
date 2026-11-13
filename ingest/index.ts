@@ -32,8 +32,11 @@ export interface IngestCliOptions {
   token: string;
   /** Re-read stored booklets with an older parser version from the Worker's R2 (nightly second pass). */
   reread: boolean;
-  /** Booklets a `--reread` run may attempt; set only with `--reread`. */
-  maxBooklets: number | undefined;
+  /**
+   * D1 rows this run may write: before each booklet the run stops (counting it `deferred`) when
+   * the rows used so far plus `BOOKLET_ROW_CEILING` would exceed it.
+   */
+  maxRows: number;
 }
 
 export interface IngestSummary {
@@ -43,6 +46,12 @@ export interface IngestSummary {
   deferred: number;
   failed: number;
   candidatesInserted: number;
+  /**
+   * D1 rows the run's booklets used against `--max-rows`: each acknowledged `rowsWritten`, or
+   * `BOOKLET_ROW_CEILING` for an answer that cannot prove its rows (skipped or lost after the POST).
+   * Candidate writes are not counted.
+   */
+  rowsWritten: number;
 }
 
 export function parseCliArgs(
@@ -51,7 +60,7 @@ export function parseCliArgs(
 ): IngestCliOptions {
   let local = false;
   let reread = false;
-  let maxBooklets: number | undefined;
+  let maxRows = DEFAULT_MAX_ROWS;
   let apiUrl: string | undefined;
   const sourcePages: string[] = [];
 
@@ -66,16 +75,16 @@ export function parseCliArgs(
       apiUrl = args[++i];
     } else if (arg === "--reread") {
       reread = true;
-    } else if (arg === "--max-booklets") {
+    } else if (arg === "--max-rows") {
       if (i + 1 >= args.length) {
-        throw new Error("--max-booklets requires a value");
+        throw new Error("--max-rows requires a value");
       }
       const value = args[++i];
-      const parsed = /^[1-9]\d*$/.test(value) ? Number(value) : Number.NaN;
+      const parsed = /^(0|[1-9]\d*)$/.test(value) ? Number(value) : Number.NaN;
       if (!Number.isSafeInteger(parsed)) {
-        throw new Error("--max-booklets must be a positive integer");
+        throw new Error("--max-rows must be a non-negative integer");
       }
-      maxBooklets = parsed;
+      maxRows = parsed;
     } else if (arg === "--source-page") {
       if (i + 1 >= args.length) {
         throw new Error("--source-page requires a value");
@@ -84,10 +93,6 @@ export function parseCliArgs(
     } else {
       throw new Error(`Unknown argument: ${arg}`);
     }
-  }
-
-  if (maxBooklets !== undefined && !reread) {
-    throw new Error("--max-booklets requires --reread");
   }
 
   const token = env.INGEST_TOKEN;
@@ -153,7 +158,7 @@ export function parseCliArgs(
     sourcePages: finalPages,
     token,
     reread,
-    maxBooklets,
+    maxRows,
   };
 }
 
@@ -261,11 +266,12 @@ export async function extractTextFromPdf(pdfPath: string): Promise<string> {
   return stdout;
 }
 
-// Workers Free allows 100,000 D1 rows written a day, so a nightly run attempts at most five new booklets.
-export const MAX_NEW_BOOKLETS_PER_RUN = 5;
-// A `--reread` attempts one stored booklet unless `--max-booklets` says otherwise. The cap counts
-// attempts, not rows: the nightly runner passes `--max-booklets 7`, sized to the daily D1 write quota.
-export const DEFAULT_REREAD_BOOKLETS = 1;
+// D1 rows one booklet can write, rounded up from the largest booklet seen (12,603 rows). The run
+// keeps this much room before each attempt, so one more booklet never takes it past `--max-rows`.
+export const BOOKLET_ROW_CEILING = 13_000;
+// A run without `--max-rows` stays inside one Workers Free day: 100,000 D1 rows written per UTC
+// day, less 10,000 for admin and candidate writes. The nightly passes what is left of its day.
+export const DEFAULT_MAX_ROWS = 90_000;
 
 function parseStateResponse(text: string, context: string): IngestStateResponse {
   const obj = parseJsonObject(text, context);
@@ -297,12 +303,10 @@ function elapsedSince(startedAt: number): number {
 
 export async function runIngest(
   cliArgs: string[],
-  options: { maxNewBooklets?: number; http?: HttpRetryOptions } = {},
+  options: { http?: HttpRetryOptions } = {},
 ): Promise<IngestSummary> {
-  const maxNewBooklets = options.maxNewBooklets ?? MAX_NEW_BOOKLETS_PER_RUN;
   const http = options.http;
   const opts = parseCliArgs(cliArgs);
-  const rereadBudget = opts.maxBooklets ?? DEFAULT_REREAD_BOOKLETS;
   const tempDir = await mkdtemp(join(tmpdir(), "diveten-ingest-"));
 
   try {
@@ -336,6 +340,9 @@ export async function runIngest(
     let unsupportedCount = 0;
     let deferredCount = 0;
     let failedCount = 0;
+    // D1 rows used against `--max-rows`; see `IngestSummary.rowsWritten`. A booklet is attempted
+    // only while the rows used plus `BOOKLET_ROW_CEILING` stay within `--max-rows`.
+    let rowsUsed = 0;
 
     // Parser diagnostics go to stderr without names or reasons.
     const reportProblems = (sha256: string, booklet: ParsedBooklet) => {
@@ -422,20 +429,19 @@ export async function runIngest(
         }
       }
 
-      let attempts = 0;
       for (const file of outdated) {
         if (http?.signal?.aborted) {
           throw new Error("Ingest aborted");
         }
-        if (attempts >= rereadBudget) {
+        if (rowsUsed + BOOKLET_ROW_CEILING > opts.maxRows) {
           deferredCount++;
           continue;
         }
-        // Every attempt costs one slot, whatever happens to it.
-        attempts++;
         const sha256 = file.sha256.toLowerCase();
         const tempPdfPath = join(tempDir, `stored-${sha256}.pdf`);
         const startedAt = performance.now();
+        // Set while a POST is unanswered: a lost answer may hide committed rows.
+        let postUnanswered = false;
         try {
           await downloadStoredPdf(opts.apiUrl, sha256, tempPdfPath, opts.token, http);
           const booklet = parseIssBooklet(await extractTextFromPdf(tempPdfPath));
@@ -444,6 +450,7 @@ export async function runIngest(
           }
           reportProblems(sha256, booklet);
           rereadPostAttempted = true;
+          postUnanswered = true;
           const result = await postBooklet(
             {
               url: file.url,
@@ -454,10 +461,14 @@ export async function runIngest(
             booklet,
             true,
           );
+          postUnanswered = false;
+          // A skipped answer cannot prove what an earlier unacknowledged request wrote.
+          rowsUsed += result.status === "ingested" ? result.rowsWritten : BOOKLET_ROW_CEILING;
           if (result.status === "skipped") skippedCount++;
           else ingestedCount++;
           logBooklet(sha256, booklet, result, startedAt);
         } catch (err) {
+          if (postUnanswered) rowsUsed += BOOKLET_ROW_CEILING;
           if (http?.signal?.aborted) {
             throw err;
           }
@@ -476,7 +487,6 @@ export async function runIngest(
         throw new Error("no supported booklets: zero PDF links discovered");
       }
 
-      let newBookletAttempts = 0;
       // 3. Process each PDF
       for (let i = 0; i < pdfUrls.length; i++) {
         if (http?.signal?.aborted) {
@@ -485,6 +495,8 @@ export async function runIngest(
         const pdfUrl = pdfUrls[i];
         const tempPdfPath = join(tempDir, `booklet-${i}.pdf`);
 
+        // Set while a POST is unanswered: a lost answer may hide committed rows.
+        let postUnanswered = false;
         try {
           const { sha256 } = await downloadPdf(pdfUrl, tempPdfPath, opts.local, http);
 
@@ -493,7 +505,7 @@ export async function runIngest(
             continue;
           }
 
-          if (newBookletAttempts >= maxNewBooklets) {
+          if (rowsUsed + BOOKLET_ROW_CEILING > opts.maxRows) {
             deferredCount++;
             continue;
           }
@@ -541,7 +553,7 @@ export async function runIngest(
             http,
           );
 
-          newBookletAttempts++;
+          postUnanswered = true;
           const resJson = await postBooklet(
             {
               url: pdfUrl,
@@ -552,11 +564,14 @@ export async function runIngest(
             booklet,
             false,
           );
+          postUnanswered = false;
+          rowsUsed += resJson.status === "ingested" ? resJson.rowsWritten : BOOKLET_ROW_CEILING;
 
           ingestedCount++;
           knownShas.add(sha256);
           logBooklet(sha256, booklet, resJson, startedAt);
         } catch (err) {
+          if (postUnanswered) rowsUsed += BOOKLET_ROW_CEILING;
           if (http?.signal?.aborted) {
             throw err;
           }
@@ -651,6 +666,7 @@ export async function runIngest(
       deferred: deferredCount,
       failed: failedCount,
       candidatesInserted,
+      rowsWritten: rowsUsed,
     };
 
     console.log(JSON.stringify(summary));

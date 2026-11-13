@@ -3,7 +3,14 @@ import { readFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { discoverPdfs, downloadPdf, parseCliArgs, runIngest } from "../ingest/index.ts";
+import {
+  BOOKLET_ROW_CEILING,
+  DEFAULT_MAX_ROWS,
+  discoverPdfs,
+  downloadPdf,
+  parseCliArgs,
+  runIngest,
+} from "../ingest/index.ts";
 import {
   extractPdfLinksFromHtml,
   fetchWithBoundedRedirects,
@@ -438,6 +445,12 @@ describe("ingest sources discovery and download", () => {
     });
     expect(prodParsed.local).toBe(false);
     expect(prodParsed.apiUrl).toBe("https://diveten.i-den.click");
+    // With no --source-page, the nightly reads Plongeon Québec and both diving.ca result pages.
+    expect(prodParsed.sourcePages).toEqual([
+      "https://www.plongeon.qc.ca/saison-2025-2026",
+      "https://diving.ca/international-and-national-event-results/",
+      "https://diving.ca/provincial-and-local-events/",
+    ]);
   });
 
   test("runIngest rejects when fresh-state fetch returns non-2xx", async () => {
@@ -880,7 +893,7 @@ describe("ingest sources discovery and download", () => {
     }
   });
 
-  test("runIngest defers new booklets beyond the per-run cap", async () => {
+  test("runIngest defers a new booklet when the row budget has no room for its ceiling", async () => {
     resetWorkerBundleCache();
     const worker = await createTestWorker({ ingestToken: "test-token" });
 
@@ -948,21 +961,21 @@ describe("ingest sources discovery and download", () => {
     process.env.INGEST_TOKEN = "test-token";
     const spawnSpy = spyOn(Bun, "spawn");
     try {
-      const summary = await runIngest(
-        [
-          "--local",
-          "--api-url",
-          `http://127.0.0.1:${server.port}`,
-          "--source-page",
-          `http://127.0.0.1:${server.port}/source-page`,
-        ],
-        { maxNewBooklets: 0 },
-      );
+      const summary = await runIngest([
+        "--local",
+        "--api-url",
+        `http://127.0.0.1:${server.port}`,
+        "--source-page",
+        `http://127.0.0.1:${server.port}/source-page`,
+        "--max-rows",
+        String(BOOKLET_ROW_CEILING - 1),
+      ]);
 
       expect(summary.ingested).toBe(0);
       expect(summary.skipped).toBe(1);
       expect(summary.unsupported).toBe(0);
       expect(summary.deferred).toBe(1);
+      expect(summary.rowsWritten).toBe(0);
       expect(spawnSpy).not.toHaveBeenCalled();
 
       const sourceCount = await worker.db
@@ -1129,6 +1142,7 @@ describe("ingest resilience, raw PUT upload, and failure isolation", () => {
         { http: { retryDelaysMs: [1, 1] } },
       );
       expect(pdfHits).toBe(3);
+      const bookletRows = JSON.parse(logged[0]).rowsWritten as number;
       expect(summary).toEqual({
         ingested: 1,
         skipped: 0,
@@ -1136,6 +1150,7 @@ describe("ingest resilience, raw PUT upload, and failure isolation", () => {
         deferred: 0,
         failed: 0,
         candidatesInserted: 1,
+        rowsWritten: bookletRows,
       });
       const rawObj = await worker.raw.get(`iss_booklet/${pdfSha}.pdf`);
       expect(rawObj).not.toBeNull();
@@ -1301,6 +1316,7 @@ describe("ingest resilience, raw PUT upload, and failure isolation", () => {
         deferred: 0,
         failed: 2,
         candidatesInserted: 0,
+        rowsWritten: 0,
       });
     } finally {
       try {
@@ -1384,7 +1400,7 @@ describe("ingest resilience, raw PUT upload, and failure isolation", () => {
     }
   });
 
-  test("enforces booklet budget across lost and exhausted POST responses without exceeding cap", async () => {
+  test("row budget counts the ceiling for lost and exhausted POST answers and stops before crossing it", async () => {
     resetWorkerBundleCache();
     const worker = await createTestWorker({ ingestToken: "test-token" });
     const fixturePath = resolve(__dirname, "fixtures/iss-booklet-ingest.txt");
@@ -1475,6 +1491,8 @@ describe("ingest resilience, raw PUT upload, and failure isolation", () => {
     process.env.INGEST_TOKEN = "test-token";
 
     try {
+      // Room for three ceilings: the two uncertain answers take one ceiling each, the third booklet
+      // fits exactly, and after its acknowledged rows no fourth ceiling fits.
       const summary = await runIngest(
         [
           "--local",
@@ -1482,43 +1500,32 @@ describe("ingest resilience, raw PUT upload, and failure isolation", () => {
           `http://127.0.0.1:${server.port}`,
           "--source-page",
           `http://127.0.0.1:${server.port}/source-page`,
+          "--max-rows",
+          String(3 * BOOKLET_ROW_CEILING),
         ],
-        {
-          maxNewBooklets: 5,
-          http: { retryDelaysMs: [1, 2] },
-        },
+        { http: { retryDelaysMs: [1, 2] } },
       );
 
       const d1Rows = await worker.db.prepare("SELECT id, sha256 FROM source_file").all();
-      expect(d1Rows.results.length).toBe(5);
       const storedShas = new Set(
         d1Rows.results.map((r: Record<string, unknown>) => String(r.sha256).toLowerCase()),
       );
-      expect(storedShas.has(booklets[0].sha256)).toBe(true);
-      expect(storedShas.has(booklets[1].sha256)).toBe(true);
-      expect(storedShas.has(booklets[2].sha256)).toBe(true);
-      expect(storedShas.has(booklets[3].sha256)).toBe(true);
-      expect(storedShas.has(booklets[4].sha256)).toBe(true);
-      expect(storedShas.has(booklets[5].sha256)).toBe(false);
+      expect(storedShas).toEqual(new Set([0, 1, 2].map((i) => booklets[i].sha256)));
 
-      expect(summary.ingested).toBe(4);
+      expect(summary.ingested).toBe(2);
       expect(summary.skipped).toBe(0);
       expect(summary.unsupported).toBe(0);
-      expect(summary.deferred).toBe(1);
+      expect(summary.deferred).toBe(3);
       expect(summary.failed).toBe(1);
 
-      expect(loggedBookletLines.length).toBe(4);
-      const parsedBookletRecords = loggedBookletLines.map((l) => JSON.parse(l));
-      const recordShas = parsedBookletRecords.map((r) => r.sha256);
-      expect(recordShas).toContain(booklets[0].sha256);
-      expect(recordShas).not.toContain(booklets[1].sha256);
-      expect(recordShas).toContain(booklets[2].sha256);
-      expect(recordShas).toContain(booklets[3].sha256);
-      expect(recordShas).toContain(booklets[4].sha256);
-      expect(recordShas).not.toContain(booklets[5].sha256);
-
-      const booklet0Record = parsedBookletRecords.find((r) => r.sha256 === booklets[0].sha256);
-      expect(typeof booklet0Record?.problems).toBe("number");
+      const records = loggedBookletLines.map((l) => JSON.parse(l));
+      expect(records.map((r) => r.sha256)).toEqual([booklets[0].sha256, booklets[2].sha256]);
+      // Booklet 0's retry was answered `skipped`: its rows are unknown and count the ceiling.
+      expect(records[0].rowsWritten).toBeNull();
+      expect(typeof records[0].problems).toBe("number");
+      const acknowledged = records[1].rowsWritten as number;
+      expect(acknowledged).toBeGreaterThan(0);
+      expect(summary.rowsWritten).toBe(2 * BOOKLET_ROW_CEILING + acknowledged);
     } finally {
       logSpy.mockRestore();
       if (origEnv !== undefined) process.env.INGEST_TOKEN = origEnv;
@@ -1648,11 +1655,12 @@ describe("ingest --reread of stored booklets", () => {
     await worker.dispose();
   });
 
-  test("re-reads stored bytes without a source page, source-site request or raw upload, one booklet by default", async () => {
+  test("re-reads stored bytes without a source page, source-site request or raw upload, within the row budget", async () => {
     const stored = [await seedOld("A"), await seedOld("B"), await seedOld("C")];
     const order = stored.map((s) => s.sha256).sort();
 
-    const first = await reread();
+    // Room for exactly one booklet's ceiling.
+    const first = await reread(["--max-rows", String(BOOKLET_ROW_CEILING)]);
     expect(first).toMatchObject({ ingested: 1, skipped: 0, deferred: 2, failed: 0 });
     const afterFirst = await versions();
     expect(afterFirst[order[0]]).toBe(BOOKLET_PARSER_VERSION);
@@ -1661,6 +1669,7 @@ describe("ingest --reread of stored booklets", () => {
     const line = bookletLines()[0];
     expect(line).toMatchObject({ kind: "booklet", sha256: order[0], operation: "reread" });
     expect(line.rowsWritten as number).toBeGreaterThan(0);
+    expect(first.rowsWritten).toBe(line.rowsWritten as number);
     expect(typeof line.elapsedSeconds).toBe("number");
 
     // The old parse had no sex on the first event; the stored bytes now give it back.
@@ -1670,7 +1679,7 @@ describe("ingest --reread of stored booklets", () => {
       .first<{ sex: string | null }>();
     expect(ev?.sex).toBe("F");
 
-    const second = await reread(["--max-booklets", "5"]);
+    const second = await reread();
     expect(second).toMatchObject({ ingested: 2, skipped: 1, deferred: 0, failed: 0 });
     expect(Object.values(await versions()).every((v) => v === BOOKLET_PARSER_VERSION)).toBe(true);
 
@@ -1681,7 +1690,7 @@ describe("ingest --reread of stored booklets", () => {
   test("a second run changes nothing, sends no candidate write and reports zero counts", async () => {
     await seedOld("A");
     await seedOld("B");
-    await reread(["--max-booklets", "2"]);
+    await reread();
     const snapshot = async () =>
       JSON.stringify(
         (await worker.db.prepare("SELECT * FROM source_file ORDER BY id").all()).results,
@@ -1698,6 +1707,7 @@ describe("ingest --reread of stored booklets", () => {
       deferred: 0,
       failed: 0,
       candidatesInserted: 0,
+      rowsWritten: 0,
     });
     expect(candidatePosts).toBe(postsBefore);
     expect(bookletLines()).toEqual([]);
@@ -1713,7 +1723,8 @@ describe("ingest --reread of stored booklets", () => {
     });
     try {
       const summary = await reread();
-      expect(summary).toMatchObject({ ingested: 0, failed: 1, deferred: 0 });
+      // A failure before the POST writes nothing and costs no rows.
+      expect(summary).toMatchObject({ ingested: 0, failed: 1, deferred: 0, rowsWritten: 0 });
     } finally {
       errSpy.mockRestore();
     }
@@ -1724,17 +1735,15 @@ describe("ingest --reread of stored booklets", () => {
     expect(candidatePosts).toBe(0);
   });
 
-  test("every attempt costs one slot: a missing stored file and a lost response still count", async () => {
+  test("a failure before the POST costs no rows; a lost answer costs the ceiling", async () => {
     const stored = [await seedOld("A"), await seedOld("B"), await seedOld("C")];
     const order = stored.map((s) => s.sha256).sort();
     await worker.raw.delete(`iss_booklet/${order[0]}.pdf`);
     const errSpy = spyOn(console, "error").mockImplementation(() => {});
     try {
-      // The first file has no bytes: it fails, takes the only slot, the others wait.
-      expect(await reread()).toMatchObject({ ingested: 0, failed: 1, deferred: 2 });
-      expect(sourceSiteHits).toBe(0);
-
-      // The other files' POSTs commit but every answer is lost.
+      // The first file has no bytes: it fails before its POST. The other POSTs commit but every
+      // answer is lost, so each counts the ceiling: room for two ceilings less one row leaves
+      // the third file deferred.
       postHook = async (req, bodyText) => {
         const forwarded = await worker.fetch("/api/ingest", {
           method: "POST",
@@ -1744,22 +1753,23 @@ describe("ingest --reread of stored booklets", () => {
         await forwarded.arrayBuffer();
         return new Response("lost answer", { status: 503 });
       };
-      const candidatesBefore = candidatePosts;
-      const lost = await reread(["--max-booklets", "3"]);
-      expect(lost).toMatchObject({ ingested: 0, failed: 3, deferred: 0, candidatesInserted: 1 });
-      // Every acknowledgement was lost, yet the committed rows reached reconciliation.
-      expect(candidatePosts).toBe(candidatesBefore + 1);
-      const candidateRows = await worker.db.prepare("SELECT status FROM merge_candidate").all();
-      expect(candidateRows.results).toHaveLength(1);
+      const lost = await reread(["--max-rows", String(2 * BOOKLET_ROW_CEILING - 1)]);
+      expect(lost).toMatchObject({
+        ingested: 0,
+        failed: 2,
+        deferred: 1,
+        rowsWritten: BOOKLET_ROW_CEILING,
+      });
+      expect(sourceSiteHits).toBe(0);
       const v = await versions();
       expect(v[order[0]]).toBe("1.0.0");
       expect(v[order[1]]).toBe(BOOKLET_PARSER_VERSION);
-      expect(v[order[2]]).toBe(BOOKLET_PARSER_VERSION);
+      expect(v[order[2]]).toBe("1.0.0");
 
-      // The next run finds the committed files current and skips them.
+      // The next run finds the committed file current and re-reads the deferred one.
       postHook = undefined;
       logged.length = 0;
-      expect(await reread()).toMatchObject({ ingested: 0, skipped: 2, failed: 1, deferred: 0 });
+      expect(await reread()).toMatchObject({ ingested: 1, skipped: 1, failed: 1, deferred: 0 });
     } finally {
       errSpy.mockRestore();
     }
@@ -1793,6 +1803,7 @@ describe("ingest --reread of stored booklets", () => {
       failed: 0,
       deferred: 0,
       candidatesInserted: 1,
+      rowsWritten: BOOKLET_ROW_CEILING,
     });
     expect(candidatePosts).toBe(1);
     expect(bookletLines()).toEqual([
@@ -1826,28 +1837,30 @@ describe("ingest --reread of stored booklets", () => {
       deferred: 0,
       failed: 0,
       candidatesInserted: 0,
+      rowsWritten: 0,
     });
     expect(candidatePosts).toBe(1);
     expect(bookletLines()).toEqual([]);
     expect(await snapshot()).toBe(before);
   });
 
-  test("validates --reread and --max-booklets", () => {
+  test("validates --max-rows for both passes", () => {
     const env = { INGEST_TOKEN: "tok" };
     const local = ["--local", "--api-url", "http://127.0.0.1:8787"];
     const parsed = parseCliArgs([...local, "--reread"], env);
-    expect(parsed).toMatchObject({ reread: true, maxBooklets: undefined, sourcePages: [] });
-    expect(parseCliArgs([...local, "--reread", "--max-booklets", "26"], env).maxBooklets).toBe(26);
-    expect(() => parseCliArgs([...local, "--max-booklets", "3"], env)).toThrow(
-      "--max-booklets requires --reread",
-    );
-    for (const bad of ["0", "-1", "1.5", "abc", "", "9007199254740993"]) {
-      expect(() => parseCliArgs([...local, "--reread", "--max-booklets", bad], env)).toThrow(
-        "--max-booklets must be a positive integer",
+    expect(parsed).toMatchObject({ reread: true, maxRows: DEFAULT_MAX_ROWS, sourcePages: [] });
+    expect(DEFAULT_MAX_ROWS).toBe(90_000);
+    expect(parseCliArgs([...local, "--reread", "--max-rows", "26000"], env).maxRows).toBe(26000);
+    expect(parseCliArgs([...local, "--reread", "--max-rows", "0"], env).maxRows).toBe(0);
+    const pages = ["--source-page", "http://127.0.0.1:8793/season"];
+    expect(parseCliArgs([...local, ...pages, "--max-rows", "500"], env).maxRows).toBe(500);
+    for (const bad of ["-1", "1.5", "abc", "", "01", "9007199254740993"]) {
+      expect(() => parseCliArgs([...local, "--reread", "--max-rows", bad], env)).toThrow(
+        "--max-rows must be a non-negative integer",
       );
     }
-    expect(() => parseCliArgs([...local, "--reread", "--max-booklets"], env)).toThrow(
-      "--max-booklets requires a value",
+    expect(() => parseCliArgs([...local, "--reread", "--max-rows"], env)).toThrow(
+      "--max-rows requires a value",
     );
     // Local rereads stay on loopback, and an explicit source page is still checked.
     expect(() =>
