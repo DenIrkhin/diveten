@@ -330,13 +330,6 @@ function startOwnerProxy(token: string): Server {
       const headers = new Headers(req.headers);
       headers.set("cf-access-jwt-assertion", token);
       headers.delete("host");
-      // The Worker accepts admin POSTs only from its own origin. Another site's origin passes
-      // through unchanged, so the Worker still refuses it.
-      if (headers.get("origin") === OWNER_ORIGIN) headers.set("origin", WORKER_ORIGIN);
-      const referer = headers.get("referer");
-      if (referer?.startsWith(OWNER_ORIGIN)) {
-        headers.set("referer", WORKER_ORIGIN + referer.slice(OWNER_ORIGIN.length));
-      }
       const body =
         req.method === "GET" || req.method === "HEAD" ? undefined : await req.arrayBuffer();
       let res: Response;
@@ -351,10 +344,6 @@ function startOwnerProxy(token: string): Server {
         return new Response("wrangler dev is not answering", { status: 502 });
       }
       const out = new Headers(res.headers);
-      const location = out.get("location");
-      if (location?.startsWith(WORKER_ORIGIN)) {
-        out.set("location", OWNER_ORIGIN + location.slice(WORKER_ORIGIN.length));
-      }
       // fetch already decoded the body.
       out.delete("content-encoding");
       out.delete("content-length");
@@ -740,6 +729,10 @@ async function main(): Promise<void> {
         // Another Worker's debugger may hold the default 9229.
         "--inspector-port",
         "0",
+        // The Worker sees every request as addressed to 8788, so its absolute links (language
+        // switch, rail toggle) and its same-origin check for admin POSTs match the owner proxy.
+        "--local-upstream",
+        `${HOST}:${OWNER_PORT}`,
         "--var",
         `ACCESS_ISSUER:${ACCESS_ISSUER}`,
         "--var",
