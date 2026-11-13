@@ -802,3 +802,35 @@ describe("parseIssBooklet on a rip contest", () => {
     ]);
   });
 });
+
+describe("parseIssBooklet on a booklet with no cover dates", () => {
+  // A cover page as the booklet's first page: the first and last day on their own lines.
+  const cover = ["Livret des résultats", "", "  2026-03-13", "  à", "  2026-03-15", ""].join("\n");
+
+  test("takes the first and last day of the timetable rows", async () => {
+    const { meet, events, problems } = await fixture("iss-booklet-timetable.txt");
+    expect(problems).toEqual([]);
+    expect(events).toHaveLength(1);
+    expect(meet).toEqual({
+      name: "Championnat Fictif 2026",
+      venue: "Piscine Fictive",
+      startDate: "2026-03-06",
+      endDate: "2026-03-08",
+    });
+  });
+
+  test("takes the first and last print stamp of the results pages, not of the roster", async () => {
+    const { meet, events, problems } = await fixture("iss-booklet-print-dates.txt");
+    expect(problems).toEqual([]);
+    expect(events).toHaveLength(3);
+    // Results pages print 15/03/2026, 14/03/2026 and 2026-03-16; the roster page 20/03/2026.
+    expect(meet).toMatchObject({ startDate: "2026-03-14", endDate: "2026-03-16" });
+  });
+
+  test("keeps the cover dates when the booklet prints them", async () => {
+    for (const name of ["iss-booklet-timetable.txt", "iss-booklet-print-dates.txt"]) {
+      const { meet } = parseIssBooklet(`${cover}\n\f${await fixtureText(name)}`);
+      expect(meet).toMatchObject({ startDate: "2026-03-13", endDate: "2026-03-15" });
+    }
+  });
+});

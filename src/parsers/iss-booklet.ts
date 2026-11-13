@@ -84,6 +84,10 @@ const TEAM_DIVE =
   /^\s*(\S[^,]*,.*?)\s+(\d+(?:\.\d)?M)\s+\.?(\d{3,4}[A-DF])\s+(\d\.\d)\s+((?:\d{1,2}\.\d\s*)+?)\s+(\d{1,3}\.\d{2})(?:\s+(-\d+(?:\.\d+)?))?$/;
 const TEAM_PARTNER = /^\s*(\p{L}[^,\d]*,[^\d]*\S)$/u;
 const DATE = /^\s*(\d{4}-\d{2}-\d{2})$/;
+// A timetable row: `1-1     2025-05-23      10:00    F     Open    1 M    Prelims`.
+const TIMETABLE_ROW = /^\s*\d+-\d+\s+(\d{4}-\d{2}-\d{2})\s+\d{1,2}:\d{2}\s/;
+// The footer's print stamp: `Imprimé: 28/11/2025 6:54:36 PM`, `Printed/Imprimé: 2025-02-09 …`.
+const PRINTED = /Imprimé:\s+(?:(\d{2})\/(\d{2})\/(\d{4})|(\d{4}-\d{2}-\d{2}))\s/;
 
 // A complete bilingual prefix (`Boys-Garçons`, `Garçons-Boys`, `Mens-Hommes`, `Men`s-Hommes`, …)
 // comes before the single-language words so that no `-Garçons` is left in the age group.
@@ -223,6 +227,33 @@ function readDates(page: readonly Line[]): Pick<BookletMeet, "startDate" | "endD
     if (date !== null) dates.push(date[1]);
   }
   return { startDate: dates[0] ?? null, endDate: dates[1] ?? dates[0] ?? null };
+}
+
+/** First and last of some `YYYY-MM-DD` dates; both null when there are none. */
+function dateSpan(dates: readonly string[]): Pick<BookletMeet, "startDate" | "endDate"> {
+  const sorted = [...dates].sort();
+  return { startDate: sorted[0] ?? null, endDate: sorted.at(-1) ?? null };
+}
+
+/** Days of the timetable rows, in `YYYY-MM-DD`. */
+function timetableDates(pages: readonly (readonly Line[])[]): string[] {
+  const dates: string[] = [];
+  for (const page of pages) {
+    for (const line of page) {
+      const row = TIMETABLE_ROW.exec(line.text);
+      if (row !== null) dates.push(row[1]);
+    }
+  }
+  return dates;
+}
+
+/** The print stamp of a page, in `YYYY-MM-DD`, or null. */
+function printDate(page: readonly Line[]): string | null {
+  for (const line of page) {
+    const stamp = PRINTED.exec(line.text);
+    if (stamp !== null) return stamp[4] ?? `${stamp[3]}-${stamp[2]}-${stamp[1]}`;
+  }
+  return null;
 }
 
 function readEntry(match: RegExpExecArray, line: number): BookletEntry {
@@ -479,6 +510,8 @@ export function parseIssBooklet(text: string): ParsedBooklet {
   const teamEntries = new Set<BookletEntry>();
   // Individual events whose title names no sex: novelty events whose "divers" are not people.
   const droppedTitles = new Set<string>();
+  // Print stamps of the results pages, for a booklet that prints no meet dates.
+  const printDates: string[] = [];
 
   for (const page of pages) {
     let headerAt = page.findIndex(
@@ -518,6 +551,8 @@ export function parseIssBooklet(text: string): ParsedBooklet {
       partnerFor = null;
       continue;
     }
+    const printed = printDate(page);
+    if (printed !== null) printDates.push(printed);
     for (const line of extra) problems.push({ line: line.no, reason: "unrecognized line" });
     const title = titleLine.text.trim();
     if (title !== previousTitle) {
@@ -679,6 +714,12 @@ export function parseIssBooklet(text: string): ParsedBooklet {
     if (wrapped !== null) problems.push({ line: wrapped.no, reason: "unrecognized line" });
   }
   if (meet.name === "") problems.push({ line: 1, reason: "no results pages" });
+  // No cover dates: the timetable's first and last day, else the results pages' print stamps.
+  // The print date approximates the meet date because results are printed at the pool.
+  if (meet.startDate === null) {
+    const timetable = timetableDates(pages);
+    Object.assign(meet, dateSpan(timetable.length > 0 ? timetable : printDates));
+  }
 
   const parsed: BookletEvent[] = [];
   for (const event of events.values()) {

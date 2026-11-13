@@ -1,0 +1,35 @@
+                                          Timetable-Horaire
+                                       Championnat Fictif 2026
+
+ Code    Date            Time Sex Group                    Board             Type
+ Code    Date            Heure Sexe Groupe                 Tremplin          Type
+
+ 1-1     2026-03-06      10:00    F     Senior             1 M               Prelims
+ 1-2     2026-03-06      15:00    F     Senior             1 M               Finals
+
+
+ 2-1     2026-03-08      10:00    M     Senior             3 M               Finals
+ 2-2     2026-03-07      12:00    M     Senior             3 M               Prelims
+
+
+Créé avec le / Created using the ISS Meet Management Suite integratedsports.net Printed/Imprimé: 09/03/2026 10:02:13 AM
+                                    Licensed to Integrated Sports Systems (ISS) Inc.                         Page: 1
+                                   Femmes Senior 1 M Finales
+                                          Championnat Fictif 2026
+                                            Piscine Fictive
+
+ Ex. Range Nom                                    Groupe           Club                                Total
+
+
+ Referee: ARBITRE, Zoé
+
+ Judge 1: GABARIT, Yves                                  Judge 2: MAQUETTE, Xavier
+
+ Judge 3: CALQUE, Wanda
+
+
+      1.   FICTIF, Béatrice                    Senior           CLUBX                              45.00
+                                        101F    1.0           7.5 8.5 7.0      23.00       23.00 (1)
+                                        201C    1.1           7.0 6.5 6.5      22.00       45.00 (1)
+Créé avec le / Created using the ISS Meet Management Suite integratedsports.net Printed/Imprimé: 09/03/2026 10:05:25 AM
+                                            Licensed to Plongeon Québec                            Page: 1
