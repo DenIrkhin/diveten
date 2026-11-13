@@ -30,7 +30,7 @@ export interface IngestCliOptions {
   apiUrl: string;
   sourcePages: string[];
   token: string;
-  /** Re-read stored booklets with an older parser version from the Worker's R2 (nightly second pass). */
+  /** Re-read stored booklets with an older parser version from the Worker's R2 (the nightly's first pass). */
   reread: boolean;
   /**
    * D1 rows this run may write: before each booklet the run stops (counting it `deferred`) when

@@ -656,7 +656,7 @@ export function formatSummaryCounts(summary: IngestSummary): string {
 }
 
 /**
- * Second-pass counts: booklets re-read, booklets still on an older parser version (deferred to a
+ * Re-read pass counts: booklets re-read, booklets still on an older parser version (deferred to a
  * later UTC day plus failed re-reads, which keep their old version), and failures.
  */
 export function formatRereadCounts(reread: IngestSummary): string {
