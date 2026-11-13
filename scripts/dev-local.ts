@@ -344,6 +344,12 @@ function startOwnerProxy(token: string): Server {
         return new Response("wrangler dev is not answering", { status: 502 });
       }
       const out = new Headers(res.headers);
+      // wrangler dev points a redirect at the upstream back to its own port; keep the browser on
+      // the proxy, where the Access token is added.
+      const location = out.get("location");
+      if (location?.startsWith(WORKER_ORIGIN)) {
+        out.set("location", OWNER_ORIGIN + location.slice(WORKER_ORIGIN.length));
+      }
       // fetch already decoded the body.
       out.delete("content-encoding");
       out.delete("content-length");
