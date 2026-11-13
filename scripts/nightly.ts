@@ -25,6 +25,10 @@ export const DEFAULT_HEALTH_POLL_INTERVAL_MS = 5_000;
 export const DEFAULT_HANDOFF_TIMEOUT_MS = 5_000;
 export const MIN_START_LOCAL_HOUR = 5;
 export const MAX_CLOCK_ATTEMPTS_PER_DAY = 3;
+// Stored booklets re-read per UTC day, in one pass after a run that stored nothing new. Workers Free
+// allows 100,000 D1 rows written per UTC day; a re-read writes ~7,500 rows on average and 12,603 for
+// the largest stored booklet, so 7 x 12,603 = 88,221 stays under the quota even in the worst case.
+export const REREAD_BOOKLETS_PER_DAY = 7;
 
 export type TriggerMode = "clock" | "manual";
 export type ReportOutcome = "ok" | "update" | "failed";
@@ -50,6 +54,11 @@ export interface NightlyState {
   lastRunId?: string;
   lastOutcome?: ReportOutcome;
   lastCompletedAt?: string;
+  /**
+   * UTC date (YYYY-MM-DD) whose re-read budget is spent: a re-read pass ran that day, or a run
+   * stored new booklets that day. At most one re-read pass per UTC day.
+   */
+  rereadUtcDate?: string;
 }
 
 export interface LockRecord {
@@ -350,6 +359,7 @@ export async function loadNightlyState(statePath: string): Promise<NightlyState 
         : undefined,
     lastCompletedAt:
       typeof parsed.lastCompletedAt === "string" ? parsed.lastCompletedAt : undefined,
+    rereadUtcDate: typeof parsed.rereadUtcDate === "string" ? parsed.rereadUtcDate : undefined,
   };
 }
 
@@ -369,6 +379,8 @@ export function evaluateEligibility(
           attempts: 0,
           lastAttemptHour: null,
           succeeded: false,
+          // The re-read budget follows the UTC day, so it survives the local-day reset.
+          ...(state?.rereadUtcDate ? { rereadUtcDate: state.rereadUtcDate } : {}),
         };
 
   if (trigger === "manual") {
@@ -621,20 +633,34 @@ export function formatSummaryCounts(summary: IngestSummary): string {
   return `${summary.ingested} stored; ${summary.skipped} skipped; ${summary.unsupported} unsupported; ${summary.deferred} deferred; ${summary.failed} failed; ${summary.candidatesInserted} candidate pairs added`;
 }
 
+/**
+ * Second-pass counts: booklets re-read, booklets still on an older parser version (deferred to a
+ * later UTC day plus failed re-reads, which keep their old version), and failures.
+ */
+export function formatRereadCounts(reread: IngestSummary): string {
+  const failedPart = reread.failed > 0 ? `, ${reread.failed} failed` : "";
+  const outdated = reread.deferred + reread.failed;
+  return `re-read ${reread.ingested}, ${outdated} still outdated${failedPart}`;
+}
+
 export function formatReportOutcomeAndSummary(input: {
   summary: IngestSummary | null;
   booklets: readonly StoredBookletSummary[];
+  /** Summary of the re-read pass; null or absent when the pass did not run or printed none. */
+  reread?: IngestSummary | null;
   stageError?: { stage: string; message: string };
 }): { outcome: ReportOutcome; summaryText: string } {
   const { summary, booklets, stageError } = input;
+  const reread = input.reread ?? null;
   const bookletParts = booklets.map(
     (b) => `${b.sha256} (${b.problems} ${b.problems === 1 ? "problem" : "problems"})`,
   );
   const bookletsSuffix =
     bookletParts.length > 0 ? ` New booklets: ${bookletParts.join(", ")}.` : "";
+  const rereadSuffix = reread ? `; ${formatRereadCounts(reread)}` : "";
 
   if (stageError) {
-    const countsSuffix = summary ? ` ${formatSummaryCounts(summary)}.` : "";
+    const countsSuffix = summary ? ` ${formatSummaryCounts(summary)}${rereadSuffix}.` : "";
     return {
       outcome: "failed",
       summaryText: `Nightly failed at ${stageError.stage}: ${stageError.message}.${countsSuffix}${bookletsSuffix}`,
@@ -648,15 +674,18 @@ export function formatReportOutcomeAndSummary(input: {
     };
   }
 
-  const counts = formatSummaryCounts(summary);
-  if (summary.failed > 0) {
+  const counts = `${formatSummaryCounts(summary)}${rereadSuffix}`;
+  if (summary.failed > 0 || (reread !== null && reread.failed > 0)) {
     return {
       outcome: "failed",
       summaryText: `Nightly failed: ${counts}.${bookletsSuffix}`,
     };
   }
 
-  const outcome: ReportOutcome = summary.ingested > 0 || summary.deferred > 0 ? "update" : "ok";
+  const outcome: ReportOutcome =
+    summary.ingested > 0 || summary.deferred > 0 || (reread !== null && reread.ingested > 0)
+      ? "update"
+      : "ok";
   return {
     outcome,
     summaryText: `${counts}.${bookletsSuffix}`,
@@ -1026,6 +1055,7 @@ async function executeOwnedRun(params: {
 
   let ingestSummary: IngestSummary | null = null;
   let storedBooklets: StoredBookletSummary[] = [];
+  let rereadSummary: IngestSummary | null = null;
   let stageError: { stage: string; message: string } | undefined;
   let hcUrl: string | undefined;
   let ingestToken: string | undefined;
@@ -1216,64 +1246,120 @@ async function executeOwnedRun(params: {
       );
     }
 
-    // 7. Run ingest CLI
-    const ingestArgs = ["run", "ingest"];
-    const ingestEnv = buildSafeBaseEnv(env);
-    ingestEnv.INGEST_TOKEN = ingestToken;
-    if (localMode && config.local) {
-      ingestArgs.push("--local", "--api-url", config.local.apiUrl);
-      for (const page of config.local.sourcePages) {
-        ingestArgs.push("--source-page", page);
+    // 7. Run ingest CLI: the new-booklet pass, then at most one re-read pass per UTC day
+    const runIngestPass = async (stage: "ingest" | "reread", extraArgs: readonly string[]) => {
+      const label = stage === "ingest" ? "Ingest" : "Re-read";
+      const passArgs = ["run", "ingest"];
+      const passEnv = buildSafeBaseEnv(env);
+      passEnv.INGEST_TOKEN = ingestToken;
+      if (localMode && config.local) {
+        passArgs.push("--local", "--api-url", config.local.apiUrl);
+        // A re-read takes its files from the Worker's storage and visits no source page.
+        if (stage === "ingest") {
+          for (const page of config.local.sourcePages) {
+            passArgs.push("--source-page", page);
+          }
+        }
+      } else {
+        passEnv.INGEST_API_URL = PRODUCTION_API_URL;
       }
-    } else {
-      ingestEnv.INGEST_API_URL = PRODUCTION_API_URL;
-    }
+      passArgs.push(...extraArgs);
 
-    const ingestRes = await runCommandFn(process.execPath, ingestArgs, {
-      cwd: repoDir,
-      env: ingestEnv,
-      signal: workController.signal,
-    });
-    if (ingestRes.stdout.trim().length > 0) {
-      await logLine(`ingest stdout:\n${ingestRes.stdout.trim()}`);
-    }
-    if (ingestRes.stderr.trim().length > 0) {
-      await logLine(`ingest stderr:\n${ingestRes.stderr.trim()}`);
-    }
+      const res = await runCommandFn(process.execPath, passArgs, {
+        cwd: repoDir,
+        env: passEnv,
+        signal: workController.signal,
+      });
+      if (res.stdout.trim().length > 0) {
+        await logLine(`${stage} stdout:\n${res.stdout.trim()}`);
+      }
+      if (res.stderr.trim().length > 0) {
+        await logLine(`${stage} stderr:\n${res.stderr.trim()}`);
+      }
 
-    const parsedOutput = parseIngestStdout(ingestRes.stdout);
-    ingestSummary = parsedOutput.summary;
-    storedBooklets = parsedOutput.booklets;
+      // The caller keeps the counts before throwing, so a failed pass still reports them.
+      const parsed = parseIngestStdout(res.stdout);
+      const exitMessage = redactSecrets(
+        res.stderr.trim() || `${stage} exited with code ${res.exitCode}`,
+        secrets,
+      );
+      let failure: StageError | undefined;
+      if (res.timedOut || workController.signal.aborted) {
+        failure = new StageError(
+          "deadline",
+          interruptedSignal
+            ? `${label} terminated by ${interruptedSignal}`
+            : `${label} terminated at work deadline`,
+        );
+      } else if (!parsed.summary) {
+        failure = new StageError(
+          stage,
+          res.exitCode !== 0 ? exitMessage : "missing or malformed final summary JSON",
+        );
+      } else if (res.exitCode !== 0 && parsed.summary.failed === 0) {
+        failure = new StageError(stage, exitMessage);
+      }
+      return { parsed, failure };
+    };
 
-    if (ingestRes.timedOut || workController.signal.aborted) {
-      throw new StageError(
-        "deadline",
-        interruptedSignal
-          ? `Ingest terminated by ${interruptedSignal}`
-          : "Ingest terminated at work deadline",
+    const ingestPass = await runIngestPass("ingest", []);
+    ingestSummary = ingestPass.parsed.summary;
+    storedBooklets = ingestPass.parsed.booklets;
+
+    // Re-read stored booklets with an older parser version, only after a clean run that stored
+    // nothing new, and at most once per UTC day (the D1 write quota resets at 00:00 UTC). A pass
+    // that may have stored booklets (a booklet line, `failed > 0`, or no summary) already used part
+    // of the day's writes, so it spends the day's re-read budget before any failure is thrown.
+    const utcDate = nowFn().toISOString().slice(0, 10);
+    const runState: NightlyState = startedState;
+    const spendRereadBudget = async () => {
+      startedState = { ...runState, rereadUtcDate: utcDate };
+      await writeJsonAtomic(statePath, startedState, 0o600);
+    };
+    const mayHaveStored =
+      storedBooklets.length > 0 ||
+      ingestSummary === null ||
+      ingestSummary.failed > 0 ||
+      ingestSummary.ingested > 0;
+    if (mayHaveStored) {
+      try {
+        await spendRereadBudget();
+      } catch (err) {
+        const message = redactSecrets(err instanceof Error ? err.message : String(err), secrets);
+        // The final state save retries; an ingest failure stays the reported cause.
+        if (!ingestPass.failure) throw new StageError("state", message);
+        await logLine(`Failed to persist rereadUtcDate: ${message}`);
+      }
+      await logLine(
+        `Re-read pass skipped: the new-booklet pass may have stored booklets; next re-read after UTC date ${utcDate}`,
       );
     }
+    if (ingestPass.failure) throw ingestPass.failure;
 
-    if (!ingestSummary) {
-      throw new StageError(
-        "ingest",
-        ingestRes.exitCode !== 0
-          ? redactSecrets(
-              ingestRes.stderr.trim() || `ingest exited with code ${ingestRes.exitCode}`,
-              secrets,
-            )
-          : "missing or malformed final summary JSON",
-      );
-    }
-
-    if (ingestRes.exitCode !== 0 && ingestSummary.failed === 0) {
-      throw new StageError(
-        "ingest",
-        redactSecrets(
-          ingestRes.stderr.trim() || `ingest exited with code ${ingestRes.exitCode}`,
-          secrets,
-        ),
-      );
+    if (!mayHaveStored) {
+      if (startedState.rereadUtcDate === utcDate) {
+        await logLine(`Re-read pass skipped: budget of UTC date ${utcDate} already spent`);
+      } else {
+        // Record the pass before it starts: a failed or interrupted pass may still have written rows.
+        try {
+          await spendRereadBudget();
+        } catch (err) {
+          throw new StageError(
+            "state",
+            redactSecrets(err instanceof Error ? err.message : String(err), secrets),
+          );
+        }
+        await logLine(
+          `Re-read pass started: up to ${REREAD_BOOKLETS_PER_DAY} booklets, UTC date ${utcDate}`,
+        );
+        const rereadPass = await runIngestPass("reread", [
+          "--reread",
+          "--max-booklets",
+          String(REREAD_BOOKLETS_PER_DAY),
+        ]);
+        rereadSummary = rereadPass.parsed.summary;
+        if (rereadPass.failure) throw rereadPass.failure;
+      }
     }
   } catch (err) {
     if (err instanceof StageError) {
@@ -1358,6 +1444,7 @@ async function executeOwnedRun(params: {
               const formatted = formatReportOutcomeAndSummary({
                 summary: ingestSummary,
                 booklets: storedBooklets,
+                reread: rereadSummary,
                 stageError,
               });
               const safeSummary = redactSecrets(formatted.summaryText, secrets);
@@ -1415,7 +1502,10 @@ async function executeOwnedRun(params: {
         try {
           // Determine if ingest succeeded cleanly before pinging Healthchecks
           const ingestSucceeded =
-            !stageError && ingestSummary !== null && ingestSummary.failed === 0;
+            !stageError &&
+            ingestSummary !== null &&
+            ingestSummary.failed === 0 &&
+            (rereadSummary === null || rereadSummary.failed === 0);
 
           if (hcUrl) {
             const pingController = new AbortController();
@@ -1459,6 +1549,7 @@ async function executeOwnedRun(params: {
           const formatted = formatReportOutcomeAndSummary({
             summary: ingestSummary,
             booklets: storedBooklets,
+            reread: rereadSummary,
             stageError,
           });
           const safeSummary = redactSecrets(formatted.summaryText, secrets);

@@ -19,7 +19,7 @@ diveten/
     domain/            types, dive-code and DD helpers, score sum check
     parsers/           iss-booklet.ts, rezman-html.ts, iss-live.ts
     match/             name normalizing, duplicate scoring
-  ingest/              Bun CLI run nightly on Formik (manual GitHub Actions fallback)
+  ingest/              Bun CLI run nightly on Formik
   worker/              index.ts (fetch + scheduled), live-meet.ts (Durable Object), api/
   web/                 Vite + Preact app, i18n/fr.json and en.json
   test/fixtures/       made-up booklets and live fragments
@@ -86,10 +86,9 @@ booklet show up as merge candidates.
 - [x] `/admin`: list candidates, merge or reject, hide a diver.
 - [x] Migrations on a local D1 in `ci.yml`; remote migrations before `wrangler deploy`
   in `deploy.yml`.
-- [x] Worker secret `INGEST_TOKEN`; GitHub secrets `DIVETEN_INGEST_TOKEN` and
-  `DIVETEN_HC_INGEST_URL`. (Owner setup; see SETUP.md)
-- [x] `ingest.yml`, nightly and manual: install `poppler-utils`, `bun run ingest`, ping
-  Healthchecks.io.
+- [x] Worker secret `INGEST_TOKEN`, with the same value in Formik's Keychain. (Owner setup; see SETUP.md)
+- [x] Nightly ingest on Formik (`scripts/nightly.ts`): `bun run ingest`, then a re-read pass of
+  outdated stored booklets, ping Healthchecks.io.
 - [x] Healthchecks.io check `diveten-ingest`, daily. (Owner setup; see SETUP.md)
 - [x] Cloudflare Access application on `diveten.i-den.click/admin*`, allowing only your email. (Owner setup; see SETUP.md)
 
@@ -98,8 +97,8 @@ booklet show up as merge candidates.
 Meet results are published in four rounds after M2, keeping daily D1 writes within Workers Free limits and exposing only reliably parsed meets:
 
 - **R1, this cycle.** The 13 fully read Québec meets (`meet.published = 0` by default until published in `/admin`), the private Worker-rendered HTML app behind Cloudflare Access, French default with English toggle, and nightly ingest limited to Plongeon Québec with a five-new-booklet cap per run. Gate: Den publishes the 13 meets and reads them in the app.
-- **R2 (code done; Den's steps open).** Diving Canada bilingual titles (`Mens-Hommes` / `Womens-Femmes`), a re-read of stored booklets when the parser version rises, and one meet per set of results. Built and rehearsed three times on a local copy of the 26 stored booklets (`scripts/rehearse-r2.ts`, all assertions passed, equal reports). Still Den's after deploy: choose Free (one booklet per run, one run per UTC day) or Paid for the manual re-read, run it with the `reread` dispatch input until no outdated file is left, then publish the 6 bilingual meets that are already almost fully read (2025 and 2026 Summer Senior Nationals, 2026 Winter Nationals, 2025 Junior Development Nationals, 2026 Speedo Junior Elite, and BC Summer Provincials 2025) in `/admin`.
-- **JDN fix, parser 1.2.0 (code done; Den's re-read open).** Everything the 2026 Junior Development Nationals prints is read: 1,782 of 1,782 dive lines, 0 problems. `[V]` visitor entries keep their printed rank and show a `V` tag (entry status `visitor`, DPC rule 1.3.3); before, a `[V]` diver's dives were dropped or added to the diver above (7 meets). Mixed Team pages are read: a team, its 3–4 members, who did each dive (two for a synchro dive), the height, a computed running total and a team total check (432 lines in 6 meets). The Handstand skill event is its own event kind, scored by 2 judges (sum × 1.5 × DD). Migration `0004` adds the `visitor` status, the `handstand` kind, team positions and `dive.diver_positions`. Still Den's after deploy: the manual re-read (`reread: true`), 7 booklets a run at most, one run per UTC day, until nothing is outdated.
+- **R2 (code done; Den's steps open).** Diving Canada bilingual titles (`Mens-Hommes` / `Womens-Femmes`), a re-read of stored booklets when the parser version rises, and one meet per set of results. Built and rehearsed three times on a local copy of the 26 stored booklets (`scripts/rehearse-r2.ts`, all assertions passed, equal reports). The nightly run re-reads outdated booklets on its own (7 a UTC day at most, on nights that store nothing new). Still Den's after deploy: once the nightly report shows `0 still outdated` (failed re-reads count as still outdated), publish the 6 bilingual meets that are already almost fully read (2025 and 2026 Summer Senior Nationals, 2026 Winter Nationals, 2025 Junior Development Nationals, 2026 Speedo Junior Elite, and BC Summer Provincials 2025) in `/admin`.
+- **JDN fix, parser 1.2.0 (code done; re-read runs nightly).** Everything the 2026 Junior Development Nationals prints is read: 1,782 of 1,782 dive lines, 0 problems. `[V]` visitor entries keep their printed rank and show a `V` tag (entry status `visitor`, DPC rule 1.3.3); before, a `[V]` diver's dives were dropped or added to the diver above (7 meets). Mixed Team pages are read: a team, its 3–4 members, who did each dive (two for a synchro dive), the height, a computed running total and a team total check (432 lines in 6 meets). The Handstand skill event is its own event kind, scored by 2 judges (sum × 1.5 × DD). Migration `0004` adds the `visitor` status, the `handstand` kind, team positions and `dive.diver_positions`. After deploy the nightly run re-reads the 26 stored booklets, 7 a UTC day at most, until the report shows `0 still outdated` (failed re-reads count as still outdated).
 - **R3.** Entries without an age group and points-only dive lines (the 6 partly read meets and 4 dropped ones: QC Espoir 2 and 3, the 2024 Winter Festival, and the 2025 Canada Games).
 - **R4.** The 22 English-only booklets, five a night or on Workers Paid.
 

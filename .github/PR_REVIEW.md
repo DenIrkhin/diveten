@@ -17,7 +17,7 @@
 
 ## Repository orientation
 
-DiveTen is a private, single-project repository: springboard and platform diving results served by a Cloudflare Worker (`worker/`) with D1 and R2, a Bun ingest CLI run nightly on Formik with a manual GitHub Actions fallback (`ingest/`), shared parsing and matching code (`src/`), D1 migrations (`db/migrations/`), static assets (`web/public/`), tests with made-up fixtures (`test/`), docs (`docs/`), and `.github/` (workflows, this checklist, the Renovate config). Bun is the package manager, with one `package.json` and one `bun.lock` at the repo root.
+DiveTen is a private, single-project repository: springboard and platform diving results served by a Cloudflare Worker (`worker/`) with D1 and R2, a Bun ingest CLI run nightly on Formik (`ingest/`), shared parsing and matching code (`src/`), D1 migrations (`db/migrations/`), static assets (`web/public/`), tests with made-up fixtures (`test/`), docs (`docs/`), and `.github/` (workflows, this checklist, the Renovate config). Bun is the package manager, with one `package.json` and one `bun.lock` at the repo root.
 
 The patch you get covers the whole repository. Any file it does not show is readable at HEAD: read it before flagging a change as incomplete.
 
