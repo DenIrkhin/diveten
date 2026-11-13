@@ -591,10 +591,7 @@ export function eventLabel(
   },
   lang: Lang,
 ): string {
-  // A team, the handstand event and high diving print no round.
-  const roundless =
-    e.apparatus === "team" || e.apparatus === "handstand" || e.apparatus === "high_diving";
-  if (e.apparatus === null || (e.round === null && !roundless)) return e.title;
+  if (e.apparatus === null) return e.title;
 
   const trimmedTitle = e.title.trimStart();
   let sexWord = "";
@@ -607,6 +604,11 @@ export function eventLabel(
   if (!sexWord && e.sex !== null) {
     sexWord = SEX_FALLBACK[e.sex][lang];
   }
+  // A team, the handstand event and high diving print no round. Another event without a round
+  // gets a composed label only when its sex is known; otherwise the booklet title stays.
+  const roundless =
+    e.apparatus === "team" || e.apparatus === "handstand" || e.apparatus === "high_diving";
+  if (e.round === null && !roundless && !sexWord) return e.title;
 
   const ageGroup = e.age_group
     .replace(/\s*-\s*Groupe?\b/i, "")

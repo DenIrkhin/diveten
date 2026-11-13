@@ -773,6 +773,8 @@ export function renderDivesPage(
   ];
   const byPosition = new Map(divers.map((d) => [d.position, d]));
 
+  // The note about struck-through scores shows only when this page strikes one.
+  let anyDropped = false;
   const rowsHtml = dives
     .map((dv) => {
       const codeText = dv.height ? `${dv.height.replace(/m$/i, " m")} ${dv.code}` : dv.code;
@@ -802,6 +804,7 @@ export function renderDivesPage(
         : synchro
           ? droppedSynchroScoreIndexes(parsedScores)
           : droppedScoreIndexes(parsedScores);
+      if (dropped !== null && dropped.size > 0) anyDropped = true;
       const scoresHtml = parsedScores
         .map(
           (s, idx) =>
@@ -850,7 +853,7 @@ export function renderDivesPage(
   ${clubHtml}
   <p class="rank-summary">${escapeHtml(t.finalRank).replace("{rank}", rankHtml)} — ${escapeHtml(entry.total.toFixed(2))}</p>
   ${carriedHtml}
-  <p class="meta dropped-note">${escapeHtml(t.droppedNote)}</p>
+  ${anyDropped ? `<p class="meta dropped-note">${escapeHtml(t.droppedNote)}</p>` : ""}
 </div>
 <div class="table-wrap">
   <table class="dives-table${team ? " team-dives" : ""}" role="table" aria-colcount="${columns.length}">

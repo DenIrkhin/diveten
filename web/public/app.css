@@ -589,21 +589,22 @@ main {
   list-style: none;
 }
 
+/* Ancestors and separators keep their width; only the current page shrinks and ends in "…".
+   A long ancestor is capped instead, so the current page always keeps room. */
 .breadcrumb-item {
   display: flex;
   align-items: center;
-  min-width: 0;
-  flex: 0 3 auto;
+  flex: 0 0 auto;
 }
 
 .breadcrumb-item.breadcrumb-current {
   flex: 0 1 auto;
+  min-width: 0;
 }
 
 .breadcrumb-text {
   display: block;
-  min-width: 0;
-  max-width: 22rem;
+  max-width: min(16rem, 20vw);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -624,6 +625,7 @@ a.breadcrumb-text:hover {
 }
 
 .breadcrumb-current .breadcrumb-text {
+  min-width: 0;
   max-width: none;
   padding: 0 4px;
   color: var(--text);
@@ -645,6 +647,10 @@ a.breadcrumb-text:hover {
 
   .breadcrumb-parent > .breadcrumb-sep {
     display: none;
+  }
+
+  .breadcrumb-parent .breadcrumb-text {
+    max-width: 60vw;
   }
 }
 

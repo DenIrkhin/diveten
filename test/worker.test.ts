@@ -3312,6 +3312,29 @@ describe("Worker results pages behind Cloudflare Access", () => {
             },
           ],
         },
+        {
+          // A roundless individual event: its label is composed, with no round word.
+          line: 60,
+          title: "Boys-Garçons B 1M",
+          sex: "M",
+          ageGroup: "B",
+          apparatus: "1m",
+          round: null,
+          judges: 5,
+          entries: [
+            {
+              line: 62,
+              rank: 1,
+              status: "ranked",
+              divers: ["ESSAI, Éric"],
+              group: "B",
+              club: "CLUBX",
+              total: 30,
+              carriedTotal: 0,
+              dives: [dive(63, 1, "101B", 2.0, [5.0, 5.0, 5.0, 5.0, 5.0], 30, 30, 1)],
+            },
+          ],
+        },
       ],
     };
     await ingestBooklet(booklet, sha);
@@ -3330,6 +3353,7 @@ describe("Worker results pages behind Cloudflare Access", () => {
         { apparatus: "high_diving", round: null },
         { apparatus: "rip", round: "final" },
         { apparatus: "3m", round: "repechage" },
+        { apparatus: "1m", round: null },
       ],
     });
 
@@ -3366,12 +3390,24 @@ describe("Worker results pages behind Cloudflare Access", () => {
     expect(meetHtml).toContain("Filles Haut vol");
     expect(meetHtml).toContain("Mixte Concours de rip Finale");
     expect(meetHtml).toContain("Hommes Open 3 m Repêchage");
+    expect(meetHtml).toContain(">Garçons B 1 m</a>");
+    expect(meetHtml).not.toContain("Boys-Garçons B 1M");
     const meetEnHtml = await (await worker.fetch(`/meets/${sha}?lang=en`, { headers })).text();
     expect(meetEnHtml).toContain("<h2>High diving</h2>");
     expect(meetEnHtml).toContain("<h2>Rip contest</h2>");
     expect(meetEnHtml).toContain("Girls High diving");
     expect(meetEnHtml).toContain("Mixed Rip contest Final");
     expect(meetEnHtml).toContain("Men Open 3 m Repechage");
+    expect(meetEnHtml).toContain(">Boys B 1 m</a>");
+    expect(meetEnHtml).not.toContain("Boys-Garçons B 1M");
+    const roundlessEnHtml = await (
+      await worker.fetch(`/meets/${sha}/5?lang=en`, { headers })
+    ).text();
+    expect(roundlessEnHtml).toContain("<h1>Boys B 1 m</h1>");
+    const roundlessFrHtml = await (
+      await worker.fetch(`/meets/${sha}/5?lang=fr`, { headers })
+    ).text();
+    expect(roundlessFrHtml).toContain("<h1>Garçons B 1 m</h1>");
 
     // The synchro pair shows both divers and an empty club cell.
     const synchroHtml = await (await worker.fetch(`/meets/${sha}/0`, { headers })).text();
@@ -3399,12 +3435,15 @@ describe("Worker results pages behind Cloudflare Access", () => {
     expect(highDivingHtml).toContain("<title>MODÈLE, Chloé — Filles Haut vol");
     expect(highDivingHtml).toContain("20 m H100A");
     expect(highDivingHtml).toContain(scoreSpans([7.0, 7.5, 7.0, 8.0, 6.5, 7.0, 7.5], [0, 3, 4, 6]));
+    // The note about struck-through scores shows only on a page that strikes one.
+    expect(highDivingHtml).toContain("Les notes barrées ne comptent pas.");
 
     const ripHtml = await (await worker.fetch(`/meets/${sha}/3?lang=en`, { headers })).text();
     expect(ripHtml).toContain("<h1>Mixed Rip contest Final</h1>");
     // A rip contest counts every score: none is marked dropped.
     const ripDivesHtml = await (await worker.fetch(`/meets/${sha}/3/0`, { headers })).text();
     expect(ripDivesHtml).toContain(scoreSpans([6.0, 6.5, 7.0, 6.0, 6.5], []));
+    expect(ripDivesHtml).not.toContain("dropped-note");
     const repechageHtml = await (await worker.fetch(`/meets/${sha}/4?lang=en`, { headers })).text();
     expect(repechageHtml).toContain("<h1>Men Open 3 m Repechage</h1>");
   });
