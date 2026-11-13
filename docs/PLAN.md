@@ -87,8 +87,8 @@ booklet show up as merge candidates.
 - [x] Migrations on a local D1 in `ci.yml`; remote migrations before `wrangler deploy`
   in `deploy.yml`.
 - [x] Worker secret `INGEST_TOKEN`, with the same value in Formik's Keychain. (Owner setup; see SETUP.md)
-- [x] Nightly ingest on Formik (`scripts/nightly.ts`): `bun run ingest`, then a re-read pass of
-  outdated stored booklets, ping Healthchecks.io.
+- [x] Nightly ingest on Formik (`scripts/nightly.ts`): a re-read pass of outdated stored booklets,
+  then `bun run ingest` for new booklets, ping Healthchecks.io.
 - [x] Healthchecks.io check `diveten-ingest`, daily. (Owner setup; see SETUP.md)
 - [x] Cloudflare Access application on `diveten.i-den.click/admin*`, allowing only your email. (Owner setup; see SETUP.md)
 
@@ -106,7 +106,7 @@ Meet results are published in four rounds after M2, keeping daily D1 writes with
   - synchro sum checks: World Aquatics' 9-judge rule and a 7-judge rule (judges 1–2 count, judges 3–7 drop their highest and lowest, × DD × 0.6);
   - new event kinds `high_diving` (Winter Festival) and `rip` (Edmonton Rip Contest, all scores × 3 / judges × DD) and the round `repechage` (Canada Cups).
 
-  Migration `0005` removes the value lists on `event.apparatus` and `event.round`; the Worker checks both, so later kinds need no table rebuild. Copying the stored results into rebuilt tables would have written 134,707 D1 rows (over the 100,000 a day on Workers Free), so `0005` empties the four results tables (71 rows written) and the nightly re-reads every stored booklet from the Worker's own copy, in about 4 nights; until then a meet shows no events. The nightly also reads the two diving.ca pages (42 booklets). One row budget replaces the old caps (5 new and 7 re-read booklets a night): about 90,000 D1 rows a UTC day, shared by the new-booklet pass and the re-read pass, each booklet attempted only while 13,000 rows (the largest booklet seen) still fit. Before anything is merged, `bun run debug:pg` loads every booklet into a local Postgres for Den to check, and Den looks at the local app.
+  Migration `0005` removes the value lists on `event.apparatus` and `event.round`; the Worker checks both, so later kinds need no table rebuild. Copying the stored results into rebuilt tables would have written 134,707 D1 rows (over the 100,000 a day on Workers Free), so `0005` empties the four results tables (71 rows written) and the nightly re-reads every stored booklet from the Worker's own copy, in about 4 nights; until then a meet shows no events. The nightly also reads the two diving.ca pages (42 booklets). One row budget replaces the old caps (5 new and 7 re-read booklets a night): about 90,000 D1 rows a UTC day, shared by the re-read pass and then the new-booklet pass, each booklet attempted only while 13,000 rows (the largest booklet seen) still fit. Re-reads go first so the published meets come back on the first nights, before new, unpublished booklets use the day's writes. Before anything is merged, `bun run debug:pg` loads every booklet into a local Postgres for Den to check, and Den looks at the local app.
 
 ## M3 — app
 

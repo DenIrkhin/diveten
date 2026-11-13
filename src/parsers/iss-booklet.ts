@@ -25,7 +25,9 @@ import { normalizeName } from "../match/names.ts";
 // or `Ex. Rank Name` alone in English-only booklets) and team pages (`Ex. Rank Total` over
 // `Ex. # Total`). Start lists, dive sheets and competitor lists repeat the dives without scores.
 // Every non-blank line of a results page is either understood or listed in `problems` with its
-// 1-based line number.
+// 1-based line number. Two rules skip printed data with one problem each: an individual event whose
+// title names no sex is dropped (`event title names no sex`), and a page whose meet line names
+// another meet is skipped (`page of another meet`; that meet's own booklet reads it).
 
 const RESULTS_HEADER = /^\s*Ex\.\s+Range\s+Nom\b/;
 // Bilingual booklets print the English column header next to the French one; English-only

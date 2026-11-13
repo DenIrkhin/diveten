@@ -5,9 +5,9 @@ meets publish, stores them as structured data, and shows them on a phone at
 `diveten.i-den.click`.
 
 It runs as one Cloudflare Worker (`worker/`) with a D1 database and an R2 bucket. Ingestion runs nightly
-on Formik via a pinned chat command schedule invoking `scripts/nightly.ts`: it finds new booklets, reads
-them with `pdftotext`, and posts the results to the Worker. Then it re-reads stored booklets that an older parser read.
-Both passes share a budget of 90,000 D1 rows a UTC day.
+on Formik via a pinned chat command schedule invoking `scripts/nightly.ts`: it first re-reads stored
+booklets that an older parser read, then finds new booklets, reads them with `pdftotext`, and posts the
+results to the Worker. Both passes share a budget of 90,000 D1 rows a UTC day.
 
 ## Checks
 

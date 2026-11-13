@@ -804,8 +804,8 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
       expect(DAILY_ROW_BUDGET).toBe(90_000);
       const shaA = "a".repeat(64);
 
-      // 1. Clock run, 2026-11-11 10:00 local = 01:00 UTC: the new booklets use 20,000 rows and the
-      // re-read pass gets the other 70,000.
+      // 1. Clock run, 2026-11-11 10:00 local = 01:00 UTC: the re-read pass goes first and uses
+      // 30,000 rows; the new-booklet pass gets the other 60,000 and uses 20,000.
       const run1 = await runWithFakeIngest({
         homeDir,
         now: new Date(2026, 10, 11, 10, 0, 0),
@@ -823,10 +823,7 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
       });
       expect(run1.code).toBe(0);
       expect(run1.ingestCalls).toHaveLength(2);
-      expect(run1.ingestCalls[0].args).toContain("--source-page");
-      expect(run1.ingestCalls[0].args).not.toContain("--reread");
-      expect(maxRowsOf(run1.ingestCalls[0].args)).toBe("90000");
-      expect(run1.ingestCalls[1].args).toEqual([
+      expect(run1.ingestCalls[0].args).toEqual([
         "run",
         "ingest",
         "--local",
@@ -834,9 +831,12 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
         `${apiUrl}/`,
         "--reread",
         "--max-rows",
-        "70000",
+        "90000",
       ]);
-      expect(run1.ingestCalls[1].env.INGEST_TOKEN).toBe("local-test-token-secret");
+      expect(run1.ingestCalls[0].env.INGEST_TOKEN).toBe("local-test-token-secret");
+      expect(run1.ingestCalls[1].args).toContain("--source-page");
+      expect(run1.ingestCalls[1].args).not.toContain("--reread");
+      expect(maxRowsOf(run1.ingestCalls[1].args)).toBe("60000");
       expect(run1.outcome).toBe("update");
       expect(run1.summary).toBe(
         `2 stored; 26 skipped; 0 unsupported; 0 deferred; 0 failed; 0 candidate pairs added; re-read 3, 20 still outdated; 50,000 rows written today of 90,000. New booklets: ${shaA} (0 problems).`,
@@ -844,14 +844,16 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
       expect(pings).toEqual(["/hc/budget/start", "/hc/budget"]);
       expect(run1.state?.budgetUtcDate).toBe("2026-11-11");
       expect(run1.state?.rowsWrittenToday).toBe(50_000);
-      expect(run1.logText).toContain(
-        "Ingest pass started: up to 90000 rows, 0 of 90000 used on UTC date 2026-11-11",
+      const rereadStarted = run1.logText.indexOf(
+        "Re-read pass started: up to 90000 rows, 0 of 90000 used on UTC date 2026-11-11",
       );
-      expect(run1.logText).toContain("ingest stdout:");
-      expect(run1.logText).toContain(
-        "Re-read pass started: up to 70000 rows, 20000 of 90000 used on UTC date 2026-11-11",
+      const ingestStarted = run1.logText.indexOf(
+        "Ingest pass started: up to 60000 rows, 30000 of 90000 used on UTC date 2026-11-11",
       );
+      expect(rereadStarted).toBeGreaterThan(-1);
+      expect(ingestStarted).toBeGreaterThan(rereadStarted);
       expect(run1.logText).toContain("reread stdout:");
+      expect(run1.logText).toContain("ingest stdout:");
 
       // 2. Manual run the same UTC day (12:00 local = 03:00 UTC): both passes get what is left
       const run2 = await runWithFakeIngest({
@@ -865,7 +867,7 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
         },
       });
       expect(run2.code).toBe(0);
-      expect(run2.ingestCalls.map((c) => maxRowsOf(c.args))).toEqual(["40000", "40000"]);
+      expect(run2.ingestCalls.map((c) => maxRowsOf(c.args))).toEqual(["40000", "28000"]);
       expect(run2.outcome).toBe("update");
       expect(run2.summary).toBe(
         `${nothingNewCounts}; re-read 1, 19 still outdated; 62,000 rows written today of 90,000.`,
@@ -903,7 +905,7 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
         },
       });
       expect(run4.code).toBe(0);
-      expect(run4.ingestCalls.map((c) => maxRowsOf(c.args))).toEqual(["90000", "90000"]);
+      expect(run4.ingestCalls.map((c) => maxRowsOf(c.args))).toEqual(["90000", "60000"]);
       expect(run4.state?.budgetUtcDate).toBe("2026-11-12");
       expect(run4.state?.rowsWrittenToday).toBe(30_000);
     });
@@ -921,9 +923,9 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
       });
       expect(run1.code).toBe(1);
       expect(run1.outcome).toBe("failed");
-      expect(run1.ingestCalls).toHaveLength(1);
+      expect(run1.ingestCalls).toHaveLength(2);
       expect(run1.summary).toBe(
-        `Nightly failed at ingest: ingest crashed. 90,000 rows written today of 90,000. New booklets: ${shaD} (1 problem).`,
+        `Nightly failed at ingest: ingest crashed. re-read 0, 0 still outdated; 90,000 rows written today of 90,000. New booklets: ${shaD} (1 problem).`,
       );
       expect(run1.state?.succeeded).toBe(false);
       expect(run1.state?.budgetUtcDate).toBe("2026-11-11");
@@ -943,7 +945,7 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
       );
     });
 
-    test("failed booklets in the new-booklet pass still let the re-read run; the run is reported failed", async () => {
+    test("failed new booklets fail the run after the re-read pass ran first", async () => {
       const run1 = await runWithFakeIngest({
         homeDir,
         now: new Date(2026, 10, 11, 10, 0, 0),
@@ -960,9 +962,9 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
       expect(run1.code).toBe(1);
       expect(run1.outcome).toBe("failed");
       expect(run1.ingestCalls).toHaveLength(2);
-      // The re-read gets the rows the new-booklet pass left, its failed booklet's ceiling included.
-      expect(run1.ingestCalls[1].args).toContain("--reread");
-      expect(run1.ingestCalls[1].args.slice(-2)).toEqual(["--max-rows", "69000"]);
+      // The new-booklet pass gets the rows the re-read left.
+      expect(run1.ingestCalls[1].args).not.toContain("--reread");
+      expect(maxRowsOf(run1.ingestCalls[1].args)).toBe("50000");
       expect(run1.summary).toBe(
         "Nightly failed: 1 stored; 26 skipped; 0 unsupported; 0 deferred; 1 failed; 0 candidate pairs added; re-read 4, 20 still outdated; 61,000 rows written today of 90,000.",
       );
@@ -970,11 +972,11 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
       expect(run1.state?.succeeded).toBe(false);
       expect(run1.state?.rowsWrittenToday).toBe(61_000);
       expect(run1.logText).toContain(
-        "Re-read pass started: up to 69000 rows, 21000 of 90000 used on UTC date 2026-11-11",
+        "Ingest pass started: up to 50000 rows, 40000 of 90000 used on UTC date 2026-11-11",
       );
     });
 
-    test("a failed re-read pass fails the run after saving its rows", async () => {
+    test("failed re-reads still let the new-booklet pass run; the run fails after saving its rows", async () => {
       // 1. Booklet failures in the re-read pass; failed re-reads count as still outdated
       const run1 = await runWithFakeIngest({
         homeDir,
@@ -988,6 +990,7 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
       });
       expect(run1.code).toBe(1);
       expect(run1.outcome).toBe("failed");
+      expect(run1.ingestCalls.map((c) => maxRowsOf(c.args))).toEqual(["90000", "60000"]);
       expect(run1.summary).toBe(
         `Nightly failed: ${nothingNewCounts}; re-read 2, 5 still outdated, 1 failed; 30,000 rows written today of 90,000.`,
       );
@@ -1006,7 +1009,8 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
       expect(run2.ingestCalls.map((c) => maxRowsOf(c.args))).toEqual(["60000", "60000"]);
       expect(pings).toEqual(["/hc/budget/start", "/hc/budget"]);
 
-      // 3. A re-read pass that exits without a summary fails at the reread stage and spends the day
+      // 3. A re-read pass that exits without a summary fails at the reread stage, spends the day
+      // and skips the new-booklet pass
       pings.length = 0;
       const run3 = await runWithFakeIngest({
         homeDir,
@@ -1016,13 +1020,43 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
       });
       expect(run3.code).toBe(1);
       expect(run3.outcome).toBe("failed");
+      expect(run3.ingestCalls).toHaveLength(1);
       expect(run3.summary).toBe(
-        `Nightly failed at reread: R2 fetch failed. ${nothingNewCounts}; 90,000 rows written today of 90,000.`,
+        "Nightly failed at reread: R2 fetch failed. 90,000 rows written today of 90,000.",
       );
       expect(pings).toEqual(["/hc/budget/start", "/hc/budget/fail"]);
       expect(run3.state?.budgetUtcDate).toBe("2026-11-13");
       expect(run3.state?.rowsWrittenToday).toBe(90_000);
       expect(run3.logText).toContain("reread stderr:\nR2 fetch failed");
+    });
+
+    test("a legacy rereadUtcDate for today spends the day; an older one is ignored", async () => {
+      const statePath = join(homeDir, ".config", "diveten-nightly", "state.json");
+      const legacy = (rereadUtcDate: string) =>
+        writeJsonAtomic(statePath, {
+          date: "2026-11-10",
+          attempts: 1,
+          lastAttemptHour: 5,
+          succeeded: true,
+          rereadUtcDate,
+        });
+      const now = new Date(2026, 10, 11, 10, 0, 0); // 01:00 UTC on 2026-11-11
+
+      await legacy("2026-11-11");
+      expect(await loadNightlyState(statePath, now)).toMatchObject({
+        budgetUtcDate: "2026-11-11",
+        rowsWrittenToday: DAILY_ROW_BUDGET,
+      });
+      const run1 = await runWithFakeIngest({ homeDir, now, newPass: nothingNew });
+      expect(run1.ingestCalls.map((c) => maxRowsOf(c.args))).toEqual(["0", "0"]);
+      expect(run1.state?.rowsWrittenToday).toBe(90_000);
+
+      await legacy("2026-11-10");
+      const older = await loadNightlyState(statePath, now);
+      expect(older?.budgetUtcDate).toBeUndefined();
+      expect(older?.rowsWrittenToday).toBeUndefined();
+      const run2 = await runWithFakeIngest({ homeDir, now, newPass: nothingNew });
+      expect(run2.ingestCalls.map((c) => maxRowsOf(c.args))).toEqual(["90000", "90000"]);
     });
   });
 

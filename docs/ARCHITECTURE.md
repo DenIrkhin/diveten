@@ -179,13 +179,18 @@ Parser rules taken from real booklets:
   and the 2-judge Handstand event (all three above). Version `1.3.0` reads pages with only the English
   header (and the `ISS MMS` footer), entries without an age group, points-only dive lines (no running
   total or rank after, so `rank_after` is NULL), synchro pairs on two lines, the synchro panel rules,
-  high diving, the rip contest and the repechage round (all above). The version is
+  high diving, the rip contest and the repechage round (all above). Two `1.3.0` rules skip printed
+  data, with one problem each: an individual event whose title names no sex is dropped (`event title
+  names no sex`; the Westerns 2026 novelty pairs), and a page whose meet line names another meet is
+  skipped (`page of another meet`; that meet's own booklet reads it). The version is
   `BOOKLET_PARSER_VERSION` in `src/ingest/booklet.ts`; the CLI stamps it on every parse. Unknown lines
   stay in `problems`.
-- The nightly run re-reads stored booklets in a second pass. After a new-booklet pass that printed its summary,
-  `scripts/nightly.ts` runs `bun run ingest --reread --max-rows <left>`, where `<left>` is what the UTC
-  day's 90,000-row budget still holds (the D1 write quota resets at 00:00 UTC). It fetches each stored
-  file whose `parser_version` is older than the current one from the authenticated
+- The nightly run re-reads stored booklets first, then stores new booklets with the rows left, so after
+  a reload migration the published meets come back before new, unpublished booklets use the day's
+  writes. `scripts/nightly.ts` runs `bun run ingest --reread --max-rows <left>`, where `<left>` is what
+  the UTC day's 90,000-row budget still holds (the D1 write quota resets at 00:00 UTC); the new-booklet
+  pass follows whenever the re-read printed its summary. The re-read fetches each stored file whose
+  `parser_version` is older than the current one from the authenticated
   `GET /api/ingest/raw/<sha256>` route, checks its SHA-256, parses it and POSTs it with `reread: true`.
   It never visits a source site and never uploads a stored file again. An equal or newer stored version
   is a skip that writes nothing. Both passes attempt a booklet only while 13,000 rows
