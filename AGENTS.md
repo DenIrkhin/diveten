@@ -36,8 +36,10 @@ loopback URLs, isolated state, and fake credentials remains allowed.
 
 Green checks are not enough. Exercise what the change produces and keep timestamped evidence.
 
-- **Worker.** Run `bun run dev` (`wrangler dev`), hit the local endpoint, and read the log. On the
-  live site, `wrangler tail` shows the Worker's log.
+- **Worker.** Run `bun run dev:local` (`wrangler dev` with local D1 and R2, see `README.md`), open
+  http://127.0.0.1:8788 as the owner, and read `temp/dev-local/wrangler.log`. Add `--fresh --load`
+  to rebuild the local data from every booklet. On the live site, `wrangler tail` shows the Worker's
+  log.
 - **UI.** Drive it with Playwright, map what you see to the acceptance criteria, save a screenshot.
 
 ## Pull request descriptions

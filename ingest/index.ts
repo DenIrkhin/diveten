@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { ParsedBooklet } from "../src/domain/types.ts";
+import type { BookletProblem, ParsedBooklet } from "../src/domain/types.ts";
 import { BOOKLET_PARSER_VERSION, compareParserVersions } from "../src/ingest/booklet.ts";
 import type {
   CandidatesRequestBody,
@@ -297,6 +297,20 @@ function formatSafeError(err: unknown, token: string): string {
   return token ? msg.replaceAll(token, "[REDACTED]") : msg;
 }
 
+/**
+ * The per-booklet parser diagnostics line: problem count, the lines, and a count per kind of
+ * reason (the reason's text before any `: expected …` numbers). It never holds names.
+ */
+export function problemsLogLine(sha256: string, problems: readonly BookletProblem[]): string {
+  const lines = Array.from(new Set(problems.map((p) => p.line))).sort((a, b) => a - b);
+  const reasons: Record<string, number> = {};
+  for (const { reason } of problems) {
+    const kind = reason.split(":")[0].trim();
+    reasons[kind] = (reasons[kind] ?? 0) + 1;
+  }
+  return JSON.stringify({ sha256, problems: problems.length, lines, reasons });
+}
+
 function elapsedSince(startedAt: number): number {
   return Math.round(performance.now() - startedAt) / 1000;
 }
@@ -344,15 +358,10 @@ export async function runIngest(
     // only while the rows used plus `BOOKLET_ROW_CEILING` stay within `--max-rows`.
     let rowsUsed = 0;
 
-    // Parser diagnostics go to stderr without names or reasons.
+    // Parser diagnostics go to stderr: line numbers and reason counts, never names.
     const reportProblems = (sha256: string, booklet: ParsedBooklet) => {
       if (booklet.problems.length === 0) return;
-      const uniqueLines = Array.from(new Set(booklet.problems.map((p) => p.line))).sort(
-        (a, b) => a - b,
-      );
-      console.error(
-        JSON.stringify({ sha256, problems: booklet.problems.length, lines: uniqueLines }),
-      );
+      console.error(problemsLogLine(sha256, booklet.problems));
     };
 
     // POST one parsed booklet to the ingest API.

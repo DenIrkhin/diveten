@@ -9,6 +9,7 @@ import {
   discoverPdfs,
   downloadPdf,
   parseCliArgs,
+  problemsLogLine,
   runIngest,
 } from "../ingest/index.ts";
 import {
@@ -1073,6 +1074,23 @@ function buildCourierPdf(text: string): Uint8Array {
   chunks.push(Buffer.from(xrefLines.join(""), "ascii"));
   return new Uint8Array(Buffer.concat(chunks));
 }
+
+describe("parser diagnostics line", () => {
+  test("counts problems per kind of reason, without the printed numbers", () => {
+    const line = problemsLogLine("a".repeat(64), [
+      { line: 9, reason: "points: expected 33.60, printed 33.00" },
+      { line: 4, reason: "unrecognized line" },
+      { line: 9, reason: "running total: expected 110.80, printed 109.80" },
+      { line: 12, reason: "points: expected 63.00, printed 64.00" },
+    ]);
+    expect(JSON.parse(line)).toEqual({
+      sha256: "a".repeat(64),
+      problems: 4,
+      lines: [4, 9, 12],
+      reasons: { points: 2, "unrecognized line": 1, "running total": 1 },
+    });
+  });
+});
 
 describe("ingest resilience, raw PUT upload, and failure isolation", () => {
   let server: ReturnType<typeof Bun.serve> | undefined;
