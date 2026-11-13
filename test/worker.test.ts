@@ -4797,6 +4797,34 @@ describe("Worker re-read of stored booklets and one meet per set of results", ()
     expect((await post(SHA_A, fresh(), { version: "1.0" })).status).toBe(400);
   });
 
+  test("a meet dated from print stamps is stored with its dates; a flag that is not true is refused", async () => {
+    const stamped = fresh();
+    stamped.meet = {
+      ...stamped.meet,
+      startDate: "2026-03-14",
+      endDate: "2026-03-16",
+      datesFromPrintStamps: true,
+    };
+    expect((await post(SHA_A, stamped)).status).toBe(201);
+    expect(
+      await worker.db
+        .prepare("SELECT start_date, end_date FROM meet WHERE id = ?")
+        .bind(`${SHA_A}:meet`)
+        .first(),
+    ).toEqual({ start_date: "2026-03-14", end_date: "2026-03-16" });
+
+    for (const flag of [false, "yes"]) {
+      const bad = structuredClone(stamped);
+      (bad.meet as unknown as Record<string, unknown>).datesFromPrintStamps = flag;
+      const res = await post(SHA_B, bad);
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({
+        error: "meet.datesFromPrintStamps must be true when present",
+      });
+    }
+    expect(await count("source_file")).toBe(1);
+  });
+
   test("the state endpoint reports every file's parser version", async () => {
     await post(SHA_A, legacy(), { version: "1.0.0" });
     const res = await worker.fetch("/api/ingest/state", { headers: ingestHeaders });
