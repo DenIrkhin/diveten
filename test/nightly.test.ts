@@ -884,7 +884,9 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
       expect(run1.outcome).toBe("update");
       expect(run1.summary).not.toContain("re-read");
       expect(run1.state?.rereadUtcDate).toBe("2026-11-11");
-      expect(run1.logText).toContain("Re-read pass skipped: this run stored 2 new booklet(s)");
+      expect(run1.logText).toContain(
+        "Re-read pass skipped: the new-booklet pass may have stored booklets; next re-read after UTC date 2026-11-11",
+      );
 
       const run2 = await runWithFakeIngest({
         homeDir,
@@ -894,6 +896,39 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
       });
       expect(run2.code).toBe(0);
       expect(run2.ingestCalls).toHaveLength(1);
+    });
+
+    test("a new-booklet pass that dies after storing a booklet spends the UTC day before failing", async () => {
+      const run1 = await runWithFakeIngest({
+        homeDir,
+        now: new Date(2026, 10, 11, 10, 0, 0),
+        newPass: {
+          exitCode: 1,
+          stdout: JSON.stringify({ kind: "booklet", sha256: "d".repeat(64), problems: 1 }),
+          stderr: "ingest crashed",
+        },
+      });
+      expect(run1.code).toBe(1);
+      expect(run1.outcome).toBe("failed");
+      expect(run1.ingestCalls).toHaveLength(1);
+      expect(run1.summary).toBe(
+        `Nightly failed at ingest: ingest crashed. New booklets: ${"d".repeat(64)} (1 problem).`,
+      );
+      expect(run1.state?.succeeded).toBe(false);
+      expect(run1.state?.rereadUtcDate).toBe("2026-11-11");
+
+      // Clock retry the next hour, same UTC day: the new-booklet pass runs alone
+      const run2 = await runWithFakeIngest({
+        homeDir,
+        now: new Date(2026, 10, 11, 11, 0, 0),
+        newPass: nothingNew,
+      });
+      expect(run2.code).toBe(0);
+      expect(run2.ingestCalls).toHaveLength(1);
+      expect(run2.outcome).toBe("ok");
+      expect(run2.logText).toContain(
+        "Re-read pass skipped: budget of UTC date 2026-11-11 already spent",
+      );
     });
 
     test("a failed re-read pass fails the run and is not retried the same UTC day", async () => {
@@ -911,7 +946,7 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
       expect(run1.code).toBe(1);
       expect(run1.outcome).toBe("failed");
       expect(run1.summary).toBe(
-        `Nightly failed: ${nothingNewCounts}; re-read 2, 4 still outdated, 1 failed.`,
+        `Nightly failed: ${nothingNewCounts}; re-read 2, 5 still outdated, 1 failed.`,
       );
       expect(pings).toEqual(["/hc/reread/start", "/hc/reread/fail"]);
       expect(run1.state?.succeeded).toBe(false);

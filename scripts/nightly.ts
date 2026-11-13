@@ -633,10 +633,14 @@ export function formatSummaryCounts(summary: IngestSummary): string {
   return `${summary.ingested} stored; ${summary.skipped} skipped; ${summary.unsupported} unsupported; ${summary.deferred} deferred; ${summary.failed} failed; ${summary.candidatesInserted} candidate pairs added`;
 }
 
-/** Second-pass counts: booklets re-read, outdated booklets left for a later UTC day, failures. */
+/**
+ * Second-pass counts: booklets re-read, booklets still on an older parser version (deferred to a
+ * later UTC day plus failed re-reads, which keep their old version), and failures.
+ */
 export function formatRereadCounts(reread: IngestSummary): string {
   const failedPart = reread.failed > 0 ? `, ${reread.failed} failed` : "";
-  return `re-read ${reread.ingested}, ${reread.deferred} still outdated${failedPart}`;
+  const outdated = reread.deferred + reread.failed;
+  return `re-read ${reread.ingested}, ${outdated} still outdated${failedPart}`;
 }
 
 export function formatReportOutcomeAndSummary(input: {
@@ -1301,25 +1305,44 @@ async function executeOwnedRun(params: {
     const ingestPass = await runIngestPass("ingest", []);
     ingestSummary = ingestPass.parsed.summary;
     storedBooklets = ingestPass.parsed.booklets;
-    if (ingestPass.failure) throw ingestPass.failure;
 
     // Re-read stored booklets with an older parser version, only after a clean run that stored
-    // nothing new, and at most once per UTC day (the D1 write quota resets at 00:00 UTC). New
-    // booklets already used part of the day's writes, so they spend the day's re-read budget too.
+    // nothing new, and at most once per UTC day (the D1 write quota resets at 00:00 UTC). A pass
+    // that may have stored booklets (a booklet line, `failed > 0`, or no summary) already used part
+    // of the day's writes, so it spends the day's re-read budget before any failure is thrown.
     const utcDate = nowFn().toISOString().slice(0, 10);
-    if (ingestSummary && ingestSummary.failed === 0) {
-      if (ingestSummary.ingested > 0) {
-        startedState = { ...startedState, rereadUtcDate: utcDate };
-        await logLine(
-          `Re-read pass skipped: this run stored ${ingestSummary.ingested} new booklet(s); next re-read after UTC date ${utcDate}`,
-        );
-      } else if (startedState.rereadUtcDate === utcDate) {
+    const runState: NightlyState = startedState;
+    const spendRereadBudget = async () => {
+      startedState = { ...runState, rereadUtcDate: utcDate };
+      await writeJsonAtomic(statePath, startedState, 0o600);
+    };
+    const mayHaveStored =
+      storedBooklets.length > 0 ||
+      ingestSummary === null ||
+      ingestSummary.failed > 0 ||
+      ingestSummary.ingested > 0;
+    if (mayHaveStored) {
+      try {
+        await spendRereadBudget();
+      } catch (err) {
+        const message = redactSecrets(err instanceof Error ? err.message : String(err), secrets);
+        // The final state save retries; an ingest failure stays the reported cause.
+        if (!ingestPass.failure) throw new StageError("state", message);
+        await logLine(`Failed to persist rereadUtcDate: ${message}`);
+      }
+      await logLine(
+        `Re-read pass skipped: the new-booklet pass may have stored booklets; next re-read after UTC date ${utcDate}`,
+      );
+    }
+    if (ingestPass.failure) throw ingestPass.failure;
+
+    if (!mayHaveStored) {
+      if (startedState.rereadUtcDate === utcDate) {
         await logLine(`Re-read pass skipped: budget of UTC date ${utcDate} already spent`);
       } else {
         // Record the pass before it starts: a failed or interrupted pass may still have written rows.
-        startedState = { ...startedState, rereadUtcDate: utcDate };
         try {
-          await writeJsonAtomic(statePath, startedState, 0o600);
+          await spendRereadBudget();
         } catch (err) {
           throw new StageError(
             "state",
