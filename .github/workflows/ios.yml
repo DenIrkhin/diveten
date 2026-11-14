@@ -1,0 +1,30 @@
+name: ios
+
+# DiveTenKit, the iOS app's Swift package: `swift test` on GitHub's Xcode 27 image. macOS minutes
+# count ten times against the private repo's free minutes, so this runs only when the package, the
+# API fixtures or this file change.
+
+on:
+  pull_request:
+    paths: ["ios/**", "api/**", ".github/workflows/ios.yml"]
+  push:
+    branches: [main]
+    paths: ["ios/**", "api/**", ".github/workflows/ios.yml"]
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: swift test (DiveTenKit)
+    # DiveTenKit needs Swift 6.2 and macOS 26 or later; this GitHub-hosted image has Xcode 27.
+    runs-on: xcode-27
+    timeout-minutes: 15
+    if: github.actor != 'dependabot[bot]'
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Test DiveTenKit
+        run: swift test --package-path ios/DiveTenKit
