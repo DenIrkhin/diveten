@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { generateKeyPair, SignJWT } from "jose";
 import type { BookletDive, BookletEntry, ParsedBooklet } from "../src/domain/types.ts";
+import { DEFAULT_SOURCE_PAGES } from "../src/ingest/source-pages.ts";
 import type { DiverObservation } from "../src/ingest/types.ts";
 import { generateCandidates } from "../src/match/names.ts";
 import { parseIssBooklet } from "../src/parsers/iss-booklet.ts";
@@ -4338,6 +4339,45 @@ describe("Worker results pages behind Cloudflare Access", () => {
     });
     expect(badRes.status).toBe(200);
     expect(badRes.headers.get("set-cookie") ?? "").not.toContain("diveten-follow");
+  });
+
+  test("settings page lists language, followed divers, sources and privacy in French and English", async () => {
+    const shaA = "a".repeat(64);
+    await ingest(meetFixtureText, shaA);
+    await publish(shaA, true);
+    const alice = await worker.db
+      .prepare("SELECT diver_id FROM diver_alias WHERE normalized = 'EXEMPLE, ALICE'")
+      .first<{ diver_id: string }>();
+    const aliceId = alice?.diver_id ?? "";
+    expect(aliceId).not.toBe("");
+
+    expect((await worker.fetch("/settings")).status).toBe(401);
+
+    const followed = await viewerHeaders({ cookie: `diveten-follow=${aliceId}` });
+    const res = await worker.fetch("/settings", { headers: followed });
+    expect(res.status).toBe(200);
+    const html = await res.text();
+    expect(html).toContain('<html lang="fr">');
+    expect(html).toContain(`/athletes/${aliceId}`);
+    expect(html).toContain(`/settings?unfollow=${aliceId}`);
+    for (const page of DEFAULT_SOURCE_PAGES) expect(html).toContain(`href="${page}"`);
+    expect(html).not.toContain("mailto:");
+
+    const enHtml = await (await worker.fetch("/settings?lang=en", { headers: followed })).text();
+    expect(enHtml).toContain('<html lang="en">');
+
+    const emptyHtml = await (
+      await worker.fetch("/settings", { headers: await viewerHeaders() })
+    ).text();
+    expect(emptyHtml).toContain('href="/athletes"');
+
+    const unfollowRes = await worker.fetch(`/settings?unfollow=${aliceId}`, {
+      headers: followed,
+      redirect: "manual",
+    });
+    expect(unfollowRes.status).toBe(302);
+    expect(unfollowRes.headers.get("location")).toBe(`${worker.url.origin}/settings`);
+    expect(unfollowRes.headers.get("set-cookie") ?? "").toContain("Max-Age=0");
   });
 });
 

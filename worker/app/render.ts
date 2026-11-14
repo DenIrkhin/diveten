@@ -1,4 +1,5 @@
 import { droppedScoreIndexes, droppedSynchroScoreIndexes } from "../../src/domain/scoring.ts";
+import { DEFAULT_SOURCE_PAGES } from "../../src/ingest/source-pages.ts";
 import type { EventTable } from "../db.ts";
 import {
   APP_TEXT,
@@ -89,14 +90,6 @@ const ICON_USERS = svgIcon(
   '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><path d="M16 3.128a4 4 0 0 1 0 7.744"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><circle cx="9" cy="7" r="4"/>',
 );
 
-const ICON_MENU = svgIcon(
-  20,
-  "menu-icon",
-  '<path d="M4 5h16"/><path d="M4 12h16"/><path d="M4 19h16"/>',
-);
-
-const ICON_X = svgIcon(20, "menu-icon", '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>');
-
 const ICON_PANEL_LEFT_CLOSE = svgIcon(
   20,
   "rail-toggle-icon",
@@ -110,6 +103,24 @@ const ICON_PANEL_LEFT_OPEN = svgIcon(
 );
 
 const ICON_CHEVRON_RIGHT = svgIcon(16, "breadcrumb-sep", '<path d="m9 18 6-6-6-6"/>');
+
+const ICON_SETTINGS = svgIcon(
+  16,
+  "nav-icon",
+  '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
+);
+
+const NAV_ITEMS: Array<{
+  id: "meets" | "athletes" | "clubs" | "settings";
+  href: string;
+  icon: string;
+  label: "navMeets" | "navAthletes" | "navClubs" | "navSettings";
+}> = [
+  { id: "meets", href: "/meets", icon: ICON_CALENDAR_DAYS, label: "navMeets" },
+  { id: "athletes", href: "/athletes", icon: ICON_USERS, label: "navAthletes" },
+  { id: "clubs", href: "/clubs", icon: ICON_BUILDING_2, label: "navClubs" },
+  { id: "settings", href: "/settings", icon: ICON_SETTINGS, label: "navSettings" },
+];
 
 function railToggleHref(url: URL, collapsed: boolean): string {
   const target = new URL(url.href);
@@ -162,13 +173,17 @@ function renderBreadcrumbs(crumbs: BreadcrumbItem[], t: (typeof APP_TEXT)["fr" |
   return `<div class="app-topbar"><nav class="breadcrumbs" aria-label="${escapeHtml(t.breadcrumbs)}"><ol class="breadcrumb-list">${items}</ol></nav></div>`;
 }
 
-function renderLangSwitch(lang: Lang, url: URL, t: (typeof APP_TEXT)["fr" | "en"]): string {
+function langOptions(lang: Lang, url: URL): string {
   const option = (code: Lang, name: string) => {
     const current = code === lang ? ' aria-current="true"' : "";
     const href = escapeHtml(langSwitchHref(url, code));
     return `<a href="${href}" hreflang="${code}" lang="${code}" title="${name}"${current}>${code.toUpperCase()}</a>`;
   };
-  return `<nav class="lang-switch" aria-label="${escapeHtml(t.language)}">${option("fr", "Français")}${option("en", "English")}</nav>`;
+  return `${option("fr", "Français")}${option("en", "English")}`;
+}
+
+function renderLangSwitch(lang: Lang, url: URL, t: (typeof APP_TEXT)["fr" | "en"]): string {
+  return `<nav class="lang-switch" aria-label="${escapeHtml(t.language)}">${langOptions(lang, url)}</nav>`;
 }
 
 function rankBadge(
@@ -192,7 +207,7 @@ function rankBadge(
 
 export interface LayoutOptions {
   title: string;
-  activeNav?: "meets" | "clubs" | "athletes";
+  activeNav?: "meets" | "athletes" | "clubs" | "settings";
   breadcrumbs?: BreadcrumbItem[];
   body: string;
 }
@@ -211,12 +226,24 @@ export function layout(
     ? `<a href="${toggleHref}" class="rail-toggle-link" aria-label="${toggleLabel}" title="${toggleLabel}">${toggleIcon}</a>`
     : `<a href="${toggleHref}" class="rail-toggle-link">${toggleIcon}<span class="rail-toggle-label">${toggleLabel}</span></a>`;
   const breadcrumbsHtml = breadcrumbs ? renderBreadcrumbs(breadcrumbs, t) : "";
+  const current = (id: string) => (activeNav === id ? ' aria-current="page"' : "");
+  const railItems = NAV_ITEMS.map(
+    (item) =>
+      `<a href="${item.href}" class="nav-item"${current(item.id)}>
+          ${item.icon}
+          <span class="nav-label">${escapeHtml(t[item.label])}</span>
+        </a>`,
+  ).join("\n        ");
+  const tabItems = NAV_ITEMS.map(
+    (item) =>
+      `<a href="${item.href}" class="tab-item"${current(item.id)}>${item.icon}<span class="tab-label">${escapeHtml(t[item.label])}</span></a>`,
+  ).join("\n        ");
 
   return `<!doctype html>
 <html lang="${lang}">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="light dark">
   <meta name="robots" content="noindex">
   <title>${escapeHtml(title)} · DiveTen</title>
@@ -241,18 +268,7 @@ export function layout(
         </a>
       </div>
       <nav class="rail-nav" aria-label="${escapeHtml(t.navigation)}">
-        <a href="/meets" class="nav-item"${activeNav === "meets" ? ' aria-current="page"' : ""}>
-          ${ICON_CALENDAR_DAYS}
-          <span class="nav-label">${escapeHtml(t.navMeets)}</span>
-        </a>
-        <a href="/clubs" class="nav-item"${activeNav === "clubs" ? ' aria-current="page"' : ""}>
-          ${ICON_BUILDING_2}
-          <span class="nav-label">${escapeHtml(t.navClubs)}</span>
-        </a>
-        <a href="/athletes" class="nav-item"${activeNav === "athletes" ? ' aria-current="page"' : ""}>
-          ${ICON_USERS}
-          <span class="nav-label">${escapeHtml(t.navAthletes)}</span>
-        </a>
+        ${railItems}
       </nav>
       <div class="rail-footer">
         ${langSwitch}
@@ -262,39 +278,15 @@ export function layout(
     <div class="app-main-wrap">
       <header class="mobile-header">
         <div class="mobile-bar">
-          <button type="button" class="menu-btn" popovertarget="app-menu" aria-label="${escapeHtml(t.openMenu)}">${ICON_MENU}</button>
           <a class="mobile-brand" href="/meets">
             <img class="mobile-brand-mark" src="/favicon.svg" width="32" height="32" alt="">
             <span>DiveTen</span>
           </a>
         </div>
       </header>
-      <div id="app-menu" class="app-drawer" popover="auto">
-        <div class="drawer-header">
-          <a class="drawer-brand" href="/meets">
-            <img class="drawer-brand-mark" src="/favicon.svg" width="32" height="32" alt="">
-            <span>DiveTen</span>
-          </a>
-          <button type="button" class="menu-btn close-btn" popovertarget="app-menu" popovertargetaction="hide" autofocus aria-label="${escapeHtml(t.closeMenu)}">${ICON_X}</button>
-        </div>
-        <nav class="drawer-nav" aria-label="${escapeHtml(t.menu)}">
-          <a href="/meets" class="drawer-nav-item"${activeNav === "meets" ? ' aria-current="page"' : ""}>
-            ${ICON_CALENDAR_DAYS}
-            <span>${escapeHtml(t.navMeets)}</span>
-          </a>
-          <a href="/clubs" class="drawer-nav-item"${activeNav === "clubs" ? ' aria-current="page"' : ""}>
-            ${ICON_BUILDING_2}
-            <span>${escapeHtml(t.navClubs)}</span>
-          </a>
-          <a href="/athletes" class="drawer-nav-item"${activeNav === "athletes" ? ' aria-current="page"' : ""}>
-            ${ICON_USERS}
-            <span>${escapeHtml(t.navAthletes)}</span>
-          </a>
-        </nav>
-        <div class="drawer-footer">
-          ${langSwitch}
-        </div>
-      </div>
+      <nav class="tab-bar" aria-label="${escapeHtml(t.navigation)}">
+        ${tabItems}
+      </nav>
       ${breadcrumbsHtml}
       <main id="main" tabindex="-1">
         ${body}
@@ -1072,6 +1064,50 @@ ${privacyHtml}`;
     breadcrumbs: [{ label: t.navAthletes, href: "/athletes" }, { label: athlete.display_name }],
     body,
   });
+}
+
+export function renderSettingsPage(ctx: AppPageContext, followed: FollowedResultRow[]): string {
+  const t = APP_TEXT[ctx.lang];
+
+  const followedHtml =
+    followed.length > 0
+      ? `<ul class="settings-list">${followed
+          .map((r) => {
+            const id = encodeURIComponent(r.diver_id);
+            const name = escapeHtml(r.display_name);
+            return `<li><a href="/athletes/${id}">${name}</a><a href="/settings?unfollow=${id}" aria-label="${escapeHtml(t.unfollow)} ${name}">${escapeHtml(t.unfollow)}</a></li>`;
+          })
+          .join("")}</ul>`
+      : `<p class="empty">${escapeHtml(t.noFollowed)} <a href="/athletes">${escapeHtml(t.navAthletes)}</a></p>`;
+
+  const sourcesHtml = `<ul class="settings-list">${DEFAULT_SOURCE_PAGES.map((page) => {
+    const { host, pathname } = new URL(page);
+    return `<li><a href="${escapeHtml(page)}" rel="noreferrer">${escapeHtml(host + pathname.replace(/\/$/, ""))}</a></li>`;
+  }).join("")}</ul>`;
+
+  const body = `<h1>${escapeHtml(t.navSettings)}</h1>
+<section class="content-section">
+  <h2>${escapeHtml(t.language)}</h2>
+  <div class="settings-lang"><div class="lang-switch">${langOptions(ctx.lang, ctx.url)}</div></div>
+</section>
+<section class="content-section">
+  <h2>${escapeHtml(t.followedDivers)}</h2>
+  ${followedHtml}
+</section>
+<section class="content-section">
+  <h2>${escapeHtml(t.offline)}</h2>
+  <p>${escapeHtml(t.offlineNote)}</p>
+</section>
+<section class="content-section">
+  <h2>${escapeHtml(t.dataSources)}</h2>
+  ${sourcesHtml}
+</section>
+<section class="content-section">
+  <h2>${escapeHtml(t.privacy)}</h2>
+  <p class="privacy-notice">${escapeHtml(t.privacyNotice)}</p>
+</section>`;
+
+  return layout(ctx, { title: t.navSettings, activeNav: "settings", body });
 }
 
 export function renderNotFoundPage(ctx: AppPageContext): string {

@@ -35,6 +35,7 @@ import {
   renderMeetPage,
   renderMeetsPage,
   renderNotFoundPage,
+  renderSettingsPage,
 } from "./render.ts";
 
 const APP_CSP_HEADER =
@@ -475,6 +476,11 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
       return htmlResponse(renderNotFoundPage(ctx), 404, request.method, setCookie);
     }
     return htmlResponse(renderAthletePage(ctx, athlete, results), 200, request.method, setCookie);
+  }
+
+  if (pathname === "/settings") {
+    const followed = await listFollowedResults(env.DB, ctx.followedIds);
+    return htmlResponse(renderSettingsPage(ctx, followed), 200, request.method, setCookie);
   }
 
   return htmlResponse(renderNotFoundPage(ctx), 404, request.method, setCookie);
