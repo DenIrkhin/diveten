@@ -137,7 +137,7 @@ private let slugB = "b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a
 
     @Test func clubFields() throws {
         let reply = try Fixture.decode(ClubReply.self, "club.json")
-        #expect(reply.athletes[1].latestMeet.slug == slugB)
+        #expect(reply.athletes[2].latestMeet.slug == slugB)
         #expect(reply.meets[1].venue == "Centre Aquatique Modèle")
     }
 

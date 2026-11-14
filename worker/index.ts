@@ -1,8 +1,10 @@
 // DiveTen Worker. Runs first for every path: GET /api/health and /api/ingest* sit behind the
-// Access bypass app, /admin* requires the owner's Access token, and every other path checks
-// Access and serves published results or static assets through handleApp.
+// Access bypass app, /admin* requires the owner's Access token, /api/v1/* is the iOS app's
+// read-only JSON API behind Access, and every other path checks Access and serves published
+// results or static assets through handleApp.
 
 import { handleAdmin } from "./admin/index.ts";
+import { handleApiV1 } from "./api/v1.ts";
 import { handleApp } from "./app/index.ts";
 import { handleIngest } from "./ingest.ts";
 export interface Bindings extends Env {
@@ -83,6 +85,18 @@ export default {
         return await handleIngest(request, env);
       } catch {
         console.error("Private ingest handler error");
+        return Response.json(
+          { error: "Internal Server Error" },
+          { status: 500, headers: PRIVATE_ERROR_HEADERS },
+        );
+      }
+    }
+
+    if (pathname === "/api/v1" || pathname.startsWith("/api/v1/")) {
+      try {
+        return await handleApiV1(request, env);
+      } catch {
+        console.error("Private API handler error");
         return Response.json(
           { error: "Internal Server Error" },
           { status: 500, headers: PRIVATE_ERROR_HEADERS },

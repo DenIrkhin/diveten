@@ -3,6 +3,7 @@ import { ADMIN_HEADERS, verifyAccessAssertion } from "../admin/auth.ts";
 import { resolveLang } from "../i18n.ts";
 import type { Bindings } from "../index.ts";
 import {
+  diverSearchPattern,
   getEvent,
   getLatestCalendar,
   getPublishedMeet,
@@ -472,7 +473,7 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
         setCookie,
       );
     }
-    const pattern = `%${normalized.replace(/[\\%_]/g, "\\$&")}%`;
+    const pattern = diverSearchPattern(normalized);
     const rows = await searchVisibleDivers(env.DB, pattern);
     const hasMore = rows.length > 50;
     const athletes = rows.slice(0, 50);

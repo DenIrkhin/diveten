@@ -8,6 +8,16 @@
   },
   "athletes": [
     {
+      "id": "00000000-0000-4000-8000-000000000004",
+      "name": "ESSAI, Zoé",
+      "latestMeet": {
+        "slug": "5ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad1",
+        "name": "Rencontre Test 2026",
+        "startDate": "2026-02-12",
+        "endDate": "2026-02-15"
+      }
+    },
+    {
       "id": "00000000-0000-4000-8000-000000000001",
       "name": "EXEMPLE, Alice",
       "latestMeet": {
