@@ -118,7 +118,7 @@ Check (logged out): `/`, `/meets`, and `/admin` each return `302` to Cloudflare 
 - The manifest link sends credentials (`crossorigin="use-credentials"`), so Chrome's manifest request carries the Access cookie.
 - Every app file (`/app.js`, `/sw.js`, `/manifest.webmanifest`, `/offline.html`, the icons) stays behind Access, with no bypass.
 - When the session expires, page loads reach the Access login. A service worker update fails until the next sign-in, and the old worker keeps serving.
-- Saved pages stay on the device until its site data is cleared.
+- Saved pages stay on the device until its site data is cleared. A page that now answers 404 (a hidden athlete, an unpublished meet) loses its saved copy the next time it is opened online.
 - Den's phone check, after the deploy (iOS home-screen apps keep their own cookies, so this can't be proved locally):
   1. Log in through Access on the phone.
   2. Open a published meet that shows events.

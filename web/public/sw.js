@@ -67,6 +67,9 @@ async function networkFirst(event, request, url) {
   }
   if (response.status === 200 && response.type === "basic") {
     event.waitUntil(store(cacheName, request, response.clone()));
+  } else if (response.status === 404 || response.status === 410) {
+    // A hidden athlete or an unpublished meet now answers 404: forget the copy saved earlier.
+    event.waitUntil(caches.open(PAGE_CACHE).then((cache) => cache.delete(request)));
   }
   return response;
 }
