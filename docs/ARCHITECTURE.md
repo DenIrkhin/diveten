@@ -16,7 +16,7 @@ Aquatics.
 
 | Source | Covers | Format | Fetched by | Rules found |
 |---|---|---|---|---|
-| plongeon.qc.ca season pages (`/s/*.pdf`, each redirecting to Squarespace's file host `static1.squarespace.com`) | Quebec provincial and regional meets | ISS MMS results booklet (PDF), dive by dive | Nightly ingest job | No terms page. `robots.txt` allows `/s/`; `static1.squarespace.com` has no `robots.txt` (404). |
+| plongeon.qc.ca season pages, found from the results index (`/s/*.pdf`, each redirecting to Squarespace's file host `static1.squarespace.com`) | Quebec provincial and regional meets | ISS MMS results booklet (PDF), dive by dive | Nightly ingest job | No terms page. `robots.txt` allows `/s/`; `static1.squarespace.com` has no `robots.txt` (404). |
 | diving.ca results page | National and international meets since 2017 | PDF links, mostly ISS booklets | Nightly ingest job | No terms page. `robots.txt` allows everything. |
 | ISS RezMan archive (`integratedsports.net/diving/results.asp`) | International meets 2014–2025 | Framed HTML, one page per event (rank, name, nation, round scores, total) | Backfill once, then nightly | No terms page. `robots.txt` blocks only `/oca/`. |
 | ISS-Live (`integratedsports.net/diving/live/`) | National meets in progress | One PDF per event (start list, dive list, results), plus an HTML fragment that its own page re-fetches every 10 s | Live poller | Same as above. Poll no faster than every 10 s. |
@@ -28,7 +28,7 @@ Not looked at yet: Jeux du Québec results site, DiveRecorder Meet Explorer (UK/
 
 ```mermaid
 flowchart LR
-  PQ["plongeon.qc.ca PDFs"] --> JOB
+  PQ["plongeon.qc.ca season pages<br/>(from the results index)"] --> JOB
   DC["diving.ca PDFs"] --> JOB
   RZ["ISS RezMan HTML"] --> JOB
   JOB["Ingest job<br/>Formik pinned chat, nightly<br/>Bun + pdftotext"] -->|"raw PDF + parsed JSON + token"| API
@@ -50,6 +50,9 @@ flowchart LR
 
 One Worker holds the API, the cron handler, the Durable Object class and the web app's static files.
 That is one deploy unit and one `wrangler.jsonc`.
+
+The newest season page on plongeon.qc.ca also gives the season calendar: the ingest job sends its meets
+with `PUT /api/ingest/calendar` and the app shows them in the Calendrier tab.
 
 ## Parts
 
@@ -260,7 +263,7 @@ sequenceDiagram
   - **Page script.** `/app.js` only registers the service worker.
   - **Service worker.** `/sw.js`, scope `/`: network first, never `/admin*` or `/api/*`, stores only 200 same-origin responses, keeps the newest 200 pages, precache `diveten-v1`, pages `diveten-pages-v1`. Redirects and 401s pass through. A page that answers 404 or 410 online, such as a hidden athlete or an unpublished meet, has its saved copy deleted; a phone that doesn't open it online again keeps the copy until its site data is cleared.
   - **Manifest.** Requested with `crossorigin="use-credentials"` because Access covers it.
-  - **Follow cookie.** `diveten-follow`: dot-separated UUIDs, newest first, at most 30, `Path=/; Max-Age=31536000; SameSite=Lax; HttpOnly` (+ `Secure` on https). It is set only by `?follow=` / `?unfollow=`, which answer 302. It writes nothing to D1. `/athletes` lists each followed diver with the first result of their newest published meet, the same row the diver page lists first; events carry no date or time, so within a meet the booklet's order stands.
+  - **Follow cookie.** `diveten-follow`: dot-separated UUIDs, newest first, at most 30, `Path=/; Max-Age=31536000; SameSite=Lax; HttpOnly` (+ `Secure` on https). It is set only by `?follow=` / `?unfollow=`, which answer 302. It writes nothing to D1. A diver merged away in `/admin` is recorded in `diver_merge`: the app maps an id in the cookie to the diver that was kept, and `/athletes/<discarded id>` answers 301 to the kept diver. `/athletes` lists each followed diver with the first result of their newest published meet, the same row the diver page lists first; events carry no date or time, so within a meet the booklet's order stands.
 - Original files and parsed data live in R2 and D1, never in git. Tests and docs use made-up names.
 - Link to the original PDF; do not re-host it.
 - No World Aquatics data (its terms forbid collection).
