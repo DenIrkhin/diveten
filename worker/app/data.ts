@@ -284,6 +284,68 @@ export async function listDiverResults(db: D1Database, diverId: string): Promise
   return res.results;
 }
 
+export interface FollowedResultRow extends DiverResultRow {
+  diver_id: string;
+  display_name: string;
+}
+
+/** Which of `ids` are divers that exist and are not hidden. */
+export async function listUnhiddenDiverIds(db: D1Database, ids: string[]): Promise<Set<string>> {
+  if (ids.length === 0) return new Set();
+  const res = await db
+    .prepare("SELECT id FROM diver WHERE hidden = 0 AND id IN (SELECT value FROM json_each(?1))")
+    .bind(JSON.stringify(ids))
+    .all<{ id: string }>();
+  return new Set(res.results.map((row) => row.id));
+}
+
+/**
+ * Each followed diver's first visible result in their newest published meet, in the order of
+ * `ids`: the row the diver page lists first (`listDiverResults`), which the three-tap path opens.
+ * Events carry no date or time, and a booklet's order is not the order events were held (a final
+ * can be printed before the preliminaries it carries points from), so the newest meet is as close
+ * to "latest" as the data gets.
+ */
+export async function listFollowedResults(
+  db: D1Database,
+  ids: string[],
+): Promise<FollowedResultRow[]> {
+  if (ids.length === 0) return [];
+  const res = await db
+    .prepare(
+      `WITH ranked AS (
+         SELECT m.slug, m.name, m.start_date, m.end_date,
+                e.source_ordinal AS event_ordinal, e.title, e.sex, e.age_group, e.apparatus, e.round,
+                en.source_ordinal AS entry_ordinal, en.rank, en.total, en.status,
+                COALESCE(c.code, en.raw_club) AS club,
+                c.id AS club_id,
+                d.id AS diver_id, d.display_name,
+                ROW_NUMBER() OVER (
+                  PARTITION BY d.id
+                  ORDER BY date(m.start_date) IS NULL, date(m.start_date) DESC, m.name, m.slug, e.source_ordinal, en.source_ordinal
+                ) AS rn
+         FROM entry_diver ed
+         JOIN diver d ON d.id = ed.diver_id
+         JOIN entry en ON en.id = ed.entry_id
+         JOIN event e ON e.id = en.event_id
+         JOIN meet m ON m.id = e.meet_id
+         LEFT JOIN club c ON c.id = en.club_id
+         WHERE ed.diver_id IN (SELECT value FROM json_each(?1))
+           AND d.hidden = 0 AND m.published = 1 AND ${NOT_HIDDEN}
+       )
+       SELECT slug, name, start_date, end_date, event_ordinal, title, sex, age_group, apparatus, round,
+              entry_ordinal, rank, total, status, club, club_id, diver_id, display_name
+       FROM ranked
+       WHERE rn = 1`,
+    )
+    .bind(JSON.stringify(ids))
+    .all<FollowedResultRow>();
+  const position = new Map(ids.map((id, index) => [id, index]));
+  return res.results.sort(
+    (a, b) => (position.get(a.diver_id) ?? 0) - (position.get(b.diver_id) ?? 0),
+  );
+}
+
 export async function listVisibleClubs(db: D1Database): Promise<ClubRow[]> {
   const res = await db
     .prepare(

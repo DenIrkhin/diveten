@@ -113,6 +113,20 @@ The whole prototype site sits behind Cloudflare Access, while `/api/health` and 
 
 Check (logged out): `/`, `/meets`, and `/admin` each return `302` to Cloudflare Access login with `kid=<DIVETEN_ACCESS_AUD>`, `/api/health` returns `200` JSON, and `GET /api/ingest/state` without a token returns `401` JSON from the Worker.
 
+### Installable app behind Access
+
+- The manifest link sends credentials (`crossorigin="use-credentials"`), so Chrome's manifest request carries the Access cookie.
+- Every app file (`/app.js`, `/sw.js`, `/manifest.webmanifest`, `/offline.html`, the icons) stays behind Access, with no bypass.
+- When the session expires, page loads reach the Access login. A service worker update fails until the next sign-in, and the old worker keeps serving.
+- Saved pages stay on the device until its site data is cleared. A page that now answers 404 (a hidden athlete, an unpublished meet) loses its saved copy the next time it is opened online.
+- Den's phone check, after the deploy (iOS home-screen apps keep their own cookies, so this can't be proved locally):
+  1. Log in through Access on the phone.
+  2. Open a published meet that shows events.
+  3. Add the site to the home screen.
+  4. Switch to airplane mode and reopen that meet from the home-screen app: it shows.
+  5. Open a page never opened before: the offline page shows.
+  6. Come back online and confirm the Access login still works from the home-screen app.
+
 ## 8. Healthchecks.io monitoring
 
 The Formik nightly runner pings Healthchecks.io (`/start`, base URL on success, `/fail` on failure).
@@ -188,7 +202,7 @@ Migrations live in `db/migrations/*.sql` and are applied before running code:
   INGEST_TOKEN=m2-local-token bun run ingest --local --api-url http://127.0.0.1:8787 --source-page http://127.0.0.1:8791/season
   ```
 
-- **Default sources and row budget**: `DEFAULT_SOURCE_PAGES` (`ingest/sources.ts`) is the Plongeon Québec season page `https://www.plongeon.qc.ca/saison-2025-2026` and the two diving.ca result pages `https://diving.ca/international-and-national-event-results/` and `https://diving.ca/provincial-and-local-events/`. The diving.ca pages list every season; only links whose path or text names 2025 or 2026 are kept (42 booklets on 2026-11-12, counted once when both pages list them). `runIngest` writes at most `--max-rows` D1 rows a run (default `DEFAULT_MAX_ROWS = 90,000`: Workers Free's 100,000 rows a UTC day less 10,000 for admin and candidate writes; the nightly passes what is left of its UTC day, §11). Before each booklet it needs room for `BOOKLET_ROW_CEILING = 13,000` rows, rounded up from the largest booklet seen (12,603): when the rows used so far plus 13,000 would pass `--max-rows`, that booklet and every later one count as `deferred`, before PDF text extraction or raw upload, and wait for the next run. Rows used are the Worker's acknowledged `rowsWritten` for each booklet. An answer that cannot prove its rows counts the full 13,000: a `skipped` answer (an earlier, unacknowledged request may have written them) and a POST whose answer was lost or never came (the transaction may have committed before the acknowledgement was lost). A failure before the POST costs nothing. Candidate writes are not counted; the 10,000 spare rows cover them. The final summary line carries the rows used as `rowsWritten`. With the ceiling, a 90,000-row run always fits at least 6 booklets; new English booklets measured 782 to 11,029 rows each.
+- **Default sources and row budget**: `DEFAULT_SOURCE_PAGES` (`src/ingest/source-pages.ts`) is the Plongeon Québec season page `https://www.plongeon.qc.ca/saison-2025-2026` and the two diving.ca result pages `https://diving.ca/international-and-national-event-results/` and `https://diving.ca/provincial-and-local-events/`. The diving.ca pages list every season; only links whose path or text names 2025 or 2026 are kept (42 booklets on 2026-11-12, counted once when both pages list them). `runIngest` writes at most `--max-rows` D1 rows a run (default `DEFAULT_MAX_ROWS = 90,000`: Workers Free's 100,000 rows a UTC day less 10,000 for admin and candidate writes; the nightly passes what is left of its UTC day, §11). Before each booklet it needs room for `BOOKLET_ROW_CEILING = 13,000` rows, rounded up from the largest booklet seen (12,603): when the rows used so far plus 13,000 would pass `--max-rows`, that booklet and every later one count as `deferred`, before PDF text extraction or raw upload, and wait for the next run. Rows used are the Worker's acknowledged `rowsWritten` for each booklet. An answer that cannot prove its rows counts the full 13,000: a `skipped` answer (an earlier, unacknowledged request may have written them) and a POST whose answer was lost or never came (the transaction may have committed before the acknowledgement was lost). A failure before the POST costs nothing. Candidate writes are not counted; the 10,000 spare rows cover them. The final summary line carries the rows used as `rowsWritten`. With the ceiling, a 90,000-row run always fits at least 6 booklets; new English booklets measured 782 to 11,029 rows each.
 
 - **Re-reading stored booklets (the nightly's first pass)**: when `BOOKLET_PARSER_VERSION` (`src/ingest/booklet.ts`,
   now `1.3.0`) rises, stored files keep their older `parser_version` until they are re-read. The nightly

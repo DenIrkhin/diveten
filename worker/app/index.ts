@@ -14,11 +14,14 @@ import {
   listDives,
   listEntryDivers,
   listEvents,
+  listFollowedResults,
   listPublishedMeets,
+  listUnhiddenDiverIds,
   listVisibleClubs,
   listVisibleEntries,
   searchVisibleDivers,
 } from "./data.ts";
+import { FOLLOW_LIMIT, followCookie, parseDiverId, readFollowedIds } from "./follow.ts";
 import {
   type AppPageContext,
   type ClubsListState,
@@ -32,10 +35,42 @@ import {
   renderMeetPage,
   renderMeetsPage,
   renderNotFoundPage,
+  renderSettingsPage,
 } from "./render.ts";
 
 const APP_CSP_HEADER =
-  "default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
+  "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
+
+// The app's static files, each with the content type the Worker sets itself: the service worker
+// script needs a JavaScript type and the manifest needs `application/manifest+json`.
+const APP_STATIC_FILES: Record<string, string> = {
+  "/app.css": "text/css; charset=utf-8",
+  "/app.js": "text/javascript; charset=utf-8",
+  "/sw.js": "text/javascript; charset=utf-8",
+  "/manifest.webmanifest": "application/manifest+json",
+  "/offline.html": "text/html; charset=utf-8",
+  "/favicon.svg": "image/svg+xml",
+  "/favicon.png": "image/png",
+  "/apple-touch-icon.png": "image/png",
+  "/icon-192.png": "image/png",
+  "/icon-512.png": "image/png",
+  "/icon-maskable-512.png": "image/png",
+};
+
+// A 302 to the same URL without the one-shot parameters `names`, setting each non-null cookie.
+function paramRedirect(url: URL, names: string[], cookies: Array<string | null>): Response {
+  const target = new URL(url.href);
+  for (const name of names) target.searchParams.delete(name);
+  const headers = new Headers({
+    location: target.href,
+    "cache-control": "no-store",
+    "x-robots-tag": "noindex",
+  });
+  for (const cookie of cookies) {
+    if (cookie) headers.append("set-cookie", cookie);
+  }
+  return new Response(null, { status: 302, headers });
+}
 
 function htmlResponse(
   html: string,
@@ -107,16 +142,16 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
     return new Response(null, { status: 302, headers });
   }
 
-  if (
-    pathname === "/app.css" ||
-    pathname === "/favicon.svg" ||
-    pathname === "/favicon.png" ||
-    pathname === "/apple-touch-icon.png"
-  ) {
-    const assetRes = await env.ASSETS.fetch(request);
+  if (Object.hasOwn(APP_STATIC_FILES, pathname)) {
+    // The assets service answers `/offline.html` with a 307 to `/offline` (its html handling), and
+    // the service worker's precache must get the page itself: read the file at its clean path.
+    const assetRequest =
+      pathname === "/offline.html" ? new Request(new URL("/offline", url), request) : request;
+    const assetRes = await env.ASSETS.fetch(assetRequest);
     const headers = new Headers(assetRes.headers);
     headers.set("cache-control", "no-store");
     headers.set("x-robots-tag", "noindex");
+    headers.set("content-type", APP_STATIC_FILES[pathname]);
     if (setCookie) headers.append("set-cookie", setCookie);
     if (request.method === "HEAD") {
       await assetRes.body?.cancel();
@@ -131,16 +166,29 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
   // Consume rail preference if valid
   const railParam = url.searchParams.get("rail");
   if (railParam === "collapsed" || railParam === "expanded") {
-    const redirectUrl = new URL(url.href);
-    redirectUrl.searchParams.delete("rail");
-    const headers = new Headers({
-      location: redirectUrl.href,
-      "cache-control": "no-store",
-      "x-robots-tag": "noindex",
-      "set-cookie": `diveten-app-rail=${railParam}; Max-Age=31536000; Path=/; HttpOnly; SameSite=Lax`,
-    });
-    if (setCookie) headers.append("set-cookie", setCookie);
-    return new Response(null, { status: 302, headers });
+    return paramRedirect(
+      url,
+      ["rail"],
+      [
+        `diveten-app-rail=${railParam}; Max-Age=31536000; Path=/; HttpOnly; SameSite=Lax`,
+        setCookie,
+      ],
+    );
+  }
+
+  // Follow or unfollow a diver: the list lives in a cookie, written only here.
+  const followId = parseDiverId(url.searchParams.get("follow"));
+  const unfollowId = parseDiverId(url.searchParams.get("unfollow"));
+  if (followId !== null || unfollowId !== null) {
+    const kept = readFollowedIds(request).filter((id) => id !== followId && id !== unfollowId);
+    const wanted = followId ? [followId, ...kept] : kept;
+    const visible = await listUnhiddenDiverIds(env.DB, wanted);
+    const next = wanted.filter((id) => visible.has(id)).slice(0, FOLLOW_LIMIT);
+    return paramRedirect(
+      url,
+      ["follow", "unfollow"],
+      [followCookie(next, url.protocol === "https:"), setCookie],
+    );
   }
 
   // Legacy redirects (301)
@@ -174,6 +222,7 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
     lang,
     url,
     railCollapsed: getRailCollapsed(request),
+    followedIds: readFollowedIds(request),
   };
 
   if (pathname === "/meets") {
@@ -393,9 +442,10 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
   if (pathname === "/athletes") {
     const query = (url.searchParams.get("q") ?? "").trim();
     const normalized = normalizeName(query);
+    const followed = await listFollowedResults(env.DB, ctx.followedIds);
     if (normalized.length < 2) {
       return htmlResponse(
-        renderAthletesPage(ctx, query, true, [], false),
+        renderAthletesPage(ctx, followed, query, true, [], false),
         200,
         request.method,
         setCookie,
@@ -406,7 +456,7 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
     const hasMore = rows.length > 50;
     const athletes = rows.slice(0, 50);
     return htmlResponse(
-      renderAthletesPage(ctx, query, false, athletes, hasMore),
+      renderAthletesPage(ctx, followed, query, false, athletes, hasMore),
       200,
       request.method,
       setCookie,
@@ -426,6 +476,11 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
       return htmlResponse(renderNotFoundPage(ctx), 404, request.method, setCookie);
     }
     return htmlResponse(renderAthletePage(ctx, athlete, results), 200, request.method, setCookie);
+  }
+
+  if (pathname === "/settings") {
+    const followed = await listFollowedResults(env.DB, ctx.followedIds);
+    return htmlResponse(renderSettingsPage(ctx, followed), 200, request.method, setCookie);
   }
 
   return htmlResponse(renderNotFoundPage(ctx), 404, request.method, setCookie);

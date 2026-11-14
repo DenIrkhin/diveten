@@ -147,6 +147,19 @@ export async function createTestWorker(options: TestWorkerOptions = {}): Promise
   const faviconSvg = readFileSync(faviconSvgPath, "utf-8");
   const faviconPngB64 = readFileSync(faviconPngPath).toString("base64");
   const appleTouchIconB64 = readFileSync(appleTouchIconPath).toString("base64");
+  // The Worker sets the content type of these files itself; the mock serves them as bytes so the
+  // tests prove the Worker's map rather than the mock.
+  const publicDir = resolve(__dirname, "../../web/public");
+  const appTextFiles: Record<string, string> = {};
+  for (const name of ["app.js", "sw.js", "manifest.webmanifest", "offline.html"]) {
+    // The assets service redirects `/offline.html` to `/offline` and serves the page there.
+    const path = name === "offline.html" ? "/offline" : `/${name}`;
+    appTextFiles[path] = readFileSync(resolve(publicDir, name), "utf-8");
+  }
+  const appPngFilesB64: Record<string, string> = {};
+  for (const name of ["icon-192.png", "icon-512.png", "icon-maskable-512.png"]) {
+    appPngFilesB64[`/${name}`] = readFileSync(resolve(publicDir, name)).toString("base64");
+  }
   const envBindings: Record<string, unknown> = {
     DB: { type: "d1", id: `m2-test-${id}` },
     RAW: { type: "r2", name: `m2-test-raw-${id}` },
@@ -201,6 +214,10 @@ export async function createTestWorker(options: TestWorkerOptions = {}): Promise
                 }
                 const FAVICON_PNG = decodeB64(${JSON.stringify(faviconPngB64)});
                 const APPLE_TOUCH_ICON = decodeB64(${JSON.stringify(appleTouchIconB64)});
+                const APP_TEXT_FILES = ${JSON.stringify(appTextFiles)};
+                const APP_PNG_FILES = Object.fromEntries(
+                  Object.entries(${JSON.stringify(appPngFilesB64)}).map(([path, b64]) => [path, decodeB64(b64)])
+                );
                 export default {
                   fetch(req) {
                     const url = new URL(req.url);
@@ -238,6 +255,21 @@ export async function createTestWorker(options: TestWorkerOptions = {}): Promise
                       return new Response(APPLE_TOUCH_ICON, {
                         status: 200,
                         headers: { "content-type": "image/png" }
+                      });
+                    }
+                    if (url.pathname === "/offline.html") {
+                      return new Response(null, { status: 307, headers: { location: "/offline" } });
+                    }
+                    if (Object.hasOwn(APP_TEXT_FILES, url.pathname)) {
+                      return new Response(APP_TEXT_FILES[url.pathname], {
+                        status: 200,
+                        headers: { "content-type": "application/octet-stream" }
+                      });
+                    }
+                    if (Object.hasOwn(APP_PNG_FILES, url.pathname)) {
+                      return new Response(APP_PNG_FILES[url.pathname], {
+                        status: 200,
+                        headers: { "content-type": "application/octet-stream" }
                       });
                     }
                     return new Response("Not Found", { status: 404 });

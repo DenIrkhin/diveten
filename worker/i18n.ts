@@ -289,10 +289,7 @@ export type AppKey =
   | "navAthletes"
   | "language"
   | "skipToContent"
-  | "openMenu"
-  | "closeMenu"
   | "navigation"
-  | "menu"
   | "collapseRail"
   | "expandRail"
   | "breadcrumbs"
@@ -362,6 +359,17 @@ export type AppKey =
   | "scoreTotal"
   | "scoreRank"
   | "privacyNotice"
+  | "metaDescription"
+  | "following"
+  | "follow"
+  | "unfollow"
+  | "navSettings"
+  | "followedDivers"
+  | "noFollowed"
+  | "offline"
+  | "offlineNote"
+  | "dataSources"
+  | "privacy"
   | "notFound";
 
 export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
@@ -371,10 +379,7 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     navAthletes: "Athlètes",
     language: "Langue",
     skipToContent: "Passer au contenu",
-    openMenu: "Ouvrir le menu",
-    closeMenu: "Fermer le menu",
     navigation: "Navigation",
-    menu: "Menu",
     collapseRail: "Réduire le panneau",
     expandRail: "Développer le panneau",
     breadcrumbs: "Fil d'Ariane",
@@ -444,6 +449,19 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     scoreTotal: "Cumul",
     scoreRank: "Rang",
     privacyNotice: "Pour masquer ce profil, demandez à la personne qui vous a invité.",
+    metaDescription: "Résultats de plongeon : compétitions, épreuves, plongeons et athlètes.",
+    following: "Suivis",
+    follow: "Suivre",
+    unfollow: "Ne plus suivre",
+    navSettings: "Réglages",
+    followedDivers: "Plongeurs suivis",
+    noFollowed:
+      "Aucun plongeur suivi pour l'instant. Cherchez un athlète et touchez Suivre sur sa fiche.",
+    offline: "Hors ligne",
+    offlineNote:
+      "Les pages que vous ouvrez sont gardées sur cet appareil pour les consulter hors ligne.",
+    dataSources: "Sources des données",
+    privacy: "Confidentialité",
     notFound: "Page introuvable.",
   },
   en: {
@@ -452,10 +470,7 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     navAthletes: "Athletes",
     language: "Language",
     skipToContent: "Skip to content",
-    openMenu: "Open menu",
-    closeMenu: "Close menu",
     navigation: "Navigation",
-    menu: "Menu",
     collapseRail: "Collapse sidebar",
     expandRail: "Expand sidebar",
     breadcrumbs: "Breadcrumbs",
@@ -525,6 +540,17 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     scoreTotal: "Total",
     scoreRank: "Rank",
     privacyNotice: "To hide this profile, ask the person who invited you.",
+    metaDescription: "Diving results: meets, events, dives and athletes.",
+    following: "Following",
+    follow: "Follow",
+    unfollow: "Unfollow",
+    navSettings: "Settings",
+    followedDivers: "Followed divers",
+    noFollowed: "You don't follow any divers yet. Find an athlete and tap Follow on their page.",
+    offline: "Offline",
+    offlineNote: "Pages you open are kept on this device so you can read them offline.",
+    dataSources: "Data sources",
+    privacy: "Privacy",
     notFound: "Page not found.",
   },
 };
