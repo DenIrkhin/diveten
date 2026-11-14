@@ -57,7 +57,10 @@ export interface BookletDive {
   penalty: number;
   /** As printed, after the penalty. */
   points: number;
-  /** As printed; computed from the points on team pages and points-only lines, which print none. */
+  /**
+   * As printed; computed from the points on team pages and points-only lines, which print none,
+   * plus the carried points of a final whose carry was worked out.
+   */
   runningTotal: number;
   /** Rank after the dive as printed; null on team pages and points-only lines, which print none. */
   rankAfter: number | null;
@@ -83,7 +86,11 @@ export interface BookletEntry {
    */
   club: string;
   total: number;
-  /** Points a final starts from: its first running total minus the first dive's points. */
+  /**
+   * Points a final starts from: its first running total minus the first dive's points, or, on
+   * points-only lines, the printed total minus the dives when that matches the diver's prelim (all
+   * of it, half of it, or its first dives).
+   */
   carriedTotal: number;
   dives: BookletDive[];
 }

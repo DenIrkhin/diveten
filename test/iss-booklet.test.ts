@@ -357,6 +357,18 @@ describe("parseEventTitle", () => {
       "Open Other Tier II 1 M Prelims",
       { sex: null, ageGroup: "Open Other Tier II", apparatus: "1m", round: "prelim" },
     ],
+    [
+      "Open Senior Espoir Plate-forme Finales",
+      { sex: "X", ageGroup: "Senior Espoir", apparatus: "platform", round: "final" },
+    ],
+    [
+      "Open A - Group 3 M Synchro Prelims",
+      { sex: "X", ageGroup: "A", apparatus: "synchro_3m", round: "prelim" },
+    ],
+    [
+      "Open Open 3 M Synchro Finals",
+      { sex: "X", ageGroup: "Open", apparatus: "synchro_3m", round: "final" },
+    ],
   ])("%s", (title, expected) => {
     expect(parseEventTitle(title)).toEqual(expected);
   });
@@ -836,5 +848,104 @@ describe("parseIssBooklet on a booklet with no cover dates", () => {
       const { meet } = parseIssBooklet(`${cover}\n\f${await fixtureText(name)}`);
       expect(meet).toMatchObject({ startDate: "2026-03-13", endDate: "2026-03-15" });
     }
+  });
+});
+
+describe("parseIssBooklet on finals that carry prelim points", () => {
+  test("works out the carry from the prelim: all of it, its first dives, half of it", async () => {
+    const text = await fixtureText("iss-booklet-carried-points.txt");
+    const { events, problems } = parseIssBooklet(text);
+    const final = eventTitled(events, "Filles Junior 1 M Finales");
+    expect(final.entries.map((entry) => entry.carriedTotal)).toEqual([81, 60.9, 33.75, 0]);
+    expect(final.entries.slice(0, 3).map((entry) => entry.dives.at(-1)?.runningTotal)).toEqual([
+      136.8, 126, 80.25,
+    ]);
+    expect(final.entries[0].dives[0].runningTotal).toBe(106.2);
+    const prelim = eventTitled(events, "Filles Junior 1 M Prélims");
+    expect(prelim.entries.every((entry) => entry.carriedTotal === 0)).toBe(true);
+    expect(problems).toEqual([
+      {
+        // The printed total 47.20 appears only on the final entry's line.
+        line: lineOf(text, "47.20"),
+        reason: "carried points not explained: dives 37.20, printed 47.20",
+      },
+    ]);
+  });
+
+  test("keeps the entry total check when the booklet has no prelim of the final's group", async () => {
+    const text = (await fixtureText("iss-booklet-carried-points.txt")).replace(
+      "Filles Junior 1 M Prélims",
+      "Filles Senior 1 M Prélims",
+    );
+    const { events, problems } = parseIssBooklet(text);
+    const final = eventTitled(events, "Filles Junior 1 M Finales");
+    expect(final.entries.every((entry) => entry.carriedTotal === 0)).toBe(true);
+    expect(problems.map((problem) => problem.reason)).toEqual([
+      "entry total: expected 55.80, printed 136.80",
+      "entry total: expected 65.10, printed 126.00",
+      "entry total: expected 46.50, printed 80.25",
+      "entry total: expected 37.20, printed 47.20",
+    ]);
+  });
+});
+
+describe("parseIssBooklet on open, mixed and team events", () => {
+  test("reads Open titles, the Mixed group and the E letter; skips a relay of team names", async () => {
+    const text = await fixtureText("iss-booklet-open-and-mixed.txt");
+    const { events, problems } = parseIssBooklet(text);
+    const open = eventTitled(events, "Open Senior 3 M Finales");
+    expect(open).toMatchObject({ sex: "X", ageGroup: "Senior" });
+    expect(open.entries).toHaveLength(2);
+    const synchro = eventTitled(events, "Open Open 3 M Synchro Finals");
+    expect(synchro).toMatchObject({ sex: "X", apparatus: "synchro_3m" });
+    expect(synchro.entries.flatMap((entry) => entry.dives.map((dive) => dive.check))).toEqual([
+      "ok",
+      "ok",
+    ]);
+    const [high] = eventTitled(events, "Open Mixed High Diving Prelims").entries;
+    expect(high).toMatchObject({ group: "Mixed", club: "CLUBZ", total: 99.55 });
+    expect(high.dives.map((dive) => dive.code)).toEqual(["412C", "202E"]);
+    expect(events.map((event) => event.title)).not.toContain("Garçons Mixe Plate-forme Prélims");
+    expect(events.flatMap((event) => event.entries.flatMap((entry) => entry.divers))).not.toContain(
+      "LES SAUTEURS, FOUS",
+    );
+    expect(problems).toEqual([
+      {
+        line: lineOf(text, "Open Open 3 M Synchro Finals"),
+        reason: "synchro event scored with the individual rule",
+      },
+      {
+        line: lineOf(text, "Garçons Mixe Plate-forme Prélims"),
+        reason: "team event skipped: Garçons Mixe Plate-forme Prélims",
+      },
+    ]);
+  });
+});
+
+describe("parseIssBooklet on slots printed without names", () => {
+  test("skips the Nom and Name slots with one problem and keeps the named pair", async () => {
+    const text = await fixtureText("iss-booklet-placeholders.txt");
+    const { events, problems } = parseIssBooklet(text);
+    expect(events).toHaveLength(1);
+    expect(events[0].entries).toHaveLength(1);
+    expect(events[0].entries[0].divers).toEqual(["TREMBLE, Zoé", "PIVOINE, Jade"]);
+    expect(events[0].entries[0].dives).toHaveLength(2);
+    expect(problems).toEqual([
+      {
+        line: lineOf(text, "Gender inclusive 3 M Synchro Finales"),
+        reason: "2 entries without names skipped",
+      },
+    ]);
+  });
+});
+
+describe("parseIssBooklet on an all-zero copy of a final page", () => {
+  test("drops the zero copy and keeps the performed entry", async () => {
+    const { events, problems } = await fixture("iss-booklet-zero-copy.txt");
+    expect(events).toHaveLength(1);
+    expect(events[0].entries).toHaveLength(1);
+    expect(events[0].entries[0].total).toBe(52.2);
+    expect(events[0].entries[0].dives.filter((dive) => dive.performed)).toHaveLength(2);
+    expect(problems).toEqual([]);
   });
 });

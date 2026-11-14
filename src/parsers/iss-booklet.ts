@@ -25,9 +25,11 @@ import { normalizeName } from "../match/names.ts";
 // or `Ex. Rank Name` alone in English-only booklets) and team pages (`Ex. Rank Total` over
 // `Ex. # Total`). Start lists, dive sheets and competitor lists repeat the dives without scores.
 // Every non-blank line of a results page is either understood or listed in `problems` with its
-// 1-based line number. Two rules skip printed data with one problem each: an individual event whose
-// title names no sex is dropped (`event title names no sex`), and a page whose meet line names
-// another meet is skipped (`page of another meet`; that meet's own booklet reads it).
+// 1-based line number. These rules skip printed data with one problem each: an individual event
+// whose title names no sex is dropped (`event title names no sex`); a page whose meet line names
+// another meet is skipped (`page of another meet`; that meet's own booklet reads it); an event whose
+// entries are not people is skipped (`team event skipped`); slots printed `Nom` or `Name` with a
+// total are skipped (`<n> entries without names skipped`).
 
 const RESULTS_HEADER = /^\s*Ex\.\s+Range\s+Nom\b/;
 // Bilingual booklets print the English column header next to the French one; English-only
@@ -48,11 +50,12 @@ const JUDGE_NUMBER = /Judge (\d+):/g;
 // (`9.510.0`) and sometimes prints a dot or a backtick before the code. The code can start with
 // `H` (a handstand dive) or hold a letter `O` typed for a zero. A synchro pair whose divers did
 // different dives prints both codes (`401C   201B`). The DD can lose its last digit (`1.`), or be
-// blank on a not-performed line, whose first 0.0 is then read as the DD.
+// blank on a not-performed line, whose first 0.0 is then read as the DD. The position letter can be
+// `E` (a high-diving position).
 const DIVE =
-  /^\s*(?:(\d+(?:\.\d)?M)\s+)?[.`]?(H?[\dO]{3,4}[A-DF](?:\s+[\dO]{3,4}[A-DF])?)\s+(\d\.\d?)\s+((?:\d{1,2}\.\d\s*)+?)\s+(\d{1,3}\.\d{2})(?:\s+(-\d+(?:\.\d+)?))?(?:\s+(\d{1,4}\.\d{2})\s+\((\d+)\))?$/;
+  /^\s*(?:(\d+(?:\.\d)?M)\s+)?[.`]?(H?[\dO]{3,4}[A-F](?:\s+[\dO]{3,4}[A-F])?)\s+(\d\.\d?)\s+((?:\d{1,2}\.\d\s*)+?)\s+(\d{1,3}\.\d{2})(?:\s+(-\d+(?:\.\d+)?))?(?:\s+(\d{1,4}\.\d{2})\s+\((\d+)\))?$/;
 // A dive code alone on its line: the rest of the dive is wrapped onto the next line.
-const LONE_CODE = /^\s*(?:\d+(?:\.\d)?M\s+)?[.`]?H?[\dO]{3,4}[A-DF]$/;
+const LONE_CODE = /^\s*(?:\d+(?:\.\d)?M\s+)?[.`]?H?[\dO]{3,4}[A-F]$/;
 // A dive slot with no dive code: 0.0 scores and 0 or 0.00 points, sometimes behind a DD or the
 // clipped words of "Not performed" (`Not`, `. No 10M t F`), with or without a running total.
 const NOT_PERFORMED =
@@ -62,8 +65,9 @@ const SCORE = /\d{1,2}\.\d/g;
 const MARKS: Readonly<Record<string, EntryStatus>> = { "[EX]": "exhibition", "[V]": "visitor" };
 // [mark]rank. name group [club] total. The group is matched by its shape because one space can
 // separate it from the name or the club; the club can be empty or two words (`RIVE SUD`).
+// `Mixed`/`Mixe` is a group too (Manitoba high diving, a Repentigny relay).
 const ENTRY =
-  /^\s*(\[EX\]|\[V\])?\s*(\d+)\.\s+(\S.*?)\s+((?:[A-F]\d? - Groupe?(?: T2| ES)?|(?:Senior|Junior|Open|Other)(?: T2| ESP)?|\d{1,2}-\d{1,2} (?:ESP|PROV)))(?:\s+(\S.*?))?\s+(\d{1,4}\.\d{2})$/;
+  /^\s*(\[EX\]|\[V\])?\s*(\d+)\.\s+(\S.*?)\s+((?:[A-F]\d? - Groupe?(?: T2| ES)?|(?:Senior|Junior|Open|Other|Mixed?)(?: T2| ESP)?|\d{1,2}-\d{1,2} (?:ESP|PROV)))(?:\s+(\S.*?))?\s+(\d{1,4}\.\d{2})$/;
 // An entry printed without a group (synchro pairs, Canada Games, an Edmonton final):
 // `[mark]rank. LAST, First  CLUB  total`. The name holds `, `; a club written with commas has no
 // space after them (`CAMO,ARO`). Name and club split at the first run of 2+ spaces, and a name of
@@ -71,11 +75,20 @@ const ENTRY =
 const ENTRY_NO_GROUP = /^\s*(\[EX\]|\[V\])?\s*(\d+)\.\s+([^,\s][^,]*, \S.*?)\s+(\d{1,4}\.\d{2})$/;
 const NAME_WIDTH = 28;
 const ENTRY_LIKE = /^\s*(?:\[EX\]|\[V\])?\s*\d+\.\s/;
+// A diver as printed: a last name, a comma, a first name. Team names in a relay printed as entries
+// (`4 SANS 2,`) fail it.
+const PERSON_NAME = /^\p{L}[^,]*,\s*\p{L}/u;
 // The second diver of a synchro pair, alone on the line after the entry: `LAST, First [club]`.
 const SYNCHRO_PARTNER = /^\s*(\p{L}[^,\d]*,.*?)(?:\s{2,}(\S.*?))?$/u;
 // An empty synchro slot: `19. Name  Club  0.00`, then a `Name` line and not-performed lines.
 const PLACEHOLDER_ENTRY = /^\s*\d+\.\s+Name\s+Club\s+0\.00$/;
-const PLACEHOLDER_NAME = /^\s*Name$/;
+const PLACEHOLDER_NAME = /^\s*(?:Name|Nom)$/;
+// A slot printed with no diver but a total: `1. Nom   226.20` or `1. Name   157.80`, then a
+// `Nom`/`Name` line and dive lines with no code.
+const PLACEHOLDER_SCORED =
+  /^\s*(?:\[EX\]|\[V\])?\s*\d+\.\s+(?:Name|Nom)(?:\s+Club)?\s+\d{1,4}\.\d{2}$/;
+const CODELESS_DIVE =
+  /^\s*(?:\d+(?:\.\d)?M\s+)?(?:\d{1,2}\.\d\s*)+\s+\d{1,3}\.\d{2}(?:\s+\d{1,4}\.\d{2}\s+\(\d+\))?$/;
 // Team pages: `[mark]rank. TEAM total`, then one line per dive `LAST, First height code DD scores
 // points [penalty]` with no running total and no rank. A long name can touch the height with one
 // space. A synchro dive prints the partner's name alone on the next line.
@@ -106,6 +119,9 @@ const SEX_WORDS: ReadonlyArray<readonly [RegExp, Sex]> = [
   [/^(?:Garçons|Hommes|Boys|Mens?)\b/, "M"],
   [/^(?:Mixte|Mixed|Gender inclusive)\b/, "X"],
 ];
+const OPEN_TITLE = /^Open\s+/;
+const NAMED_SEX =
+  /\b(?:Filles|Femmes|Girls|Womens?|Women[`'’]s|Garçons|Hommes|Boys|Mens?|Men[`'’]s|Mixte|Mixed|Gender inclusive|Other)\b/u;
 // The round word ends the title, sometimes after ` - ` (`Rip Contest - Final`). The Canada Games
 // team event prints its stages as `Rd 1-3`, `Rd 4` and `Rd 5`.
 const ROUND_WORDS: ReadonlyArray<readonly [RegExp, Round]> = [
@@ -164,6 +180,13 @@ export function parseEventTitle(title: string): EventTitle {
       rest = rest.replace(pattern, "");
       break;
     }
+  }
+  // A title that starts with `Open` and names no sex is open to both sexes (`Open Senior
+  // Plate-forme Finales`, `Open Open 3 M Synchro Finals`). `Open Other` stays unread: the
+  // Westerns 2026 novelty pairs, whose "divers" are not people.
+  if (sex === null && OPEN_TITLE.test(rest) && !NAMED_SEX.test(rest)) {
+    sex = "X";
+    rest = rest.replace(OPEN_TITLE, "");
   }
   let round: Round | null = null;
   for (const [pattern, value] of ROUND_WORDS) {
@@ -370,12 +393,19 @@ function readTeamDive(
 const isSynchroEvent = (event: BookletEvent): boolean =>
   event.apparatus === "synchro_3m" || event.apparatus === "synchro_10m";
 
+interface SynchroMiss {
+  dive: BookletDive;
+  problem: BookletProblem;
+  alone: boolean;
+}
+
 function readDive(
   match: RegExpExecArray,
   line: number,
   event: BookletEvent,
   entry: BookletEntry,
   problems: BookletProblem[],
+  synchroMisses: Map<BookletEvent, SynchroMiss[]>,
 ): BookletDive {
   const [, height, code, dd, scoresText, points, penalty, runningTotal, rankAfter] = match;
   const scores = (scoresText.match(SCORE) ?? []).map(Number);
@@ -403,6 +433,8 @@ function readDive(
   };
   const synchro = isSynchroEvent(event) || entry.divers.length === 2;
   const failures: string[] = [];
+  let synchroReason: string | null = null;
+  let synchroProblem: BookletProblem | null = null;
   const expected = synchro
     ? expectedSynchroPoints(scores, dive.dd, dive.penalty)
     : event.apparatus === "rip"
@@ -413,7 +445,9 @@ function readDive(
     if (synchro) dive.check = "skipped";
     else failures.push(`panel of ${scores.length} judges has no rule`);
   } else if (expected !== hundredths(dive.points)) {
-    failures.push(`points: expected ${formatHundredths(expected)}, printed ${points}`);
+    synchroReason = `points: expected ${formatHundredths(expected)}, printed ${points}`;
+    failures.push(synchroReason);
+    if (!isSynchroEvent(event)) synchroReason = null;
   }
   // A computed running total (points-only line) is checked by the entry total at the end.
   if (printedTotal && previous !== undefined) {
@@ -429,7 +463,16 @@ function readDive(
       failures.push(`running total: expected ${points}, printed ${runningTotal}`);
     }
   }
-  for (const reason of failures) problems.push({ line, reason });
+  for (const reason of failures) {
+    const problem = { line, reason };
+    problems.push(problem);
+    if (reason === synchroReason) synchroProblem = problem;
+  }
+  if (synchroProblem !== null) {
+    const misses = synchroMisses.get(event) ?? [];
+    misses.push({ dive, problem: synchroProblem, alone: failures.length === 1 });
+    synchroMisses.set(event, misses);
+  }
   if (failures.length > 0) dive.check = "failed";
   return dive;
 }
@@ -507,6 +550,10 @@ export function parseIssBooklet(text: string): ParsedBooklet {
   let partnerFor: BookletDive | null = null;
   // After an empty synchro slot (`Name  Club  0.00`): its `Name` and not-performed lines.
   let emptySlot = false;
+  // Per event: the distinct printed lines of slots with no diver name (`1. Nom   226.20`).
+  const placeholderSlots = new Map<BookletEvent, Set<string>>();
+  // Per event: the dive lines that failed the synchro rule, for the individual-rule switch.
+  const synchroMisses = new Map<BookletEvent, SynchroMiss[]>();
   const teamEntries = new Set<BookletEntry>();
   // Individual events whose title names no sex: novelty events whose "divers" are not people.
   const droppedTitles = new Set<string>();
@@ -642,7 +689,12 @@ export function parseIssBooklet(text: string): ParsedBooklet {
           wrapped = line;
           continue;
         }
-        if (emptySlot && (PLACEHOLDER_NAME.test(line.text) || NOT_PERFORMED.test(line.text))) {
+        if (
+          emptySlot &&
+          (PLACEHOLDER_NAME.test(line.text) ||
+            NOT_PERFORMED.test(line.text) ||
+            CODELESS_DIVE.test(line.text))
+        ) {
           continue;
         }
         emptySlot = false;
@@ -653,7 +705,9 @@ export function parseIssBooklet(text: string): ParsedBooklet {
           // Two codes are one per diver of a synchro pair.
           else if (/\s/.test(dive[2]) && !isSynchroEvent(event)) {
             problems.push({ line: line.no, reason: "unrecognized line" });
-          } else entry.dives.push(readDive(dive, line.no, event, entry, problems));
+          } else {
+            entry.dives.push(readDive(dive, line.no, event, entry, problems, synchroMisses));
+          }
           continue;
         }
         // A slot with no dive code adds no dive; a printed running total must not move.
@@ -676,6 +730,14 @@ export function parseIssBooklet(text: string): ParsedBooklet {
         if (PLACEHOLDER_ENTRY.test(line.text)) {
           entry = null;
           emptySlot = true;
+          continue;
+        }
+        if (PLACEHOLDER_SCORED.test(line.text)) {
+          entry = null;
+          emptySlot = true;
+          const slots = placeholderSlots.get(event) ?? new Set<string>();
+          slots.add(line.text.trim().replace(/ +/g, " "));
+          placeholderSlots.set(event, slots);
           continue;
         }
         const entryMatch = ENTRY.exec(line.text);
@@ -725,19 +787,136 @@ export function parseIssBooklet(text: string): ParsedBooklet {
   }
 
   const parsed: BookletEvent[] = [];
+  const diversKey = (candidate: BookletEntry): string =>
+    candidate.divers.map(normalizeName).join("|");
+  const dropProblems = new Set<BookletProblem>();
+  // Pass 1, every event: which entries stay, the synchro rule, the slots printed without names.
   for (const event of events.values()) {
     // Entries without dive lines are the standings printed after each event. A booklet can also
-    // print an event's dive-by-dive pages twice: an exact repeat of an earlier entry is read once.
+    // print an event's dive-by-dive pages twice: an exact repeat of an earlier entry is read once,
+    // and a page of the same divers with every dive not performed is a zero copy of the real one.
+    const performedDivers = new Set<string>();
+    for (const candidate of event.entries) {
+      if (!teamEntries.has(candidate) && candidate.dives.some((dive) => dive.performed)) {
+        performedDivers.add(diversKey(candidate));
+      }
+    }
     const printed = new Set<string>();
     event.entries = event.entries.filter((candidate) => {
       if (candidate.dives.length === 0) return false;
+      if (
+        !teamEntries.has(candidate) &&
+        candidate.dives.every((dive) => !dive.performed) &&
+        performedDivers.has(diversKey(candidate))
+      ) {
+        return false;
+      }
       const content = printedContent(candidate);
       if (printed.has(content)) return false;
       printed.add(content);
       return true;
     });
+    if (isSynchroEvent(event)) {
+      const kept = new Set(event.entries.flatMap((candidate) => candidate.dives));
+      const misses = synchroMisses.get(event) ?? [];
+      // A booklet can score a synchro event with the individual rule (BC 2024 open synchro).
+      if (
+        misses.some((miss) => kept.has(miss.dive)) &&
+        event.entries.every((candidate) =>
+          candidate.dives.every(
+            (dive) =>
+              expectedPoints(dive.scores, dive.dd, dive.penalty) === hundredths(dive.points),
+          ),
+        )
+      ) {
+        for (const miss of misses) {
+          dropProblems.add(miss.problem);
+          if (miss.alone) miss.dive.check = "ok";
+        }
+        problems.push({
+          line: event.line,
+          reason: "synchro event scored with the individual rule",
+        });
+      }
+    }
+    const slots = placeholderSlots.get(event)?.size ?? 0;
+    if (slots > 0)
+      problems.push({ line: event.line, reason: `${slots} entries without names skipped` });
+  }
+  // Pass 2, events with entries: team events, carried points, entry totals.
+  for (const event of events.values()) {
     if (event.entries.length === 0) continue;
+    if (
+      event.apparatus !== "team" &&
+      event.entries.some((candidate) => candidate.divers.some((name) => !PERSON_NAME.test(name)))
+    ) {
+      problems.push({ line: event.line, reason: `team event skipped: ${event.title}` });
+      continue;
+    }
+    const unexplained = new Set<BookletEntry>();
+    // With no prelim of the same sex, age group and apparatus there is nothing a carry could
+    // come from: the entry total is checked as before.
+    const hasPrelim = [...events.values()].some(
+      (other) =>
+        other.round === "prelim" &&
+        other.sex === event.sex &&
+        other.ageGroup === event.ageGroup &&
+        other.apparatus === event.apparatus,
+    );
+    if (event.round === "final" && hasPrelim) {
+      for (const candidate of event.entries) {
+        const { dives } = candidate;
+        const last = dives[dives.length - 1];
+        if (
+          teamEntries.has(candidate) ||
+          candidate.carriedTotal !== 0 ||
+          dives.some((dive) => dive.rankAfter !== null) ||
+          hundredths(candidate.total) <= hundredths(last.runningTotal)
+        ) {
+          continue;
+        }
+        const carry = hundredths(candidate.total) - hundredths(last.runningTotal);
+        const key = diversKey(candidate);
+        let prelim: BookletEntry | undefined;
+        for (const other of events.values()) {
+          if (
+            other.round !== "prelim" ||
+            other.sex !== event.sex ||
+            other.ageGroup !== event.ageGroup ||
+            other.apparatus !== event.apparatus
+          ) {
+            continue;
+          }
+          prelim = other.entries.find((found) => diversKey(found) === key);
+          if (prelim !== undefined) break;
+        }
+        let explained = false;
+        if (prelim !== undefined) {
+          const printedTotal = hundredths(prelim.total);
+          explained =
+            Math.abs(carry - printedTotal) <= 1 || Math.abs(2 * carry - printedTotal) <= 2;
+          let sum = 0;
+          for (const dive of prelim.dives) {
+            sum += hundredths(dive.points);
+            if (Math.abs(carry - sum) <= 1) explained = true;
+          }
+        }
+        if (explained) {
+          candidate.carriedTotal = carry / 100;
+          for (const dive of dives) {
+            dive.runningTotal = (hundredths(dive.runningTotal) + carry) / 100;
+          }
+        } else {
+          problems.push({
+            line: candidate.line,
+            reason: `carried points not explained: dives ${last.runningTotal.toFixed(2)}, printed ${candidate.total.toFixed(2)}`,
+          });
+          unexplained.add(candidate);
+        }
+      }
+    }
     for (const candidate of event.entries) {
+      if (unexplained.has(candidate)) continue;
       const { line, total, dives } = candidate;
       const last = dives[dives.length - 1];
       if (hundredths(last.runningTotal) !== hundredths(total)) {
@@ -751,6 +930,7 @@ export function parseIssBooklet(text: string): ParsedBooklet {
     }
     parsed.push(event);
   }
-  problems.sort((a, b) => a.line - b.line);
-  return { meet, events: parsed, problems };
+  const reported = problems.filter((problem) => !dropProblems.has(problem));
+  reported.sort((a, b) => a.line - b.line);
+  return { meet, events: parsed, problems: reported };
 }
