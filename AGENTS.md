@@ -19,12 +19,16 @@ links are gitignored; never commit them.
 Read `package.json` scripts before running anything; never assume a script exists. Run checks
 from the repo root.
 
-| Folder    | What it is                                        | Checks                                                                                  |
-| --------- | ------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| repo root | DiveTen diving results: Cloudflare Worker, D1, R2 | `bun run build`, `bun run lint`, `bun run typecheck`, `bun run test`, `bunx biome ci .` |
+| Folder         | What it is                                         | Checks                                                                                  |
+| -------------- | -------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| repo root      | DiveTen diving results: Cloudflare Worker, D1, R2  | `bun run build`, `bun run lint`, `bun run typecheck`, `bun run test`, `bunx biome ci .` |
+| ios/DiveTenKit | Swift package for the iOS app (models, API client) | `swift test --package-path ios/DiveTenKit`, run from the repo root                      |
 
 Bun discovers the repository suite under `test/` via `bunfig.toml`; ignored proof/snapshot
-checkouts under `temp/` are not part of that suite (`.gitignore:11-12`).
+checkouts under `temp/` are not part of that suite (`.gitignore:15-16`).
+
+`swift test` needs Xcode 27 (Swift 6.2 or later, macOS 26 or later). CI runs it in
+`.github/workflows/ios.yml` only when `ios/`, `api/` or that workflow changes.
 
 DiveTen deploys from GitHub Actions only (`.github/workflows/deploy.yml`). Never deploy it with
 `wrangler` locally. The Formik nightly runner (`scripts/nightly.ts`) is the only process on this

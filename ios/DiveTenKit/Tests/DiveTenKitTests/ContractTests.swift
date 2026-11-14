@@ -1,0 +1,187 @@
+import Foundation
+import Testing
+
+@testable import DiveTenKit
+
+enum Fixture {
+    static let folder = URL(filePath: #filePath)
+        .deletingLastPathComponent()
+        .deletingLastPathComponent()
+        .deletingLastPathComponent()
+        .deletingLastPathComponent()
+        .deletingLastPathComponent()
+        .appending(path: "api/v1/fixtures")
+
+    static func data(_ name: String) throws -> Data {
+        try Data(contentsOf: folder.appending(path: name))
+    }
+
+    static func names() throws -> [String] {
+        try FileManager.default.contentsOfDirectory(atPath: folder.path(percentEncoded: false))
+            .filter { $0.hasSuffix(".json") }
+            .sorted()
+    }
+
+    static func decode<T: Decodable>(_ type: T.Type, _ name: String) throws -> T {
+        try DiveTenJSON.decoder.decode(T.self, from: data(name))
+    }
+}
+
+private func model<T: Decodable>(_ type: T.Type) -> @Sendable (Data) throws -> Void {
+    { _ = try DiveTenJSON.decoder.decode(T.self, from: $0) }
+}
+
+let modelByFixture: [String: @Sendable (Data) throws -> Void] = [
+    "info.json": model(Info.self),
+    "meets.json": model(MeetsReply.self),
+    "meet.json": model(MeetReply.self),
+    "event.json": model(EventReply.self),
+    "entry.json": model(EntryReply.self),
+    "calendar.json": model(CalendarReply.self),
+    "calendar-empty.json": model(CalendarReply.self),
+    "athletes-search.json": model(AthleteSearchReply.self),
+    "athletes-latest.json": model(LatestResultsReply.self),
+    "athlete.json": model(AthleteReply.self),
+    "clubs.json": model(ClubsReply.self),
+    "club.json": model(ClubReply.self),
+    "error.json": model(ErrorBody.self),
+]
+
+private let slugB = "b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2"
+
+@Suite struct ContractTests {
+    @Test func everyFixtureDecodes() throws {
+        let names = try Fixture.names()
+        #expect(names.count == 13)
+        for name in names {
+            guard let decode = modelByFixture[name] else {
+                Issue.record("\(name) has no model in ContractTests: add one")
+                continue
+            }
+            let data = try Fixture.data(name)
+            #expect(throws: Never.self, "\(name)") { try decode(data) }
+        }
+    }
+
+    @Test func everyModelHasItsFixture() throws {
+        let names = try Fixture.names()
+        for key in modelByFixture.keys {
+            #expect(names.contains(key), "\(key) has no fixture file")
+        }
+    }
+
+    @Test func infoFields() throws {
+        let info = try Fixture.decode(Info.self, "info.json")
+        #expect(info.apiVersion == 1)
+        #expect(info.signedInAs == "parent@example.com")
+    }
+
+    @Test func meetsFields() throws {
+        let reply = try Fixture.decode(MeetsReply.self, "meets.json")
+        #expect(reply.meets.count == 3)
+        #expect(reply.meets[0].city == "Villefictive")
+        #expect(reply.meets[0].athleteCount == 4)
+        #expect(reply.meets[2].startDate == nil)
+    }
+
+    @Test func meetFields() throws {
+        let reply = try Fixture.decode(MeetReply.self, "meet.json")
+        #expect(reply.events[1].sex == .mixed)
+        #expect(reply.events[1].apparatus == "synchro_3m")
+        #expect(reply.meet.sourceUrl.hasPrefix("https://"))
+    }
+
+    @Test func eventFields() throws {
+        let reply = try Fixture.decode(EventReply.self, "event.json")
+        #expect(reply.entries[1].status == .visitor)
+        #expect(reply.entries[1].carriedTotal == 31.0)
+        #expect(reply.entries[1].clubId == nil)
+        #expect(reply.entries[2].rank == nil)
+        #expect(reply.entries[2].status == .exhibition)
+        #expect(reply.entries[0].divers[0].name == "EXEMPLE, Alice")
+    }
+
+    @Test func entryFields() throws {
+        let reply = try Fixture.decode(EntryReply.self, "entry.json")
+        #expect(reply.dives.count == 3)
+        #expect(reply.dives[0].scores == [6.5, 7, 6.5, 7, 6.5])
+        #expect(reply.dives[1].runningTotal == 78.2)
+        #expect(reply.dives[2].performed == false)
+    }
+
+    @Test func calendarFields() throws {
+        let reply = try Fixture.decode(CalendarReply.self, "calendar.json")
+        #expect(reply.season?.season == "2026-2027")
+        #expect(reply.entries[0].section == .provincial)
+        #expect(reply.entries[0].links[0].label == "Invitation")
+        #expect(reply.entries[1].startDate == nil)
+
+        let empty = try Fixture.decode(CalendarReply.self, "calendar-empty.json")
+        #expect(empty.season == nil)
+        #expect(empty.entries.isEmpty)
+    }
+
+    @Test func latestResultsFields() throws {
+        let reply = try Fixture.decode(LatestResultsReply.self, "athletes-latest.json")
+        #expect(
+            reply.merged["00000000-0000-4000-8000-000000000009"]
+                == "00000000-0000-4000-8000-000000000001")
+        #expect(reply.results[1].result.entry.club == nil)
+    }
+
+    @Test func athleteFields() throws {
+        let reply = try Fixture.decode(AthleteReply.self, "athlete.json")
+        #expect(reply.results.count == 2)
+        #expect(reply.results[1].event.round == "prelim")
+    }
+
+    @Test func clubFields() throws {
+        let reply = try Fixture.decode(ClubReply.self, "club.json")
+        #expect(reply.athletes[1].latestMeet.slug == slugB)
+        #expect(reply.meets[1].venue == "Centre Aquatique Modèle")
+    }
+
+    @Test func errorFields() throws {
+        #expect(try Fixture.decode(ErrorBody.self, "error.json").error == "not_found")
+    }
+
+    @Test func unknownValuesFallBack() throws {
+        let json = #"{"ordinal":3,"title":"X","sex":"Z","ageGroup":"Open","apparatus":null,"round":null,"entryCount":0}"#
+        let item = try DiveTenJSON.decoder.decode(EventItem.self, from: Data(json.utf8))
+        #expect(item.sex == .unknown)
+        #expect(item.apparatus == nil)
+    }
+
+    @Test func teamDiveDecodes() throws {
+        let json = """
+            {"round":1,"code":"5231D","height":"3m","diverPositions":[1,3],"dd":2.0,"scores":[6,6,6],
+             "penalty":null,"points":36,"runningTotal":36,"rankAfter":null,"performed":true}
+            """
+        let dive = try DiveTenJSON.decoder.decode(Dive.self, from: Data(json.utf8))
+        #expect(dive.diverPositions == [1, 3])
+        #expect(dive.height == "3m")
+    }
+
+    @Test func datesAreNilOrIso() throws {
+        let iso = /\d{4}-\d{2}-\d{2}/
+        var dates: [String?] = []
+        for meet in try Fixture.decode(MeetsReply.self, "meets.json").meets {
+            dates += [meet.startDate, meet.endDate]
+        }
+        let meet = try Fixture.decode(MeetReply.self, "meet.json").meet
+        dates += [meet.startDate, meet.endDate]
+        for result in try Fixture.decode(AthleteReply.self, "athlete.json").results {
+            dates += [result.meet.startDate, result.meet.endDate]
+        }
+        let club = try Fixture.decode(ClubReply.self, "club.json")
+        for athlete in club.athletes { dates += [athlete.latestMeet.startDate, athlete.latestMeet.endDate] }
+        for meet in club.meets { dates += [meet.startDate, meet.endDate] }
+        for entry in try Fixture.decode(CalendarReply.self, "calendar.json").entries {
+            dates += [entry.startDate, entry.endDate]
+        }
+        for date in dates {
+            guard let date else { continue }
+            #expect(date.wholeMatch(of: iso) != nil, "\(date)")
+        }
+    }
+}

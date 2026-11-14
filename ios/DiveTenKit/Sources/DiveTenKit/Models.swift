@@ -1,0 +1,233 @@
+import Foundation
+
+/// A string enum that never fails to decode: an unknown value becomes `fallback`.
+public protocol FallbackDecodable: RawRepresentable, Decodable where RawValue == String {
+    static var fallback: Self { get }
+}
+
+extension FallbackDecodable {
+    public init(from decoder: any Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = Self(rawValue: raw) ?? .fallback
+    }
+}
+
+public enum Sex: String, Sendable, Equatable, FallbackDecodable {
+    case female = "F", male = "M", mixed = "X", unknown
+    public static var fallback: Sex { .unknown }
+}
+
+public enum EntryStatus: String, Sendable, Equatable, FallbackDecodable {
+    case ranked, exhibition, visitor, unknown
+    public static var fallback: EntryStatus { .unknown }
+}
+
+public enum CalendarSection: String, Sendable, Equatable, FallbackDecodable {
+    case provincial, other, regional, unknown
+    public static var fallback: CalendarSection { .unknown }
+}
+
+public struct Info: Decodable, Sendable, Equatable {
+    public let apiVersion: Int
+    public let signedInAs: String?
+}
+
+public struct MeetListItem: Decodable, Sendable, Equatable {
+    public let slug: String
+    public let name: String
+    public let venue: String?
+    public let city: String?
+    public let startDate: String?
+    public let endDate: String?
+    public let eventCount: Int
+    public let athleteCount: Int
+}
+
+public struct MeetsReply: Decodable, Sendable, Equatable {
+    public let meets: [MeetListItem]
+}
+
+public struct MeetDetail: Decodable, Sendable, Equatable {
+    public let slug: String
+    public let name: String
+    public let venue: String?
+    public let city: String?
+    public let startDate: String?
+    public let endDate: String?
+    public let sourceUrl: String
+}
+
+public struct EventItem: Decodable, Sendable, Equatable {
+    public let ordinal: Int
+    public let title: String
+    public let sex: Sex?
+    public let ageGroup: String
+    public let apparatus: String?
+    public let round: String?
+    public let entryCount: Int
+}
+
+public struct MeetReply: Decodable, Sendable, Equatable {
+    public let meet: MeetDetail
+    public let events: [EventItem]
+}
+
+public struct EventDetail: Decodable, Sendable, Equatable {
+    public let ordinal: Int
+    public let title: String
+    public let sex: Sex?
+    public let ageGroup: String
+    public let apparatus: String?
+    public let round: String?
+}
+
+public struct AthleteRef: Decodable, Sendable, Equatable {
+    public let id: String
+    public let name: String
+}
+
+public struct EntryItem: Decodable, Sendable, Equatable {
+    public let ordinal: Int
+    public let rank: Int?
+    public let total: Double
+    public let carriedTotal: Double?
+    public let status: EntryStatus
+    public let club: String?
+    public let clubId: String?
+    public let divers: [AthleteRef]
+}
+
+public struct EventReply: Decodable, Sendable, Equatable {
+    public let event: EventDetail
+    public let entries: [EntryItem]
+}
+
+public struct Dive: Decodable, Sendable, Equatable {
+    public let round: Int
+    public let code: String
+    public let height: String?
+    public let diverPositions: [Int]?
+    public let dd: Double
+    public let scores: [Double]
+    public let penalty: Double?
+    public let points: Double
+    public let runningTotal: Double
+    public let rankAfter: Int?
+    public let performed: Bool
+}
+
+public struct EntryReply: Decodable, Sendable, Equatable {
+    public let event: EventDetail
+    public let entry: EntryItem
+    public let dives: [Dive]
+}
+
+public struct CalendarSeason: Decodable, Sendable, Equatable {
+    public let season: String
+    public let sourceUrl: String
+    public let updatedAt: String
+}
+
+public struct CalendarLink: Decodable, Sendable, Equatable {
+    public let label: String
+    public let url: String
+}
+
+public struct CalendarEntry: Decodable, Sendable, Equatable {
+    public let position: Int
+    public let section: CalendarSection
+    public let title: String
+    public let dateText: String?
+    public let startDate: String?
+    public let endDate: String?
+    public let place: String?
+    public let sportityCode: String?
+    public let links: [CalendarLink]
+}
+
+public struct CalendarReply: Decodable, Sendable, Equatable {
+    public let season: CalendarSeason?
+    public let entries: [CalendarEntry]
+}
+
+public struct AthleteSearchReply: Decodable, Sendable, Equatable {
+    public let athletes: [AthleteRef]
+    public let hasMore: Bool
+}
+
+public struct MeetRef: Decodable, Sendable, Equatable {
+    public let slug: String
+    public let name: String
+    public let startDate: String?
+    public let endDate: String?
+}
+
+public struct ResultEntry: Decodable, Sendable, Equatable {
+    public let ordinal: Int
+    public let rank: Int?
+    public let total: Double
+    public let status: EntryStatus
+    public let club: String?
+    public let clubId: String?
+}
+
+public struct AthleteResult: Decodable, Sendable, Equatable {
+    public let meet: MeetRef
+    public let event: EventDetail
+    public let entry: ResultEntry
+}
+
+public struct FollowedResult: Decodable, Sendable, Equatable {
+    public let athlete: AthleteRef
+    public let result: AthleteResult
+}
+
+public struct LatestResultsReply: Decodable, Sendable, Equatable {
+    public let results: [FollowedResult]
+    public let merged: [String: String]
+}
+
+public struct AthleteReply: Decodable, Sendable, Equatable {
+    public let athlete: AthleteRef
+    public let results: [AthleteResult]
+}
+
+public struct ClubItem: Decodable, Sendable, Equatable {
+    public let id: String
+    public let code: String
+    public let name: String
+    public let athleteCount: Int
+    public let meetCount: Int
+}
+
+public struct ClubsReply: Decodable, Sendable, Equatable {
+    public let clubs: [ClubItem]
+}
+
+public struct ClubAthlete: Decodable, Sendable, Equatable {
+    public let id: String
+    public let name: String
+    public let latestMeet: MeetRef
+}
+
+public struct ClubMeet: Decodable, Sendable, Equatable {
+    public let slug: String
+    public let name: String
+    public let venue: String?
+    public let startDate: String?
+    public let endDate: String?
+}
+
+public struct ClubReply: Decodable, Sendable, Equatable {
+    public let club: ClubItem
+    public let athletes: [ClubAthlete]
+    public let meets: [ClubMeet]
+}
+
+public struct ErrorBody: Decodable, Sendable, Equatable {
+    public let error: String
+}
+
+enum DiveTenJSON {
+    static let decoder = JSONDecoder()
+}

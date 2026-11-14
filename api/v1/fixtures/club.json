@@ -1,0 +1,47 @@
+{
+  "club": {
+    "id": "00000000-0000-4000-8000-0000000000c1",
+    "code": "CLUBX",
+    "name": "Club Exemple",
+    "athleteCount": 3,
+    "meetCount": 2
+  },
+  "athletes": [
+    {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "name": "EXEMPLE, Alice",
+      "latestMeet": {
+        "slug": "5ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad1",
+        "name": "Rencontre Test 2026",
+        "startDate": "2026-02-12",
+        "endDate": "2026-02-15"
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000003",
+      "name": "MODÈLE, Chloé",
+      "latestMeet": {
+        "slug": "b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2",
+        "name": "Invitation Fictive 2025",
+        "startDate": "2025-11-21",
+        "endDate": "2025-11-23"
+      }
+    }
+  ],
+  "meets": [
+    {
+      "slug": "5ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad1",
+      "name": "Rencontre Test 2026",
+      "venue": "Piscine Exemple",
+      "startDate": "2026-02-12",
+      "endDate": "2026-02-15"
+    },
+    {
+      "slug": "b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2",
+      "name": "Invitation Fictive 2025",
+      "venue": "Centre Aquatique Modèle",
+      "startDate": "2025-11-21",
+      "endDate": "2025-11-23"
+    }
+  ]
+}
