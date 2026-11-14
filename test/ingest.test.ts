@@ -1453,6 +1453,7 @@ describe("ingest resilience, raw PUT upload, and failure isolation", () => {
         ingested: 1,
         skipped: 0,
         unsupported: 0,
+        outOfSeason: 0,
         deferred: 0,
         failed: 0,
         candidatesInserted: 1,
@@ -1619,6 +1620,7 @@ describe("ingest resilience, raw PUT upload, and failure isolation", () => {
         ingested: 0,
         skipped: 0,
         unsupported: 0,
+        outOfSeason: 0,
         deferred: 0,
         failed: 2,
         candidatesInserted: 0,
@@ -2021,6 +2023,7 @@ describe("ingest --reread of stored booklets", () => {
       ingested: 0,
       skipped: 2,
       unsupported: 0,
+      outOfSeason: 0,
       deferred: 0,
       failed: 0,
       candidatesInserted: 0,
@@ -2151,6 +2154,7 @@ describe("ingest --reread of stored booklets", () => {
       ingested: 0,
       skipped: 1,
       unsupported: 0,
+      outOfSeason: 0,
       deferred: 0,
       failed: 0,
       candidatesInserted: 0,
@@ -2325,6 +2329,42 @@ describe("ingest --reread of stored booklets", () => {
       expect(Object.keys(await versions()).sort()).toEqual(
         [coupe.sha256, provincial.sha256].sort(),
       );
+    });
+
+    test("booklets dated before 1 September 2023 are read but never stored", async () => {
+      const printemps = booklet("Printemps", "2023-08-15", "2023-08-16");
+      const rentree = booklet("Rentree", "2023-09-01", "2023-09-02");
+      const automne = booklet("Automne", "2023-09-02", "2023-09-03");
+      const sansDate = booklet("Sans date", "", "");
+      expect(parseIssBooklet(printemps.text).meet.startDate).toBe("2023-08-15");
+      expect(parseIssBooklet(sansDate.text).meet.startDate).toBeNull();
+      sitePages.set("/s/hors-saison.pdf", printemps.bytes);
+      sitePages.set("/s/premier-jour.pdf", rentree.bytes);
+      sitePages.set("/s/en-saison.pdf", automne.bytes);
+      sitePages.set("/s/sans-date.pdf", sansDate.bytes);
+      sitePages.set(
+        "/source-page",
+        ["/s/hors-saison.pdf", "/s/premier-jour.pdf", "/s/en-saison.pdf", "/s/sans-date.pdf"]
+          .map((href) => `<a href="${href}">Livret</a>`)
+          .join(""),
+      );
+
+      const first = await ingest(["/source-page"]);
+      expect(first).toMatchObject({
+        ingested: 3,
+        outOfSeason: 1,
+        unsupported: 0,
+        deferred: 0,
+        failed: 0,
+      });
+      expect(rawPuts).toBe(3);
+      expect(Object.keys(await versions()).sort()).toEqual(
+        [rentree.sha256, automne.sha256, sansDate.sha256].sort(),
+      );
+
+      const second = await ingest(["/source-page"]);
+      expect(second).toMatchObject({ ingested: 0, skipped: 3, outOfSeason: 1, failed: 0 });
+      expect(rawPuts).toBe(3);
     });
   });
 
