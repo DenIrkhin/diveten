@@ -920,6 +920,19 @@ describe("parseIssBooklet on open, mixed and team events", () => {
       },
     ]);
   });
+
+  test("reads an individual event whose divers are printed without a first name", async () => {
+    const text = (await fixtureText("iss-booklet-points-only.txt"))
+      .replaceAll("EXEMPLE, Alice", "EXEMPLE")
+      .replaceAll("FICTIF, Béatrice", "FICTIF,");
+    const { events, problems } = parseIssBooklet(text);
+    expect(problems).toEqual([]);
+    expect(
+      eventTitled(events, "Filles A - Groupe Espoir 1 M Prélims").entries.map(
+        (entry) => entry.divers,
+      ),
+    ).toEqual([["EXEMPLE"], ["FICTIF,"], ["MODÈLE, Chloé"]]);
+  });
 });
 
 describe("parseIssBooklet on slots printed without names", () => {

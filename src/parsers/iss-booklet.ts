@@ -27,9 +27,9 @@ import { normalizeName } from "../match/names.ts";
 // Every non-blank line of a results page is either understood or listed in `problems` with its
 // 1-based line number. These rules skip printed data with one problem each: an individual event
 // whose title names no sex is dropped (`event title names no sex`); a page whose meet line names
-// another meet is skipped (`page of another meet`; that meet's own booklet reads it); an event whose
-// entries are not people is skipped (`team event skipped`); slots printed `Nom` or `Name` with a
-// total are skipped (`<n> entries without names skipped`).
+// another meet is skipped (`page of another meet`; that meet's own booklet reads it); a relay of
+// teams printed as entries under the group `Mixed`/`Mixe` is skipped (`team event skipped`); slots
+// printed `Nom` or `Name` with a total are skipped (`<n> entries without names skipped`).
 
 const RESULTS_HEADER = /^\s*Ex\.\s+Range\s+Nom\b/;
 // Bilingual booklets print the English column header next to the French one; English-only
@@ -75,9 +75,11 @@ const ENTRY =
 const ENTRY_NO_GROUP = /^\s*(\[EX\]|\[V\])?\s*(\d+)\.\s+([^,\s][^,]*, \S.*?)\s+(\d{1,4}\.\d{2})$/;
 const NAME_WIDTH = 28;
 const ENTRY_LIKE = /^\s*(?:\[EX\]|\[V\])?\s*\d+\.\s/;
-// A diver as printed: a last name, a comma, a first name. Team names in a relay printed as entries
-// (`4 SANS 2,`) fail it.
+// A diver as printed: a last name, a comma, a first name. Checked only in events under the group
+// `Mixed`/`Mixe`, where a relay's team names (`4 SANS 2,`) fail it; other events print some divers
+// without a first name (`LAST` or `LAST,`), and those are read as printed.
 const PERSON_NAME = /^\p{L}[^,]*,\s*\p{L}/u;
+const MIXED_GROUP = /^Mixed?$/;
 // The second diver of a synchro pair, alone on the line after the entry: `LAST, First [club]`.
 const SYNCHRO_PARTNER = /^\s*(\p{L}[^,\d]*,.*?)(?:\s{2,}(\S.*?))?$/u;
 // An empty synchro slot: `19. Name  Club  0.00`, then a `Name` line and not-performed lines.
@@ -846,8 +848,11 @@ export function parseIssBooklet(text: string): ParsedBooklet {
   // Pass 2, events with entries: team events, carried points, entry totals.
   for (const event of events.values()) {
     if (event.entries.length === 0) continue;
+    // A relay of teams prints its team names as entries under the group `Mixed`/`Mixe`: such an
+    // event is skipped. Elsewhere a name without a first name is a diver.
     if (
       event.apparatus !== "team" &&
+      event.entries.some((candidate) => MIXED_GROUP.test(candidate.group)) &&
       event.entries.some((candidate) => candidate.divers.some((name) => !PERSON_NAME.test(name)))
     ) {
       problems.push({ line: event.line, reason: `team event skipped: ${event.title}` });
