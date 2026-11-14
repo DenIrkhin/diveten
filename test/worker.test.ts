@@ -8,6 +8,7 @@ import type { DiverObservation } from "../src/ingest/types.ts";
 import { generateCandidates } from "../src/match/names.ts";
 import { parseIssBooklet } from "../src/parsers/iss-booklet.ts";
 import { getVisibleClub, listEvents } from "../worker/app/data.ts";
+import { splitCalendarEntries } from "../worker/app/render.ts";
 import { formatDateRange } from "../worker/i18n.ts";
 import { storeBookletAtomic } from "../worker/store.ts";
 import {
@@ -4362,14 +4363,17 @@ describe("Worker results pages behind Cloudflare Access", () => {
     expect(html).toContain(`/settings?unfollow=${aliceId}`);
     for (const page of DEFAULT_SOURCE_PAGES) expect(html).toContain(`href="${page}"`);
     expect(html).not.toContain("mailto:");
+    expect(html).toContain("Pour masquer un profil");
+    expect(html).not.toContain("ce profil");
 
     const enHtml = await (await worker.fetch("/settings?lang=en", { headers: followed })).text();
     expect(enHtml).toContain('<html lang="en">');
+    expect(enHtml).toContain("To hide a profile, ask the person who invited you.");
 
     const emptyHtml = await (
       await worker.fetch("/settings", { headers: await viewerHeaders() })
     ).text();
-    expect(emptyHtml).toContain('href="/athletes"');
+    expect(emptyHtml).toMatch(/<p class="empty">[^<]*<a href="\/athletes">/);
 
     const unfollowRes = await worker.fetch(`/settings?unfollow=${aliceId}`, {
       headers: followed,
@@ -4378,6 +4382,291 @@ describe("Worker results pages behind Cloudflare Access", () => {
     expect(unfollowRes.status).toBe(302);
     expect(unfollowRes.headers.get("location")).toBe(`${worker.url.origin}/settings`);
     expect(unfollowRes.headers.get("set-cookie") ?? "").toContain("Max-Age=0");
+  });
+
+  test("calendar page lists upcoming, undated and past meets in French and English", async () => {
+    const headers = await viewerHeaders();
+    const empty = await (await worker.fetch("/calendar", { headers })).text();
+    expect(empty).toContain("Le calendrier de la saison n&#39;est pas encore chargé.");
+    expect((await worker.fetch("/calendar")).status).toBe(401);
+
+    const day = (offset: number) =>
+      new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
+    const meet = (title: string, extra: Record<string, unknown>) => ({
+      section: "provincial",
+      title,
+      dateText: null,
+      startDate: null,
+      endDate: null,
+      place: "Piscine Test",
+      sportityCode: null,
+      links: [],
+      ...extra,
+    });
+    const put = await worker.fetch("/api/ingest/calendar", {
+      method: "PUT",
+      headers: { authorization: "Bearer r1-ingest-token", "content-type": "application/json" },
+      body: JSON.stringify({
+        season: "2026-2027",
+        sourceUrl: "https://www.plongeon.qc.ca/saison-20262027-copie",
+        entries: [
+          meet("Undated meet", { section: "other", dateText: "À venir" }),
+          meet("Past meet", {
+            section: "regional",
+            dateText: "past",
+            startDate: day(-42),
+            endDate: day(-40),
+            links: [
+              {
+                label: "Formulaire d’inscription",
+                url: "https://www.plongeon.qc.ca/s/form.xlsx",
+              },
+            ],
+            sportityCode: "2026PAST",
+          }),
+          meet("Upcoming meet", {
+            dateText: "soon",
+            startDate: day(40),
+            endDate: day(42),
+            links: [{ label: "Invitation", url: "https://www.plongeon.qc.ca/s/invitation.pdf" }],
+          }),
+        ],
+      }),
+    });
+    expect(put.status).toBe(200);
+
+    const fr = await (await worker.fetch("/calendar", { headers })).text();
+    expect(fr).toContain("<h1>Calendrier</h1>");
+    expect(fr).toContain("Saison 2026-2027");
+    expect(fr).toContain('href="https://www.plongeon.qc.ca/saison-20262027-copie"');
+    const at = (needle: string) => fr.indexOf(needle);
+    expect(at("À venir</h2>")).toBeGreaterThan(-1);
+    expect(at("Upcoming meet")).toBeGreaterThan(at("À venir</h2>"));
+    expect(at("Undated meet")).toBeGreaterThan(at("Upcoming meet"));
+    expect(fr).toContain("Date à venir");
+    expect(at("Déjà tenues</h2>")).toBeGreaterThan(at("Undated meet"));
+    expect(at("Past meet")).toBeGreaterThan(at("Déjà tenues</h2>"));
+    expect(fr).toContain('<span class="calendar-tag">Provincial</span>');
+    expect(fr).toContain('<span class="calendar-tag">Autre</span>');
+    expect(fr).toContain('<span class="calendar-tag">Régional</span>');
+    expect(fr).toContain("Code Sportity : 2026PAST");
+    expect(fr).toContain(">Formulaire d&#39;inscription</a>");
+    expect(fr).toContain(">Invitation</a>");
+
+    const en = await (await worker.fetch("/calendar?lang=en", { headers })).text();
+    expect(en).toContain("<h1>Calendar</h1>");
+    expect(en).toContain("Upcoming</h2>");
+    expect(en).toContain("Date TBA");
+    expect(en).toContain("Past</h2>");
+    expect(en).toContain(">Registration form</a>");
+
+    // Five tabs in order, the calendar one current.
+    const tabs = Array.from(fr.matchAll(/<a href="([^"]+)" class="tab-item"([^>]*)>/g));
+    expect(tabs.map((m) => m[1])).toEqual([
+      "/meets",
+      "/calendar",
+      "/athletes",
+      "/clubs",
+      "/settings",
+    ]);
+    expect(tabs.map((m) => m[2].includes('aria-current="page"'))).toEqual([
+      false,
+      true,
+      false,
+      false,
+      false,
+    ]);
+  });
+
+  test("splitCalendarEntries keeps today's meets upcoming", () => {
+    const row = (position: number, start: string | null, end: string | null) => ({
+      position,
+      section: "regional",
+      title: `Meet ${position}`,
+      date_text: null,
+      start_date: start,
+      end_date: end,
+      place: null,
+      sportity_code: null,
+      links_json: "[]",
+    });
+    const { upcoming, past } = splitCalendarEntries(
+      [
+        row(0, null, null),
+        row(1, "2026-11-18", "2026-11-19"),
+        row(2, "2026-12-01", "2026-12-02"),
+        row(3, "2026-11-20", "2026-11-20"),
+        row(4, "2026-11-20", "2026-11-22"),
+        row(5, null, null),
+        row(6, "2026-11-10", "2026-11-12"),
+      ],
+      "2026-11-20",
+    );
+    expect(upcoming.map((e) => e.position)).toEqual([3, 4, 2, 0, 5]);
+    expect(past.map((e) => e.position)).toEqual([6, 1]);
+  });
+
+  test("a follow of a merged-away diver follows the kept diver", async () => {
+    const sha = "b".repeat(64);
+    await ingest(meetFixtureText, sha);
+    await publish(sha, true);
+    const diverOf = async (normalized: string) => {
+      const row = await worker.db
+        .prepare("SELECT id, diver_id FROM diver_alias WHERE normalized = ?")
+        .bind(normalized)
+        .first<{ id: string; diver_id: string }>();
+      if (!row) throw new Error(`no alias ${normalized}`);
+      return row;
+    };
+    const kept = await diverOf("EXEMPLE, ALICE");
+    const discarded = await diverOf("FICTIF, BEATRICE");
+    const [aliasA, aliasB] = [kept.id, discarded.id].sort();
+    const candidateId = crypto.randomUUID();
+    await worker.db
+      .prepare(
+        "INSERT INTO merge_candidate (id, alias_a, alias_b, score, status) VALUES (?, ?, ?, 0.95, 'open')",
+      )
+      .bind(candidateId, aliasA, aliasB)
+      .run();
+
+    const ownerToken = await jwtIssuer.signToken({ email: "owner@example.com" });
+    const merge = await worker.fetch(`/admin/api/candidates/${candidateId}/merge`, {
+      method: "POST",
+      headers: {
+        "cf-access-jwt-assertion": ownerToken,
+        "content-type": "application/json",
+        origin: worker.url.origin,
+      },
+      body: JSON.stringify({ keepDiverId: kept.diver_id }),
+    });
+    expect(merge.status).toBe(200);
+    expect(
+      await worker.db
+        .prepare("SELECT discarded_id, kept_id FROM diver_merge")
+        .all<{ discarded_id: string; kept_id: string }>(),
+    ).toMatchObject({ results: [{ discarded_id: discarded.diver_id, kept_id: kept.diver_id }] });
+
+    // The old cookie holds the discarded diver (twice over: the kept one too).
+    const cookie = `diveten-follow=${discarded.diver_id}.${kept.diver_id}`;
+    const settings = await (
+      await worker.fetch("/settings", { headers: await viewerHeaders({ cookie }) })
+    ).text();
+    expect(settings.split(`/settings?unfollow=${kept.diver_id}`)).toHaveLength(2);
+    expect(settings).not.toContain(discarded.diver_id);
+    const athletes = await (
+      await worker.fetch("/athletes", { headers: await viewerHeaders({ cookie }) })
+    ).text();
+    expect(athletes).toContain(`/athletes/${kept.diver_id}`);
+    expect(athletes).not.toContain(discarded.diver_id);
+
+    // The old diver page answers 301 to the kept diver.
+    const old = await worker.fetch(`/athletes/${discarded.diver_id}?lang=en`, {
+      headers: await viewerHeaders(),
+      redirect: "manual",
+    });
+    expect(old.status).toBe(301);
+    expect(old.headers.get("location")).toBe(`/athletes/${kept.diver_id}?lang=en`);
+
+    // Unfollowing the old id unfollows the kept diver: neither id stays in the cookie.
+    const unfollow = await worker.fetch(`/athletes?unfollow=${discarded.diver_id}`, {
+      headers: await viewerHeaders({ cookie }),
+      redirect: "manual",
+    });
+    expect(unfollow.status).toBe(302);
+    const setCookie = unfollow.headers.get("set-cookie") ?? "";
+    expect(setCookie).not.toContain(discarded.diver_id);
+    expect(setCookie).not.toContain(kept.diver_id);
+  });
+});
+
+describe("Worker calendar ingest route (/api/ingest/calendar)", () => {
+  let worker: TestWorker;
+  const auth = { authorization: "Bearer valid-secret-token", "content-type": "application/json" };
+
+  const entry = (title: string, extra: Record<string, unknown> = {}) => ({
+    section: "provincial",
+    title,
+    dateText: "4 au 6 décembre 2026",
+    startDate: "2026-12-04",
+    endDate: "2026-12-06",
+    place: "Piscine Test",
+    sportityCode: null,
+    links: [{ label: "Invitation", url: "https://www.plongeon.qc.ca/s/invitation.pdf" }],
+    ...extra,
+  });
+  const body = (entries: unknown[], extra: Record<string, unknown> = {}) =>
+    JSON.stringify({
+      season: "2026-2027",
+      sourceUrl: "https://www.plongeon.qc.ca/saison-20262027-copie",
+      entries,
+      ...extra,
+    });
+  const put = (payload: string, headers: Record<string, string> = auth) =>
+    worker.fetch("/api/ingest/calendar", { method: "PUT", headers, body: payload });
+
+  beforeEach(async () => {
+    resetWorkerBundleCache();
+    worker = await createTestWorker({ ingestToken: "valid-secret-token" });
+  });
+
+  afterEach(async () => {
+    await worker.dispose();
+  });
+
+  test("needs the ingest token and the PUT method", async () => {
+    expect((await put(body([entry("A")]), { "content-type": "application/json" })).status).toBe(
+      401,
+    );
+    const get = await worker.fetch("/api/ingest/calendar", { headers: auth });
+    expect(get.status).toBe(405);
+    expect(get.headers.get("allow")).toBe("PUT");
+  });
+
+  test("rejects a bad season, date, link or entry count", async () => {
+    const bad = [
+      body([entry("A")], { season: "2026-2028" }),
+      body([entry("A", { startDate: "2027-02-31", endDate: "2027-02-31" })]),
+      body([entry("A", { links: [{ label: "x", url: "javascript:alert(1)" }] })]),
+      body(Array.from({ length: 101 }, (_, i) => entry(`Meet ${i}`))),
+      body([]),
+      "not json",
+    ];
+    for (const payload of bad) expect((await put(payload)).status).toBe(400);
+    const count = await worker.db.prepare("SELECT COUNT(*) AS n FROM calendar_season").first<{
+      n: number;
+    }>();
+    expect(count?.n).toBe(0);
+  });
+
+  test("stores the calendar, then reports the same body unchanged, then replaces a change", async () => {
+    const first = await put(body([entry("A"), entry("B", { section: "regional" })]));
+    expect(first.status).toBe(200);
+    const firstJson = (await first.json()) as { status: string; rowsWritten: number };
+    expect(firstJson.status).toBe("replaced");
+    expect(firstJson.rowsWritten).toBeGreaterThan(0);
+
+    const same = await put(body([entry("A"), entry("B", { section: "regional" })]));
+    expect(await same.json()).toEqual({
+      status: "unchanged",
+      season: "2026-2027",
+      entries: 2,
+      rowsWritten: 0,
+    });
+
+    const changed = await put(body([entry("A changed")]));
+    expect(((await changed.json()) as { status: string }).status).toBe("replaced");
+    const rows = await worker.db
+      .prepare("SELECT position, title, links_json FROM calendar_entry ORDER BY position")
+      .all<{ position: number; title: string; links_json: string }>();
+    expect(rows.results).toEqual([
+      {
+        position: 0,
+        title: "A changed",
+        links_json: JSON.stringify([
+          { label: "Invitation", url: "https://www.plongeon.qc.ca/s/invitation.pdf" },
+        ]),
+      },
+    ]);
   });
 });
 
@@ -4848,6 +5137,8 @@ describe("Worker re-read of stored booklets and one meet per set of results", ()
       ownerEmail: "owner@example.com",
       migrationsThrough: "0004_visitor_team_handstand.sql",
     });
+    // 0006 only adds tables, but the merge and the diver page below read diver_merge.
+    await applyMigration(worker.db, "0006_calendar_diver_merge.sql");
     const eventSql = async () =>
       (
         await worker.db

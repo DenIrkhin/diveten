@@ -3,8 +3,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { BookletProblem, ParsedBooklet } from "../src/domain/types.ts";
 import { BOOKLET_PARSER_VERSION, compareParserVersions } from "../src/ingest/booklet.ts";
-import { DEFAULT_SOURCE_PAGES } from "../src/ingest/source-pages.ts";
+import {
+  DEFAULT_SOURCE_PAGES,
+  FIRST_SEASON_START_YEAR,
+  SEASON_INDEX_PAGE,
+} from "../src/ingest/source-pages.ts";
 import type {
+  CalendarRequestBody,
+  CalendarResponse,
   CandidatesRequestBody,
   CandidatesResponse,
   IngestRequestBody,
@@ -13,18 +19,28 @@ import type {
 } from "../src/ingest/types.ts";
 import { generateCandidates } from "../src/match/names.ts";
 import { parseIssBooklet } from "../src/parsers/iss-booklet.ts";
+import { parseSeasonCalendar } from "./calendar.ts";
 import {
   type HttpRetryOptions,
   NonRetriableError,
   parseJsonObject,
   requestWithRetry,
 } from "./http.ts";
-import { extractPdfLinksFromHtml, fetchWithBoundedRedirects, isHostAllowed } from "./sources.ts";
+import {
+  extractPdfLinksFromHtml,
+  extractSeasonLinksFromHtml,
+  fetchWithBoundedRedirects,
+  isHostAllowed,
+  seasonStartYearFromHtml,
+  seasonStartYearFromPath,
+} from "./sources.ts";
 
 export interface IngestCliOptions {
   local: boolean;
   apiUrl: string;
   sourcePages: string[];
+  /** A source page to expand into its season pages instead of reading it for PDFs. */
+  seasonIndex: string | null;
   token: string;
   /** Re-read stored booklets with an older parser version from the Worker's R2 (the nightly's first pass). */
   reread: boolean;
@@ -43,9 +59,10 @@ export interface IngestSummary {
   failed: number;
   candidatesInserted: number;
   /**
-   * D1 rows the run's booklets used against `--max-rows`: each acknowledged `rowsWritten`, or
-   * `BOOKLET_ROW_CEILING` for an answer that cannot prove its rows (skipped or lost after the POST).
-   * Candidate writes are not counted.
+   * D1 rows the run's booklets and season calendar used against `--max-rows`: each acknowledged
+   * `rowsWritten`, or `BOOKLET_ROW_CEILING` (`CALENDAR_ROW_CEILING` for the calendar) for an
+   * answer that cannot prove its rows (skipped or lost after the POST). Candidate writes are not
+   * counted.
    */
   rowsWritten: number;
 }
@@ -59,6 +76,7 @@ export function parseCliArgs(
   let maxRows = DEFAULT_MAX_ROWS;
   let apiUrl: string | undefined;
   const sourcePages: string[] = [];
+  let seasonIndexFlag: string | null = null;
 
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
@@ -86,6 +104,11 @@ export function parseCliArgs(
         throw new Error("--source-page requires a value");
       }
       sourcePages.push(args[++i]);
+    } else if (arg === "--season-index") {
+      if (i + 1 >= args.length) {
+        throw new Error("--season-index requires a value");
+      }
+      seasonIndexFlag = args[++i];
     } else {
       throw new Error(`Unknown argument: ${arg}`);
     }
@@ -98,8 +121,8 @@ export function parseCliArgs(
 
   if (local) {
     // A re-read takes its files from the Worker's own storage, so it needs no source page.
-    if (sourcePages.length === 0 && !reread) {
-      throw new Error("--local mode requires at least one --source-page");
+    if (sourcePages.length === 0 && seasonIndexFlag === null && !reread) {
+      throw new Error("--local mode requires at least one --source-page or --season-index");
     }
     if (!apiUrl) {
       throw new Error("--api-url is required in --local mode");
@@ -122,11 +145,17 @@ export function parseCliArgs(
     }
   }
 
-  const finalPages = local
+  const seasonIndex =
+    seasonIndexFlag ?? (local || sourcePages.length > 0 ? null : SEASON_INDEX_PAGE);
+  const basePages = local
     ? sourcePages
     : sourcePages.length > 0
       ? sourcePages
       : DEFAULT_SOURCE_PAGES;
+  const finalPages =
+    seasonIndexFlag !== null && !basePages.includes(seasonIndexFlag)
+      ? [seasonIndexFlag, ...basePages]
+      : basePages;
 
   for (const page of finalPages) {
     const pageObj = new URL(page);
@@ -152,6 +181,7 @@ export function parseCliArgs(
     local,
     apiUrl,
     sourcePages: finalPages,
+    seasonIndex,
     token,
     reread,
     maxRows,
@@ -184,6 +214,77 @@ export async function discoverPdfs(
   }
 
   return Array.from(discovered);
+}
+
+export interface SeasonPage {
+  url: string;
+  startYear: number;
+  /** E.g. "2026-2027". */
+  season: string;
+}
+
+/**
+ * Replaces the season index in `sourcePages` with the season pages it links (start year from the
+ * slug, else the page's `<h1>`), keeping seasons from `firstSeasonStartYear`, newest first.
+ */
+export async function expandSeasonIndex(
+  sourcePages: string[],
+  seasonIndex: string | null,
+  allowLoopback = false,
+  http?: HttpRetryOptions,
+  firstSeasonStartYear = FIRST_SEASON_START_YEAR,
+): Promise<{ pages: string[]; seasons: SeasonPage[] }> {
+  if (seasonIndex === null || !sourcePages.includes(seasonIndex)) {
+    return { pages: sourcePages, seasons: [] };
+  }
+
+  const indexHtml = await fetchWithBoundedRedirects(
+    seasonIndex,
+    async (res, finalUrl) => {
+      if (!res.ok) {
+        throw new NonRetriableError(
+          `Failed to fetch season index ${seasonIndex}: HTTP ${res.status}`,
+        );
+      }
+      return { html: await res.text(), url: res.url || finalUrl };
+    },
+    allowLoopback,
+    { http },
+  );
+  const links = await extractSeasonLinksFromHtml(indexHtml.html, indexHtml.url, allowLoopback);
+
+  const found: SeasonPage[] = [];
+  for (const link of links) {
+    let startYear = seasonStartYearFromPath(new URL(link).pathname);
+    if (startYear === null) {
+      const html = await fetchWithBoundedRedirects(
+        link,
+        async (res) => {
+          if (!res.ok) {
+            throw new NonRetriableError(`Failed to fetch season page ${link}: HTTP ${res.status}`);
+          }
+          return res.text();
+        },
+        allowLoopback,
+        { http },
+      );
+      startYear = await seasonStartYearFromHtml(html);
+    }
+    if (startYear === null || startYear < firstSeasonStartYear) continue;
+    if (found.some((s) => s.startYear === startYear)) continue;
+    found.push({ url: link, startYear, season: `${startYear}-${startYear + 1}` });
+  }
+  found.sort((a, b) => b.startYear - a.startYear);
+
+  if (found.length === 0) {
+    throw new NonRetriableError(
+      `No season page from ${firstSeasonStartYear}-${firstSeasonStartYear + 1} on found on ${seasonIndex}`,
+    );
+  }
+  return {
+    pages: [...found.map((s) => s.url), ...sourcePages.filter((p) => p !== seasonIndex)],
+    seasons: found,
+  };
 }
 
 /** Writes the bytes to `destPath` and returns their lowercase SHA-256. */
@@ -265,6 +366,8 @@ export async function extractTextFromPdf(pdfPath: string): Promise<string> {
 // D1 rows one booklet can write, rounded up from the largest booklet seen (12,603 rows). The run
 // keeps this much room before each attempt, so one more booklet never takes it past `--max-rows`.
 export const BOOKLET_ROW_CEILING = 13_000;
+// D1 rows the season calendar can write: up to 100 entries deleted and inserted, plus the season row.
+export const CALENDAR_ROW_CEILING = 500;
 // A run without `--max-rows` stays inside one Workers Free day: 100,000 D1 rows written per UTC
 // day, less 10,000 for admin and candidate writes. The nightly passes what is left of its day.
 export const DEFAULT_MAX_ROWS = 90_000;
@@ -486,8 +589,104 @@ export async function runIngest(
     } else {
       const knownShas = new Set<string>((state.files ?? []).map((f) => f.sha256.toLowerCase()));
 
-      // 2. Discover PDFs across sources
-      const pdfUrls = await discoverPdfs(opts.sourcePages, opts.local, http);
+      // 2. Find the season pages on the results index, store the newest one's calendar, then
+      // discover PDFs across sources
+      const { pages, seasons } = await expandSeasonIndex(
+        opts.sourcePages,
+        opts.seasonIndex,
+        opts.local,
+        http,
+      );
+      if (seasons.length > 0) {
+        const newest = seasons[0];
+        if (rowsUsed + CALENDAR_ROW_CEILING > opts.maxRows) {
+          console.log(
+            JSON.stringify({ kind: "calendar", season: newest.season, status: "deferred" }),
+          );
+        } else {
+          const startedAt = performance.now();
+          // Set while the PUT is unanswered: a lost answer may hide committed rows.
+          let putUnanswered = false;
+          try {
+            const { html, url: pageUrl } = await fetchWithBoundedRedirects(
+              newest.url,
+              async (res, finalUrl) => {
+                if (!res.ok) {
+                  throw new NonRetriableError(
+                    `Failed to fetch season page ${newest.url}: HTTP ${res.status}`,
+                  );
+                }
+                return { html: await res.text(), url: res.url || finalUrl };
+              },
+              opts.local,
+              { http },
+            );
+            const entries = await parseSeasonCalendar(html, pageUrl, opts.local);
+            if (entries.length === 0) {
+              throw new Error(`no calendar entries on ${pageUrl}`);
+            }
+            const calendarUrl = new URL("/api/ingest/calendar", opts.apiUrl).href;
+            const body: CalendarRequestBody = {
+              season: newest.season,
+              sourceUrl: pageUrl,
+              entries,
+            };
+            putUnanswered = true;
+            const result = await requestWithRetry(
+              calendarUrl,
+              {
+                method: "PUT",
+                redirect: "error",
+                headers: {
+                  authorization: `Bearer ${opts.token}`,
+                  "content-type": "application/json",
+                  accept: "application/json",
+                },
+                body: JSON.stringify(body),
+              },
+              async (res) => {
+                if (!res.ok) {
+                  throw new NonRetriableError(`Calendar PUT failed: HTTP ${res.status}`);
+                }
+                const parsed = parseJsonObject(await res.text(), "Calendar PUT response");
+                if (
+                  (parsed.status !== "replaced" && parsed.status !== "unchanged") ||
+                  typeof parsed.rowsWritten !== "number"
+                ) {
+                  throw new NonRetriableError(
+                    "Calendar PUT response: missing status or numeric rowsWritten",
+                  );
+                }
+                return parsed as unknown as CalendarResponse;
+              },
+              http,
+            );
+            putUnanswered = false;
+            rowsUsed += result.rowsWritten;
+            console.log(
+              JSON.stringify({
+                kind: "calendar",
+                season: newest.season,
+                entries: entries.length,
+                status: result.status,
+                rowsWritten: result.rowsWritten,
+                elapsedSeconds: elapsedSince(startedAt),
+              }),
+            );
+          } catch (err) {
+            if (putUnanswered) rowsUsed += CALENDAR_ROW_CEILING;
+            if (http?.signal?.aborted) {
+              throw err;
+            }
+            failedCount++;
+            console.error(`Calendar failed (${newest.url}): ${formatSafeError(err, opts.token)}`);
+            console.log(
+              JSON.stringify({ kind: "calendar", season: newest.season, status: "failed" }),
+            );
+          }
+        }
+      }
+      const pdfUrls = await discoverPdfs(pages, opts.local, http);
       if (pdfUrls.length === 0) {
         throw new Error("no supported booklets: zero PDF links discovered");
       }

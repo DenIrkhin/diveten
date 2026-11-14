@@ -43,8 +43,15 @@ self.addEventListener("fetch", (event) => {
   if (request.method !== "GET") return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
-  // Owner pages and the ingest API never go through the worker (the Worker routes `/admin*`).
-  if (url.pathname.startsWith("/admin") || url.pathname.startsWith("/api/")) return;
+  // Owner pages, the ingest API and Cloudflare's `/cdn-cgi/` endpoints (Access login, challenges)
+  // never go through the worker (the Worker routes `/admin*`).
+  if (
+    url.pathname.startsWith("/admin") ||
+    url.pathname.startsWith("/api/") ||
+    url.pathname.startsWith("/cdn-cgi/")
+  ) {
+    return;
+  }
   event.respondWith(networkFirst(event, request, url));
 });
 

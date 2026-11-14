@@ -118,13 +118,15 @@ a:hover {
 main {
   width: 100%;
   max-width: 100%;
-  padding: 16px 16px calc(72px + env(safe-area-inset-bottom));
+  padding: 16px max(16px, env(safe-area-inset-right)) calc(72px + env(safe-area-inset-bottom))
+    max(16px, env(safe-area-inset-left));
   margin: 0 auto;
 }
 
 @media (min-width: 640px) {
   main {
-    padding: 24px 24px calc(80px + env(safe-area-inset-bottom));
+    padding: 24px max(24px, env(safe-area-inset-right)) calc(80px + env(safe-area-inset-bottom))
+      max(24px, env(safe-area-inset-left));
   }
 }
 
@@ -350,7 +352,7 @@ main {
   height: 56px;
   display: flex;
   align-items: center;
-  padding: 0 16px;
+  padding: 0 max(16px, env(safe-area-inset-right)) 0 max(16px, env(safe-area-inset-left));
   gap: 12px;
 }
 
@@ -406,6 +408,8 @@ main {
   background: var(--rail-bg);
   border-top: 1px solid var(--rail-border);
   padding-bottom: env(safe-area-inset-bottom);
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
 }
 
 .tab-item {
@@ -418,7 +422,7 @@ main {
   justify-content: center;
   gap: 2px;
   color: var(--rail-muted);
-  font-size: 0.75rem;
+  font-size: 0.6875rem;
   text-decoration: none;
 }
 
@@ -1182,8 +1186,11 @@ table.event-table .col-club {
 
 /* Event Table */
 .col-rank {
-  width: 48px;
+  width: 52px;
   text-align: center;
+  white-space: nowrap;
+  overflow-wrap: normal;
+  word-break: normal;
 }
 
 .exhibition {
@@ -1485,6 +1492,49 @@ table.event-table .col-club {
   color: var(--muted);
 }
 
+/* Calendar */
+.calendar-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.calendar-entry {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.calendar-entry h3 {
+  margin: 0 0 4px;
+  font-size: 1rem;
+}
+
+.calendar-details {
+  margin: 4px 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.calendar-tag {
+  font-size: 0.75rem;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+}
+
+.calendar-links {
+  list-style: none;
+  padding: 0;
+  margin: 4px 0 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
 /* Privacy notice */
 .privacy-notice {
   margin-top: 32px;
@@ -1492,4 +1542,11 @@ table.event-table .col-club {
   color: var(--muted);
   border-top: 1px solid var(--border);
   padding-top: 16px;
+}
+
+.settings-privacy {
+  margin: 0;
+  padding: 0;
+  font-size: 0.9rem;
+  color: var(--muted);
 }

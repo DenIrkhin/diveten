@@ -152,8 +152,9 @@ A diver's last result means their newest meet. Events carry no date or time, and
 print events in the order they were held, so within a meet results keep the booklet's order and
 the three-tap path ends on the first result the diver page lists.
 
-Tabs below 1280 px: **Compétitions** (meets), **Athlètes** (divers), **Clubs**, **Réglages**
-(settings); the left rail from 1280 px has the same four items. **Direct** (live) comes with M4.
+Tabs below 1280 px: **Compétitions** (meets), **Calendrier** (season calendar), **Athlètes** (divers),
+**Clubs**, **Réglages** (settings); the left rail from 1280 px has the same five items. **Direct** (live)
+comes with M4.
 French by default, English toggle.
 
 | Screen | Shows | Route |
@@ -162,6 +163,7 @@ French by default, English toggle.
 | Meet | Events by board | `/meets/:meet` |
 | Event | Ranking: rank, diver, club, total. Tap a row for the dives. | `/meets/:meet/:event` |
 | Dives | One entry: each dive's code, DD, judges' scores (dropped ones greyed), points, rank after the round | `/meets/:meet/:event/:entry` |
+| Calendar | The season's meets from Plongeon Québec: upcoming first, undated last, then past | `/calendar` |
 | Athletes | Followed divers, each with the first result of their newest meet (the diver page's first row), then name search | `/athletes` |
 | Athlete | Club, meets, results; Follow / Unfollow | `/athletes/:athlete` |
 | Clubs | Clubs and their athletes and meets | `/clubs`, `/clubs/:club` |
@@ -171,6 +173,16 @@ Offline viewing: a service worker keeps the pages you open on the device (networ
 pages) and shows an offline page for pages never opened.
 
 Later: the Live tab and `/live` (M4); the rest is in M5.
+
+## Season calendar
+
+Source: the newest Plongeon Québec season page, found from the results index
+(`https://www.plongeon.qc.ca/competitions-resultats`). Refresh: the nightly's new-booklet pass sends the
+page's meets with `PUT /api/ingest/calendar`; the Worker replaces the season's rows only when the page
+changed, and those rows count in the day's row budget. Shown in the fifth tab, **Calendrier**
+(`/calendar`): upcoming meets first, undated ones last, then past meets. A page layout change that
+leaves no entries counts as one `failed` in the nightly's summary, so the nightly report and
+Healthchecks flag it.
 
 ## M4 — live meets
 

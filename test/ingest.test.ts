@@ -3,11 +3,13 @@ import { readFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { parseFrenchDateRange, parseSeasonCalendar } from "../ingest/calendar.ts";
 import {
   BOOKLET_ROW_CEILING,
   DEFAULT_MAX_ROWS,
   discoverPdfs,
   downloadPdf,
+  expandSeasonIndex,
   parseCliArgs,
   problemsLogLine,
   runIngest,
@@ -18,7 +20,8 @@ import {
   isHostAllowed,
 } from "../ingest/sources.ts";
 import { BOOKLET_PARSER_VERSION } from "../src/ingest/booklet.ts";
-import type { IngestStateResponse } from "../src/ingest/types.ts";
+import { DEFAULT_SOURCE_PAGES, SEASON_INDEX_PAGE } from "../src/ingest/source-pages.ts";
+import type { CalendarEntry, IngestStateResponse } from "../src/ingest/types.ts";
 import { parseIssBooklet } from "../src/parsers/iss-booklet.ts";
 import { createTestWorker, resetWorkerBundleCache } from "./helpers/worker.ts";
 
@@ -110,6 +113,13 @@ describe("ingest sources discovery and download", () => {
     expect(links).toHaveLength(2);
     expect(links).toContain("https://diving.ca/wp-content/uploads/2026/02/provincial.pdf");
     expect(links).toContain("https://diving.ca/files/championship.pdf");
+
+    const later = await extractPdfLinksFromHtml(
+      `<a href="/files/worlds.pdf">Mondiaux 2027</a><a href="/uploads/2024/old.pdf">Old</a>`,
+      "https://diving.ca/archive",
+      false,
+    );
+    expect(later).toEqual(["https://diving.ca/files/worlds.pdf"]);
   });
 
   test("disallowed external hosts are filtered out", async () => {
@@ -446,12 +456,237 @@ describe("ingest sources discovery and download", () => {
     });
     expect(prodParsed.local).toBe(false);
     expect(prodParsed.apiUrl).toBe("https://diveten.i-den.click");
-    // With no --source-page, the nightly reads Plongeon Québec and both diving.ca result pages.
-    expect(prodParsed.sourcePages).toEqual([
-      "https://www.plongeon.qc.ca/saison-2025-2026",
-      "https://diving.ca/international-and-national-event-results/",
-      "https://diving.ca/provincial-and-local-events/",
+    // With no --source-page, the nightly expands the results index and reads both diving.ca pages.
+    expect(prodParsed.sourcePages).toEqual(DEFAULT_SOURCE_PAGES);
+    expect(prodParsed.seasonIndex).toBe(SEASON_INDEX_PAGE);
+
+    // A production --source-page alone reads that page and expands no index.
+    const prodSingle = parseCliArgs(
+      [
+        "--api-url",
+        "https://diveten.i-den.click",
+        "--source-page",
+        "https://www.plongeon.qc.ca/saison-2025-2026",
+      ],
+      { INGEST_TOKEN: "tok" },
+    );
+    expect(prodSingle.seasonIndex).toBeNull();
+    expect(prodSingle.sourcePages).toEqual(["https://www.plongeon.qc.ca/saison-2025-2026"]);
+
+    // --season-index alone satisfies local mode and goes first in the page list.
+    const localIndex = parseCliArgs(
+      [
+        "--local",
+        "--api-url",
+        "http://127.0.0.1:8787",
+        "--season-index",
+        "http://127.0.0.1:8791/index",
+      ],
+      { INGEST_TOKEN: "tok" },
+    );
+    expect(localIndex.seasonIndex).toBe("http://127.0.0.1:8791/index");
+    expect(localIndex.sourcePages).toEqual(["http://127.0.0.1:8791/index"]);
+    expect(() =>
+      parseCliArgs(["--local", "--api-url", "http://127.0.0.1:8787", "--season-index"], {
+        INGEST_TOKEN: "tok",
+      }),
+    ).toThrow("--season-index requires a value");
+  });
+
+  test("season index expansion keeps seasons from the floor, newest first", async () => {
+    const seen: string[] = [];
+    server = Bun.serve({
+      port: 0,
+      fetch(req) {
+        const url = new URL(req.url);
+        seen.push(url.pathname);
+        if (url.pathname === "/index") {
+          return new Response(
+            `<html><body>
+              <a href="/saison-20262027-copie"><img src="/s/a.jpg" alt=""></a>
+              <a href="/saison-20262027-copie">SAISON 2026-2027</a>
+              <a href="/saison-2025-2026">SAISON 2025-2026</a>
+              <a href="/saison-20242025">SAISON 2024-2025</a>
+              <a href="saison-20222023">SAISON 2022-2023</a>
+              <a href="/saison-nouvelle">Prochaine saison</a>
+              <a href="/archives">Archives</a>
+            </body></html>`,
+            { headers: { "content-type": "text/html" } },
+          );
+        }
+        if (url.pathname === "/saison-nouvelle") {
+          return new Response("<html><body><h1>SAISON 2027-2028</h1></body></html>", {
+            headers: { "content-type": "text/html" },
+          });
+        }
+        return new Response("Not Found", { status: 404 });
+      },
+    });
+    const base = `http://127.0.0.1:${server.port}`;
+    const other = `${base}/other-source`;
+    const { pages, seasons } = await expandSeasonIndex(
+      [`${base}/index`, other],
+      `${base}/index`,
+      true,
+      undefined,
+      2025,
+    );
+    expect(seasons.map((s) => s.startYear)).toEqual([2027, 2026, 2025]);
+    expect(seasons.map((s) => s.season)).toEqual(["2027-2028", "2026-2027", "2025-2026"]);
+    expect(pages).toEqual([
+      `${base}/saison-nouvelle`,
+      `${base}/saison-20262027-copie`,
+      `${base}/saison-2025-2026`,
+      other,
     ]);
+    expect(seen).toEqual(["/index", "/saison-nouvelle"]);
+
+    // Not the index: the pages come back untouched.
+    const plain = await expandSeasonIndex([other], null, true);
+    expect(plain).toEqual({ pages: [other], seasons: [] });
+  });
+
+  test("season index failures stop the run", async () => {
+    let mode: "error" | "old" = "error";
+    server = Bun.serve({
+      port: 0,
+      fetch(req) {
+        const url = new URL(req.url);
+        if (url.pathname === "/index") {
+          if (mode === "error") return new Response("Boom", { status: 500 });
+          return new Response(
+            `<a href="/saison-20232024">2023-2024</a><a href="/saison-20242025">2024-2025</a>`,
+            { headers: { "content-type": "text/html" } },
+          );
+        }
+        return new Response("Not Found", { status: 404 });
+      },
+    });
+    const index = `http://127.0.0.1:${server.port}/index`;
+    // requestWithRetry turns a 5xx into its own HttpStatusError before the page reader sees it.
+    await expect(expandSeasonIndex([index], index, true, { retryDelaysMs: [] })).rejects.toThrow(
+      "HTTP 500 from",
+    );
+    mode = "old";
+    await expect(expandSeasonIndex([index], index, true)).rejects.toThrow(
+      "No season page from 2025-2026",
+    );
+  });
+
+  test("calendar parser reads a made-up season page", async () => {
+    const html = `<html><body><div class="sqs-html-content">
+      <h1>SAISON 2026-2027</h1><p class="" data-rte-preserve-empty="true"></p>
+      <h2><strong>Compétitions provinciales (par ordre chronologique)</strong></h2>
+      <p><strong>Championnat provincial Test 1</strong></p>
+      <ul><li><p><strong>Dates: </strong>4 au 6 décembre 2026</p></li></ul>
+      <ul><li><p><strong>Lieu : </strong>Piscine Test &amp; Fils, Club Exemple</p></li>
+      <li><p><strong>Code Sportity :</strong> 2026TEST</p></li>
+      <li><p><a href="/s/Invitation-Test.pdf" target="_blank">Invitation</a></p></li>
+      <li><p><a href="/s/FORM-TEST.xlsx">Formulaire d’inscription</a></p></li></ul>
+      <p><strong>Championnat provincial Test 2</strong></p>
+      <ul><li><p><strong>Dates: </strong>5 au 7 février 2027</p></li></ul>
+      <ul><li><p><strong>Lieu : </strong>Piscine B</p></li><li><p><strong>Code Sportity :</strong> </p></li></ul>
+      <p><strong>Annonce sans détails</strong></p>
+      <h2><strong>Autres événements avec implication de Plongeon Québec</strong></h2>
+      <p><strong>Événement Autre</strong></p>
+      <ul><li><p><strong>Dates: </strong>À venir</p></li></ul>
+      <ul><li><p><strong>Lieu : </strong>Piscine C</p></li></ul>
+      <h2><strong>Compétitions régionales (par ordre chronologique) </strong></h2>
+      <p><strong>Régionale Test A</strong></p>
+      <ul><li><p><strong>Dates: </strong>12-13 décembre 2026</p></li></ul>
+      <ul><li><p><strong>Lieu : </strong>Ville A</p></li></ul>
+      <p><strong>Régionale Test B</strong></p>
+      <ul><li><p><strong>Dates: </strong>13 décembre 2026</p></li></ul>
+      <ul><li><p><strong>Lieu : </strong>Ville B</p></li></ul>
+      <p><strong>Régionale Test C</strong></p>
+      <ul><li><p><strong>Dates: </strong>1er et 2 février 2027</p></li></ul>
+      <ul><li><p><strong>Lieu : </strong>Ville C</p></li></ul>
+    </div></body></html>`;
+    const page = "https://www.plongeon.qc.ca/saison-20262027-copie";
+    const entry = (e: Partial<CalendarEntry> & Pick<CalendarEntry, "section" | "title">) => ({
+      dateText: null,
+      startDate: null,
+      endDate: null,
+      place: null,
+      sportityCode: null,
+      links: [],
+      ...e,
+    });
+    expect(await parseSeasonCalendar(html, page)).toEqual([
+      entry({
+        section: "provincial",
+        title: "Championnat provincial Test 1",
+        dateText: "4 au 6 décembre 2026",
+        startDate: "2026-12-04",
+        endDate: "2026-12-06",
+        place: "Piscine Test & Fils, Club Exemple",
+        sportityCode: "2026TEST",
+        links: [
+          { label: "Invitation", url: "https://www.plongeon.qc.ca/s/Invitation-Test.pdf" },
+          {
+            label: "Formulaire d’inscription",
+            url: "https://www.plongeon.qc.ca/s/FORM-TEST.xlsx",
+          },
+        ],
+      }),
+      entry({
+        section: "provincial",
+        title: "Championnat provincial Test 2",
+        dateText: "5 au 7 février 2027",
+        startDate: "2027-02-05",
+        endDate: "2027-02-07",
+        place: "Piscine B",
+      }),
+      entry({
+        section: "other",
+        title: "Événement Autre",
+        dateText: "À venir",
+        place: "Piscine C",
+      }),
+      entry({
+        section: "regional",
+        title: "Régionale Test A",
+        dateText: "12-13 décembre 2026",
+        startDate: "2026-12-12",
+        endDate: "2026-12-13",
+        place: "Ville A",
+      }),
+      entry({
+        section: "regional",
+        title: "Régionale Test B",
+        dateText: "13 décembre 2026",
+        startDate: "2026-12-13",
+        endDate: "2026-12-13",
+        place: "Ville B",
+      }),
+      entry({
+        section: "regional",
+        title: "Régionale Test C",
+        dateText: "1er et 2 février 2027",
+        startDate: "2027-02-01",
+        endDate: "2027-02-02",
+        place: "Ville C",
+      }),
+    ]);
+  });
+
+  test("French date ranges", () => {
+    const range = (startDate: string, endDate: string) => ({ startDate, endDate });
+    expect(parseFrenchDateRange("4 au 6 décembre 2026")).toEqual(range("2026-12-04", "2026-12-06"));
+    expect(parseFrenchDateRange("12-13 décembre 2026")).toEqual(range("2026-12-12", "2026-12-13"));
+    expect(parseFrenchDateRange("13 décembre 2026")).toEqual(range("2026-12-13", "2026-12-13"));
+    expect(parseFrenchDateRange("29 novembre au 1er décembre 2026")).toEqual(
+      range("2026-11-29", "2026-12-01"),
+    );
+    expect(parseFrenchDateRange("1er et 2 février 2027")).toEqual(
+      range("2027-02-01", "2027-02-02"),
+    );
+    expect(parseFrenchDateRange("30 décembre au 2 janvier 2027")).toEqual(
+      range("2026-12-30", "2027-01-02"),
+    );
+    expect(parseFrenchDateRange("À venir")).toBeNull();
+    expect(parseFrenchDateRange("à confirmer")).toBeNull();
+    expect(parseFrenchDateRange("31 février 2027")).toBeNull();
   });
 
   test("runIngest rejects when fresh-state fetch returns non-2xx", async () => {
@@ -1561,6 +1796,8 @@ describe("ingest --reread of stored booklets", () => {
   let logged: string[];
   let logSpy: ReturnType<typeof spyOn>;
   let sourceSiteHits: number;
+  // Made-up pages the source site serves: path to HTML text or PDF bytes.
+  let sitePages: Map<string, string | Uint8Array>;
   let rawPuts: number;
   let candidatePosts: number;
   let postHook: ((req: Request, bodyText: string) => Promise<Response | null>) | undefined;
@@ -1634,6 +1871,7 @@ describe("ingest --reread of stored booklets", () => {
     candidatePosts = 0;
     postHook = undefined;
     logged = [];
+    sitePages = new Map();
     logSpy = spyOn(console, "log").mockImplementation((msg?: unknown) => {
       logged.push(String(msg ?? ""));
     });
@@ -1645,6 +1883,14 @@ describe("ingest --reread of stored booklets", () => {
       async fetch(req) {
         const url = new URL(req.url);
         if (!url.pathname.startsWith("/api/")) {
+          const page = sitePages.get(url.pathname);
+          if (page !== undefined) {
+            return new Response(page, {
+              headers: {
+                "content-type": url.pathname.endsWith(".pdf") ? "application/pdf" : "text/html",
+              },
+            });
+          }
           sourceSiteHits++;
           return new Response("Not Found", { status: 404 });
         }
@@ -1860,6 +2106,125 @@ describe("ingest --reread of stored booklets", () => {
     expect(candidatePosts).toBe(1);
     expect(bookletLines()).toEqual([]);
     expect(await snapshot()).toBe(before);
+  });
+
+  describe("season calendar", () => {
+    // The real markup: a title in <p><strong>, its details in <li><p> items under an <h2>.
+    const provincial = `<h2><strong>Compétitions provinciales (par ordre chronologique)</strong></h2>
+      <p><strong>Championnat provincial Test 1</strong></p>
+      <ul><li><p><strong>Dates: </strong>4 au 6 décembre 2026</p></li></ul>
+      <ul><li><p><strong>Lieu : </strong>Piscine Test</p></li>
+      <li><p><strong>Code Sportity :</strong> 2026TEST</p></li>
+      <li><p><a href="/files/formulaire.xlsx">Formulaire d’inscription</a></p></li></ul>
+      <p><a href="/results/booklet.pdf">Résultats</a></p>`;
+
+    async function serveSite(calendarBody: string): Promise<Stored> {
+      const text = baseFixture.replaceAll(
+        "Rencontre Test 2026",
+        "Rencontre Test 2026 - Calendrier",
+      );
+      const bytes = buildCourierPdf(text);
+      sitePages.set(
+        "/competitions-resultats",
+        `<a href="/saison-20262027-copie">SAISON 2026-2027</a>`,
+      );
+      sitePages.set(
+        "/saison-20262027-copie",
+        `<html><body><div><h1>SAISON 2026-2027</h1><p data-rte-preserve-empty="true"></p>${calendarBody}</div></body></html>`,
+      );
+      sitePages.set("/results/booklet.pdf", bytes);
+      return { sha256: sha256Of(bytes), bytes, text };
+    }
+
+    function ingest(extra: string[] = []) {
+      if (!server) throw new Error("no server");
+      const base = `http://127.0.0.1:${server.port}`;
+      return runIngest(
+        [
+          "--local",
+          "--api-url",
+          base,
+          "--season-index",
+          `${base}/competitions-resultats`,
+          ...extra,
+        ],
+        { http: { retryDelaysMs: [1, 1] } },
+      );
+    }
+
+    const calendarLines = () =>
+      logged
+        .filter((line) => line.includes('"kind":"calendar"'))
+        .map((line) => JSON.parse(line) as Record<string, unknown>);
+
+    async function storedEntries() {
+      return (
+        await worker.db
+          .prepare(
+            "SELECT position, section, title, start_date, end_date, sportity_code FROM calendar_entry ORDER BY position",
+          )
+          .all()
+      ).results;
+    }
+
+    test("runIngest sends the season calendar, then reports it unchanged", async () => {
+      await serveSite(provincial);
+      const first = await ingest();
+      expect(first).toMatchObject({ ingested: 1, failed: 0 });
+      const [line] = calendarLines();
+      expect(line).toMatchObject({
+        kind: "calendar",
+        season: "2026-2027",
+        entries: 1,
+        status: "replaced",
+      });
+      expect(line.rowsWritten as number).toBeGreaterThan(0);
+      expect(first.rowsWritten).toBeGreaterThanOrEqual(line.rowsWritten as number);
+      expect(await storedEntries()).toEqual([
+        {
+          position: 0,
+          section: "provincial",
+          title: "Championnat provincial Test 1",
+          start_date: "2026-12-04",
+          end_date: "2026-12-06",
+          sportity_code: "2026TEST",
+        },
+      ]);
+
+      logged.length = 0;
+      const second = await ingest();
+      expect(second).toMatchObject({ ingested: 0, skipped: 1, failed: 0 });
+      expect(calendarLines()).toMatchObject([{ status: "unchanged", rowsWritten: 0 }]);
+    });
+
+    test("a season page with no entries counts one failure and stores no calendar", async () => {
+      await serveSite(
+        `<h2><strong>Compétitions provinciales</strong></h2><p><a href="/results/booklet.pdf">Résultats</a></p>`,
+      );
+      const summary = await ingest();
+      expect(summary).toMatchObject({ ingested: 1, failed: 1 });
+      expect(calendarLines()).toEqual([
+        { kind: "calendar", season: "2026-2027", status: "failed" },
+      ]);
+      expect(await storedEntries()).toEqual([]);
+      expect(
+        (
+          await worker.db
+            .prepare("SELECT COUNT(*) AS n FROM calendar_season")
+            .first<{ n: number }>()
+        )?.n,
+      ).toBe(0);
+    });
+
+    test("--max-rows 0 defers the calendar", async () => {
+      await serveSite(provincial);
+      const summary = await ingest(["--max-rows", "0"]);
+      expect(summary).toMatchObject({ ingested: 0, deferred: 1, failed: 0 });
+      expect(calendarLines()).toEqual([
+        { kind: "calendar", season: "2026-2027", status: "deferred" },
+      ]);
+      expect(await storedEntries()).toEqual([]);
+    });
   });
 
   test("validates --max-rows for both passes", () => {

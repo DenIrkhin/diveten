@@ -1,3 +1,4 @@
+import { FIRST_SEASON_START_YEAR } from "../src/ingest/source-pages.ts";
 import {
   cancelResponseBody,
   type HttpRetryOptions,
@@ -85,9 +86,11 @@ export async function extractPdfLinksFromHtml(
       }
 
       if (isDivingCa) {
-        // On archive pages, select PDF links whose link path/text identifies 2025 or 2026
+        // On archive pages, keep links whose path or text names a year from the first season on.
         const pathOrText = `${resolved.pathname} ${item.text}`.toLowerCase();
-        const matchesYear = /\b(?:2025|2026)\b/.test(pathOrText);
+        const matchesYear = Array.from(pathOrText.matchAll(/\b(\d{4})\b/g)).some(
+          (m) => Number(m[1]) >= FIRST_SEASON_START_YEAR,
+        );
         if (!matchesYear) {
           continue;
         }
@@ -100,6 +103,110 @@ export async function extractPdfLinksFromHtml(
   }
 
   return Array.from(results);
+}
+
+const NAMED_ENTITIES: Record<string, string> = {
+  amp: "&",
+  lt: "<",
+  gt: ">",
+  quot: '"',
+  apos: "'",
+  nbsp: "\u00a0",
+};
+
+/** Decode the HTML entities a page can hold in text and attribute values. */
+export function decodeHtmlEntities(s: string): string {
+  return s.replace(/&(?:#(\d+)|#[xX]([0-9a-fA-F]+)|([a-zA-Z]+)|#39);/g, (whole, dec, hex, name) => {
+    if (whole === "&#39;") return "'";
+    if (name !== undefined) return NAMED_ENTITIES[name] ?? whole;
+    const code = dec !== undefined ? Number.parseInt(dec, 10) : Number.parseInt(hex, 16);
+    if (!Number.isInteger(code) || code < 0 || code > 0x10ffff) return whole;
+    try {
+      return String.fromCodePoint(code);
+    } catch {
+      return whole;
+    }
+  });
+}
+
+/** Every same-host link on a season index whose path contains `saison`, in page order. */
+export async function extractSeasonLinksFromHtml(
+  html: string,
+  indexUrl: string,
+  allowLoopback = false,
+): Promise<string[]> {
+  const indexHost = new URL(indexUrl).hostname;
+  const hrefs: string[] = [];
+  const rewriter = new HTMLRewriter().on("a", {
+    element(el) {
+      const href = el.getAttribute("href");
+      if (href) hrefs.push(href);
+    },
+  });
+  await rewriter.transform(new Response(html)).text();
+
+  const results = new Set<string>();
+  for (const href of hrefs) {
+    try {
+      const resolved = new URL(decodeHtmlEntities(href), indexUrl);
+      resolved.hash = "";
+      resolved.search = "";
+      if (allowLoopback) {
+        if (
+          resolved.protocol !== "http:" ||
+          (resolved.hostname !== "127.0.0.1" && resolved.hostname !== "localhost")
+        ) {
+          continue;
+        }
+      } else {
+        if (resolved.protocol === "http:" && isHostAllowed(resolved.hostname, false)) {
+          resolved.protocol = "https:";
+        }
+        if (resolved.protocol !== "https:" || !isHostAllowed(resolved.hostname, false)) {
+          continue;
+        }
+      }
+      if (resolved.hostname !== indexHost) continue;
+      if (!resolved.pathname.toLowerCase().includes("saison")) continue;
+      results.add(resolved.href);
+    } catch {
+      // Ignore invalid URLs
+    }
+  }
+  return Array.from(results);
+}
+
+/** The season start year in a slug: `/saison-20262027-copie` gives 2026. */
+export function seasonStartYearFromPath(pathname: string): number | null {
+  const m = /(\d{4})-?(\d{4})/.exec(pathname);
+  if (!m) return null;
+  const first = Number(m[1]);
+  return Number(m[2]) === first + 1 ? first : null;
+}
+
+/** The season start year in the page's first `<h1>` (`SAISON 2027-2028`). */
+export async function seasonStartYearFromHtml(html: string): Promise<number | null> {
+  let text = "";
+  let seen = false;
+  let open = false;
+  const rewriter = new HTMLRewriter().on("h1", {
+    element(el) {
+      if (seen) return;
+      seen = true;
+      open = true;
+      el.onEndTag(() => {
+        open = false;
+      });
+    },
+    text(chunk) {
+      if (open) text += chunk.text;
+    },
+  });
+  await rewriter.transform(new Response(html)).text();
+  const m = /saison\s+(\d{4})\s*[-–]\s*(\d{4})/i.exec(decodeHtmlEntities(text));
+  if (!m) return null;
+  const first = Number(m[1]);
+  return Number(m[2]) === first + 1 ? first : null;
 }
 
 function validateRequestUrl(

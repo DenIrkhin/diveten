@@ -21,6 +21,17 @@ export function readFollowedIds(request: Request): string[] {
   return ids;
 }
 
+/** Maps each id through `merges` to the diver that was kept; no repeats (first wins), at most 30. */
+export function applyMerges(ids: string[], merges: Map<string, string>): string[] {
+  const mapped: string[] = [];
+  for (const id of ids) {
+    const next = merges.get(id) ?? id;
+    if (!mapped.includes(next)) mapped.push(next);
+    if (mapped.length === FOLLOW_LIMIT) break;
+  }
+  return mapped;
+}
+
 /** Set-Cookie for `ids` joined with "."; an empty list deletes the cookie (Max-Age=0). */
 export function followCookie(ids: string[], secure: boolean): string {
   const maxAge = ids.length === 0 ? 0 : 31536000;
