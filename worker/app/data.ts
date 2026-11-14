@@ -7,6 +7,7 @@ export interface PublishedMeetRow {
   slug: string;
   name: string;
   venue: string | null;
+  city: string | null;
   start_date: string | null;
   end_date: string | null;
   event_count: number;
@@ -107,12 +108,12 @@ export interface ClubAthleteRow {
   latest_meet_end_date: string | null;
 }
 
-export type ClubMeetRow = Omit<PublishedMeetRow, "event_count" | "athlete_count">;
+export type ClubMeetRow = Omit<PublishedMeetRow, "event_count" | "athlete_count" | "city">;
 
 export async function listPublishedMeets(db: D1Database): Promise<PublishedMeetRow[]> {
   const res = await db
     .prepare(
-      `SELECT m.slug, m.name, m.venue, m.start_date, m.end_date,
+      `SELECT m.slug, m.name, m.venue, m.city, m.start_date, m.end_date,
               COUNT(DISTINCT e.id) AS event_count,
               COUNT(DISTINCT ed.diver_id) AS athlete_count
        FROM meet m
@@ -138,7 +139,7 @@ export async function getPublishedMeet(
 ): Promise<PublishedMeetDetail | null> {
   return db
     .prepare(
-      `SELECT m.id, m.slug, m.name, m.venue, m.start_date, m.end_date, sf.url AS source_url
+      `SELECT m.id, m.slug, m.name, m.venue, m.city, m.start_date, m.end_date, sf.url AS source_url
        FROM meet m JOIN source_file sf ON sf.id = m.source_file_id
        WHERE m.published = 1
          AND (m.slug = ?1 OR m.id IN (SELECT ms.meet_id FROM meet_source ms WHERE ms.source_file_id = ?1))
@@ -235,6 +236,11 @@ export async function listDives(db: D1Database, entryId: string): Promise<DiveRo
     .bind(entryId)
     .all<DiveRow>();
   return res.results;
+}
+
+/** The LIKE pattern for `searchVisibleDivers`: `normalized` anywhere in an alias, wildcards escaped. */
+export function diverSearchPattern(normalized: string): string {
+  return `%${normalized.replace(/[\\%_]/g, "\\$&")}%`;
 }
 
 export async function searchVisibleDivers(

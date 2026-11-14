@@ -1,0 +1,168 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { API_V1_CALENDAR_SEED, API_V1_SEED, API_V1_IDS as ids } from "./helpers/api-v1-seed.ts";
+import {
+  createTestJwtIssuer,
+  createTestWorker,
+  resetWorkerBundleCache,
+  type TestJwtIssuer,
+  type TestWorker,
+} from "./helpers/worker.ts";
+
+const fixture = (name: string): unknown =>
+  JSON.parse(readFileSync(resolve(__dirname, "../api/v1/fixtures", name), "utf-8"));
+
+describe("GET /api/v1, the iOS app's API", () => {
+  let jwtIssuer: TestJwtIssuer;
+  let worker: TestWorker;
+  let headers: Record<string, string>;
+
+  const get = async (path: string): Promise<{ status: number; body: unknown }> => {
+    const res = await worker.fetch(path, { headers });
+    return { status: res.status, body: await res.json() };
+  };
+
+  beforeAll(async () => {
+    resetWorkerBundleCache();
+    jwtIssuer = await createTestJwtIssuer("api-v1-test-aud");
+    worker = await createTestWorker({
+      accessIssuer: jwtIssuer.issuer,
+      accessAud: jwtIssuer.audience,
+    });
+    for (const statement of API_V1_SEED) await worker.db.prepare(statement).run();
+    headers = {
+      "cf-access-jwt-assertion": await jwtIssuer.signToken({ email: "parent@example.com" }),
+    };
+  });
+
+  afterAll(async () => {
+    jwtIssuer.close();
+    await worker.dispose();
+  });
+
+  test.each([
+    ["/api/v1/info", "info.json"],
+    ["/api/v1/meets", "meets.json"],
+    [`/api/v1/meets/${ids.meetA}`, "meet.json"],
+    [`/api/v1/meets/${ids.meetA}/events/1`, "event.json"],
+    [`/api/v1/meets/${ids.meetA}/events/1/entries/1`, "entry.json"],
+    ["/api/v1/athletes?q=le", "athletes-search.json"],
+    [
+      `/api/v1/athletes/latest?ids=${ids.mergedAlice},${ids.hugo},${ids.hidden},${ids.unknown},not-a-uuid`,
+      "athletes-latest.json",
+    ],
+    [`/api/v1/athletes/${ids.alice}`, "athlete.json"],
+    ["/api/v1/clubs", "clubs.json"],
+    [`/api/v1/clubs/${ids.clubX}`, "club.json"],
+  ])("%s answers %s", async (path, name) => {
+    expect(await get(path)).toEqual({ status: 200, body: fixture(name) });
+  });
+
+  test("the calendar is empty before the first calendar ingest, then shows the newest season", async () => {
+    expect(await get("/api/v1/calendar")).toEqual({
+      status: 200,
+      body: fixture("calendar-empty.json"),
+    });
+    for (const statement of API_V1_CALENDAR_SEED) await worker.db.prepare(statement).run();
+    expect(await get("/api/v1/calendar")).toEqual({ status: 200, body: fixture("calendar.json") });
+  });
+
+  test("a former meet file and a merged diver id answer with the record that was kept", async () => {
+    expect(await get(`/api/v1/meets/${ids.formerMeetFile}`)).toEqual({
+      status: 200,
+      body: fixture("meet.json"),
+    });
+    expect(await get(`/api/v1/meets/${ids.formerMeetFile}/events/1`)).toEqual({
+      status: 200,
+      body: fixture("event.json"),
+    });
+    expect(await get(`/api/v1/athletes/${ids.mergedAlice}`)).toEqual({
+      status: 200,
+      body: fixture("athlete.json"),
+    });
+    expect(await get(`/api/v1/athletes/${ids.alice.toUpperCase()}`)).toEqual({
+      status: 200,
+      body: fixture("athlete.json"),
+    });
+  });
+
+  test("a team dive names its divers by their 1-based place in the entry", async () => {
+    const { status, body } = await get(`/api/v1/meets/${ids.meetA}/events/2/entries/1`);
+    expect(status).toBe(200);
+    const reply = body as {
+      entry: { divers: Array<{ name: string }> };
+      dives: Array<{ diverPositions: number[] | null }>;
+    };
+    expect(reply.entry.divers.map((d) => d.name)).toEqual(["FICTIF, Hugo", "ESSAI, Zoé"]);
+    expect(reply.dives.map((d) => d.diverPositions)).toEqual([[2]]);
+  });
+
+  test("unpublished meets, hidden divers, unknown ids and unknown paths answer not_found", async () => {
+    const paths = [
+      `/api/v1/meets/${ids.unpublishedMeet}`,
+      `/api/v1/meets/${ids.meetA}/events/99`,
+      // The hidden diver's ranked entry.
+      `/api/v1/meets/${ids.meetA}/events/1/entries/4`,
+      `/api/v1/athletes/${ids.hidden}`,
+      `/api/v1/athletes/${ids.unknown}`,
+      "/api/v1/athletes/not-a-uuid",
+      `/api/v1/clubs/${ids.unknown}`,
+      "/api/v1/meets/not-a-slug",
+      "/api/v1/meets/",
+      "/api/v1/nope",
+      "/api/v1",
+    ];
+    for (const path of paths) {
+      expect({ path, ...(await get(path)) }).toEqual({
+        path,
+        status: 404,
+        body: fixture("error.json"),
+      });
+    }
+    expect(await get("/api/v1/athletes?q=l")).toEqual({
+      status: 200,
+      body: { athletes: [], hasMore: false },
+    });
+  });
+
+  test("replies are private JSON; HEAD has no body; other methods and bad tokens are refused", async () => {
+    const res = await worker.fetch("/api/v1/meets", { headers });
+    expect(res.headers.get("content-type")).toBe("application/json");
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(res.headers.get("x-robots-tag")).toBe("noindex");
+    await res.body?.cancel();
+
+    const head = await worker.fetch("/api/v1/meets", { method: "HEAD", headers });
+    expect(head.status).toBe(200);
+    expect(await head.text()).toBe("");
+
+    const post = await worker.fetch("/api/v1/meets", { method: "POST", headers });
+    expect(post.status).toBe(405);
+    expect(post.headers.get("allow")).toBe("GET, HEAD");
+    expect(await post.json()).toEqual({ error: "method_not_allowed" });
+
+    const anonymous = await worker.fetch("/api/v1/meets");
+    expect(anonymous.status).toBe(401);
+    await anonymous.body?.cancel();
+
+    const otherApp = await worker.fetch("/api/v1/meets", {
+      headers: { "cf-access-jwt-assertion": await jwtIssuer.signToken({ aud: "another-app" }) },
+    });
+    expect(otherApp.status).toBe(401);
+    await otherApp.body?.cancel();
+  });
+});
+
+describe("GET /api/v1 without the Access settings", () => {
+  test("answers 503", async () => {
+    const worker = await createTestWorker({});
+    try {
+      const res = await worker.fetch("/api/v1/info");
+      expect(res.status).toBe(503);
+      await res.body?.cancel();
+    } finally {
+      await worker.dispose();
+    }
+  });
+});

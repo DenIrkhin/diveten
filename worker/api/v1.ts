@@ -1,0 +1,380 @@
+// GET /api/v1/*: the iOS app's read-only JSON API (api/v1/README.md). Each reply has the shape of
+// its fixture in api/v1/fixtures/ and follows the web app's rules: published meets only, entries
+// with a hidden diver left out, and a former meet file or a merged diver id answered with the
+// record that was kept (the web redirects instead).
+
+import { normalizeName } from "../../src/match/names.ts";
+import { ADMIN_HEADERS, verifyAccessAssertion } from "../admin/auth.ts";
+import {
+  type ClubRow,
+  type DiveRow,
+  type DiverResultRow,
+  type DiverSummaryRow,
+  diverSearchPattern,
+  type EntryDiverRow,
+  type EntryRow,
+  type EventRow,
+  getEvent,
+  getLatestCalendar,
+  getPublishedMeet,
+  getVisibleClub,
+  getVisibleDiver,
+  getVisibleEntry,
+  listClubAthletes,
+  listClubMeets,
+  listDiverMerges,
+  listDiverResults,
+  listDives,
+  listEntryDivers,
+  listEvents,
+  listFollowedResults,
+  listPublishedMeets,
+  listVisibleClubs,
+  listVisibleEntries,
+  type PublishedMeetDetail,
+  type PublishedMeetRow,
+  searchVisibleDivers,
+} from "../app/data.ts";
+import { applyMerges, FOLLOW_LIMIT, parseDiverId } from "../app/follow.ts";
+import type { Bindings } from "../index.ts";
+
+const API_VERSION = 1;
+const SEARCH_LIMIT = 50;
+
+const MEET_PATH = /^\/api\/v1\/meets\/([0-9a-f]{64})$/;
+const EVENT_PATH = /^\/api\/v1\/meets\/([0-9a-f]{64})\/events\/(\d+)$/;
+const ENTRY_PATH = /^\/api\/v1\/meets\/([0-9a-f]{64})\/events\/(\d+)\/entries\/(\d+)$/;
+// The id is checked with parseDiverId: a UUID, lower-cased.
+const ATHLETE_PATH = /^\/api\/v1\/athletes\/([^/]+)$/;
+const CLUB_PATH = /^\/api\/v1\/clubs\/([^/]+)$/;
+
+function reply(
+  request: Request,
+  body: unknown,
+  status = 200,
+  extra: Record<string, string> = {},
+): Response {
+  return new Response(request.method === "HEAD" ? null : JSON.stringify(body), {
+    status,
+    headers: { ...ADMIN_HEADERS, ...extra },
+  });
+}
+
+function notFound(request: Request): Response {
+  return reply(request, { error: "not_found" }, 404);
+}
+
+function meetListItem(m: PublishedMeetRow) {
+  return {
+    slug: m.slug,
+    name: m.name,
+    venue: m.venue,
+    city: m.city,
+    startDate: m.start_date,
+    endDate: m.end_date,
+    eventCount: m.event_count,
+    athleteCount: m.athlete_count,
+  };
+}
+
+function meetDetail(m: PublishedMeetDetail) {
+  return {
+    slug: m.slug,
+    name: m.name,
+    venue: m.venue,
+    city: m.city,
+    startDate: m.start_date,
+    endDate: m.end_date,
+    sourceUrl: m.source_url,
+  };
+}
+
+function eventDetail(e: Omit<EventRow, "entry_count">) {
+  return {
+    ordinal: e.source_ordinal,
+    title: e.title,
+    sex: e.sex,
+    ageGroup: e.age_group,
+    apparatus: e.apparatus,
+    round: e.round,
+  };
+}
+
+function eventItem(e: EventRow) {
+  return { ...eventDetail(e), entryCount: e.entry_count };
+}
+
+function athleteRef(d: DiverSummaryRow) {
+  return { id: d.id, name: d.display_name };
+}
+
+function entryItem(entry: EntryRow, divers: EntryDiverRow[]) {
+  return {
+    ordinal: entry.source_ordinal,
+    rank: entry.rank,
+    total: entry.total,
+    carriedTotal: entry.carried_total,
+    status: entry.status,
+    club: entry.club,
+    clubId: entry.club_id,
+    divers: divers
+      .filter((d) => d.entry_id === entry.id)
+      .map((d) => ({ id: d.diver_id, name: d.display_name })),
+  };
+}
+
+/** A JSON array of numbers from D1 text, read as the dives page does; null when it is not one. */
+function numberList(text: string): number[] | null {
+  try {
+    const parsed: unknown = JSON.parse(text);
+    return Array.isArray(parsed) ? parsed.filter((v): v is number => typeof v === "number") : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Stored entry_diver positions (from 0) as 1-based places in the entry's `divers` list. */
+function diverPositions(text: string | null, divers: EntryDiverRow[]): number[] | null {
+  if (text === null) return null;
+  const places: number[] = [];
+  for (const position of numberList(text) ?? []) {
+    const index = divers.findIndex((d) => d.position === position);
+    if (index >= 0) places.push(index + 1);
+  }
+  return places;
+}
+
+function dive(row: DiveRow, divers: EntryDiverRow[]) {
+  return {
+    round: row.round_no,
+    code: row.code,
+    height: row.height,
+    diverPositions: diverPositions(row.diver_positions, divers),
+    dd: row.dd,
+    scores: numberList(row.scores) ?? [],
+    penalty: row.penalty,
+    points: row.points,
+    runningTotal: row.running_total,
+    rankAfter: row.rank_after,
+    performed: row.performed === 1,
+  };
+}
+
+function athleteResult(r: DiverResultRow) {
+  return {
+    meet: { slug: r.slug, name: r.name, startDate: r.start_date, endDate: r.end_date },
+    event: {
+      ordinal: r.event_ordinal,
+      title: r.title,
+      sex: r.sex,
+      ageGroup: r.age_group,
+      apparatus: r.apparatus,
+      round: r.round,
+    },
+    entry: {
+      ordinal: r.entry_ordinal,
+      rank: r.rank,
+      total: r.total,
+      status: r.status,
+      club: r.club,
+      clubId: r.club_id,
+    },
+  };
+}
+
+function clubItem(c: ClubRow) {
+  return {
+    id: c.id,
+    code: c.code,
+    name: c.name,
+    athleteCount: c.athlete_count,
+    meetCount: c.meet_count,
+  };
+}
+
+/** Calendar links read as the calendar page reads them (worker/app/render.ts:1148-1163). */
+function calendarLinks(text: string): Array<{ label: string; url: string }> {
+  try {
+    const parsed: unknown = JSON.parse(text);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter(
+        (l): l is { label: string; url: string } =>
+          typeof l === "object" &&
+          l !== null &&
+          typeof l.label === "string" &&
+          typeof l.url === "string",
+      )
+      .map((l) => ({ label: l.label, url: l.url }));
+  } catch {
+    return [];
+  }
+}
+
+export async function handleApiV1(request: Request, env: Bindings): Promise<Response> {
+  const auth = await verifyAccessAssertion(request, env);
+  if (!auth.ok) return auth.response;
+
+  if (request.method !== "GET" && request.method !== "HEAD") {
+    return reply(request, { error: "method_not_allowed" }, 405, { allow: "GET, HEAD" });
+  }
+
+  const url = new URL(request.url);
+  const { pathname } = url;
+  const db = env.DB;
+
+  if (pathname === "/api/v1/info") {
+    return reply(request, { apiVersion: API_VERSION, signedInAs: auth.email ?? null });
+  }
+
+  if (pathname === "/api/v1/meets") {
+    return reply(request, { meets: (await listPublishedMeets(db)).map(meetListItem) });
+  }
+
+  const meetMatch = pathname.match(MEET_PATH);
+  if (meetMatch) {
+    const meet = await getPublishedMeet(db, meetMatch[1]);
+    if (!meet) return notFound(request);
+    const events = await listEvents(db, meet.id);
+    return reply(request, { meet: meetDetail(meet), events: events.map(eventItem) });
+  }
+
+  const eventMatch = pathname.match(EVENT_PATH);
+  if (eventMatch) {
+    const ordinal = Number(eventMatch[2]);
+    const meet = Number.isSafeInteger(ordinal) ? await getPublishedMeet(db, eventMatch[1]) : null;
+    const event = meet ? await getEvent(db, meet.id, ordinal) : null;
+    if (!event) return notFound(request);
+    const [entries, divers] = await Promise.all([
+      listVisibleEntries(db, event.id),
+      listEntryDivers(db, event.id),
+    ]);
+    return reply(request, {
+      event: eventDetail(event),
+      entries: entries.map((entry) => entryItem(entry, divers)),
+    });
+  }
+
+  const entryMatch = pathname.match(ENTRY_PATH);
+  if (entryMatch) {
+    const eventOrdinal = Number(entryMatch[2]);
+    const entryOrdinal = Number(entryMatch[3]);
+    const meet =
+      Number.isSafeInteger(eventOrdinal) && Number.isSafeInteger(entryOrdinal)
+        ? await getPublishedMeet(db, entryMatch[1])
+        : null;
+    const event = meet ? await getEvent(db, meet.id, eventOrdinal) : null;
+    const entry = event ? await getVisibleEntry(db, event.id, entryOrdinal) : null;
+    if (!event || !entry) return notFound(request);
+    const [dives, eventDivers] = await Promise.all([
+      listDives(db, entry.id),
+      listEntryDivers(db, event.id),
+    ]);
+    const divers = eventDivers.filter((d) => d.entry_id === entry.id);
+    return reply(request, {
+      event: eventDetail(event),
+      entry: entryItem(entry, divers),
+      dives: dives.map((row) => dive(row, divers)),
+    });
+  }
+
+  if (pathname === "/api/v1/calendar") {
+    const calendar = await getLatestCalendar(db);
+    if (!calendar) return reply(request, { season: null, entries: [] });
+    const { season, entries } = calendar;
+    return reply(request, {
+      season: { season: season.season, sourceUrl: season.source_url, updatedAt: season.updated_at },
+      entries: entries.map((e) => ({
+        position: e.position,
+        section: e.section,
+        title: e.title,
+        dateText: e.date_text,
+        startDate: e.start_date,
+        endDate: e.end_date,
+        place: e.place,
+        sportityCode: e.sportity_code,
+        links: calendarLinks(e.links_json),
+      })),
+    });
+  }
+
+  if (pathname === "/api/v1/athletes") {
+    const normalized = normalizeName(url.searchParams.get("q") ?? "");
+    if (normalized.length < 2) return reply(request, { athletes: [], hasMore: false });
+    const rows = await searchVisibleDivers(db, diverSearchPattern(normalized));
+    return reply(request, {
+      athletes: rows.slice(0, SEARCH_LIMIT).map(athleteRef),
+      hasMore: rows.length > SEARCH_LIMIT,
+    });
+  }
+
+  if (pathname === "/api/v1/athletes/latest") {
+    const asked: string[] = [];
+    for (const part of (url.searchParams.get("ids") ?? "").split(",")) {
+      const id = parseDiverId(part.trim());
+      if (id !== null && !asked.includes(id)) asked.push(id);
+      if (asked.length === FOLLOW_LIMIT) break;
+    }
+    const merges = await listDiverMerges(db, asked);
+    const rows = await listFollowedResults(db, applyMerges(asked, merges));
+    return reply(request, {
+      results: rows.map((r) => ({
+        athlete: { id: r.diver_id, name: r.display_name },
+        result: athleteResult(r),
+      })),
+      merged: Object.fromEntries(merges),
+    });
+  }
+
+  const athleteMatch = pathname.match(ATHLETE_PATH);
+  if (athleteMatch) {
+    const askedId = parseDiverId(athleteMatch[1]);
+    let athlete = askedId === null ? null : await getVisibleDiver(db, askedId);
+    if (askedId !== null && !athlete) {
+      // A diver merged away in /admin answers with the diver that was kept.
+      const keptId = (await listDiverMerges(db, [askedId])).get(askedId);
+      if (keptId !== undefined) athlete = await getVisibleDiver(db, keptId);
+    }
+    if (!athlete) return notFound(request);
+    const results = await listDiverResults(db, athlete.id);
+    if (results.length === 0) return notFound(request);
+    return reply(request, { athlete: athleteRef(athlete), results: results.map(athleteResult) });
+  }
+
+  if (pathname === "/api/v1/clubs") {
+    return reply(request, { clubs: (await listVisibleClubs(db)).map(clubItem) });
+  }
+
+  const clubMatch = pathname.match(CLUB_PATH);
+  if (clubMatch) {
+    const clubId = parseDiverId(clubMatch[1]);
+    const club = clubId === null ? null : await getVisibleClub(db, clubId);
+    if (!club) return notFound(request);
+    const [athletes, meets] = await Promise.all([
+      listClubAthletes(db, club.id),
+      listClubMeets(db, club.id),
+    ]);
+    return reply(request, {
+      club: clubItem(club),
+      athletes: athletes.map((a) => ({
+        id: a.id,
+        name: a.display_name,
+        latestMeet: {
+          slug: a.latest_meet_slug,
+          name: a.latest_meet_name,
+          startDate: a.latest_meet_start_date,
+          endDate: a.latest_meet_end_date,
+        },
+      })),
+      meets: meets.map((m) => ({
+        slug: m.slug,
+        name: m.name,
+        venue: m.venue,
+        startDate: m.start_date,
+        endDate: m.end_date,
+      })),
+    });
+  }
+
+  return notFound(request);
+}
