@@ -12,6 +12,10 @@ worker-configuration.d.ts
 .build/
 .swiftpm/
 
+# Xcode: per-user state, and the local signing settings (copy of ios/Config/Local.example.xcconfig)
+xcuserdata/
+ios/Config/Local.xcconfig
+
 # Local scratch: research notes, real booklets, /ultra-cycle work dirs
 temp/
 
