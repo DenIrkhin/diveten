@@ -4183,6 +4183,40 @@ describe("Worker results pages behind Cloudflare Access", () => {
     expect(profileEn).not.toContain("mailto:");
     expect(profileEn).not.toContain("@");
   });
+
+  test("the page script, service worker, manifest and offline page load only behind Access", async () => {
+    const expected: Record<string, string> = {
+      "/app.js": "javascript",
+      "/sw.js": "javascript",
+      "/manifest.webmanifest": "application/manifest+json",
+      "/offline.html": "text/html",
+      "/icon-192.png": "image/png",
+      "/icon-512.png": "image/png",
+      "/icon-maskable-512.png": "image/png",
+    };
+    const headers = await viewerHeaders();
+    for (const [path, contentType] of Object.entries(expected)) {
+      expect((await worker.fetch(path)).status).toBe(401);
+      const res = await worker.fetch(path, { headers });
+      expect(res.status).toBe(200);
+      expect(res.headers.get("cache-control")).toBe("no-store");
+      expect(res.headers.get("content-type")).toContain(contentType);
+      await res.arrayBuffer();
+    }
+
+    const meetsRes = await worker.fetch("/meets", { headers });
+    const csp = meetsRes.headers.get("content-security-policy") ?? "";
+    expect(csp).toContain("script-src 'self'");
+    expect(csp).toContain("worker-src 'self'");
+    expect(csp).toContain("manifest-src 'self'");
+    expect(csp).toContain("connect-src 'self'");
+    expect(csp).toContain("default-src 'none'");
+    const html = await meetsRes.text();
+    expect(html).toContain(
+      '<link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">',
+    );
+    expect(html).toContain('<script src="/app.js" defer></script>');
+  });
 });
 
 describe("Worker raw PDF upload (/api/ingest/raw/:sha256)", () => {

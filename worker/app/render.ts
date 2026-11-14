@@ -222,6 +222,11 @@ export function layout(
   <link rel="icon" type="image/png" sizes="32x32" href="/favicon.png">
   <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
   <link rel="stylesheet" href="/app.css">
+  <meta name="description" content="${escapeHtml(t.metaDescription)}">
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#164e63">
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#083344">
+  <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
+  <script src="/app.js" defer></script>
 </head>
 <body>
   <a href="#main" class="skip-link">${escapeHtml(t.skipToContent)}</a>

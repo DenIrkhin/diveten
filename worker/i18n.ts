@@ -362,6 +362,7 @@ export type AppKey =
   | "scoreTotal"
   | "scoreRank"
   | "privacyNotice"
+  | "metaDescription"
   | "notFound";
 
 export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
@@ -444,6 +445,7 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     scoreTotal: "Cumul",
     scoreRank: "Rang",
     privacyNotice: "Pour masquer ce profil, demandez à la personne qui vous a invité.",
+    metaDescription: "Résultats de plongeon : compétitions, épreuves, plongeons et athlètes.",
     notFound: "Page introuvable.",
   },
   en: {
@@ -525,6 +527,7 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     scoreTotal: "Total",
     scoreRank: "Rank",
     privacyNotice: "To hide this profile, ask the person who invited you.",
+    metaDescription: "Diving results: meets, events, dives and athletes.",
     notFound: "Page not found.",
   },
 };

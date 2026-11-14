@@ -1,0 +1,83 @@
+// DiveTen service worker: network first; saved copies only when the network fails.
+const STATIC_CACHE = "diveten-v1";
+const PAGE_CACHE = "diveten-pages-v1";
+const PAGE_LIMIT = 200;
+const PRECACHE = [
+  "/app.css",
+  "/app.js",
+  "/favicon.svg",
+  "/offline.html",
+  "/icon-192.png",
+  "/icon-512.png",
+  "/icon-maskable-512.png",
+];
+
+self.addEventListener("install", (event) => {
+  event.waitUntil(
+    caches
+      .open(STATIC_CACHE)
+      .then((cache) => cache.addAll(PRECACHE))
+      .then(() => self.skipWaiting()),
+  );
+});
+
+self.addEventListener("activate", (event) => {
+  event.waitUntil(
+    caches
+      .keys()
+      .then((names) =>
+        Promise.all(
+          names
+            .filter(
+              (name) => name.startsWith("diveten-") && name !== STATIC_CACHE && name !== PAGE_CACHE,
+            )
+            .map((name) => caches.delete(name)),
+        ),
+      )
+      .then(() => self.clients.claim()),
+  );
+});
+
+self.addEventListener("fetch", (event) => {
+  const request = event.request;
+  if (request.method !== "GET") return;
+  const url = new URL(request.url);
+  if (url.origin !== self.location.origin) return;
+  // Owner pages and the ingest API never go through the worker (the Worker routes `/admin*`).
+  if (url.pathname.startsWith("/admin") || url.pathname.startsWith("/api/")) return;
+  event.respondWith(networkFirst(event, request, url));
+});
+
+async function networkFirst(event, request, url) {
+  const cacheName =
+    PRECACHE.includes(url.pathname) && url.search === "" ? STATIC_CACHE : PAGE_CACHE;
+  let response;
+  try {
+    // The request goes out unchanged, so a navigation keeps redirect mode "manual": an expired
+    // Access session comes back as an opaque redirect and the browser follows it to the login.
+    response = await fetch(request);
+  } catch {
+    const saved = await caches.match(request, { cacheName });
+    if (saved) return saved;
+    if (request.mode === "navigate") {
+      const offline = await caches.match("/offline.html", { cacheName: STATIC_CACHE });
+      if (offline) return offline;
+    }
+    return Response.error();
+  }
+  if (response.status === 200 && response.type === "basic") {
+    event.waitUntil(store(cacheName, request, response.clone()));
+  }
+  return response;
+}
+
+async function store(cacheName, request, response) {
+  const cache = await caches.open(cacheName);
+  await cache.put(request, response);
+  if (cacheName !== PAGE_CACHE) return;
+  // `put` appends: keys come back oldest first. Keep the newest PAGE_LIMIT pages.
+  const keys = await cache.keys();
+  await Promise.all(
+    keys.slice(0, Math.max(0, keys.length - PAGE_LIMIT)).map((key) => cache.delete(key)),
+  );
+}

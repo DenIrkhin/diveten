@@ -35,7 +35,23 @@ import {
 } from "./render.ts";
 
 const APP_CSP_HEADER =
-  "default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
+  "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
+
+// The app's static files, each with the content type the Worker sets itself: the service worker
+// script needs a JavaScript type and the manifest needs `application/manifest+json`.
+const APP_STATIC_FILES: Record<string, string> = {
+  "/app.css": "text/css; charset=utf-8",
+  "/app.js": "text/javascript; charset=utf-8",
+  "/sw.js": "text/javascript; charset=utf-8",
+  "/manifest.webmanifest": "application/manifest+json",
+  "/offline.html": "text/html; charset=utf-8",
+  "/favicon.svg": "image/svg+xml",
+  "/favicon.png": "image/png",
+  "/apple-touch-icon.png": "image/png",
+  "/icon-192.png": "image/png",
+  "/icon-512.png": "image/png",
+  "/icon-maskable-512.png": "image/png",
+};
 
 function htmlResponse(
   html: string,
@@ -107,16 +123,16 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
     return new Response(null, { status: 302, headers });
   }
 
-  if (
-    pathname === "/app.css" ||
-    pathname === "/favicon.svg" ||
-    pathname === "/favicon.png" ||
-    pathname === "/apple-touch-icon.png"
-  ) {
-    const assetRes = await env.ASSETS.fetch(request);
+  if (Object.hasOwn(APP_STATIC_FILES, pathname)) {
+    // The assets service answers `/offline.html` with a 307 to `/offline` (its html handling), and
+    // the service worker's precache must get the page itself: read the file at its clean path.
+    const assetRequest =
+      pathname === "/offline.html" ? new Request(new URL("/offline", url), request) : request;
+    const assetRes = await env.ASSETS.fetch(assetRequest);
     const headers = new Headers(assetRes.headers);
     headers.set("cache-control", "no-store");
     headers.set("x-robots-tag", "noindex");
+    headers.set("content-type", APP_STATIC_FILES[pathname]);
     if (setCookie) headers.append("set-cookie", setCookie);
     if (request.method === "HEAD") {
       await assetRes.body?.cancel();
