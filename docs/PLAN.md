@@ -29,14 +29,17 @@ Milestones, in order (each one or more cycles, with a brief in `temp/ultra-cycle
 
 | # | Milestone | Done when |
 |---|---|---|
-| 1 | Season calendar and M3 follow-ups (`diveten-season-calendar`) | The 2026-27 calendar shows in a fifth tab; the nightly reads every season page from 2025-26 on, found from the results index. |
-| 2 | Past seasons (`diveten-past-seasons`) | The 2024-25 and 2023-24 booklets from Plongeon Québec and diving.ca are stored, unpublished, within the daily write limit. |
+| 1 | Season calendar and M3 follow-ups (`diveten-season-calendar`), done | The 2026-27 calendar shows in a fifth tab; the nightly reads every season page from 2025-26 on, found from the results index. |
+| 2 | Past seasons (`diveten-past-seasons`), done | The 2024-25 and 2023-24 booklets from Plongeon Québec and diving.ca are stored, unpublished, within the daily write limit. |
 | 3 | Parser fixes from the past-seasons census (`diveten-census-parse`), done with parser 1.4.0 | Every ISS booklet the census lists is read, or listed with its reason. |
-| 4 | M4, live meets | See [M4](#m4--live-meets). Owner step: Workers Paid. |
-| 5 | M5, the web app complete | See [M5](#m5--the-web-app-complete). |
+| 4 | M7, the API for the iOS app | See [M7](#m7--the-api-for-the-ios-app). |
+| 5 | M8, the SwiftUI iOS app | See [M8](#m8--the-swiftui-ios-app). |
 | 6 | M6, the admin site complete | See [M6](#m6--the-admin-site-complete). |
-| 7 | M7, the API for the iOS app | See [M7](#m7--the-api-for-the-ios-app). |
-| 8 | M8, the SwiftUI iOS app | See [M8](#m8--the-swiftui-ios-app). |
+| 7 | M5, the web app complete | See [M5](#m5--the-web-app-complete). |
+| 8 | M4, live meets | See [M4](#m4--live-meets). Owner step: Workers Paid. |
+
+Order set by Den on 2026-11-14: the API and the iOS app come right after milestone 3; M4 waits for
+Workers Paid.
 
 ## Repo layout
 
@@ -55,6 +58,8 @@ diveten/
     parsers/           iss-booklet.ts, rezman-html.ts, iss-live.ts
     match/             name normalizing, duplicate scoring
   ingest/              Bun CLI run nightly on Formik
+  api/v1/              the iOS app's API: README and JSON fixtures (the contract)
+  ios/                 DiveTenKit, the iOS app's Swift package
   worker/              index.ts (fetch + scheduled), live-meet.ts (Durable Object), api/
   web/                 Vite + Preact app, i18n/fr.json and en.json
   test/fixtures/       made-up booklets and live fragments
@@ -218,7 +223,7 @@ entries and 135,498 to 135,574 dives. Problems before → after, by booklet file
     the 8 new problems are code-less dive lines of two named pairs, a booklet defect.
   - `Nom`/`Name` slots skipped, one problem per event: Levis 146 → 1, Dive Manitoba (2 events).
   - An all-zero copy of a final page dropped: Jr-Elites (5 entries), and one entry each in the
-    Terrebonne 2024 Espoir, the 2025 BC Summer Provincials and one more 2025 booklet.
+    Terrebonne 2024 Espoir, the 2025 BC Summer Provincials and one more 2026 booklet.
   - A relay of team names printed under the group `Mixe` skipped: Repentigny 2024, 6 → 1 (one entry
     lost, `Garçons Mixe Plate-forme Prélims`).
 - Listed, not read:
@@ -273,10 +278,14 @@ Done when Den makes every data fix in `/admin`, on a phone or a desktop, without
 ## M7 — the API for the iOS app
 
 Done when a versioned, read-only JSON API under `/api/v1/` serves what the iOS app shows (meets,
-events, dives, divers, clubs, calendar, live snapshot) with the web app's published and hidden
-rules, documented and covered by tests. Today only people Den invites pass Cloudflare Access; who
-may read the API, and how the app signs in, is settled in M7's brief. Any change to who can see the
-data is Den's decision, and a Cloudflare Access change is his step.
+events, dives, divers, clubs, calendar; the live snapshot once M4 is built) with the web app's
+published and hidden rules, documented and covered by tests. Who may read it (Den, 2026-11-14): the
+same people who can open the site. The app signs in through Cloudflare Access in a web view and
+sends its Access token (the `CF_Authorization` cookie) as the `cf-access-token` header; there is no
+public path and no service token in the app. Any change to who can see the data is Den's decision,
+and a Cloudflare Access change is his step. The replies are fixed first as JSON fixtures in
+`api/v1/fixtures/`, described in `api/v1/README.md` (`diveten-ios-kit`); the Worker routes follow
+(`diveten-api-v1`).
 
 ## M8 — the SwiftUI iOS app
 
@@ -284,6 +293,9 @@ Replaces the earlier "App Store and Google Play through Capacitor" line (Den, 20
 
 - [ ] Design: the web app's tabs and screens in native SwiftUI, French and English, followed divers
   kept on the device, results kept for offline viewing.
+- [x] The `DiveTenKit` Swift package in `ios/DiveTenKit`: models, API client, the web's list and
+  filter rules, follow list, offline store, French and English error messages, tested with
+  `swift test` in `.github/workflows/ios.yml` (`diveten-ios-kit`).
 - [ ] The app in `ios/`, built and tested in GitHub Actions on a macOS runner.
 - [ ] TestFlight builds uploaded from CI. Owner steps: Apple Developer membership, App Store Connect
   sign-in, an App Store Connect API key and signing certificates stored as GitHub secrets.
