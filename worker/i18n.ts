@@ -363,6 +363,9 @@ export type AppKey =
   | "scoreRank"
   | "privacyNotice"
   | "metaDescription"
+  | "following"
+  | "follow"
+  | "unfollow"
   | "notFound";
 
 export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
@@ -446,6 +449,9 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     scoreRank: "Rang",
     privacyNotice: "Pour masquer ce profil, demandez à la personne qui vous a invité.",
     metaDescription: "Résultats de plongeon : compétitions, épreuves, plongeons et athlètes.",
+    following: "Suivis",
+    follow: "Suivre",
+    unfollow: "Ne plus suivre",
     notFound: "Page introuvable.",
   },
   en: {
@@ -528,6 +534,9 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     scoreRank: "Rank",
     privacyNotice: "To hide this profile, ask the person who invited you.",
     metaDescription: "Diving results: meets, events, dives and athletes.",
+    following: "Following",
+    follow: "Follow",
+    unfollow: "Unfollow",
     notFound: "Page not found.",
   },
 };

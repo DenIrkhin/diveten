@@ -14,11 +14,14 @@ import {
   listDives,
   listEntryDivers,
   listEvents,
+  listFollowedResults,
   listPublishedMeets,
+  listUnhiddenDiverIds,
   listVisibleClubs,
   listVisibleEntries,
   searchVisibleDivers,
 } from "./data.ts";
+import { FOLLOW_LIMIT, followCookie, parseDiverId, readFollowedIds } from "./follow.ts";
 import {
   type AppPageContext,
   type ClubsListState,
@@ -52,6 +55,21 @@ const APP_STATIC_FILES: Record<string, string> = {
   "/icon-512.png": "image/png",
   "/icon-maskable-512.png": "image/png",
 };
+
+// A 302 to the same URL without the one-shot parameters `names`, setting each non-null cookie.
+function paramRedirect(url: URL, names: string[], cookies: Array<string | null>): Response {
+  const target = new URL(url.href);
+  for (const name of names) target.searchParams.delete(name);
+  const headers = new Headers({
+    location: target.href,
+    "cache-control": "no-store",
+    "x-robots-tag": "noindex",
+  });
+  for (const cookie of cookies) {
+    if (cookie) headers.append("set-cookie", cookie);
+  }
+  return new Response(null, { status: 302, headers });
+}
 
 function htmlResponse(
   html: string,
@@ -147,16 +165,29 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
   // Consume rail preference if valid
   const railParam = url.searchParams.get("rail");
   if (railParam === "collapsed" || railParam === "expanded") {
-    const redirectUrl = new URL(url.href);
-    redirectUrl.searchParams.delete("rail");
-    const headers = new Headers({
-      location: redirectUrl.href,
-      "cache-control": "no-store",
-      "x-robots-tag": "noindex",
-      "set-cookie": `diveten-app-rail=${railParam}; Max-Age=31536000; Path=/; HttpOnly; SameSite=Lax`,
-    });
-    if (setCookie) headers.append("set-cookie", setCookie);
-    return new Response(null, { status: 302, headers });
+    return paramRedirect(
+      url,
+      ["rail"],
+      [
+        `diveten-app-rail=${railParam}; Max-Age=31536000; Path=/; HttpOnly; SameSite=Lax`,
+        setCookie,
+      ],
+    );
+  }
+
+  // Follow or unfollow a diver: the list lives in a cookie, written only here.
+  const followId = parseDiverId(url.searchParams.get("follow"));
+  const unfollowId = parseDiverId(url.searchParams.get("unfollow"));
+  if (followId !== null || unfollowId !== null) {
+    const kept = readFollowedIds(request).filter((id) => id !== followId && id !== unfollowId);
+    const wanted = followId ? [followId, ...kept] : kept;
+    const visible = await listUnhiddenDiverIds(env.DB, wanted);
+    const next = wanted.filter((id) => visible.has(id)).slice(0, FOLLOW_LIMIT);
+    return paramRedirect(
+      url,
+      ["follow", "unfollow"],
+      [followCookie(next, url.protocol === "https:"), setCookie],
+    );
   }
 
   // Legacy redirects (301)
@@ -190,6 +221,7 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
     lang,
     url,
     railCollapsed: getRailCollapsed(request),
+    followedIds: readFollowedIds(request),
   };
 
   if (pathname === "/meets") {
@@ -409,9 +441,10 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
   if (pathname === "/athletes") {
     const query = (url.searchParams.get("q") ?? "").trim();
     const normalized = normalizeName(query);
+    const followed = await listFollowedResults(env.DB, ctx.followedIds);
     if (normalized.length < 2) {
       return htmlResponse(
-        renderAthletesPage(ctx, query, true, [], false),
+        renderAthletesPage(ctx, followed, query, true, [], false),
         200,
         request.method,
         setCookie,
@@ -422,7 +455,7 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
     const hasMore = rows.length > 50;
     const athletes = rows.slice(0, 50);
     return htmlResponse(
-      renderAthletesPage(ctx, query, false, athletes, hasMore),
+      renderAthletesPage(ctx, followed, query, false, athletes, hasMore),
       200,
       request.method,
       setCookie,

@@ -4217,6 +4217,128 @@ describe("Worker results pages behind Cloudflare Access", () => {
     );
     expect(html).toContain('<script src="/app.js" defer></script>');
   });
+
+  test("following a diver keeps the list in a cookie and shows it on Athletes", async () => {
+    const shaA = "a".repeat(64);
+    await ingest(meetFixtureText, shaA);
+    await publish(shaA, true);
+    const alice = await worker.db
+      .prepare("SELECT diver_id FROM diver_alias WHERE normalized = 'EXEMPLE, ALICE'")
+      .first<{ diver_id: string }>();
+    const aliceId = alice?.diver_id ?? "";
+    expect(aliceId).not.toBe("");
+    const headers = await viewerHeaders();
+    const followed = await viewerHeaders({ cookie: `diveten-follow=${aliceId}` });
+
+    const followRes = await worker.fetch(
+      `/athletes/${aliceId}?follow=${aliceId.toUpperCase()}&lang=en`,
+      { headers, redirect: "manual" },
+    );
+    expect(followRes.status).toBe(302);
+    expect(followRes.headers.get("location")).toBe(
+      `${worker.url.origin}/athletes/${aliceId}?lang=en`,
+    );
+    const followCookie = followRes.headers.get("set-cookie") ?? "";
+    expect(followCookie).toContain(
+      `diveten-follow=${aliceId}; Path=/; Max-Age=31536000; SameSite=Lax; HttpOnly`,
+    );
+    expect(followCookie).toContain("lang=en");
+    expect(followCookie).not.toContain("Secure");
+
+    const diverHtml = await (
+      await worker.fetch(`/athletes/${aliceId}`, { headers: followed })
+    ).text();
+    expect(diverHtml).toContain(`?unfollow=${aliceId}`);
+    const firstDives = diverHtml.match(/href="(\/meets\/[0-9a-f]{64}\/\d+\/\d+)"/)?.[1];
+    expect(firstDives).toBeDefined();
+    const notFollowingHtml = await (await worker.fetch(`/athletes/${aliceId}`, { headers })).text();
+    expect(notFollowingHtml).toContain(`?follow=${aliceId}`);
+
+    const athletesHtml = await (await worker.fetch("/athletes", { headers: followed })).text();
+    const section = athletesHtml.split('class="followed"')[1]?.split("</section>")[0] ?? "";
+    expect(section).toContain(`/athletes/${aliceId}`);
+    expect(section).toContain(`href="${firstDives}"`);
+
+    const unfollowRes = await worker.fetch(`/athletes/${aliceId}?unfollow=${aliceId}`, {
+      headers: followed,
+      redirect: "manual",
+    });
+    expect(unfollowRes.status).toBe(302);
+    const unfollowCookie = unfollowRes.headers.get("set-cookie") ?? "";
+    expect(unfollowCookie.startsWith("diveten-follow=;")).toBe(true);
+    expect(unfollowCookie).toContain("Max-Age=0");
+
+    const doubleRes = await worker.fetch(
+      `${worker.url.origin}//outside.invalid/path?follow=${aliceId}`,
+      { headers, redirect: "manual" },
+    );
+    expect(doubleRes.status).toBe(302);
+    expect(new URL(doubleRes.headers.get("location") ?? "").origin).toBe(worker.url.origin);
+  });
+
+  test("followed divers keep 30 visible ids, newest first, and drop bad ids on the next write", async () => {
+    const shaA = "a".repeat(64);
+    await ingest(meetFixtureText, shaA);
+    await publish(shaA, true);
+    const alice = await worker.db
+      .prepare("SELECT diver_id FROM diver_alias WHERE normalized = 'EXEMPLE, ALICE'")
+      .first<{ diver_id: string }>();
+    const aliceId = alice?.diver_id ?? "";
+    const diverId = (n: number) =>
+      `00000000-0000-4000-8000-0000000000${String(n).padStart(2, "0")}`;
+    for (let n = 1; n <= 30; n++) {
+      await worker.db
+        .prepare("INSERT INTO diver (id, display_name, sex, hidden) VALUES (?, ?, 'M', 0)")
+        .bind(diverId(n), `SUIVI, Test${String(n).padStart(2, "0")}`)
+        .run();
+    }
+    const hiddenId = diverId(99);
+    await worker.db
+      .prepare(
+        "INSERT INTO diver (id, display_name, sex, hidden) VALUES (?, 'SUIVI, Cache', 'M', 1)",
+      )
+      .bind(hiddenId)
+      .run();
+    const unknownId = diverId(98);
+
+    // Cap: 30 followed, a new follow goes first and the oldest drops off.
+    const all = Array.from({ length: 30 }, (_, i) => diverId(i + 1));
+    const capRes = await worker.fetch(`/athletes?follow=${aliceId}`, {
+      headers: await viewerHeaders({ cookie: `diveten-follow=${all.join(".")}` }),
+      redirect: "manual",
+    });
+    expect(capRes.status).toBe(302);
+    expect(capRes.headers.get("set-cookie") ?? "").toContain(
+      `diveten-follow=${[aliceId, ...all.slice(0, 29)].join(".")}; Path=/;`,
+    );
+
+    // Bad ids: skipped when drawing, dropped on the next write.
+    const dirty = await viewerHeaders({
+      cookie: `diveten-follow=not-a-uuid.${unknownId}.${hiddenId}.${aliceId}`,
+    });
+    const athletesHtml = await (await worker.fetch("/athletes", { headers: dirty })).text();
+    const section = athletesHtml.split('class="followed"')[1]?.split("</section>")[0] ?? "";
+    expect(section).toContain(`/athletes/${aliceId}`);
+    expect(section).not.toContain(unknownId);
+    expect(section).not.toContain(hiddenId);
+    expect(section).not.toContain("not-a-uuid");
+    const writeRes = await worker.fetch(`/athletes?follow=${diverId(1)}`, {
+      headers: dirty,
+      redirect: "manual",
+    });
+    expect(writeRes.status).toBe(302);
+    expect(writeRes.headers.get("set-cookie") ?? "").toContain(
+      `diveten-follow=${diverId(1)}.${aliceId}; Path=/;`,
+    );
+
+    // A bad parameter is ignored.
+    const badRes = await worker.fetch("/athletes?follow=not-a-uuid", {
+      headers: await viewerHeaders(),
+      redirect: "manual",
+    });
+    expect(badRes.status).toBe(200);
+    expect(badRes.headers.get("set-cookie") ?? "").not.toContain("diveten-follow");
+  });
 });
 
 describe("Worker raw PDF upload (/api/ingest/raw/:sha256)", () => {

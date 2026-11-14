@@ -21,6 +21,7 @@ import type {
   EntryRow,
   EventDetail,
   EventRow,
+  FollowedResultRow,
   PublishedMeetDetail,
   PublishedMeetRow,
 } from "./data.ts";
@@ -29,6 +30,7 @@ export interface AppPageContext {
   lang: Lang;
   url: URL;
   railCollapsed: boolean;
+  followedIds: string[];
 }
 
 export interface MeetsListState {
@@ -889,6 +891,7 @@ export function renderDivesPage(
 
 export function renderAthletesPage(
   ctx: AppPageContext,
+  followed: FollowedResultRow[],
   query: string,
   tooShort: boolean,
   athletes: DiverSummaryRow[],
@@ -911,8 +914,31 @@ export function renderAthletesPage(
     resultsHtml = `<ul class="athlete-list">${items}</ul>${moreHtml}`;
   }
 
+  const followedItems = followed
+    .map((r) => {
+      const divesHref = `/meets/${encodeURIComponent(r.slug)}/${r.event_ordinal}/${r.entry_ordinal}`;
+      const latest = [
+        escapeHtml(r.name),
+        escapeHtml(eventLabel(r, ctx.lang)),
+        rankBadge(r.rank, r.status, t),
+      ];
+      if (r.apparatus === "team" && r.club) latest.push(escapeHtml(r.club));
+      return `<li><a class="followed-name" href="/athletes/${encodeURIComponent(r.diver_id)}">${escapeHtml(r.display_name)}</a>
+        <span class="followed-latest">${latest.filter((part) => part !== "").join(" · ")}</span>
+        <a class="followed-total" href="${divesHref}">${escapeHtml(r.total.toFixed(2))}</a></li>`;
+    })
+    .join("");
+  const followedHtml =
+    followed.length > 0
+      ? `<section class="followed" aria-labelledby="followed-title">
+  <h2 id="followed-title">${escapeHtml(t.following)}</h2>
+  <ul class="followed-list">${followedItems}</ul>
+</section>
+`
+      : "";
+
   const body = `<h1>${escapeHtml(t.navAthletes)}</h1>
-<form method="get" action="/athletes" class="search-form">
+${followedHtml}<form method="get" action="/athletes" class="search-form">
   <input type="hidden" name="lang" value="${escapeHtml(ctx.lang)}">
   <label for="q">${escapeHtml(t.searchLabel)}</label>
   <div class="search-controls">
@@ -1027,12 +1053,15 @@ export function renderAthletePage(
 
   const privacyHtml = `<p class="privacy-notice">${escapeHtml(t.privacyNotice)}</p>`;
 
+  const following = ctx.followedIds.includes(athlete.id);
+
   const body = `<div class="header-card">
   <h1>${escapeHtml(athlete.display_name)}</h1>
   <div class="meta meta-counts">
     ${clubsHtml ? `${clubsHtml} · ` : ""}
     <span class="meet-count">${escapeHtml(meetCountLabel)}</span>
   </div>
+  <a class="follow-link" href="/athletes/${encodeURIComponent(athlete.id)}?${following ? "unfollow" : "follow"}=${encodeURIComponent(athlete.id)}">${escapeHtml(following ? t.unfollow : t.follow)}</a>
 </div>
 ${meetsHtml}
 ${privacyHtml}`;

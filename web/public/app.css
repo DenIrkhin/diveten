@@ -1454,6 +1454,50 @@ table.event-table .col-club {
   border-bottom: none;
 }
 
+/* Followed divers */
+.follow-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 16px;
+  margin-top: 12px;
+  border: 1px solid var(--link);
+  border-radius: 8px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.followed-list {
+  list-style: none;
+  padding: 0;
+  margin: 12px 0;
+}
+
+.followed-list li {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.followed-list li:last-child {
+  border-bottom: none;
+}
+
+.followed-name,
+.followed-total {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+
+.followed-name {
+  font-weight: 700;
+}
+
+.followed-latest {
+  display: block;
+  color: var(--muted);
+}
+
 /* Privacy notice */
 .privacy-notice {
   margin-top: 32px;
