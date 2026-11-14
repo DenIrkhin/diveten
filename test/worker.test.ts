@@ -4502,6 +4502,78 @@ describe("Worker results pages behind Cloudflare Access", () => {
     expect(upcoming.map((e) => e.position)).toEqual([3, 4, 2, 0, 5]);
     expect(past.map((e) => e.position)).toEqual([6, 1]);
   });
+
+  test("a follow of a merged-away diver follows the kept diver", async () => {
+    const sha = "b".repeat(64);
+    await ingest(meetFixtureText, sha);
+    await publish(sha, true);
+    const diverOf = async (normalized: string) => {
+      const row = await worker.db
+        .prepare("SELECT id, diver_id FROM diver_alias WHERE normalized = ?")
+        .bind(normalized)
+        .first<{ id: string; diver_id: string }>();
+      if (!row) throw new Error(`no alias ${normalized}`);
+      return row;
+    };
+    const kept = await diverOf("EXEMPLE, ALICE");
+    const discarded = await diverOf("FICTIF, BEATRICE");
+    const [aliasA, aliasB] = [kept.id, discarded.id].sort();
+    const candidateId = crypto.randomUUID();
+    await worker.db
+      .prepare(
+        "INSERT INTO merge_candidate (id, alias_a, alias_b, score, status) VALUES (?, ?, ?, 0.95, 'open')",
+      )
+      .bind(candidateId, aliasA, aliasB)
+      .run();
+
+    const ownerToken = await jwtIssuer.signToken({ email: "owner@example.com" });
+    const merge = await worker.fetch(`/admin/api/candidates/${candidateId}/merge`, {
+      method: "POST",
+      headers: {
+        "cf-access-jwt-assertion": ownerToken,
+        "content-type": "application/json",
+        origin: worker.url.origin,
+      },
+      body: JSON.stringify({ keepDiverId: kept.diver_id }),
+    });
+    expect(merge.status).toBe(200);
+    expect(
+      await worker.db
+        .prepare("SELECT discarded_id, kept_id FROM diver_merge")
+        .all<{ discarded_id: string; kept_id: string }>(),
+    ).toMatchObject({ results: [{ discarded_id: discarded.diver_id, kept_id: kept.diver_id }] });
+
+    // The old cookie holds the discarded diver (twice over: the kept one too).
+    const cookie = `diveten-follow=${discarded.diver_id}.${kept.diver_id}`;
+    const settings = await (
+      await worker.fetch("/settings", { headers: await viewerHeaders({ cookie }) })
+    ).text();
+    expect(settings.split(`/settings?unfollow=${kept.diver_id}`)).toHaveLength(2);
+    expect(settings).not.toContain(discarded.diver_id);
+    const athletes = await (
+      await worker.fetch("/athletes", { headers: await viewerHeaders({ cookie }) })
+    ).text();
+    expect(athletes).toContain(`/athletes/${kept.diver_id}`);
+    expect(athletes).not.toContain(discarded.diver_id);
+
+    // The old diver page answers 301 to the kept diver.
+    const old = await worker.fetch(`/athletes/${discarded.diver_id}?lang=en`, {
+      headers: await viewerHeaders(),
+      redirect: "manual",
+    });
+    expect(old.status).toBe(301);
+    expect(old.headers.get("location")).toBe(`/athletes/${kept.diver_id}?lang=en`);
+
+    // Unfollowing the old id unfollows the kept diver: neither id stays in the cookie.
+    const unfollow = await worker.fetch(`/athletes?unfollow=${discarded.diver_id}`, {
+      headers: await viewerHeaders({ cookie }),
+      redirect: "manual",
+    });
+    expect(unfollow.status).toBe(302);
+    const setCookie = unfollow.headers.get("set-cookie") ?? "";
+    expect(setCookie).not.toContain(discarded.diver_id);
+    expect(setCookie).not.toContain(kept.diver_id);
+  });
 });
 
 describe("Worker calendar ingest route (/api/ingest/calendar)", () => {
@@ -5062,6 +5134,8 @@ describe("Worker re-read of stored booklets and one meet per set of results", ()
       ownerEmail: "owner@example.com",
       migrationsThrough: "0004_visitor_team_handstand.sql",
     });
+    // 0006 only adds tables, but the merge and the diver page below read diver_merge.
+    await applyMigration(worker.db, "0006_calendar_diver_merge.sql");
     const eventSql = async () =>
       (
         await worker.db

@@ -11,6 +11,7 @@ import {
   getVisibleEntry,
   listClubAthletes,
   listClubMeets,
+  listDiverMerges,
   listDiverResults,
   listDives,
   listEntryDivers,
@@ -22,7 +23,13 @@ import {
   listVisibleEntries,
   searchVisibleDivers,
 } from "./data.ts";
-import { FOLLOW_LIMIT, followCookie, parseDiverId, readFollowedIds } from "./follow.ts";
+import {
+  applyMerges,
+  FOLLOW_LIMIT,
+  followCookie,
+  parseDiverId,
+  readFollowedIds,
+} from "./follow.ts";
 import {
   type AppPageContext,
   type ClubsListState,
@@ -183,8 +190,17 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
   const followId = parseDiverId(url.searchParams.get("follow"));
   const unfollowId = parseDiverId(url.searchParams.get("unfollow"));
   if (followId !== null || unfollowId !== null) {
-    const kept = readFollowedIds(request).filter((id) => id !== followId && id !== unfollowId);
-    const wanted = followId ? [followId, ...kept] : kept;
+    const cookieIds = readFollowedIds(request);
+    const merges = await listDiverMerges(
+      env.DB,
+      [...cookieIds, followId, unfollowId].filter((id): id is string => id !== null),
+    );
+    const mappedFollow = followId === null ? null : (merges.get(followId) ?? followId);
+    const mappedUnfollow = unfollowId === null ? null : (merges.get(unfollowId) ?? unfollowId);
+    const kept = applyMerges(cookieIds, merges).filter(
+      (id) => id !== mappedFollow && id !== mappedUnfollow,
+    );
+    const wanted = mappedFollow ? [mappedFollow, ...kept] : kept;
     const visible = await listUnhiddenDiverIds(env.DB, wanted);
     const next = wanted.filter((id) => visible.has(id)).slice(0, FOLLOW_LIMIT);
     return paramRedirect(
@@ -221,11 +237,13 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
     return new Response(null, { status: 301, headers });
   }
 
+  // Followed ids, with any diver merged away mapped to the diver that was kept.
+  const cookieIds = readFollowedIds(request);
   const ctx: AppPageContext = {
     lang,
     url,
     railCollapsed: getRailCollapsed(request),
-    followedIds: readFollowedIds(request),
+    followedIds: applyMerges(cookieIds, await listDiverMerges(env.DB, cookieIds)),
   };
 
   if (pathname === "/meets") {
@@ -475,6 +493,20 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
       getVisibleDiver(env.DB, athleteId),
       listDiverResults(env.DB, athleteId),
     ]);
+    if (!athlete) {
+      // A diver merged away in /admin: the old link opens the diver that was kept.
+      const oldId = athleteId.toLowerCase();
+      const keptId = (await listDiverMerges(env.DB, [oldId])).get(oldId);
+      if (keptId !== undefined) {
+        const headers = new Headers({
+          location: `/athletes/${keptId}${url.search}`,
+          "cache-control": "no-store",
+          "x-robots-tag": "noindex",
+        });
+        if (setCookie) headers.append("set-cookie", setCookie);
+        return new Response(null, { status: 301, headers });
+      }
+    }
     if (!athlete || results.length === 0) {
       return htmlResponse(renderNotFoundPage(ctx), 404, request.method, setCookie);
     }

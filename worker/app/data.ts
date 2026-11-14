@@ -299,6 +299,18 @@ export async function listUnhiddenDiverIds(db: D1Database, ids: string[]): Promi
   return new Set(res.results.map((row) => row.id));
 }
 
+/** Divers merged away in /admin, among `ids`: each discarded id to the id of the diver kept. */
+export async function listDiverMerges(db: D1Database, ids: string[]): Promise<Map<string, string>> {
+  if (ids.length === 0) return new Map();
+  const res = await db
+    .prepare(
+      "SELECT discarded_id, kept_id FROM diver_merge WHERE discarded_id IN (SELECT value FROM json_each(?1))",
+    )
+    .bind(JSON.stringify(ids))
+    .all<{ discarded_id: string; kept_id: string }>();
+  return new Map(res.results.map((row) => [row.discarded_id, row.kept_id]));
+}
+
 export interface CalendarSeasonRow {
   season: string;
   source_url: string;

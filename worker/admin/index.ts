@@ -402,7 +402,21 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
         sql`SELECT id FROM diver WHERE id = ${keepDiverId} AND (SELECT resolution_key FROM merge_candidate WHERE id = ${candidateId}) = ${resKey}`,
       ),
 
-      // 6. Delete discard diver identity
+      // 7. Earlier merges into the discarded diver now point at the kept one
+      sql`UPDATE diver_merge
+         SET kept_id = ${keepDiverId}
+         WHERE kept_id = ${discardDiverId}
+           AND (SELECT resolution_key FROM merge_candidate WHERE id = ${candidateId}) = ${resKey}`.compile(
+        db,
+      ),
+
+      // 8. Record the discarded id, so follows and old links reach the kept diver
+      sql`INSERT INTO diver_merge (discarded_id, kept_id)
+         SELECT ${discardDiverId}, ${keepDiverId}
+         WHERE (SELECT resolution_key FROM merge_candidate WHERE id = ${candidateId}) = ${resKey}
+         ON CONFLICT (discarded_id) DO UPDATE SET kept_id = excluded.kept_id`.compile(db),
+
+      // 9. Delete discard diver identity
       sql`DELETE FROM diver
          WHERE id = ${discardDiverId}
            AND (SELECT resolution_key FROM merge_candidate WHERE id = ${candidateId}) = ${resKey}`.compile(
