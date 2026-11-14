@@ -1,6 +1,11 @@
 import { sql } from "kysely";
 import { compareParserVersions, parseParserVersion } from "../src/ingest/booklet.ts";
 import type {
+  CalendarEntry,
+  CalendarLink,
+  CalendarRequestBody,
+  CalendarResponse,
+  CalendarSection,
   DiverObservation,
   IngestRequestBody,
   IngestResponse,
@@ -18,6 +23,7 @@ import {
 
 const MAX_BODY_BYTES = 8 * 1024 * 1024; // 8 MiB limit
 const MAX_RAW_BODY_BYTES = 25 * 1024 * 1024; // 25 MiB limit
+const MAX_CALENDAR_BODY_BYTES = 256 * 1024; // 256 KiB limit
 
 const COMMON_HEADERS: Record<string, string> = {
   "content-type": "application/json",
@@ -400,6 +406,109 @@ function validateIngestPayload(
   return { ok: true, data: payload as unknown as IngestRequestBody };
 }
 
+function isRealIsoDate(val: unknown): val is string {
+  if (typeof val !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(val)) return false;
+  const d = new Date(`${val}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === val;
+}
+
+function isNullableText(val: unknown, max: number): val is string | null {
+  return val === null || (typeof val === "string" && val.length <= max);
+}
+
+const CALENDAR_SECTIONS: Record<string, true> = { provincial: true, other: true, regional: true };
+const MAX_CALENDAR_ENTRIES = 100;
+const MAX_CALENDAR_LINKS = 10;
+
+function validateCalendarPayload(
+  payload: unknown,
+): { ok: true; data: CalendarRequestBody } | { ok: false; error: string } {
+  if (!isNonNullableObject(payload)) {
+    return { ok: false, error: "Malformed payload: must be a JSON object" };
+  }
+  const { season, sourceUrl, entries } = payload;
+  const seasonMatch = typeof season === "string" ? /^(\d{4})-(\d{4})$/.exec(season) : null;
+  if (!seasonMatch || Number(seasonMatch[2]) !== Number(seasonMatch[1]) + 1) {
+    return { ok: false, error: "Invalid season: expected YYYY-YYYY with consecutive years" };
+  }
+  if (typeof sourceUrl !== "string" || sourceUrl.length > 2000 || !isValidSourceUrl(sourceUrl)) {
+    return { ok: false, error: "Invalid sourceUrl: must be HTTPS or loopback HTTP" };
+  }
+  if (!Array.isArray(entries) || entries.length < 1 || entries.length > MAX_CALENDAR_ENTRIES) {
+    return { ok: false, error: `entries must be an array of 1 to ${MAX_CALENDAR_ENTRIES}` };
+  }
+
+  const clean: CalendarEntry[] = [];
+  for (let i = 0; i < entries.length; i++) {
+    const e: unknown = entries[i];
+    const at = `entries[${i}]`;
+    if (!isNonNullableObject(e)) return { ok: false, error: `${at} must be an object` };
+    if (typeof e.section !== "string" || !Object.hasOwn(CALENDAR_SECTIONS, e.section)) {
+      return { ok: false, error: `${at}.section is invalid` };
+    }
+    if (typeof e.title !== "string" || e.title.trim() === "" || e.title.length > 200) {
+      return { ok: false, error: `${at}.title must be a nonblank string up to 200 characters` };
+    }
+    if (!isNullableText(e.dateText, 100)) {
+      return { ok: false, error: `${at}.dateText must be null or a string up to 100 characters` };
+    }
+    if (e.startDate !== null && !isRealIsoDate(e.startDate)) {
+      return { ok: false, error: `${at}.startDate must be null or a real YYYY-MM-DD date` };
+    }
+    if (e.endDate !== null && !isRealIsoDate(e.endDate)) {
+      return { ok: false, error: `${at}.endDate must be null or a real YYYY-MM-DD date` };
+    }
+    if (e.endDate !== null && e.startDate === null) {
+      return { ok: false, error: `${at}.endDate needs a startDate` };
+    }
+    if (
+      typeof e.startDate === "string" &&
+      typeof e.endDate === "string" &&
+      e.startDate > e.endDate
+    ) {
+      return { ok: false, error: `${at}.startDate is after endDate` };
+    }
+    if (!isNullableText(e.place, 300)) {
+      return { ok: false, error: `${at}.place must be null or a string up to 300 characters` };
+    }
+    if (!isNullableText(e.sportityCode, 50)) {
+      return {
+        ok: false,
+        error: `${at}.sportityCode must be null or a string up to 50 characters`,
+      };
+    }
+    if (!Array.isArray(e.links) || e.links.length > MAX_CALENDAR_LINKS) {
+      return { ok: false, error: `${at}.links must be an array of up to ${MAX_CALENDAR_LINKS}` };
+    }
+    const links: CalendarLink[] = [];
+    for (const link of e.links as unknown[]) {
+      if (
+        !isNonNullableObject(link) ||
+        typeof link.label !== "string" ||
+        link.label.trim() === "" ||
+        link.label.length > 100 ||
+        typeof link.url !== "string" ||
+        link.url.length > 2000 ||
+        !isValidSourceUrl(link.url)
+      ) {
+        return { ok: false, error: `${at}.links holds an invalid link` };
+      }
+      links.push({ label: link.label, url: link.url });
+    }
+    clean.push({
+      section: e.section as CalendarSection,
+      title: e.title,
+      dateText: e.dateText,
+      startDate: e.startDate,
+      endDate: e.endDate,
+      place: e.place,
+      sportityCode: e.sportityCode,
+      links,
+    });
+  }
+  return { ok: true, data: { season: season as string, sourceUrl, entries: clean } };
+}
+
 export async function handleIngest(request: Request, env: Bindings): Promise<Response> {
   const auth = await verifyIngestAuth(request, env);
   if (!auth.ok) return auth.response;
@@ -728,6 +837,122 @@ export async function handleIngest(request: Request, env: Bindings): Promise<Res
         return Response.json({ error: err.message }, { status: 413, headers: COMMON_HEADERS });
       }
       console.error("Failed to insert candidates");
+      return Response.json(
+        { error: "Internal Server Error" },
+        { status: 500, headers: COMMON_HEADERS },
+      );
+    }
+  }
+
+  if (pathname === "/api/ingest/calendar") {
+    if (request.method !== "PUT") {
+      return Response.json(
+        { error: "Method Not Allowed" },
+        { status: 405, headers: { allow: "PUT", ...COMMON_HEADERS } },
+      );
+    }
+
+    const bodyResult = await readBodyWithCap(request, MAX_CALENDAR_BODY_BYTES);
+    if (!bodyResult.ok) {
+      return Response.json(
+        { error: "Payload Too Large: calendar exceeds 256 KiB" },
+        { status: 413, headers: COMMON_HEADERS },
+      );
+    }
+    let payload: unknown;
+    try {
+      payload = JSON.parse(new TextDecoder().decode(bodyResult.bytes));
+    } catch {
+      return Response.json(
+        { error: "Invalid JSON body" },
+        { status: 400, headers: COMMON_HEADERS },
+      );
+    }
+    const validation = validateCalendarPayload(payload);
+    if (!validation.ok) {
+      return Response.json({ error: validation.error }, { status: 400, headers: COMMON_HEADERS });
+    }
+
+    const { season, sourceUrl, entries } = validation.data;
+    // Fixed key order, so the same calendar always hashes the same.
+    const normalized = JSON.stringify({
+      sourceUrl,
+      entries: entries.map((e) => ({
+        section: e.section,
+        title: e.title,
+        dateText: e.dateText,
+        startDate: e.startDate,
+        endDate: e.endDate,
+        place: e.place,
+        sportityCode: e.sportityCode,
+        links: e.links.map((l) => ({ label: l.label, url: l.url })),
+      })),
+    });
+    const contentSha256 = await sha256Hex(new TextEncoder().encode(normalized));
+
+    try {
+      const stored = await env.DB.prepare(
+        "SELECT content_sha256 FROM calendar_season WHERE season = ?1",
+      )
+        .bind(season)
+        .first<{ content_sha256: string }>();
+      if (stored?.content_sha256 === contentSha256) {
+        const unchanged: CalendarResponse = {
+          status: "unchanged",
+          season,
+          entries: entries.length,
+          rowsWritten: 0,
+        };
+        return Response.json(unchanged, { status: 200, headers: COMMON_HEADERS });
+      }
+
+      const db = createDb(env.DB);
+      const rows = entries.map((e, position) => ({
+        position,
+        section: e.section,
+        title: e.title,
+        dateText: e.dateText,
+        startDate: e.startDate,
+        endDate: e.endDate,
+        place: e.place,
+        sportityCode: e.sportityCode,
+        linksJson: JSON.stringify(e.links),
+      }));
+      const queries = [
+        sql`INSERT INTO calendar_season (season, source_url, content_sha256, updated_at)
+           VALUES (${season}, ${sourceUrl}, ${contentSha256}, ${new Date().toISOString()})
+           ON CONFLICT (season) DO UPDATE SET
+             source_url = excluded.source_url,
+             content_sha256 = excluded.content_sha256,
+             updated_at = excluded.updated_at`.compile(db),
+        sql`DELETE FROM calendar_entry WHERE season = ${season}`.compile(db),
+        ...chunkJsonArray(rows).map((chunk) =>
+          sql`INSERT INTO calendar_entry
+               (season, position, section, title, date_text, start_date, end_date, place, sportity_code, links_json)
+             SELECT
+               ${season},
+               json_extract(value, '$.position'),
+               json_extract(value, '$.section'),
+               json_extract(value, '$.title'),
+               json_extract(value, '$.dateText'),
+               json_extract(value, '$.startDate'),
+               json_extract(value, '$.endDate'),
+               json_extract(value, '$.place'),
+               json_extract(value, '$.sportityCode'),
+               json_extract(value, '$.linksJson')
+             FROM json_each(${chunk})`.compile(db),
+        ),
+      ];
+      const results = await executeBatch(env.DB, queries);
+      const replaced: CalendarResponse = {
+        status: "replaced",
+        season,
+        entries: entries.length,
+        rowsWritten: sumRowsWritten(results),
+      };
+      return Response.json(replaced, { status: 200, headers: COMMON_HEADERS });
+    } catch {
+      console.error("Failed to store calendar");
       return Response.json(
         { error: "Internal Server Error" },
         { status: 500, headers: COMMON_HEADERS },

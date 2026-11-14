@@ -14,6 +14,34 @@ export interface IngestRequestBody {
   reread?: boolean;
 }
 
+export type CalendarSection = "provincial" | "other" | "regional";
+export interface CalendarLink {
+  label: string;
+  url: string;
+}
+export interface CalendarEntry {
+  section: CalendarSection;
+  title: string;
+  /** The date as printed, e.g. "4 au 6 décembre 2026" or "À venir". */
+  dateText: string | null;
+  startDate: string | null; // YYYY-MM-DD
+  endDate: string | null; // YYYY-MM-DD; equals startDate for a one-day meet
+  place: string | null;
+  sportityCode: string | null;
+  links: CalendarLink[];
+}
+export interface CalendarRequestBody {
+  season: string;
+  sourceUrl: string;
+  entries: CalendarEntry[];
+}
+export interface CalendarResponse {
+  status: "replaced" | "unchanged";
+  season: string;
+  entries: number;
+  rowsWritten: number;
+}
+
 /**
  * What a changed booklet did: `inserted` a new file and meet, `reread` the results of a stored
  * file, or `linked` a new file to the meet that already holds identical results.

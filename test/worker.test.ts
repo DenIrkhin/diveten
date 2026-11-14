@@ -4381,6 +4381,97 @@ describe("Worker results pages behind Cloudflare Access", () => {
   });
 });
 
+describe("Worker calendar ingest route (/api/ingest/calendar)", () => {
+  let worker: TestWorker;
+  const auth = { authorization: "Bearer valid-secret-token", "content-type": "application/json" };
+
+  const entry = (title: string, extra: Record<string, unknown> = {}) => ({
+    section: "provincial",
+    title,
+    dateText: "4 au 6 décembre 2026",
+    startDate: "2026-12-04",
+    endDate: "2026-12-06",
+    place: "Piscine Test",
+    sportityCode: null,
+    links: [{ label: "Invitation", url: "https://www.plongeon.qc.ca/s/invitation.pdf" }],
+    ...extra,
+  });
+  const body = (entries: unknown[], extra: Record<string, unknown> = {}) =>
+    JSON.stringify({
+      season: "2026-2027",
+      sourceUrl: "https://www.plongeon.qc.ca/saison-20262027-copie",
+      entries,
+      ...extra,
+    });
+  const put = (payload: string, headers: Record<string, string> = auth) =>
+    worker.fetch("/api/ingest/calendar", { method: "PUT", headers, body: payload });
+
+  beforeEach(async () => {
+    resetWorkerBundleCache();
+    worker = await createTestWorker({ ingestToken: "valid-secret-token" });
+  });
+
+  afterEach(async () => {
+    await worker.dispose();
+  });
+
+  test("needs the ingest token and the PUT method", async () => {
+    expect((await put(body([entry("A")]), { "content-type": "application/json" })).status).toBe(
+      401,
+    );
+    const get = await worker.fetch("/api/ingest/calendar", { headers: auth });
+    expect(get.status).toBe(405);
+    expect(get.headers.get("allow")).toBe("PUT");
+  });
+
+  test("rejects a bad season, date, link or entry count", async () => {
+    const bad = [
+      body([entry("A")], { season: "2026-2028" }),
+      body([entry("A", { startDate: "2027-02-31", endDate: "2027-02-31" })]),
+      body([entry("A", { links: [{ label: "x", url: "javascript:alert(1)" }] })]),
+      body(Array.from({ length: 101 }, (_, i) => entry(`Meet ${i}`))),
+      body([]),
+      "not json",
+    ];
+    for (const payload of bad) expect((await put(payload)).status).toBe(400);
+    const count = await worker.db.prepare("SELECT COUNT(*) AS n FROM calendar_season").first<{
+      n: number;
+    }>();
+    expect(count?.n).toBe(0);
+  });
+
+  test("stores the calendar, then reports the same body unchanged, then replaces a change", async () => {
+    const first = await put(body([entry("A"), entry("B", { section: "regional" })]));
+    expect(first.status).toBe(200);
+    const firstJson = (await first.json()) as { status: string; rowsWritten: number };
+    expect(firstJson.status).toBe("replaced");
+    expect(firstJson.rowsWritten).toBeGreaterThan(0);
+
+    const same = await put(body([entry("A"), entry("B", { section: "regional" })]));
+    expect(await same.json()).toEqual({
+      status: "unchanged",
+      season: "2026-2027",
+      entries: 2,
+      rowsWritten: 0,
+    });
+
+    const changed = await put(body([entry("A changed")]));
+    expect(((await changed.json()) as { status: string }).status).toBe("replaced");
+    const rows = await worker.db
+      .prepare("SELECT position, title, links_json FROM calendar_entry ORDER BY position")
+      .all<{ position: number; title: string; links_json: string }>();
+    expect(rows.results).toEqual([
+      {
+        position: 0,
+        title: "A changed",
+        links_json: JSON.stringify([
+          { label: "Invitation", url: "https://www.plongeon.qc.ca/s/invitation.pdf" },
+        ]),
+      },
+    ]);
+  });
+});
+
 describe("Worker raw PDF upload (/api/ingest/raw/:sha256)", () => {
   let worker: TestWorker;
 
