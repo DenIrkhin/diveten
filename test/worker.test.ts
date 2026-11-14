@@ -4363,14 +4363,17 @@ describe("Worker results pages behind Cloudflare Access", () => {
     expect(html).toContain(`/settings?unfollow=${aliceId}`);
     for (const page of DEFAULT_SOURCE_PAGES) expect(html).toContain(`href="${page}"`);
     expect(html).not.toContain("mailto:");
+    expect(html).toContain("Pour masquer un profil");
+    expect(html).not.toContain("ce profil");
 
     const enHtml = await (await worker.fetch("/settings?lang=en", { headers: followed })).text();
     expect(enHtml).toContain('<html lang="en">');
+    expect(enHtml).toContain("To hide a profile, ask the person who invited you.");
 
     const emptyHtml = await (
       await worker.fetch("/settings", { headers: await viewerHeaders() })
     ).text();
-    expect(emptyHtml).toContain('href="/athletes"');
+    expect(emptyHtml).toMatch(/<p class="empty">[^<]*<a href="\/athletes">/);
 
     const unfollowRes = await worker.fetch(`/settings?unfollow=${aliceId}`, {
       headers: followed,

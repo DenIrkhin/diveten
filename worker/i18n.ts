@@ -359,6 +359,7 @@ export type AppKey =
   | "scoreTotal"
   | "scoreRank"
   | "privacyNotice"
+  | "privacyNoticeSettings"
   | "metaDescription"
   | "following"
   | "follow"
@@ -463,6 +464,7 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     scoreTotal: "Cumul",
     scoreRank: "Rang",
     privacyNotice: "Pour masquer ce profil, demandez à la personne qui vous a invité.",
+    privacyNoticeSettings: "Pour masquer un profil, demandez à la personne qui vous a invité.",
     metaDescription: "Résultats de plongeon : compétitions, épreuves, plongeons et athlètes.",
     following: "Suivis",
     follow: "Suivre",
@@ -568,6 +570,7 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     scoreTotal: "Total",
     scoreRank: "Rank",
     privacyNotice: "To hide this profile, ask the person who invited you.",
+    privacyNoticeSettings: "To hide a profile, ask the person who invited you.",
     metaDescription: "Diving results: meets, events, dives and athletes.",
     following: "Following",
     follow: "Follow",

@@ -1250,7 +1250,7 @@ export function renderSettingsPage(ctx: AppPageContext, followed: FollowedResult
 </section>
 <section class="content-section">
   <h2>${escapeHtml(t.privacy)}</h2>
-  <p class="privacy-notice">${escapeHtml(t.privacyNotice)}</p>
+  <p class="settings-privacy">${escapeHtml(t.privacyNoticeSettings)}</p>
 </section>`;
 
   return layout(ctx, { title: t.navSettings, activeNav: "settings", body });
