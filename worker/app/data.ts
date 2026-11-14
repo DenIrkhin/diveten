@@ -299,7 +299,13 @@ export async function listUnhiddenDiverIds(db: D1Database, ids: string[]): Promi
   return new Set(res.results.map((row) => row.id));
 }
 
-/** Each followed diver's newest visible result, in the order of `ids`. */
+/**
+ * Each followed diver's first visible result in their newest published meet, in the order of
+ * `ids`: the row the diver page lists first (`listDiverResults`), which the three-tap path opens.
+ * Events carry no date or time, and a booklet's order is not the order events were held (a final
+ * can be printed before the preliminaries it carries points from), so the newest meet is as close
+ * to "latest" as the data gets.
+ */
 export async function listFollowedResults(
   db: D1Database,
   ids: string[],

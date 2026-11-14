@@ -113,6 +113,10 @@ Meet results are published in four rounds after M2, keeping daily D1 writes with
 Done when a parent on a phone reaches a diver's last result in three taps, the viewed meet opens
 offline, and Lighthouse passes the same budget as `717ai-prod`.
 
+A diver's last result means their newest meet. Events carry no date or time, and booklets don't
+print events in the order they were held, so within a meet results keep the booklet's order and
+the three-tap path ends on the first result the diver page lists.
+
 Tabs below 1280 px: **Compétitions** (meets), **Athlètes** (divers), **Clubs**, **Réglages**
 (settings); the left rail from 1280 px has the same four items. **Direct** (live) comes with M4.
 French by default, English toggle.
@@ -123,7 +127,7 @@ French by default, English toggle.
 | Meet | Events by board | `/meets/:meet` |
 | Event | Ranking: rank, diver, club, total. Tap a row for the dives. | `/meets/:meet/:event` |
 | Dives | One entry: each dive's code, DD, judges' scores (dropped ones greyed), points, rank after the round | `/meets/:meet/:event/:entry` |
-| Athletes | Followed divers with their latest result, then name search | `/athletes` |
+| Athletes | Followed divers, each with the first result of their newest meet (the diver page's first row), then name search | `/athletes` |
 | Athlete | Club, meets, results; Follow / Unfollow | `/athletes/:athlete` |
 | Clubs | Clubs and their athletes and meets | `/clubs`, `/clubs/:club` |
 | Settings | Language, followed divers (kept on the device), offline note, data sources, privacy notice | `/settings` |

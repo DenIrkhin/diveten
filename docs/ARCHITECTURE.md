@@ -260,7 +260,7 @@ sequenceDiagram
   - **Page script.** `/app.js` only registers the service worker.
   - **Service worker.** `/sw.js`, scope `/`: network first, never `/admin*` or `/api/*`, stores only 200 same-origin responses, keeps the newest 200 pages, precache `diveten-v1`, pages `diveten-pages-v1`. Redirects and 401s pass through. A page that answers 404 or 410 online, such as a hidden athlete or an unpublished meet, has its saved copy deleted; a phone that doesn't open it online again keeps the copy until its site data is cleared.
   - **Manifest.** Requested with `crossorigin="use-credentials"` because Access covers it.
-  - **Follow cookie.** `diveten-follow`: dot-separated UUIDs, newest first, at most 30, `Path=/; Max-Age=31536000; SameSite=Lax; HttpOnly` (+ `Secure` on https). It is set only by `?follow=` / `?unfollow=`, which answer 302. It writes nothing to D1.
+  - **Follow cookie.** `diveten-follow`: dot-separated UUIDs, newest first, at most 30, `Path=/; Max-Age=31536000; SameSite=Lax; HttpOnly` (+ `Secure` on https). It is set only by `?follow=` / `?unfollow=`, which answer 302. It writes nothing to D1. `/athletes` lists each followed diver with the first result of their newest published meet, the same row the diver page lists first; events carry no date or time, so within a meet the booklet's order stands.
 - Original files and parsed data live in R2 and D1, never in git. Tests and docs use made-up names.
 - Link to the original PDF; do not re-host it.
 - No World Aquatics data (its terms forbid collection).
