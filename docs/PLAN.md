@@ -32,7 +32,7 @@ Milestones, in order (each one or more cycles, with a brief in `temp/ultra-cycle
 | 1 | Season calendar and M3 follow-ups (`diveten-season-calendar`), done | The 2026-27 calendar shows in a fifth tab; the nightly reads every season page from 2025-26 on, found from the results index. |
 | 2 | Past seasons (`diveten-past-seasons`), done | The 2024-25 and 2023-24 booklets from Plongeon Québec and diving.ca are stored, unpublished, within the daily write limit. |
 | 3 | Parser fixes from the past-seasons census (`diveten-census-parse`), done with parser 1.4.0 | Every ISS booklet the census lists is read, or listed with its reason. |
-| 4 | M7, the API for the iOS app | See [M7](#m7--the-api-for-the-ios-app). |
+| 4 | M7, the API for the iOS app (`diveten-api-v1`), done | See [M7](#m7--the-api-for-the-ios-app). |
 | 5 | M8, the SwiftUI iOS app | See [M8](#m8--the-swiftui-ios-app). |
 | 6 | M6, the admin site complete | See [M6](#m6--the-admin-site-complete). |
 | 7 | M5, the web app complete | See [M5](#m5--the-web-app-complete). |
@@ -286,6 +286,12 @@ public path and no service token in the app. Any change to who can see the data 
 and a Cloudflare Access change is his step. The replies are fixed first as JSON fixtures in
 `api/v1/fixtures/`, described in `api/v1/README.md` (`diveten-ios-kit`); the Worker routes follow
 (`diveten-api-v1`).
+
+Done in `diveten-api-v1`: the Worker serves every route in `api/v1/README.md` behind the same
+Access check as the pages, and `test/api-v1.test.ts` checks each reply against its fixture. Owner
+steps, asked when the app is ready for TestFlight (Cloudflare dashboard changes, Den's): a test
+login in the Access policy for App Review, and optionally a longer Access session so the app asks
+to sign in less often.
 
 ## M8 — the SwiftUI iOS app
 

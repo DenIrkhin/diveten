@@ -1,7 +1,8 @@
 # DiveTen API v1
 
 This is the read-only JSON API the iOS app uses, version 1. The files in `fixtures/` are the
-contract: the Worker routes (`diveten-api-v1`) must answer with the same shapes, and
+contract: the Worker serves every route below (`worker/api/v1.ts`, since `diveten-api-v1`), and
+`test/api-v1.test.ts` checks that each reply equals its fixture, using made-up data.
 `ios/DiveTenKit`'s `ContractTests` decode every fixture.
 
 ## Access
@@ -12,13 +13,19 @@ who can open the site. The app signs in through Access in a web view and sends t
 `Cf-Access-Jwt-Assertion`, which the Worker checks as for the pages (`worker/admin/auth.ts:44`).
 No route is public, and the app holds no service token (Den, 2026-11-14). A missing or expired
 session gets Access's redirect to its login page, or a 401/403; the app shows sign-in.
+A request that reaches the Worker without a valid assertion gets `401` JSON, and `503` when the
+Worker's Access settings are missing.
 
 ## Conventions
 
-- GET only; camelCase keys; every key always present, `null` when empty.
+- GET and HEAD only (another method gets `405`); camelCase keys; every key always present, `null` when empty.
 - Dates are `YYYY-MM-DD` strings; `updatedAt` is an ISO 8601 UTC time; numbers are JSON numbers.
-- `scores` is an array (judges in printed order). `diverPositions` is an array of 1-based entry
-  diver positions who did a team dive, or `null` when every diver did. `performed` is a boolean.
+- `scores` is an array (judges in printed order). `diverPositions` lists, for a team dive, the
+  1-based places in the entry's `divers` list of the divers who did it, or is `null` when every
+  diver did. `performed` is a boolean.
+- An event's or entry's `ordinal` is its number in the booklet, the same number the web URLs use;
+  real data counts from 0. A calendar entry's `position` is its place on the season page, also
+  from 0.
 - A dive's `round` is its number. An event's `round` is `prelim`, `semi`, `final`, `repechage` or
   `null`.
 - `apparatus` is `1m`, `3m`, `platform`, `synchro_3m`, `synchro_10m`, `team`, `handstand`,
@@ -49,8 +56,8 @@ session gets Access's redirect to its login page, or a 401/403; the app shows si
 | `GET /api/v1/meets/{slug}/events/{ordinal}/entries/{ordinal}` | | `entry.json` | The event, the entry and its dives by round |
 | `GET /api/v1/calendar` | | `calendar.json`, `calendar-empty.json` | The newest season's calendar in page order; `season: null` and no entries before the first calendar ingest |
 | `GET /api/v1/athletes` | `q` | `athletes-search.json` | At most 50 divers whose name contains `q` after normalizing (accents dropped, upper case); `hasMore` when there are more; `q` under 2 letters gives an empty list |
-| `GET /api/v1/athletes/latest` | `ids`, comma-separated, at most 30 | `athletes-latest.json` | Merged ids mapped to the kept diver (listed in `merged`), then each diver's first result in their newest published meet, in the asked order; divers with no visible result are left out |
-| `GET /api/v1/athletes/{id}` | | `athlete.json` | The diver and every visible result, newest meet first |
+| `GET /api/v1/athletes/latest` | `ids`, comma-separated, at most 30 | `athletes-latest.json` | Merged ids mapped to the kept diver (listed in `merged`), then each diver's first result in their newest published meet, in the asked order; divers with no visible result are left out; ids that are not UUIDs are ignored |
+| `GET /api/v1/athletes/{id}` | | `athlete.json` | The diver and every visible result, newest meet first; a diver with no visible result is not found |
 | `GET /api/v1/clubs` | | `clubs.json` | Clubs with at least one visible athlete, by code |
 | `GET /api/v1/clubs/{id}` | | `club.json` | The club, its athletes with their latest meet, its meets |
 | Any route, nothing found or a malformed id | | `error.json` | `404` |
