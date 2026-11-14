@@ -8,6 +8,10 @@ worker-configuration.d.ts
 .env
 .DS_Store
 
+# Swift Package Manager build output (ios/DiveTenKit)
+.build/
+.swiftpm/
+
 # Local scratch: research notes, real booklets, /ultra-cycle work dirs
 temp/
 

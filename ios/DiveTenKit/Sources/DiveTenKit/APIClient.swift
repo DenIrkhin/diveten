@@ -1,0 +1,204 @@
+import Foundation
+
+enum Route: Equatable, Sendable {
+    case info, meets, meet(String), event(String, Int), entry(String, Int, Int), calendar
+    case searchAthletes(String), latest([String]), athlete(String), clubs, club(String)
+
+    var path: String {
+        switch self {
+        case .info: "api/v1/info"
+        case .meets: "api/v1/meets"
+        case .meet(let slug): "api/v1/meets/\(slug)"
+        case .event(let slug, let ordinal): "api/v1/meets/\(slug)/events/\(ordinal)"
+        case .entry(let slug, let event, let entry): "api/v1/meets/\(slug)/events/\(event)/entries/\(entry)"
+        case .calendar: "api/v1/calendar"
+        case .searchAthletes: "api/v1/athletes"
+        case .latest: "api/v1/athletes/latest"
+        case .athlete(let id): "api/v1/athletes/\(id)"
+        case .clubs: "api/v1/clubs"
+        case .club(let id): "api/v1/clubs/\(id)"
+        }
+    }
+
+    var queryItems: [URLQueryItem] {
+        switch self {
+        case .searchAthletes(let query):
+            [URLQueryItem(name: "q", value: query.trimmingCharacters(in: .whitespacesAndNewlines))]
+        case .latest(let ids):
+            [URLQueryItem(name: "ids", value: ids.joined(separator: ","))]
+        default:
+            []
+        }
+    }
+
+    var timeout: TimeInterval {
+        self == .info ? 8 : 15
+    }
+
+    /// The offline-store key: the path and the percent-encoded query, independent of the host.
+    var key: String {
+        var components = URLComponents()
+        components.queryItems = queryItems.isEmpty ? nil : queryItems
+        guard let query = components.percentEncodedQuery else { return path }
+        return "\(path)?\(query)"
+    }
+}
+
+public struct SavedCopy: Sendable, Equatable {
+    public let savedAt: Date
+    public let error: APIError
+}
+
+/// A reply and, when it is a saved copy, when it was saved and why the network failed.
+public struct Loaded<Value: Sendable>: Sendable {
+    public let value: Value
+    /// `nil`: fresh from the network.
+    public let saved: SavedCopy?
+}
+
+public struct APIClient: Sendable {
+    public let baseURL: URL
+    public let token: String?
+    let transport: any HTTPTransport
+    let store: OfflineStore?
+
+    public init(
+        baseURL: URL, token: String?, transport: any HTTPTransport = URLSessionTransport(),
+        store: OfflineStore? = nil
+    ) {
+        self.baseURL = baseURL
+        self.token = token
+        self.transport = transport
+        self.store = store
+    }
+
+    public func info() async throws -> Info {
+        struct VersionProbe: Decodable { let apiVersion: Int }
+        let data = try await fetch(.info)
+        let probe = try decode(VersionProbe.self, data, route: .info)
+        if probe.apiVersion != 1 { throw APIError.incompatible(probe.apiVersion) }
+        return try decode(Info.self, data, route: .info)
+    }
+
+    public func meets() async throws -> Loaded<MeetsReply> {
+        try await load(.meets)
+    }
+
+    public func meet(slug: String) async throws -> Loaded<MeetReply> {
+        try await load(.meet(slug))
+    }
+
+    public func event(meet: String, ordinal: Int) async throws -> Loaded<EventReply> {
+        try await load(.event(meet, ordinal))
+    }
+
+    public func entry(meet: String, event: Int, entry: Int) async throws -> Loaded<EntryReply> {
+        try await load(.entry(meet, event, entry))
+    }
+
+    public func calendar() async throws -> Loaded<CalendarReply> {
+        try await load(.calendar)
+    }
+
+    public func searchAthletes(_ query: String) async throws -> Loaded<AthleteSearchReply> {
+        guard AthleteSearch.canSearch(query) else {
+            return Loaded(value: AthleteSearchReply(athletes: [], hasMore: false), saved: nil)
+        }
+        return try await load(.searchAthletes(query))
+    }
+
+    public func latestResults(for ids: [String]) async throws -> Loaded<LatestResultsReply> {
+        guard !ids.isEmpty else {
+            return Loaded(value: LatestResultsReply(results: [], merged: [:]), saved: nil)
+        }
+        return try await load(.latest(Array(ids.prefix(FollowList.limit))))
+    }
+
+    public func athlete(id: String) async throws -> Loaded<AthleteReply> {
+        try await load(.athlete(id))
+    }
+
+    public func clubs() async throws -> Loaded<ClubsReply> {
+        try await load(.clubs)
+    }
+
+    public func club(id: String) async throws -> Loaded<ClubReply> {
+        try await load(.club(id))
+    }
+
+    // MARK: - Requests
+
+    private func load<Value: Decodable & Sendable>(_ route: Route) async throws -> Loaded<Value> {
+        do {
+            let data = try await fetch(route)
+            let value = try decode(Value.self, data, route: route)
+            try? store?.save(data, for: route.key)
+            return Loaded(value: value, saved: nil)
+        } catch let error as APIError {
+            switch error {
+            case .offline, .unreachable:
+                if let saved = store?.load(for: route.key),
+                    let value = try? DiveTenJSON.decoder.decode(Value.self, from: saved.data)
+                {
+                    return Loaded(value: value, saved: SavedCopy(savedAt: saved.savedAt, error: error))
+                }
+            case .notFound:
+                store?.remove(for: route.key)
+            default:
+                break
+            }
+            throw error
+        }
+    }
+
+    private func fetch(_ route: Route) async throws -> Data {
+        guard let token else { throw APIError.signInNeeded }
+        var components = URLComponents(url: baseURL.appending(path: route.path), resolvingAgainstBaseURL: false)
+        components?.queryItems = route.queryItems.isEmpty ? nil : route.queryItems
+        guard let url = components?.url else { throw APIError.unreachable }
+        var request = URLRequest(url: url, timeoutInterval: route.timeout)
+        request.setValue(token, forHTTPHeaderField: AccessToken.header)
+        request.setValue("application/json", forHTTPHeaderField: "accept")
+
+        let data: Data
+        let response: HTTPURLResponse
+        do {
+            (data, response) = try await transport.send(request)
+        } catch let error as URLError where error.code == .cancelled {
+            throw CancellationError()
+        } catch let error as URLError {
+            throw APIError(error)
+        }
+
+        if let host = response.url?.host(), host.hasSuffix("cloudflareaccess.com") {
+            throw APIError.signInNeeded
+        }
+        switch response.statusCode {
+        case 200..<300:
+            return data
+        case 300..<400:
+            throw Self.isAccessLogin(response.value(forHTTPHeaderField: "Location"))
+                ? APIError.signInNeeded : APIError.server(response.statusCode)
+        case 401, 403:
+            throw APIError.signInNeeded
+        case 404:
+            throw route == .info ? APIError.server(404) : APIError.notFound
+        default:
+            throw APIError.server(response.statusCode)
+        }
+    }
+
+    private static func isAccessLogin(_ location: String?) -> Bool {
+        guard let location, let url = URL(string: location) else { return false }
+        if let host = url.host()?.lowercased(), host.hasSuffix(".cloudflareaccess.com") { return true }
+        return url.path(percentEncoded: false).contains("/cdn-cgi/access/")
+    }
+
+    private func decode<T: Decodable>(_: T.Type, _ data: Data, route: Route) throws -> T {
+        do {
+            return try DiveTenJSON.decoder.decode(T.self, from: data)
+        } catch {
+            throw APIError.decoding("\(route.path): \(error)")
+        }
+    }
+}
