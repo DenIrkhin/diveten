@@ -184,6 +184,24 @@ changed, and those rows count in the day's row budget. Shown in the fifth tab, *
 leaves no entries counts as one `failed` in the nightly's summary, so the nightly report and
 Healthchecks flag it.
 
+## Past seasons
+
+The nightly reads the Plongeon Québec season pages and the diving.ca links from 2023-24 on
+(`FIRST_SEASON_START_YEAR = 2023`). A season runs 1 September to 31 August: a new booklet whose
+meet starts before 2023-09-01 is read but never stored, and counts as `outOfSeason` in the ingest
+summary; a booklet with no date is kept. New booklets are tried newest season first, so the current
+season gets each night's rows and the backfill uses what is left.
+
+Census of what the 2023 floor adds (2026-11-14, parser 1.3.0): 119 PDFs (33 on the 2024-25 page, 43
+on 2023-24, 43 diving.ca links naming 2023 or 2024); 43 results booklets (39 new files stored, 4
+repeat a file already stored), 54 unsupported (invitations, timetables, lists), 22 out of season, 0
+failed. They write 208,740 D1 rows: 3 nights at 90,000 rows a night, once the nightly has finished
+the parser re-read and the diving.ca booklets from 2025 on. The local copy of the database grows
+from 35.7 MB to 61.6 MB (Workers Free allows 500 MB). 12 stored booklets print sum-check problems;
+milestone 3 takes them from the census list.
+
+Backfilled meets stay unpublished until Den publishes them in `/admin`.
+
 ## M4 — live meets
 
 Done when, at a real meet, a dive reaches the phone within 20 s of appearing on ISS-Live.
