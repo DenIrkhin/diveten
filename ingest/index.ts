@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { BookletProblem, ParsedBooklet } from "../src/domain/types.ts";
 import { BOOKLET_PARSER_VERSION, compareParserVersions } from "../src/ingest/booklet.ts";
+import { DEFAULT_SOURCE_PAGES } from "../src/ingest/source-pages.ts";
 import type {
   CandidatesRequestBody,
   CandidatesResponse,
@@ -18,12 +19,7 @@ import {
   parseJsonObject,
   requestWithRetry,
 } from "./http.ts";
-import {
-  DEFAULT_SOURCE_PAGES,
-  extractPdfLinksFromHtml,
-  fetchWithBoundedRedirects,
-  isHostAllowed,
-} from "./sources.ts";
+import { extractPdfLinksFromHtml, fetchWithBoundedRedirects, isHostAllowed } from "./sources.ts";
 
 export interface IngestCliOptions {
   local: boolean;

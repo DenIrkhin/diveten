@@ -29,8 +29,8 @@ import { basename, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import { discoverPdfs, downloadPdf, type IngestSummary } from "../ingest/index.ts";
-import { DEFAULT_SOURCE_PAGES } from "../ingest/sources.ts";
 import { BOOKLET_PARSER_VERSION } from "../src/ingest/booklet.ts";
+import { DEFAULT_SOURCE_PAGES } from "../src/ingest/source-pages.ts";
 import type { IngestStateResponse } from "../src/ingest/types.ts";
 
 const REPO_ROOT = resolve(import.meta.dir, "..");
