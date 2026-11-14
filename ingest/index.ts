@@ -6,6 +6,7 @@ import { BOOKLET_PARSER_VERSION, compareParserVersions } from "../src/ingest/boo
 import {
   DEFAULT_SOURCE_PAGES,
   FIRST_SEASON_START_YEAR,
+  isBeforeFirstSeason,
   SEASON_INDEX_PAGE,
 } from "../src/ingest/source-pages.ts";
 import type {
@@ -65,6 +66,15 @@ export interface IngestSummary {
    * counted.
    */
   rowsWritten: number;
+}
+
+/**
+ * What `runIngest` returns and prints as its last stdout line: the seven counts the nightly reads
+ * (`parseIngestStdout` in scripts/nightly.ts, which ignores other keys), plus `outOfSeason`.
+ */
+export interface IngestRunSummary extends IngestSummary {
+  /** New booklets whose meet starts before `FIRST_SEASON_START_DATE`: read, never uploaded or stored. */
+  outOfSeason: number;
 }
 
 export function parseCliArgs(
@@ -188,15 +198,21 @@ export function parseCliArgs(
   };
 }
 
+/**
+ * Every PDF link on the pages, each URL once (its first page wins), newest season first: a link on
+ * a season page takes the page's start year, any other link the newest year it names; links naming
+ * none go last; ties keep page order.
+ */
 export async function discoverPdfs(
   sourcePages: string[],
   allowLoopback = false,
   http?: HttpRetryOptions,
+  seasons: readonly SeasonPage[] = [],
 ): Promise<string[]> {
-  const discovered = new Set<string>();
+  const discovered = new Map<string, number | null>();
 
   for (const pageUrl of sourcePages) {
-    const pdfUrls = await fetchWithBoundedRedirects(
+    const links = await fetchWithBoundedRedirects(
       pageUrl,
       async (res, finalUrl) => {
         if (!res.ok) {
@@ -208,12 +224,15 @@ export async function discoverPdfs(
       allowLoopback,
       { http },
     );
-    for (const u of pdfUrls) {
-      discovered.add(u);
+    const pageYear = seasons.find((s) => s.url === pageUrl)?.startYear ?? null;
+    for (const link of links) {
+      if (!discovered.has(link.url)) discovered.set(link.url, pageYear ?? link.newestYear);
     }
   }
 
-  return Array.from(discovered);
+  return Array.from(discovered)
+    .sort(([, a], [, b]) => (b ?? 0) - (a ?? 0))
+    .map(([url]) => url);
 }
 
 export interface SeasonPage {
@@ -417,7 +436,7 @@ function elapsedSince(startedAt: number): number {
 export async function runIngest(
   cliArgs: string[],
   options: { http?: HttpRetryOptions } = {},
-): Promise<IngestSummary> {
+): Promise<IngestRunSummary> {
   const http = options.http;
   const opts = parseCliArgs(cliArgs);
   const tempDir = await mkdtemp(join(tmpdir(), "diveten-ingest-"));
@@ -453,6 +472,7 @@ export async function runIngest(
     let unsupportedCount = 0;
     let deferredCount = 0;
     let failedCount = 0;
+    let outOfSeasonCount = 0;
     // D1 rows used against `--max-rows`; see `IngestSummary.rowsWritten`. A booklet is attempted
     // only while the rows used plus `BOOKLET_ROW_CEILING` stay within `--max-rows`.
     let rowsUsed = 0;
@@ -686,12 +706,12 @@ export async function runIngest(
           }
         }
       }
-      const pdfUrls = await discoverPdfs(pages, opts.local, http);
+      const pdfUrls = await discoverPdfs(pages, opts.local, http, seasons);
       if (pdfUrls.length === 0) {
         throw new Error("no supported booklets: zero PDF links discovered");
       }
 
-      // 3. Process each PDF
+      // 3. Process each PDF, newest season first (see discoverPdfs)
       for (let i = 0; i < pdfUrls.length; i++) {
         if (http?.signal?.aborted) {
           throw new Error("Ingest aborted");
@@ -721,6 +741,13 @@ export async function runIngest(
           // Unsupported check
           if (booklet.events.length === 0) {
             unsupportedCount++;
+            continue;
+          }
+
+          // A meet before the oldest season read (a diving.ca link naming 2023 can be a spring 2023
+          // meet): read, never uploaded or stored.
+          if (isBeforeFirstSeason(booklet.meet.startDate)) {
+            outOfSeasonCount++;
             continue;
           }
 
@@ -787,7 +814,13 @@ export async function runIngest(
       }
 
       // Guard: zero readable/previously ingested/failed booklets
-      if (ingestedCount === 0 && skippedCount === 0 && deferredCount === 0 && failedCount === 0) {
+      if (
+        ingestedCount === 0 &&
+        skippedCount === 0 &&
+        deferredCount === 0 &&
+        failedCount === 0 &&
+        outOfSeasonCount === 0
+      ) {
         throw new Error("no supported booklets: zero readable or previously ingested booklets");
       }
     }
@@ -863,10 +896,11 @@ export async function runIngest(
       }
     }
 
-    const summary: IngestSummary = {
+    const summary: IngestRunSummary = {
       ingested: ingestedCount,
       skipped: skippedCount,
       unsupported: unsupportedCount,
+      outOfSeason: outOfSeasonCount,
       deferred: deferredCount,
       failed: failedCount,
       candidatesInserted,

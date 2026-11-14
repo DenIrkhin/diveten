@@ -29,11 +29,30 @@ export function isHostAllowed(hostname: string, allowLoopback = false): boolean 
   return false;
 }
 
+/** The largest 4-digit year a string names, or null. */
+function newestYearNamed(s: string): number | null {
+  let newest: number | null = null;
+  for (const m of s.toLowerCase().matchAll(/\b(\d{4})\b/g)) {
+    const y = Number(m[1]);
+    if (newest === null || y > newest) newest = y;
+  }
+  return newest;
+}
+
+/**
+ * The newest 4-digit year the link's path or anchor text names, over every anchor kept for that
+ * URL; null when none.
+ */
+export interface PdfLink {
+  url: string;
+  newestYear: number | null;
+}
+
 export async function extractPdfLinksFromHtml(
   html: string,
   pageUrl: string,
   allowLoopback = false,
-): Promise<string[]> {
+): Promise<PdfLink[]> {
   const pageObj = new URL(pageUrl);
   const isDivingCa = pageObj.hostname === "diving.ca" || pageObj.hostname === "www.diving.ca";
 
@@ -58,7 +77,7 @@ export async function extractPdfLinksFromHtml(
 
   await rewriter.transform(new Response(html)).text();
 
-  const results = new Set<string>();
+  const results = new Map<string, number | null>();
 
   for (const item of rawLinks) {
     try {
@@ -85,24 +104,25 @@ export async function extractPdfLinksFromHtml(
         continue;
       }
 
+      const year = newestYearNamed(`${resolved.pathname} ${item.text}`);
+
       if (isDivingCa) {
         // On archive pages, keep links whose path or text names a year from the first season on.
-        const pathOrText = `${resolved.pathname} ${item.text}`.toLowerCase();
-        const matchesYear = Array.from(pathOrText.matchAll(/\b(\d{4})\b/g)).some(
-          (m) => Number(m[1]) >= FIRST_SEASON_START_YEAR,
-        );
-        if (!matchesYear) {
-          continue;
-        }
+        if (year === null || year < FIRST_SEASON_START_YEAR) continue;
       }
 
-      results.add(resolved.href);
+      const stored = results.get(resolved.href);
+      if (stored === undefined) {
+        results.set(resolved.href, year);
+      } else if (year !== null && (stored === null || year > stored)) {
+        results.set(resolved.href, year);
+      }
     } catch {
       // Ignore invalid URLs
     }
   }
 
-  return Array.from(results);
+  return Array.from(results, ([url, newestYear]) => ({ url, newestYear }));
 }
 
 const NAMED_ENTITIES: Record<string, string> = {
