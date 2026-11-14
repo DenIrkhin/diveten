@@ -17,6 +17,7 @@ import { createHash } from "node:crypto";
 import { mkdir, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { dirname, join, resolve, sep } from "node:path";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
+import { BOOKLET_ROW_CEILING } from "../ingest/index.ts";
 import {
   BOOKLET_PARSER_VERSION,
   compareParserVersions,
@@ -1492,11 +1493,14 @@ async function rehearse(
       )
         break;
       const t = performance.now();
+      // Room for one booklet's ceiling: each invocation re-reads one file, so its cost is measured.
       const lines = await runCli(ctx, `reread-${i}`, branchRoot, [
         "--local",
         "--reread",
         "--api-url",
         api,
+        "--max-rows",
+        String(BOOKLET_ROW_CEILING),
       ]);
       perInvocationSeconds.push(seconds(t));
       failedFiles += lines.summary.failed;

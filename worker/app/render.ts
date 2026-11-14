@@ -1,4 +1,4 @@
-import { droppedScoreIndexes } from "../../src/domain/scoring.ts";
+import { droppedScoreIndexes, droppedSynchroScoreIndexes } from "../../src/domain/scoring.ts";
 import type { EventTable } from "../db.ts";
 import {
   APP_TEXT,
@@ -51,6 +51,8 @@ const APPARATUS_ORDER: Array<EventTable["apparatus"]> = [
   "synchro_10m",
   "team",
   "handstand",
+  "high_diving",
+  "rip",
   null,
 ];
 
@@ -729,6 +731,10 @@ export function renderDivesPage(
   const label = eventLabel(event, ctx.lang);
   // A team entry prints who did each dive and no rank after it.
   const team = event.apparatus === "team";
+  // Synchro panels drop scores within the execution and synchronization groups; a rip contest
+  // counts every score.
+  const synchro = event.apparatus === "synchro_3m" || event.apparatus === "synchro_10m";
+  const rip = event.apparatus === "rip";
   const diverLink = (d: EntryDiverRow) =>
     `<a href="/athletes/${encodeURIComponent(d.diver_id)}">${escapeHtml(d.display_name)}</a>`;
   const diverLinks = divers.map(diverLink).join(" / ");
@@ -767,6 +773,8 @@ export function renderDivesPage(
   ];
   const byPosition = new Map(divers.map((d) => [d.position, d]));
 
+  // The note about struck-through scores shows only when this page strikes one.
+  let anyDropped = false;
   const rowsHtml = dives
     .map((dv) => {
       const codeText = dv.height ? `${dv.height.replace(/m$/i, " m")} ${dv.code}` : dv.code;
@@ -791,7 +799,12 @@ export function renderDivesPage(
         .filter((d): d is EntryDiverRow => d !== undefined)
         .map(diverLink)
         .join(" / ");
-      const dropped = droppedScoreIndexes(parsedScores);
+      const dropped = rip
+        ? new Set<number>()
+        : synchro
+          ? droppedSynchroScoreIndexes(parsedScores)
+          : droppedScoreIndexes(parsedScores);
+      if (dropped !== null && dropped.size > 0) anyDropped = true;
       const scoresHtml = parsedScores
         .map(
           (s, idx) =>
@@ -840,7 +853,7 @@ export function renderDivesPage(
   ${clubHtml}
   <p class="rank-summary">${escapeHtml(t.finalRank).replace("{rank}", rankHtml)} — ${escapeHtml(entry.total.toFixed(2))}</p>
   ${carriedHtml}
-  <p class="meta dropped-note">${escapeHtml(t.droppedNote)}</p>
+  ${anyDropped ? `<p class="meta dropped-note">${escapeHtml(t.droppedNote)}</p>` : ""}
 </div>
 <div class="table-wrap">
   <table class="dives-table${team ? " team-dives" : ""}" role="table" aria-colcount="${columns.length}">

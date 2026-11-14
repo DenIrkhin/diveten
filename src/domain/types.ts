@@ -2,7 +2,10 @@
 // `pdftotext -layout` text, so every record and problem can be found in the source.
 
 export type Sex = "F" | "M" | "X";
-/** The event kind: a board, a platform, synchro, a team event or the handstand skill event. */
+/**
+ * The event kind: a board, a platform, synchro, a team event, the handstand skill event, high
+ * diving (12–20 m) or the rip contest (a novelty event scored on every score).
+ */
 export type Apparatus =
   | "1m"
   | "3m"
@@ -10,9 +13,11 @@ export type Apparatus =
   | "synchro_3m"
   | "synchro_10m"
   | "team"
-  | "handstand";
-export type Round = "prelim" | "semi" | "final";
-/** `skipped`: a synchro dive, whose panel rule is not written yet. */
+  | "handstand"
+  | "high_diving"
+  | "rip";
+export type Round = "prelim" | "semi" | "final" | "repechage";
+/** `skipped`: a synchro dive whose panel size (not 7 or 9 judges) has no rule. */
 export type DiveCheck = "ok" | "failed" | "skipped";
 /**
  * `exhibition`: `[EX]` before the rank. `visitor`: `[V]` before the rank (DPC rule 1.3.3). Both
@@ -22,22 +27,29 @@ export type EntryStatus = "ranked" | "exhibition" | "visitor";
 
 export interface BookletMeet {
   name: string;
+  /** Empty when the page top prints no venue line. */
   venue: string;
   startDate: string | null;
   endDate: string | null;
+  /**
+   * Set when the dates are the results pages' print stamps: the booklet prints no meet dates. Two
+   * exports of the same results can be printed on different days.
+   */
+  datesFromPrintStamps?: true;
 }
 
 export interface BookletDive {
   line: number;
   /** 1-based position of the dive in its entry. */
   roundNo: number;
-  /** Height as printed (`5M`, `7.5M`, `10M`, and `1M`/`3M` on team pages); null when not printed. */
+  /** Height as printed (`5M` to `20M`, and `1M`/`3M` on team pages); null when not printed. */
   height: string | null;
   /**
    * Who did the dive in a team event: indexes into the entry's `divers`, one diver or two for a
    * synchro dive. Empty when every diver of the entry did it (individual and synchro events).
    */
   diverIndexes: number[];
+  /** As printed, an `O` typed for a zero read as `0`; `401C/201B` when synchro divers differ. */
   code: string;
   dd: number;
   scores: number[];
@@ -45,9 +57,9 @@ export interface BookletDive {
   penalty: number;
   /** As printed, after the penalty. */
   points: number;
-  /** As printed; computed from the points on team pages, which print none. */
+  /** As printed; computed from the points on team pages and points-only lines, which print none. */
   runningTotal: number;
-  /** Rank after the dive as printed; null on team pages, which print none. */
+  /** Rank after the dive as printed; null on team pages and points-only lines, which print none. */
   rankAfter: number | null;
   /** False for a line of all 0.0 with 0.00 points: the dive was not performed. */
   performed: boolean;
@@ -63,9 +75,12 @@ export interface BookletEntry {
    * dive lines, in order of first appearance.
    */
   divers: string[];
-  /** As printed; empty for a team. */
+  /** As printed; empty for a team and for an entry printed without a group. */
   group: string;
-  /** As printed; empty when the booklet shows none. A team's name. */
+  /**
+   * As printed; empty when the booklet shows none, and for a synchro pair whose partner prints
+   * another club. A team's name.
+   */
   club: string;
   total: number;
   /** Points a final starts from: its first running total minus the first dive's points. */

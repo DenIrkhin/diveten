@@ -25,10 +25,10 @@ export const DEFAULT_HEALTH_POLL_INTERVAL_MS = 5_000;
 export const DEFAULT_HANDOFF_TIMEOUT_MS = 5_000;
 export const MIN_START_LOCAL_HOUR = 5;
 export const MAX_CLOCK_ATTEMPTS_PER_DAY = 3;
-// Stored booklets re-read per UTC day, in one pass after a run that stored nothing new. Workers Free
-// allows 100,000 D1 rows written per UTC day; a re-read writes ~7,500 rows on average and 12,603 for
-// the largest stored booklet, so 7 x 12,603 = 88,221 stays under the quota even in the worst case.
-export const REREAD_BOOKLETS_PER_DAY = 7;
+// D1 rows the nightly may write per UTC day, shared by both ingest passes and every run that day.
+// Workers Free allows 100,000 rows written per UTC day (reset at 00:00 UTC); 10,000 stay free for
+// admin decisions and candidate writes, which the passes do not count.
+export const DAILY_ROW_BUDGET = 90_000;
 
 export type TriggerMode = "clock" | "manual";
 export type ReportOutcome = "ok" | "update" | "failed";
@@ -55,10 +55,15 @@ export interface NightlyState {
   lastOutcome?: ReportOutcome;
   lastCompletedAt?: string;
   /**
-   * UTC date (YYYY-MM-DD) whose re-read budget is spent: a re-read pass ran that day, or a run
-   * stored new booklets that day. At most one re-read pass per UTC day.
+   * UTC date (YYYY-MM-DD) that `rowsWrittenToday` counts for. A date after today is the marker of
+   * a pass that could run past 00:00 UTC and stopped without saving its rows: today is spent.
    */
-  rereadUtcDate?: string;
+  budgetUtcDate?: string;
+  /**
+   * D1 rows the ingest passes used on `budgetUtcDate`, out of `DAILY_ROW_BUDGET`. A pass running
+   * or ended without a summary counts the whole budget.
+   */
+  rowsWrittenToday?: number;
 }
 
 export interface LockRecord {
@@ -320,7 +325,10 @@ export function getLocalCalendarInfo(date: Date): { date: string; hour: number }
   };
 }
 
-export async function loadNightlyState(statePath: string): Promise<NightlyState | null> {
+export async function loadNightlyState(
+  statePath: string,
+  now: Date = new Date(),
+): Promise<NightlyState | null> {
   let rawText: string;
   try {
     rawText = await readFile(statePath, "utf8");
@@ -345,6 +353,18 @@ export async function loadNightlyState(statePath: string): Promise<NightlyState 
   ) {
     throw new Error("Corrupt nightly state.json: invalid fields");
   }
+  const rowsWrittenToday =
+    typeof parsed.rowsWrittenToday === "number" &&
+    Number.isInteger(parsed.rowsWrittenToday) &&
+    parsed.rowsWrittenToday >= 0
+      ? parsed.rowsWrittenToday
+      : undefined;
+  let budgetUtcDate = typeof parsed.budgetUtcDate === "string" ? parsed.budgetUtcDate : undefined;
+  // The only place the old runner's `rereadUtcDate` is still read: that runner may have re-read up
+  // to 88,221 rows on that UTC day, so a state saved by it today counts the whole day as spent.
+  const legacyRereadToday =
+    budgetUtcDate === undefined && parsed.rereadUtcDate === now.toISOString().slice(0, 10);
+  if (legacyRereadToday) budgetUtcDate = parsed.rereadUtcDate as string;
   return {
     date: parsed.date,
     attempts: parsed.attempts,
@@ -359,7 +379,8 @@ export async function loadNightlyState(statePath: string): Promise<NightlyState 
         : undefined,
     lastCompletedAt:
       typeof parsed.lastCompletedAt === "string" ? parsed.lastCompletedAt : undefined,
-    rereadUtcDate: typeof parsed.rereadUtcDate === "string" ? parsed.rereadUtcDate : undefined,
+    budgetUtcDate,
+    rowsWrittenToday: legacyRereadToday ? DAILY_ROW_BUDGET : rowsWrittenToday,
   };
 }
 
@@ -379,8 +400,10 @@ export function evaluateEligibility(
           attempts: 0,
           lastAttemptHour: null,
           succeeded: false,
-          // The re-read budget follows the UTC day, so it survives the local-day reset.
-          ...(state?.rereadUtcDate ? { rereadUtcDate: state.rereadUtcDate } : {}),
+          // The row budget follows the UTC day, so it survives the local-day reset.
+          ...(state?.budgetUtcDate !== undefined && state.rowsWrittenToday !== undefined
+            ? { budgetUtcDate: state.budgetUtcDate, rowsWrittenToday: state.rowsWrittenToday }
+            : {}),
         };
 
   if (trigger === "manual") {
@@ -606,6 +629,7 @@ export function parseIngestStdout(stdout: string): {
       "deferred",
       "failed",
       "candidatesInserted",
+      "rowsWritten",
     ] as const;
     for (const key of keys) {
       const val = parsed[key];
@@ -621,6 +645,7 @@ export function parseIngestStdout(stdout: string): {
         deferred: parsed.deferred as number,
         failed: parsed.failed as number,
         candidatesInserted: parsed.candidatesInserted as number,
+        rowsWritten: parsed.rowsWritten as number,
       },
       booklets,
     };
@@ -634,7 +659,7 @@ export function formatSummaryCounts(summary: IngestSummary): string {
 }
 
 /**
- * Second-pass counts: booklets re-read, booklets still on an older parser version (deferred to a
+ * Re-read pass counts: booklets re-read, booklets still on an older parser version (deferred to a
  * later UTC day plus failed re-reads, which keep their old version), and failures.
  */
 export function formatRereadCounts(reread: IngestSummary): string {
@@ -648,19 +673,30 @@ export function formatReportOutcomeAndSummary(input: {
   booklets: readonly StoredBookletSummary[];
   /** Summary of the re-read pass; null or absent when the pass did not run or printed none. */
   reread?: IngestSummary | null;
+  /** D1 rows counted for the UTC day after this run's passes; null or absent when unknown. */
+  rowsWrittenToday?: number | null;
   stageError?: { stage: string; message: string };
 }): { outcome: ReportOutcome; summaryText: string } {
   const { summary, booklets, stageError } = input;
   const reread = input.reread ?? null;
+  const rowsWrittenToday = input.rowsWrittenToday ?? null;
   const bookletParts = booklets.map(
     (b) => `${b.sha256} (${b.problems} ${b.problems === 1 ? "problem" : "problems"})`,
   );
   const bookletsSuffix =
     bookletParts.length > 0 ? ` New booklets: ${bookletParts.join(", ")}.` : "";
-  const rereadSuffix = reread ? `; ${formatRereadCounts(reread)}` : "";
+  const counts = [
+    summary ? formatSummaryCounts(summary) : null,
+    reread ? formatRereadCounts(reread) : null,
+    rowsWrittenToday === null
+      ? null
+      : `${rowsWrittenToday.toLocaleString("en-US")} rows written today of ${DAILY_ROW_BUDGET.toLocaleString("en-US")}`,
+  ]
+    .filter((part) => part !== null)
+    .join("; ");
 
   if (stageError) {
-    const countsSuffix = summary ? ` ${formatSummaryCounts(summary)}${rereadSuffix}.` : "";
+    const countsSuffix = counts.length > 0 ? ` ${counts}.` : "";
     return {
       outcome: "failed",
       summaryText: `Nightly failed at ${stageError.stage}: ${stageError.message}.${countsSuffix}${bookletsSuffix}`,
@@ -674,7 +710,6 @@ export function formatReportOutcomeAndSummary(input: {
     };
   }
 
-  const counts = `${formatSummaryCounts(summary)}${rereadSuffix}`;
   if (summary.failed > 0 || (reread !== null && reread.failed > 0)) {
     return {
       outcome: "failed",
@@ -1056,6 +1091,7 @@ async function executeOwnedRun(params: {
   let ingestSummary: IngestSummary | null = null;
   let storedBooklets: StoredBookletSummary[] = [];
   let rereadSummary: IngestSummary | null = null;
+  let rowsWrittenToday: number | null = null;
   let stageError: { stage: string; message: string } | undefined;
   let hcUrl: string | undefined;
   let ingestToken: string | undefined;
@@ -1064,7 +1100,7 @@ async function executeOwnedRun(params: {
 
   try {
     // Recheck eligibility inside the owned lock before mutating state
-    const currentState = await loadNightlyState(statePath);
+    const currentState = await loadNightlyState(statePath, nowFn());
     const check = evaluateEligibility(currentState, nowFn(), trigger);
     if (!check.eligible) {
       await logLine(`Skipped under lock: ${check.reason}`);
@@ -1246,7 +1282,8 @@ async function executeOwnedRun(params: {
       );
     }
 
-    // 7. Run ingest CLI: the new-booklet pass, then at most one re-read pass per UTC day
+    // 7. Run ingest CLI: the re-read pass, then the new-booklet pass, both inside the UTC day's
+    // row budget (`DAILY_ROW_BUDGET`, shared with every other run that UTC day)
     const runIngestPass = async (stage: "ingest" | "reread", extraArgs: readonly string[]) => {
       const label = stage === "ingest" ? "Ingest" : "Re-read";
       const passArgs = ["run", "ingest"];
@@ -1302,65 +1339,101 @@ async function executeOwnedRun(params: {
       return { parsed, failure };
     };
 
-    const ingestPass = await runIngestPass("ingest", []);
-    ingestSummary = ingestPass.parsed.summary;
-    storedBooklets = ingestPass.parsed.booklets;
-
-    // Re-read stored booklets with an older parser version, only after a clean run that stored
-    // nothing new, and at most once per UTC day (the D1 write quota resets at 00:00 UTC). A pass
-    // that may have stored booklets (a booklet line, `failed > 0`, or no summary) already used part
-    // of the day's writes, so it spends the day's re-read budget before any failure is thrown.
-    const utcDate = nowFn().toISOString().slice(0, 10);
+    const utcDateOf = (date: Date) => date.toISOString().slice(0, 10);
     const runState: NightlyState = startedState;
-    const spendRereadBudget = async () => {
-      startedState = { ...runState, rereadUtcDate: utcDate };
+    const savedUtcDate = runState.budgetUtcDate;
+    // Rows the state from before this run counts for `utcDate`. A saved date after it is the crash
+    // marker of a pass that could run past 00:00 UTC, and that pass may have written on `utcDate`.
+    const rowsUsedBefore = (utcDate: string) => {
+      if (savedUtcDate === undefined || savedUtcDate < utcDate) return 0;
+      return savedUtcDate === utcDate
+        ? (runState.rowsWrittenToday ?? DAILY_ROW_BUDGET)
+        : DAILY_ROW_BUDGET;
+    };
+    let budgetUtcDate = utcDateOf(nowFn());
+    let rowsToday = rowsUsedBefore(budgetUtcDate);
+    rowsWrittenToday = rowsToday;
+    // A crash marker for a later day stays until that day: it already spends the earlier one.
+    const saveRowsToday = async (utcDate: string, rows: number) => {
+      startedState =
+        savedUtcDate !== undefined && savedUtcDate > utcDate
+          ? runState
+          : { ...runState, budgetUtcDate: utcDate, rowsWrittenToday: rows };
       await writeJsonAtomic(statePath, startedState, 0o600);
     };
-    const mayHaveStored =
-      storedBooklets.length > 0 ||
-      ingestSummary === null ||
-      ingestSummary.failed > 0 ||
-      ingestSummary.ingested > 0;
-    if (mayHaveStored) {
+    // Each pass gets what is left of the UTC day it starts on. While it runs, the state counts the
+    // whole budget as spent on the UTC day of the run's hard deadline, the last moment the pass can
+    // write, so a crash mid-pass never lets a later run write more that day, even when the pass
+    // ran past 00:00 UTC. Afterwards the state keeps the rows the pass counted (`rowsWritten`,
+    // uncertain booklets at their ceiling); a pass without a summary may have written rows it
+    // cannot count and spends the whole day. A pass that started before 00:00 UTC and ended after
+    // may have written all its rows on the new day, so they all count for it. The state is saved
+    // before a pass failure is thrown.
+    const runBudgetedPass = async (stage: "ingest" | "reread", extraArgs: readonly string[]) => {
+      const label = stage === "ingest" ? "Ingest" : "Re-read";
+      const startUtcDate = utcDateOf(nowFn());
+      if (startUtcDate !== budgetUtcDate) {
+        // 00:00 UTC passed after the previous pass ended: its rows stay with the old day.
+        budgetUtcDate = startUtcDate;
+        rowsToday = rowsUsedBefore(budgetUtcDate);
+      }
+      const remaining = Math.max(0, DAILY_ROW_BUDGET - rowsToday);
+      const deadlineUtcDate = utcDateOf(
+        new Date(nowFn().getTime() + Math.max(0, hardDeadlineMs - Date.now())),
+      );
       try {
-        await spendRereadBudget();
+        await saveRowsToday(deadlineUtcDate, DAILY_ROW_BUDGET);
       } catch (err) {
-        const message = redactSecrets(err instanceof Error ? err.message : String(err), secrets);
-        // The final state save retries; an ingest failure stays the reported cause.
-        if (!ingestPass.failure) throw new StageError("state", message);
-        await logLine(`Failed to persist rereadUtcDate: ${message}`);
+        throw new StageError(
+          "state",
+          redactSecrets(err instanceof Error ? err.message : String(err), secrets),
+        );
       }
       await logLine(
-        `Re-read pass skipped: the new-booklet pass may have stored booklets; next re-read after UTC date ${utcDate}`,
+        `${label} pass started: up to ${remaining} rows, ${rowsToday} of ${DAILY_ROW_BUDGET} used on UTC date ${budgetUtcDate}`,
       );
-    }
-    if (ingestPass.failure) throw ingestPass.failure;
-
-    if (!mayHaveStored) {
-      if (startedState.rereadUtcDate === utcDate) {
-        await logLine(`Re-read pass skipped: budget of UTC date ${utcDate} already spent`);
-      } else {
-        // Record the pass before it starts: a failed or interrupted pass may still have written rows.
-        try {
-          await spendRereadBudget();
-        } catch (err) {
-          throw new StageError(
-            "state",
-            redactSecrets(err instanceof Error ? err.message : String(err), secrets),
-          );
-        }
+      const pass = await runIngestPass(stage, [...extraArgs, "--max-rows", String(remaining)]);
+      const endUtcDate = utcDateOf(nowFn());
+      if (endUtcDate !== budgetUtcDate) {
         await logLine(
-          `Re-read pass started: up to ${REREAD_BOOKLETS_PER_DAY} booklets, UTC date ${utcDate}`,
-        );
-        const rereadPass = await runIngestPass("reread", [
-          "--reread",
-          "--max-booklets",
-          String(REREAD_BOOKLETS_PER_DAY),
-        ]);
-        rereadSummary = rereadPass.parsed.summary;
-        if (rereadPass.failure) throw rereadPass.failure;
+          `${label} pass ended after 00:00 UTC: its rows count for UTC date ${endUtcDate}`,
+        ).catch(() => {});
+        budgetUtcDate = endUtcDate;
+        rowsToday = rowsUsedBefore(budgetUtcDate);
       }
+      rowsToday = pass.parsed.summary
+        ? rowsToday + pass.parsed.summary.rowsWritten
+        : DAILY_ROW_BUDGET;
+      rowsWrittenToday = rowsToday;
+      try {
+        await saveRowsToday(budgetUtcDate, rowsToday);
+      } catch (err) {
+        const message = redactSecrets(err instanceof Error ? err.message : String(err), secrets);
+        // The final state save retries; a pass failure stays the reported cause.
+        if (!pass.failure) throw new StageError("state", message);
+        await logLine(`Failed to persist rowsWrittenToday: ${message}`);
+      }
+      return pass;
+    };
+
+    // Re-read stored booklets with an older parser version first: after a reload migration the
+    // stored, published meets come back before the day's rows go to new, unpublished booklets.
+    const rereadPass = await runBudgetedPass("reread", ["--reread"]);
+    rereadSummary = rereadPass.parsed.summary;
+    // Without a summary the re-read pass spent the rest of the day, and a deadline or signal
+    // leaves no time: the new-booklet pass is skipped and the failure reported.
+    if (rereadPass.failure && (!rereadSummary || rereadPass.failure.stage === "deadline")) {
+      throw rereadPass.failure;
     }
+
+    // New booklets get the rows left, even after failed re-reads: the row budget already charged
+    // them, so one bad stored file must not block new results. Failed booklets in either pass
+    // still fail the run.
+    const ingestPass = await runBudgetedPass("ingest", []);
+    ingestSummary = ingestPass.parsed.summary;
+    storedBooklets = ingestPass.parsed.booklets;
+    if (rereadPass.failure) throw rereadPass.failure;
+    if (ingestPass.failure) throw ingestPass.failure;
   } catch (err) {
     if (err instanceof StageError) {
       stageError = { stage: err.stage, message: redactSecrets(err.message, secrets) };
@@ -1445,6 +1518,7 @@ async function executeOwnedRun(params: {
                 summary: ingestSummary,
                 booklets: storedBooklets,
                 reread: rereadSummary,
+                rowsWrittenToday,
                 stageError,
               });
               const safeSummary = redactSecrets(formatted.summaryText, secrets);
@@ -1550,6 +1624,7 @@ async function executeOwnedRun(params: {
             summary: ingestSummary,
             booklets: storedBooklets,
             reread: rereadSummary,
+            rowsWrittenToday,
             stageError,
           });
           const safeSummary = redactSecrets(formatted.summaryText, secrets);
@@ -1768,7 +1843,7 @@ export async function runNightly(argv: string[], deps: NightlyDeps = {}): Promis
   // Foreground or --schedule startup checks
   let initialState: NightlyState | null;
   try {
-    initialState = await loadNightlyState(statePath);
+    initialState = await loadNightlyState(statePath, nowFn());
   } catch (err) {
     stdoutFn(`failed ${err instanceof Error ? err.message : String(err)}`);
     return 1;
@@ -1825,7 +1900,7 @@ export async function runNightly(argv: string[], deps: NightlyDeps = {}): Promis
   let handle: DetachedHandle | undefined;
   let handedOff = false;
   try {
-    const stateUnderLock = await loadNightlyState(statePath);
+    const stateUnderLock = await loadNightlyState(statePath, nowFn());
     const recheck = evaluateEligibility(stateUnderLock, nowFn(), parsedArgs.trigger);
     if (!recheck.eligible) {
       releaseLockIfOwned(lockPath, runId, process.pid);

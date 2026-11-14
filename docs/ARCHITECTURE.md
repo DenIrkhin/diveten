@@ -57,7 +57,8 @@ That is one deploy unit and one `wrangler.jsonc`.
 |---|---|---|
 | `src/parsers/` | Turn one source file into typed records. No network or disk access. | TypeScript |
 | `src/match/` | Normalize diver and club names, score candidate duplicates | TypeScript |
-| `ingest/` | Discover 2025–26 results PDFs, skip known SHA-256 hashes, upload originals via `PUT /api/ingest/raw/<sha256>`, parse, POST to `/api/ingest`, isolate failures, run matching. With `--reread` (the nightly second pass): re-read stored originals with an older parser version from the Worker | Bun CLI via `scripts/nightly.ts` on Formik, `pdftotext -layout` (pinned poppler) |
+| `ingest/` | Discover 2025–26 results PDFs, skip known SHA-256 hashes, upload originals via `PUT /api/ingest/raw/<sha256>`, parse, POST to `/api/ingest`, isolate failures, run matching. With `--reread` (the nightly's first pass): re-read stored originals with an older parser version from the Worker | Bun CLI via `scripts/nightly.ts` on Formik, `pdftotext -layout` (pinned poppler) |
+| `scripts/dev-local.ts` | Local check before anything reaches Cloudflare: serve the real Worker with local D1 and R2, load every booklet on the source pages with the real ingest, and open the app and `/admin` as the owner (`bun run dev:local`) | `wrangler dev` (workerd, state in `.wrangler/state`), a loopback stand-in for Cloudflare Access, Bun |
 | `worker/` API | Token-checked `/api/ingest/raw/<sha256>` (`PUT` upload, `GET` stored original), `/api/ingest`, `/api/ingest/state` (files with their `parser_version`), `/api/ingest/candidates`, health probe | Cloudflare Worker, Kysely on D1, R2 |
 | `worker/` LiveMeet | One per live meet: fetch ISS-Live every 10 s, parse, write changes to D1, keep a snapshot for phones. Stops when the meet ends. | Durable Object with an alarm (planned) |
 | `worker/` cron | Every 5 min: read the ISS-Live schedule and wake the LiveMeet for an active meet | Cron Trigger (planned) |
@@ -73,7 +74,7 @@ D1 (SQLite). Migrations in `db/migrations/*.sql`, applied with `wrangler d1 migr
 source_file      id (sha256), url, sha256, fetched_at, kind, parser_version, status, raw_key, problems
 meet             id, slug (sha256), name, city, venue, start_date, end_date, level, source_file_id (the file whose result rows are shown), published (0|1), results_fingerprint (sha256 of the parsed results, NULL until a parse supplies it)
 meet_source      meet_id, source_file_id (every file that printed the meet's results; source_file_id is unique)
-event            id, meet_id, source_ordinal, source_line, title, sex, age_group, apparatus (1m | 3m | platform | synchro_3m | synchro_10m | team | handstand), round, judges
+event            id, meet_id, source_ordinal, source_line, title, sex, age_group, apparatus (1m | 3m | platform | synchro_3m | synchro_10m | team | handstand | high_diving | rip), round (prelim | semi | final | repechage), judges
 club             id, code, name
 club_alias       club_id, raw_code, normalized
 diver            id, display_name, sex, hidden
@@ -83,6 +84,14 @@ entry_diver      entry_id, position (0, 0–1 for a synchro pair, 0–3 for a te
 dive             entry_id, round_no, code, height, diver_positions (JSON positions of who did a team dive; NULL when every diver did), dd, scores (JSON text), penalty, points, running_total, rank_after, performed, check_status
 merge_candidate  id, alias_a, alias_b, score, status (open | merged | rejected), resolution_key
 ```
+
+`event.apparatus` and `event.round` have no value list in the database since migration `0005`. The
+Worker accepts only the values above (`VALID_APPARATUS` and `VALID_ROUND` in `worker/ingest.ts`), so
+a new event kind or round is a code change. SQLite cannot change a value list without rebuilding the
+table, and copying the stored results into rebuilt tables wrote 134,707 D1 rows on the 26 stored
+booklets, over Workers Free's 100,000 a day. So `0005` drops the four results tables and creates them
+empty (71 rows written), and the nightly re-read pass rebuilds every stored booklet from the Worker's
+own copy of the PDF. Meets, files, divers, aliases, clubs, hidden flags and merge decisions are kept.
 
 One booklet entry, with a made-up diver and made-up scores:
 
@@ -106,12 +115,21 @@ Parser rules taken from real booklets:
 - Panels of 2, 3, 5 and 7 judges appear, often in the same booklet. With 3 judges every score counts;
   with 5, drop one highest and one lowest; with 7, two of each; the middle three count either way.
   A 3-judge meet scored on a 5-seat panel fills the empty seats with `0.0` and `10.0`, which the
-  drop removes. Synchro panels score differently; the sum check skips them until their rule is
-  written. The Handstand skill event (`Boys C Handstand Event`, junior development meets) has 2
+  drop removes. The Handstand skill event (`Boys C Handstand Event`, junior development meets) has 2
   judges scoring out of 10: both count and their sum is scaled to three judges, × 1.5 × DD
   (`9.5 9.5` at DD 1.0 = 28.50). Its title has no board or round; it is its own event kind,
-  `handstand`.
-- Synchro pairs come as `LAST1;LAST2,FIRST1;FIRST2`.
+  `handstand`. High diving (`Girls-Filles High Diving Haut Vol`, 20 m) is its own kind,
+  `high_diving`, with no round in its title and the usual 7-judge rule. The Edmonton Rip Contest is
+  the kind `rip`: every score counts, × 3 / number of judges × DD, and the app marks no score dropped.
+- Synchro panels split their judges. With 9 judges (World Aquatics), judges 1–4 score execution and
+  drop their highest and lowest, judges 5–9 score synchronization and drop theirs; the 5 kept
+  scores × DD × 0.6 are the points. With 7 judges, judges 1–2 (execution) both count and judges 3–7
+  drop their highest and lowest, × DD × 0.6. Other synchro panel sizes are not checked
+  (`skipped`). The dive page marks the dropped scores by the same rules.
+- Synchro pairs come as `LAST1;LAST2,FIRST1;FIRST2`, or on two lines: the entry line with the first
+  diver, then the partner's `LAST, First` alone (the club, if printed, repeats or is blank). A pair
+  from two clubs is stored with no club (`raw_club` NULL, no club made). A synchro line can print two
+  dive codes, one per diver; they are stored as one code, `401C/201B`.
 - Platform dives start with the height (`5M`, `7.5M`, `10M`). `pdftotext` glues a `10.0` to the
   score before it (`9.510.0`) and sometimes prints a dot before the dive code.
 - Each event prints twice: dive by dive, then a standings page with only rank, name and total.
@@ -158,17 +176,28 @@ Parser rules taken from real booklets:
 - Parser version `1.1.0` reads the bilingual Diving Canada titles (`Boys-Garçons`, `Girls-Filles`,
   `Mens-Hommes`, `Womens-Femmes`, their reversed forms, `Open Mixed`) and the English column header and
   footers printed next to the French ones. Version `1.2.0` adds `[V]` visitor entries, Mixed Team pages
-  and the 2-judge Handstand event (all three above). The version is `BOOKLET_PARSER_VERSION` in
-  `src/ingest/booklet.ts`; the CLI stamps it on every parse. Pages with only an English header, entries
-  without an age group, synchro events printed without a running total and points-only dive lines are
-  still not read, and unknown lines stay in `problems`.
-- The nightly run re-reads stored booklets in a second pass. When the new-booklet pass stored nothing and
-  ended clean, `scripts/nightly.ts` runs `bun run ingest --reread --max-booklets 7`, at most once per UTC
-  day (the D1 write quota resets at 00:00 UTC). It fetches each stored file whose `parser_version` is older
-  than the current one from the authenticated `GET /api/ingest/raw/<sha256>` route, checks its SHA-256,
-  parses it and POSTs it with `reread: true`. It never visits a source site and never uploads a stored
-  file again. An equal or newer stored version is a skip that writes nothing. `--reread` alone attempts
-  one booklet per run; `--max-booklets N` sets another cap.
+  and the 2-judge Handstand event (all three above). Version `1.3.0` reads pages with only the English
+  header (and the `ISS MMS` footer), entries without an age group, points-only dive lines (no running
+  total or rank after, so `rank_after` is NULL), synchro pairs on two lines, the synchro panel rules,
+  high diving, the rip contest and the repechage round (all above). Two `1.3.0` rules skip printed
+  data, with one problem each: an individual event whose title names no sex is dropped (`event title
+  names no sex`; the Westerns 2026 novelty pairs), and a page whose meet line names another meet is
+  skipped (`page of another meet`; that meet's own booklet reads it). A `1.3.0` booklet with no cover
+  dates takes the first and last day of its timetable rows, else of its results pages' `Imprimé:` print
+  stamps; print-stamp dates are left out of the results fingerprint, so two exports of the same
+  undated results printed on different days still link. The version is
+  `BOOKLET_PARSER_VERSION` in `src/ingest/booklet.ts`; the CLI stamps it on every parse. Unknown lines
+  stay in `problems`.
+- The nightly run re-reads stored booklets first, then stores new booklets with the rows left, so after
+  a reload migration the published meets come back before new, unpublished booklets use the day's
+  writes. `scripts/nightly.ts` runs `bun run ingest --reread --max-rows <left>`, where `<left>` is what
+  the UTC day's 90,000-row budget still holds (the D1 write quota resets at 00:00 UTC); the new-booklet
+  pass follows whenever the re-read printed its summary. The re-read fetches each stored file whose
+  `parser_version` is older than the current one from the authenticated
+  `GET /api/ingest/raw/<sha256>` route, checks its SHA-256, parses it and POSTs it with `reread: true`.
+  It never visits a source site and never uploads a stored file again. An equal or newer stored version
+  is a skip that writes nothing. Both passes attempt a booklet only while 13,000 rows
+  (`BOOKLET_ROW_CEILING`) still fit in `--max-rows`.
 - A meet is identified by its results. `meet.results_fingerprint` is the SHA-256 of the parsed meet and
   events with every printed field in order, without source line numbers and without the problem list.
   Equal fingerprints are the same meet: a new file with equal results becomes a second row of
@@ -238,7 +267,7 @@ sequenceDiagram
 |---|---|---|
 | Worker requests | Free: 100k/day. Paid ($5/month): 10M/month included. | Phone polling goes through the Worker. One live day with 200 phones polling every 10 s for 6 h is about 432k requests, so live meets need Paid. |
 | Worker CPU | Free: 10 ms per request | Too tight for parsing in the LiveMeet object. Another reason for Paid before the first live meet. |
-| D1 | Free: 500 MB per database, daily row read and write caps (enforced since 2026-09-01). Paid: 10 GB per database. | A Quebec season is roughly 70k dive rows (estimate). Re-reading all 26 stored booklets once (parser 1.1.0) wrote about 195,000 rows in the local rehearsal, and the largest single booklet 12,603: more than one Free day (100,000 rows), so the nightly re-read pass takes at most 7 booklets a UTC day (88,221 rows in the worst case) and the upgrade spreads over at least 4 nights. These are local measurements, not a quota guarantee. |
+| D1 | Free: 500 MB per database, daily row read and write caps (enforced since 2026-09-01). Paid: 10 GB per database. | A Quebec season is roughly 70k dive rows (estimate). Re-reading all 26 stored booklets once (parser 1.1.0) wrote about 195,000 rows in the local rehearsal, and the largest single booklet 12,603: more than one Free day (100,000 rows), so the nightly writes at most 90,000 rows a UTC day across both passes, and a full reload spreads over several nights. These are local measurements, not a quota guarantee. |
 | R2 | Free: 10 GB storage | Original PDFs and HTML only. |
 | Durable Objects | Available on Free and Paid | One object per live meet. |
 | GitHub Actions | `diveten` is private, so runs use the account's included minutes | CI and deploy run on pushes/PRs. No ingest runs on GitHub Actions. |

@@ -9,6 +9,7 @@
     "build": "rm -rf web/dist && cp -R web/public web/dist",
     "typecheck": "wrangler types && tsc --noEmit && tsc --noEmit -p tsconfig.ingest.json",
     "ingest": "bun ingest/index.ts",
+    "dev:local": "bun scripts/dev-local.ts",
     "test": "bun test",
     "lint": "biome check .",
     "lint:fix": "biome check --write ."

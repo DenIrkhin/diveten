@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { generateKeyPair, SignJWT } from "jose";
-import type { BookletEntry, ParsedBooklet } from "../src/domain/types.ts";
+import type { BookletDive, BookletEntry, ParsedBooklet } from "../src/domain/types.ts";
 import type { DiverObservation } from "../src/ingest/types.ts";
 import { generateCandidates } from "../src/match/names.ts";
 import { parseIssBooklet } from "../src/parsers/iss-booklet.ts";
@@ -10,6 +10,7 @@ import { getVisibleClub, listEvents } from "../worker/app/data.ts";
 import { formatDateRange } from "../worker/i18n.ts";
 import { storeBookletAtomic } from "../worker/store.ts";
 import {
+  applyMigration,
   createTestJwtIssuer,
   createTestWorker,
   resetWorkerBundleCache,
@@ -2925,8 +2926,9 @@ describe("Worker results pages behind Cloudflare Access", () => {
     await worker.dispose();
   });
 
-  const ingest = async (text: string, sha: string) => {
-    const booklet = parseIssBooklet(text);
+  const ingest = async (text: string, sha: string) => ingestBooklet(parseIssBooklet(text), sha);
+
+  const ingestBooklet = async (booklet: ParsedBooklet, sha: string) => {
     await worker.raw.put(`iss_booklet/${sha}.pdf`, "synthetic pdf bytes");
     const res = await worker.fetch("/api/ingest", {
       method: "POST",
@@ -3158,6 +3160,293 @@ describe("Worker results pages behind Cloudflare Access", () => {
       await worker.fetch(`/meets/${shaH}/0?lang=en`, { headers })
     ).text();
     expect(handstandEnHtml).toContain("<h1>Boys C Handstand</h1>");
+  });
+
+  test("high diving, the rip contest, repechage and mixed-club synchro pairs reach the results pages", async () => {
+    const sha = "6".repeat(64);
+    const dive = (
+      line: number,
+      roundNo: number,
+      code: string,
+      dd: number,
+      scores: number[],
+      points: number,
+      runningTotal: number,
+      rankAfter: number | null,
+    ): BookletDive => ({
+      line,
+      roundNo,
+      height: null,
+      diverIndexes: [],
+      code,
+      dd,
+      scores,
+      penalty: 0,
+      points,
+      runningTotal,
+      rankAfter,
+      performed: true,
+      check: "ok",
+    });
+    const synchroNine = [6.0, 6.5, 7.0, 5.5, 7.0, 7.5, 6.5, 8.0, 6.0];
+    const synchroSeven = [6.0, 5.0, 7.0, 8.5, 6.5, 5.5, 7.5];
+    const booklet: ParsedBooklet = {
+      meet: { name: "Coupe Fictive 2026", venue: "", startDate: "2026-02-14", endDate: null },
+      problems: [],
+      events: [
+        {
+          line: 10,
+          title: "Womens-Femmes Open Synchro 3 M Final",
+          sex: "F",
+          ageGroup: "Open",
+          apparatus: "synchro_3m",
+          round: "final",
+          judges: 9,
+          entries: [
+            {
+              line: 12,
+              rank: 1,
+              status: "ranked",
+              // A pair from two clubs: no club is stored for the entry.
+              divers: ["EXEMPLE, Alice", "FICTIVE, Béa"],
+              group: "",
+              club: "",
+              total: 80.4,
+              carriedTotal: 0,
+              dives: [
+                dive(13, 1, "401C/201B", 2.0, synchroNine, 40.2, 40.2, null),
+                dive(14, 2, "305C", 2.0, synchroNine, 40.2, 80.4, null),
+              ],
+            },
+          ],
+        },
+        {
+          line: 20,
+          title: "Mens-Hommes Open Synchro Platform Final",
+          sex: "M",
+          ageGroup: "Open",
+          apparatus: "synchro_10m",
+          round: "final",
+          judges: 7,
+          entries: [
+            {
+              line: 22,
+              rank: 1,
+              status: "ranked",
+              divers: ["ESSAI, Éric", "MODÈLE, Marc"],
+              group: "",
+              club: "CLUBX",
+              total: 38.4,
+              carriedTotal: 0,
+              dives: [dive(23, 1, "107B", 2.0, synchroSeven, 38.4, 38.4, 1)],
+            },
+          ],
+        },
+        {
+          line: 30,
+          title: "Girls-Filles High Diving Haut Vol",
+          sex: "F",
+          ageGroup: "",
+          apparatus: "high_diving",
+          round: null,
+          judges: null,
+          entries: [
+            {
+              line: 32,
+              rank: 1,
+              status: "ranked",
+              divers: ["MODÈLE, Chloé"],
+              group: "",
+              club: "CLUBX",
+              total: 51.6,
+              carriedTotal: 0,
+              dives: [
+                {
+                  ...dive(33, 1, "H100A", 2.4, [7.0, 7.5, 7.0, 8.0, 6.5, 7.0, 7.5], 51.6, 51.6, 1),
+                  height: "20M",
+                },
+              ],
+            },
+          ],
+        },
+        {
+          line: 40,
+          title: "Rip Contest - Final",
+          sex: "X",
+          ageGroup: "",
+          apparatus: "rip",
+          round: "final",
+          judges: 5,
+          entries: [
+            {
+              line: 42,
+              rank: 1,
+              status: "ranked",
+              divers: ["TEST, Dana"],
+              group: "Open",
+              club: "CLUBY",
+              total: 38.4,
+              carriedTotal: 0,
+              dives: [dive(43, 1, "103B", 2.0, [6.0, 6.5, 7.0, 6.0, 6.5], 38.4, 38.4, 1)],
+            },
+          ],
+        },
+        {
+          line: 50,
+          title: "Mens-Hommes Open 3 M Repechage",
+          sex: "M",
+          ageGroup: "Open",
+          apparatus: "3m",
+          round: "repechage",
+          judges: 7,
+          entries: [
+            {
+              line: 52,
+              rank: 1,
+              status: "ranked",
+              divers: ["ESSAI, Éric"],
+              group: "Open",
+              club: "CLUBX",
+              total: 30,
+              carriedTotal: 0,
+              dives: [dive(53, 1, "105B", 2.0, [5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0], 30, 30, 1)],
+            },
+          ],
+        },
+        {
+          // A roundless individual event: its label is composed, with no round word.
+          line: 60,
+          title: "Boys-Garçons B 1M",
+          sex: "M",
+          ageGroup: "B",
+          apparatus: "1m",
+          round: null,
+          judges: 5,
+          entries: [
+            {
+              line: 62,
+              rank: 1,
+              status: "ranked",
+              divers: ["ESSAI, Éric"],
+              group: "B",
+              club: "CLUBX",
+              total: 30,
+              carriedTotal: 0,
+              dives: [dive(63, 1, "101B", 2.0, [5.0, 5.0, 5.0, 5.0, 5.0], 30, 30, 1)],
+            },
+          ],
+        },
+      ],
+    };
+    await ingestBooklet(booklet, sha);
+    await publish(sha, true);
+    const headers = await viewerHeaders();
+
+    expect(
+      await worker.db
+        .prepare("SELECT apparatus, round FROM event WHERE meet_id = ? ORDER BY source_ordinal")
+        .bind(`${sha}:meet`)
+        .all(),
+    ).toMatchObject({
+      results: [
+        { apparatus: "synchro_3m", round: "final" },
+        { apparatus: "synchro_10m", round: "final" },
+        { apparatus: "high_diving", round: null },
+        { apparatus: "rip", round: "final" },
+        { apparatus: "3m", round: "repechage" },
+        { apparatus: "1m", round: null },
+      ],
+    });
+
+    // The mixed-club pair stores no club and makes no club or club alias out of an empty name.
+    expect(
+      await worker.db
+        .prepare("SELECT club_id, raw_club, group_name FROM entry WHERE id = ?")
+        .bind(`${sha}:event:0:entry:0`)
+        .first(),
+    ).toEqual({ club_id: null, raw_club: null, group_name: "" });
+    expect(
+      (await worker.db.prepare("SELECT code FROM club ORDER BY code").all<{ code: string }>())
+        .results,
+    ).toEqual([{ code: "CLUBX" }, { code: "CLUBY" }]);
+    expect(
+      await worker.db.prepare("SELECT count(*) AS c FROM club_alias WHERE normalized = ''").first(),
+    ).toEqual({ c: 0 });
+    expect(
+      await worker.db
+        .prepare("SELECT code, rank_after FROM dive WHERE entry_id = ? ORDER BY round_no")
+        .bind(`${sha}:event:0:entry:0`)
+        .all(),
+    ).toMatchObject({
+      results: [
+        { code: "401C/201B", rank_after: null },
+        { code: "305C", rank_after: null },
+      ],
+    });
+
+    // Each new kind has its own section and label, in both languages.
+    const meetHtml = await (await worker.fetch(`/meets/${sha}`, { headers })).text();
+    expect(meetHtml).toContain("<h2>Haut vol</h2>");
+    expect(meetHtml).toContain("<h2>Concours de rip</h2>");
+    expect(meetHtml).toContain("Filles Haut vol");
+    expect(meetHtml).toContain("Mixte Concours de rip Finale");
+    expect(meetHtml).toContain("Hommes Open 3 m Repêchage");
+    expect(meetHtml).toContain(">Garçons B 1 m</a>");
+    expect(meetHtml).not.toContain("Boys-Garçons B 1M");
+    const meetEnHtml = await (await worker.fetch(`/meets/${sha}?lang=en`, { headers })).text();
+    expect(meetEnHtml).toContain("<h2>High diving</h2>");
+    expect(meetEnHtml).toContain("<h2>Rip contest</h2>");
+    expect(meetEnHtml).toContain("Girls High diving");
+    expect(meetEnHtml).toContain("Mixed Rip contest Final");
+    expect(meetEnHtml).toContain("Men Open 3 m Repechage");
+    expect(meetEnHtml).toContain(">Boys B 1 m</a>");
+    expect(meetEnHtml).not.toContain("Boys-Garçons B 1M");
+    const roundlessEnHtml = await (
+      await worker.fetch(`/meets/${sha}/5?lang=en`, { headers })
+    ).text();
+    expect(roundlessEnHtml).toContain("<h1>Boys B 1 m</h1>");
+    const roundlessFrHtml = await (
+      await worker.fetch(`/meets/${sha}/5?lang=fr`, { headers })
+    ).text();
+    expect(roundlessFrHtml).toContain("<h1>Garçons B 1 m</h1>");
+
+    // The synchro pair shows both divers and an empty club cell.
+    const synchroHtml = await (await worker.fetch(`/meets/${sha}/0`, { headers })).text();
+    expect(synchroHtml).toContain("<h1>Femmes Open Synchro 3 m Finale</h1>");
+    expect(synchroHtml).toMatch(/EXEMPLE, Alice<\/a> \/ <a [^>]+>FICTIVE, Béa<\/a>/);
+    expect(synchroHtml).toContain('<td class="col-club"></td>');
+
+    // Synchro dive pages mark the scores the synchro panel rules drop.
+    const scoreSpans = (scores: number[], dropped: number[]) =>
+      scores
+        .map(
+          (s, i) =>
+            `<span class="score${dropped.includes(i) ? " dropped" : ""}">${s.toFixed(1)}</span>`,
+        )
+        .join(" ");
+    const synchroDivesHtml = await (await worker.fetch(`/meets/${sha}/0/0`, { headers })).text();
+    expect(synchroDivesHtml).toContain("401C/201B");
+    // 9 judges: execution 1-4 and synchronization 5-9 each drop their highest and lowest.
+    expect(synchroDivesHtml).toContain(scoreSpans(synchroNine, [2, 3, 7, 8]));
+    const synchroSevenHtml = await (await worker.fetch(`/meets/${sha}/1/0`, { headers })).text();
+    // 7 judges: judges 1-2 count, judges 3-7 drop their highest and lowest.
+    expect(synchroSevenHtml).toContain(scoreSpans(synchroSeven, [3, 5]));
+
+    const highDivingHtml = await (await worker.fetch(`/meets/${sha}/2/0`, { headers })).text();
+    expect(highDivingHtml).toContain("<title>MODÈLE, Chloé — Filles Haut vol");
+    expect(highDivingHtml).toContain("20 m H100A");
+    expect(highDivingHtml).toContain(scoreSpans([7.0, 7.5, 7.0, 8.0, 6.5, 7.0, 7.5], [0, 3, 4, 6]));
+    // The note about struck-through scores shows only on a page that strikes one.
+    expect(highDivingHtml).toContain("Les notes barrées ne comptent pas.");
+
+    const ripHtml = await (await worker.fetch(`/meets/${sha}/3?lang=en`, { headers })).text();
+    expect(ripHtml).toContain("<h1>Mixed Rip contest Final</h1>");
+    // A rip contest counts every score: none is marked dropped.
+    const ripDivesHtml = await (await worker.fetch(`/meets/${sha}/3/0`, { headers })).text();
+    expect(ripDivesHtml).toContain(scoreSpans([6.0, 6.5, 7.0, 6.0, 6.5], []));
+    expect(ripDivesHtml).not.toContain("dropped-note");
+    const repechageHtml = await (await worker.fetch(`/meets/${sha}/4?lang=en`, { headers })).text();
+    expect(repechageHtml).toContain("<h1>Men Open 3 m Repechage</h1>");
   });
 
   test("language choice is kept in a cookie", async () => {
@@ -4353,12 +4642,211 @@ describe("Worker re-read of stored booklets and one meet per set of results", ()
     expect(await dump(ALL_TABLES)).toBe(settled);
   });
 
+  test("migration 0005 empties the results, keeps every decision, and a re-read restores the meet", async () => {
+    // A database at schema 0004, the shape production has before 0005.
+    await worker.dispose();
+    worker = await createTestWorker({
+      ingestToken: "r2-ingest-token",
+      accessIssuer: jwtIssuer.issuer,
+      accessAud: jwtIssuer.audience,
+      ownerEmail: "owner@example.com",
+      migrationsThrough: "0004_visitor_team_handstand.sql",
+    });
+    const eventSql = async () =>
+      (
+        await worker.db
+          .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'event'")
+          .first<{ sql: string }>()
+      )?.sql ?? "";
+    expect(await eventSql()).toContain("'handstand'");
+
+    expect((await post(SHA_A, fresh(), { version: "1.2.0" })).status).toBe(201);
+    const elodie = await aliasOf("FICTIF, ELODIE");
+    const elodi = await aliasOf("FICTIF, ELODI");
+    const zoe = await aliasOf("CALQUE, ZOE");
+    const zo = await aliasOf("CALQUE, ZO");
+    const pair = (a: { id: string }, b: { id: string }) =>
+      a.id < b.id
+        ? { aliasA: a.id, aliasB: b.id, score: 1 }
+        : { aliasA: b.id, aliasB: a.id, score: 1 };
+    const candRes = await worker.fetch("/api/ingest/candidates", {
+      method: "POST",
+      headers: ingestHeaders,
+      body: JSON.stringify({ candidates: [pair(elodie, elodi), pair(zoe, zo)] }),
+    });
+    expect(((await candRes.json()) as { inserted: number }).inserted).toBe(2);
+    const candidateFor = async (a: { id: string }, b: { id: string }) =>
+      (
+        await worker.db
+          .prepare(
+            "SELECT id FROM merge_candidate WHERE alias_a IN (?1, ?2) AND alias_b IN (?1, ?2)",
+          )
+          .bind(a.id, b.id)
+          .first<{ id: string }>()
+      )?.id;
+    expect(
+      (
+        await adminPost(`/admin/api/candidates/${await candidateFor(elodie, elodi)}/merge`, {
+          keepDiverId: elodie.diver_id,
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (await adminPost(`/admin/api/candidates/${await candidateFor(zoe, zo)}/reject`, {})).status,
+    ).toBe(200);
+    expect((await adminPost(`/admin/api/divers/${zo.diver_id}/hide`, {})).status).toBe(200);
+    const clubId = async (code: string) =>
+      (
+        await worker.db
+          .prepare("SELECT id FROM club WHERE code = ?")
+          .bind(code)
+          .first<{ id: string }>()
+      )?.id;
+    const clubX = await clubId("CLUBX");
+    expect(
+      (
+        await adminPost("/admin/api/clubs/merge", {
+          fromClubId: await clubId("ESPCLUBX"),
+          toClubId: clubX,
+        })
+      ).status,
+    ).toBe(200);
+    await publish(SHA_A);
+
+    const RESULT_TABLES = ["event", "entry", "entry_diver", "dive"];
+    const KEPT_TABLES = [
+      "meet_source",
+      "diver",
+      "diver_alias",
+      "club",
+      "club_alias",
+      "merge_candidate",
+    ];
+    const meetAndFile = async () =>
+      JSON.stringify({
+        meet: (
+          await worker.db
+            .prepare(
+              "SELECT id, slug, name, city, venue, start_date, end_date, level, source_file_id, published FROM meet ORDER BY id",
+            )
+            .all()
+        ).results,
+        source_file: (
+          await worker.db
+            .prepare(
+              "SELECT id, url, sha256, fetched_at, kind, status, raw_key, problems FROM source_file ORDER BY id",
+            )
+            .all()
+        ).results,
+      });
+    const resultCounts = async () => Promise.all(RESULT_TABLES.map((table) => count(table)));
+    const keptBefore = await dump(KEPT_TABLES);
+    const meetAndFileBefore = await meetAndFile();
+    const countsBefore = await resultCounts();
+    expect(countsBefore.every((n) => n > 0)).toBe(true);
+
+    await applyMigration(worker.db, "0005_reload_results.sql");
+
+    // The four results tables are empty and have no value list on apparatus or round.
+    expect(await resultCounts()).toEqual([0, 0, 0, 0]);
+    expect(await eventSql()).not.toContain("'handstand'");
+    // Meets (with publication), files, divers (with hidden flags), aliases, clubs, club aliases
+    // and merge decisions are kept; only the two reload markers change.
+    expect(await dump(KEPT_TABLES)).toBe(keptBefore);
+    expect(await meetAndFile()).toBe(meetAndFileBefore);
+    expect(await count("meet", "published = 1")).toBe(1);
+    expect(await count("meet", "results_fingerprint IS NULL")).toBe(1);
+    expect(await count("source_file", "parser_version = '0.0.0'")).toBe(1);
+    expect(await count("diver", `id = '${zo.diver_id}' AND hidden = 1`)).toBe(1);
+    const emptyMeet = await worker.fetch(`/meets/${SHA_A}`, { headers: await viewer() });
+    expect(emptyMeet.status).toBe(200);
+    expect(await emptyMeet.text()).not.toContain(`/meets/${SHA_A}/0"`);
+
+    // The re-read of the stored booklet writes its results again under the same meet.
+    const res = await post(SHA_A, fresh(), { version: "1.3.0", reread: true });
+    expect(res.status).toBe(201);
+    expect(await res.json()).toMatchObject({ status: "ingested", operation: "reread" });
+    expect(await resultCounts()).toEqual(countsBefore);
+    expect(await count("meet", "published = 1 AND results_fingerprint IS NOT NULL")).toBe(1);
+    expect(await count("source_file", "parser_version = '1.3.0'")).toBe(1);
+    const restoredMeet = await worker.fetch(`/meets/${SHA_A}`, { headers: await viewer() });
+    expect(await restoredMeet.text()).toContain(`/meets/${SHA_A}/0"`);
+
+    // The decisions still hold: same rows, the merged spelling counts for the kept diver, the
+    // merged club's entries point at the kept club, and the hidden diver stays hidden.
+    expect(await dump(KEPT_TABLES)).toBe(keptBefore);
+    expect(
+      await count(
+        "entry_diver",
+        `alias_id IN ('${elodie.id}', '${elodi.id}') AND diver_id <> '${elodie.diver_id}'`,
+      ),
+    ).toBe(0);
+    expect(await count("entry_diver", `alias_id = '${elodi.id}'`)).toBeGreaterThan(0);
+    expect(await count("entry", "raw_club = 'ESPCLUBX'")).toBeGreaterThan(0);
+    expect(await count("entry", `raw_club = 'ESPCLUBX' AND club_id IS NOT '${clubX}'`)).toBe(0);
+    expect(
+      (await worker.fetch(`/athletes/${zo.diver_id}`, { headers: await viewer() })).status,
+    ).toBe(404);
+  });
+
   test("a re-read of an unknown hash or with malformed fields is refused", async () => {
     expect((await post(SHA_A, fresh(), { reread: true })).status).toBe(409);
     expect(await count("source_file")).toBe(0);
     expect((await post(SHA_A, fresh(), { reread: "yes" })).status).toBe(400);
     expect((await post(SHA_A, fresh(), { version: "banana" })).status).toBe(400);
     expect((await post(SHA_A, fresh(), { version: "1.0" })).status).toBe(400);
+  });
+
+  test("a meet dated from print stamps is stored with its dates; a flag that is not true is refused", async () => {
+    const stamped = fresh();
+    stamped.meet = {
+      ...stamped.meet,
+      startDate: "2026-03-14",
+      endDate: "2026-03-16",
+      datesFromPrintStamps: true,
+    };
+    expect((await post(SHA_A, stamped)).status).toBe(201);
+    expect(
+      await worker.db
+        .prepare("SELECT start_date, end_date FROM meet WHERE id = ?")
+        .bind(`${SHA_A}:meet`)
+        .first(),
+    ).toEqual({ start_date: "2026-03-14", end_date: "2026-03-16" });
+
+    for (const flag of [false, "yes"]) {
+      const bad = structuredClone(stamped);
+      (bad.meet as unknown as Record<string, unknown>).datesFromPrintStamps = flag;
+      const res = await post(SHA_B, bad);
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({
+        error: "meet.datesFromPrintStamps must be true when present",
+      });
+    }
+    expect(await count("source_file")).toBe(1);
+  });
+
+  test("two print-stamp exports of the same results printed on different days share one meet", async () => {
+    const printedOn = (startDate: string, endDate: string): ParsedBooklet => {
+      const booklet = fresh();
+      booklet.meet = { ...booklet.meet, startDate, endDate, datesFromPrintStamps: true };
+      return booklet;
+    };
+    expect((await post(SHA_A, printedOn("2026-03-14", "2026-03-16"))).status).toBe(201);
+
+    const res = await post(SHA_B, printedOn("2026-04-14", "2026-04-16"), {
+      url: "https://www.plongeon.qc.ca/s/b.pdf",
+    });
+    expect(res.status).toBe(201);
+    expect(await res.json()).toMatchObject({ status: "ingested", operation: "linked" });
+    expect(await count("source_file")).toBe(2);
+    expect(await count("meet")).toBe(1);
+    expect(await count("meet_source", `meet_id = '${SHA_A}:meet'`)).toBe(2);
+    expect(
+      await worker.db
+        .prepare("SELECT start_date, end_date FROM meet WHERE id = ?")
+        .bind(`${SHA_A}:meet`)
+        .first(),
+    ).toEqual({ start_date: "2026-03-14", end_date: "2026-03-16" });
   });
 
   test("the state endpoint reports every file's parser version", async () => {

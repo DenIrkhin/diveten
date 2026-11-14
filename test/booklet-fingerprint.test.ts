@@ -64,6 +64,17 @@ describe("resultsFingerprint", () => {
     }
     expect(seen.size).toBe(variants.length + 1);
   });
+
+  test("leaves print-stamp dates out: the same undated results printed another day match", async () => {
+    const text = await Bun.file(`${import.meta.dir}/fixtures/iss-booklet-print-dates.txt`).text();
+    const first = parseIssBooklet(text);
+    const later = parseIssBooklet(
+      text.replaceAll("/03/2026", "/04/2026").replace("2026-03-16", "2026-04-16"),
+    );
+    expect(first.meet.startDate).toBe("2026-03-14");
+    expect(later.meet.startDate).toBe("2026-04-14");
+    expect(await resultsFingerprint(later)).toBe(await resultsFingerprint(first));
+  });
 });
 
 describe("compareParserVersions", () => {

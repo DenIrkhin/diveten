@@ -40,8 +40,18 @@ export interface EventTable {
   title: string;
   sex: "F" | "M" | "X" | null;
   age_group: string;
-  apparatus: "1m" | "3m" | "platform" | "synchro_3m" | "synchro_10m" | "team" | "handstand" | null;
-  round: "prelim" | "semi" | "final" | null;
+  apparatus:
+    | "1m"
+    | "3m"
+    | "platform"
+    | "synchro_3m"
+    | "synchro_10m"
+    | "team"
+    | "handstand"
+    | "high_diving"
+    | "rip"
+    | null;
+  round: "prelim" | "semi" | "final" | "repechage" | null;
   judges: number | null;
 }
 
