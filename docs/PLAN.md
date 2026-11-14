@@ -3,6 +3,41 @@
 Setup, infrastructure and app layout for the first version, in milestones. The reasons behind each
 choice are in [ARCHITECTURE.md](ARCHITECTURE.md).
 
+## Goal and how the project runs
+
+The goal, set by Den on 2026-11-14:
+
+1. A fully functional DiveTen web app.
+2. A fully functional admin site.
+3. A native SwiftUI iOS app published on the App Store.
+
+**Standing rule: the project runs autonomously until the goal is done.** This holds across chats,
+handovers and compactions. Work runs as `/ultra-cycle` cycles queued back to back in the DiveTen
+chat. When a cycle ends, the next one starts without asking Den what is next. A pull request merges
+when CI (`ci`, `biome`) and the Claude review are green with no red finding; Den gives no "go".
+Den gets one line per merge.
+
+Den is asked only for steps that only he can take, each as one short question, while all unblocked
+work goes on:
+
+- money, such as Workers Paid for M4;
+- Apple Developer and App Store Connect sign-ins, and signing certificates;
+- the App Store submission and the public release;
+- DNS or registrar changes, and Cloudflare dashboard changes.
+
+Milestones, in order (each one or more cycles, with a brief in `temp/ultra-cycle/<slug>/brief.md`):
+
+| # | Milestone | Done when |
+|---|---|---|
+| 1 | Season calendar and M3 follow-ups (`diveten-season-calendar`) | The 2026-27 calendar shows in a fifth tab; the nightly reads every season page from 2025-26 on, found from the results index. |
+| 2 | Past seasons (`diveten-past-seasons`) | The 2024-25 and 2023-24 booklets from Plongeon Québec and diving.ca are stored, unpublished, within the daily write limit. |
+| 3 | Parser fixes from the past-seasons census | Every ISS booklet the census lists is read, or listed with its reason. |
+| 4 | M4, live meets | See [M4](#m4--live-meets). Owner step: Workers Paid. |
+| 5 | M5, the web app complete | See [M5](#m5--the-web-app-complete). |
+| 6 | M6, the admin site complete | See [M6](#m6--the-admin-site-complete). |
+| 7 | M7, the API for the iOS app | See [M7](#m7--the-api-for-the-ios-app). |
+| 8 | M8, the SwiftUI iOS app | See [M8](#m8--the-swiftui-ios-app). |
+
 ## Repo layout
 
 DiveTen is its own repository, `DenIrkhin/diveten`, with one `package.json` and `bun.lock` at the
@@ -135,27 +170,66 @@ French by default, English toggle.
 Offline viewing: a service worker keeps the pages you open on the device (network first, newest 200
 pages) and shows an offline page for pages never opened.
 
-Later: the Live tab and `/live` (M4); the diver name index downloaded once; meets by month and a
-level filter; events grouped by day; best total per event type and results by board.
+Later: the Live tab and `/live` (M4); the rest is in M5.
 
 ## M4 — live meets
 
 Done when, at a real meet, a dive reaches the phone within 20 s of appearing on ISS-Live.
 
-- [ ] Switch to Workers Paid ($5/month) before this meet.
+- [ ] Switch to Workers Paid ($5/month) before this meet. Owner step: Den is asked when M4 starts.
 - [ ] At the next ISS-Live meet, record the live fragment URL and the event PDF paths.
 - [ ] LiveMeet Durable Object (SQLite-backed) and the cron that wakes it (`*/5 * * * *`) in
   `wrangler.jsonc`, the snapshot endpoint, the Live tab.
 - [ ] Healthchecks.io check `diveten-live`, every minute while a meet is live; paused between
   meets.
 
-## M5 — later
+## M5 — the web app complete
+
+Done when every screen in the M3 table, the calendar and the Live tab works in French and English,
+on a phone and a desktop, offline for pages already opened, within the Lighthouse budget, and:
+
+- [ ] The diver name index downloaded once, so diver search works offline.
+- [ ] Meets by month, with a level filter (levels set in M6 or read from the meet name).
+- [ ] Events grouped by day, once the parser reads session dates.
+- [ ] On the diver page: best total per event type and results by board.
+
+## M6 — the admin site complete
+
+Done when Den makes every data fix in `/admin`, on a phone or a desktop, without SQL or `wrangler`:
+
+- [x] Publish or unpublish a meet; merge or reject candidates; merge clubs; hide a diver.
+- [ ] Edit a meet's name, dates, city and level.
+- [ ] Rename a diver or a club; unhide a diver; undo a diver merge.
+- [ ] See each booklet's parse problems, the nightly's last runs and its row budget, and when the
+  calendar was last refreshed.
+
+## M7 — the API for the iOS app
+
+Done when a versioned, read-only JSON API under `/api/v1/` serves what the iOS app shows (meets,
+events, dives, divers, clubs, calendar, live snapshot) with the web app's published and hidden
+rules, documented and covered by tests. Today only people Den invites pass Cloudflare Access; who
+may read the API, and how the app signs in, is settled in M7's brief. Any change to who can see the
+data is Den's decision, and a Cloudflare Access change is his step.
+
+## M8 — the SwiftUI iOS app
+
+Replaces the earlier "App Store and Google Play through Capacitor" line (Den, 2026-11-14).
+
+- [ ] Design: the web app's tabs and screens in native SwiftUI, French and English, followed divers
+  kept on the device, results kept for offline viewing.
+- [ ] The app in `ios/`, built and tested in GitHub Actions on a macOS runner.
+- [ ] TestFlight builds uploaded from CI. Owner steps: Apple Developer membership, App Store Connect
+  sign-in, an App Store Connect API key and signing certificates stored as GitHub secrets.
+- [ ] Notifications for followed divers through Apple Push Notification service (owner step: the
+  push key).
+- [ ] App Store listing: description, screenshots, privacy details. Owner steps: the submission and
+  the public release.
+
+## After the goal
 
 - RezMan archive backfill (international meets 2014–2025).
-- Diver profiles with personal bests and rankings.
-- Web Push for followed divers.
+- Diver profiles with rankings.
 - More sources: Jeux du Québec, DiveRecorder, DiveMeets.
-- App Store and Google Play through Capacitor.
 
 ## Risks and open questions
 
