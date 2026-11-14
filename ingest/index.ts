@@ -188,15 +188,21 @@ export function parseCliArgs(
   };
 }
 
+/**
+ * Every PDF link on the pages, each URL once (its first page wins), newest season first: a link on
+ * a season page takes the page's start year, any other link the newest year it names; links naming
+ * none go last; ties keep page order.
+ */
 export async function discoverPdfs(
   sourcePages: string[],
   allowLoopback = false,
   http?: HttpRetryOptions,
+  seasons: readonly SeasonPage[] = [],
 ): Promise<string[]> {
-  const discovered = new Set<string>();
+  const discovered = new Map<string, number | null>();
 
   for (const pageUrl of sourcePages) {
-    const pdfUrls = await fetchWithBoundedRedirects(
+    const links = await fetchWithBoundedRedirects(
       pageUrl,
       async (res, finalUrl) => {
         if (!res.ok) {
@@ -208,12 +214,15 @@ export async function discoverPdfs(
       allowLoopback,
       { http },
     );
-    for (const u of pdfUrls) {
-      discovered.add(u);
+    const pageYear = seasons.find((s) => s.url === pageUrl)?.startYear ?? null;
+    for (const link of links) {
+      if (!discovered.has(link.url)) discovered.set(link.url, pageYear ?? link.newestYear);
     }
   }
 
-  return Array.from(discovered);
+  return Array.from(discovered)
+    .sort(([, a], [, b]) => (b ?? 0) - (a ?? 0))
+    .map(([url]) => url);
 }
 
 export interface SeasonPage {
@@ -686,12 +695,12 @@ export async function runIngest(
           }
         }
       }
-      const pdfUrls = await discoverPdfs(pages, opts.local, http);
+      const pdfUrls = await discoverPdfs(pages, opts.local, http, seasons);
       if (pdfUrls.length === 0) {
         throw new Error("no supported booklets: zero PDF links discovered");
       }
 
-      // 3. Process each PDF
+      // 3. Process each PDF, newest season first (see discoverPdfs)
       for (let i = 0; i < pdfUrls.length; i++) {
         if (http?.signal?.aborted) {
           throw new Error("Ingest aborted");

@@ -69,7 +69,9 @@ describe("ingest sources discovery and download", () => {
       </html>
     `;
 
-    const links = await extractPdfLinksFromHtml(html, "https://plongeon.qc.ca/season", false);
+    const links = (await extractPdfLinksFromHtml(html, "https://plongeon.qc.ca/season", false)).map(
+      (l) => l.url,
+    );
     expect(links).toHaveLength(2);
     expect(links).toContain("https://plongeon.qc.ca/docs/meet1.pdf");
     expect(links).toContain("https://plongeon.qc.ca/docs/meet2.pdf");
@@ -87,13 +89,15 @@ describe("ingest sources discovery and download", () => {
       </html>
     `;
 
-    const links = await extractPdfLinksFromHtml(html, "http://127.0.0.1:8791/season", true);
+    const links = (await extractPdfLinksFromHtml(html, "http://127.0.0.1:8791/season", true)).map(
+      (l) => l.url,
+    );
     expect(links).toHaveLength(2);
     expect(links).toContain("http://127.0.0.1:8791/local.pdf");
     expect(links).toContain("http://127.0.0.1:8791/explicit.pdf");
   });
 
-  test("archive year selection on diving.ca", async () => {
+  test("archive year selection on diving.ca keeps links from 2023 on", async () => {
     const html = `
       <html>
         <body>
@@ -101,8 +105,10 @@ describe("ingest sources discovery and download", () => {
           <a href="/wp-content/uploads/2026/02/provincial.pdf">Provincial Results</a>
           <!-- 2025 in anchor text -->
           <a href="/files/championship.pdf">Championnat 2025</a>
-          <!-- 2024 archive: skipped -->
+          <!-- 2024: kept from the 2023-24 season on -->
           <a href="/wp-content/uploads/2024/03/old.pdf">Old 2024 Meet</a>
+          <!-- 2022: skipped -->
+          <a href="/wp-content/uploads/2022/05/older.pdf">Old 2022 Meet</a>
           <!-- No year: skipped -->
           <a href="/files/rules.pdf">Rules</a>
         </body>
@@ -110,16 +116,18 @@ describe("ingest sources discovery and download", () => {
     `;
 
     const links = await extractPdfLinksFromHtml(html, "https://diving.ca/archive", false);
-    expect(links).toHaveLength(2);
-    expect(links).toContain("https://diving.ca/wp-content/uploads/2026/02/provincial.pdf");
-    expect(links).toContain("https://diving.ca/files/championship.pdf");
+    expect(links).toEqual([
+      { url: "https://diving.ca/wp-content/uploads/2026/02/provincial.pdf", newestYear: 2026 },
+      { url: "https://diving.ca/files/championship.pdf", newestYear: 2025 },
+      { url: "https://diving.ca/wp-content/uploads/2024/03/old.pdf", newestYear: 2024 },
+    ]);
 
     const later = await extractPdfLinksFromHtml(
-      `<a href="/files/worlds.pdf">Mondiaux 2027</a><a href="/uploads/2024/old.pdf">Old</a>`,
+      `<a href="/files/worlds.pdf">Mondiaux 2027</a><a href="/uploads/2022/old.pdf">Old</a>`,
       "https://diving.ca/archive",
       false,
     );
-    expect(later).toEqual(["https://diving.ca/files/worlds.pdf"]);
+    expect(later).toEqual([{ url: "https://diving.ca/files/worlds.pdf", newestYear: 2027 }]);
   });
 
   test("disallowed external hosts are filtered out", async () => {
@@ -135,7 +143,9 @@ describe("ingest sources discovery and download", () => {
       </html>
     `;
 
-    const links = await extractPdfLinksFromHtml(html, "https://plongeon.qc.ca/", false);
+    const links = (await extractPdfLinksFromHtml(html, "https://plongeon.qc.ca/", false)).map(
+      (l) => l.url,
+    );
     expect(links).toHaveLength(1);
     expect(links[0]).toBe("https://plongeon.qc.ca/legit.pdf");
   });
@@ -278,11 +288,13 @@ describe("ingest sources discovery and download", () => {
       }
 
       // 5. A file-host link on a source page is not a booklet link.
-      const links = await extractPdfLinksFromHtml(
-        `<a href="${directFileUrl}">Direct</a><a href="/s/Exemple-Fictif-2026.pdf">Livret</a>`,
-        "https://www.plongeon.qc.ca/saison-2025-2026",
-        false,
-      );
+      const links = (
+        await extractPdfLinksFromHtml(
+          `<a href="${directFileUrl}">Direct</a><a href="/s/Exemple-Fictif-2026.pdf">Livret</a>`,
+          "https://www.plongeon.qc.ca/saison-2025-2026",
+          false,
+        )
+      ).map((l) => l.url);
       expect(links).toEqual([bookletLink]);
     } finally {
       fetchSpy.mockRestore();
@@ -555,7 +567,7 @@ describe("ingest sources discovery and download", () => {
         if (url.pathname === "/index") {
           if (mode === "error") return new Response("Boom", { status: 500 });
           return new Response(
-            `<a href="/saison-20232024">2023-2024</a><a href="/saison-20242025">2024-2025</a>`,
+            `<a href="/saison-20212022">2021-2022</a><a href="/saison-20222023">2022-2023</a>`,
             { headers: { "content-type": "text/html" } },
           );
         }
@@ -569,8 +581,49 @@ describe("ingest sources discovery and download", () => {
     );
     mode = "old";
     await expect(expandSeasonIndex([index], index, true)).rejects.toThrow(
-      "No season page from 2025-2026",
+      "No season page from 2023-2024",
     );
+  });
+
+  test("discoverPdfs tries links newest season first", async () => {
+    const html = (body: string) => new Response(body, { headers: { "content-type": "text/html" } });
+    server = Bun.serve({
+      port: 0,
+      fetch(req) {
+        switch (new URL(req.url).pathname) {
+          case "/saison-20232024":
+            return html(`<a href="/s/Ancien-2026.pdf">Résultats 2026</a>`);
+          case "/national":
+            return html(
+              `<a href="/files/coupe.pdf">Coupe 2026</a><a href="/files/vieux.pdf">Provincial 2023</a>`,
+            );
+          case "/saison-20262027-copie":
+            return html(
+              `<a href="/s/Courant.pdf">Résultats</a><a href="/files/coupe.pdf">Coupe</a>`,
+            );
+          case "/plain":
+            return html(`<a href="/files/sans-annee.pdf">Règlements</a>`);
+          default:
+            return new Response("Not Found", { status: 404 });
+        }
+      },
+    });
+    const base = `http://127.0.0.1:${server.port}`;
+    const saison2023 = `${base}/saison-20232024`;
+    const national = `${base}/national`;
+    const saison2026 = `${base}/saison-20262027-copie`;
+    const plain = `${base}/plain`;
+    const urls = await discoverPdfs([saison2023, national, saison2026, plain], true, undefined, [
+      { url: saison2026, startYear: 2026, season: "2026-2027" },
+      { url: saison2023, startYear: 2023, season: "2023-2024" },
+    ]);
+    expect(urls.map((u) => new URL(u).pathname)).toEqual([
+      "/files/coupe.pdf",
+      "/s/Courant.pdf",
+      "/s/Ancien-2026.pdf",
+      "/files/vieux.pdf",
+      "/files/sans-annee.pdf",
+    ]);
   });
 
   test("calendar parser reads a made-up season page", async () => {
@@ -2224,6 +2277,54 @@ describe("ingest --reread of stored booklets", () => {
         { kind: "calendar", season: "2026-2027", status: "deferred" },
       ]);
       expect(await storedEntries()).toEqual([]);
+    });
+  });
+
+  describe("past seasons", () => {
+    function booklet(name: string, start: string, end: string) {
+      const text = baseFixture
+        .replaceAll("Rencontre Test 2026", `Rencontre Test 2026 - ${name}`)
+        .replace("2026-03-01", start)
+        .replace("2026-03-02", end);
+      const bytes = buildCourierPdf(text);
+      return { sha256: sha256Of(bytes), bytes, text };
+    }
+
+    function ingest(pages: string[], extra: string[] = []) {
+      if (!server) throw new Error("no server");
+      const base = `http://127.0.0.1:${server.port}`;
+      return runIngest(
+        [
+          "--local",
+          "--api-url",
+          base,
+          ...pages.flatMap((p) => ["--source-page", `${base}${p}`]),
+          ...extra,
+        ],
+        { http: { retryDelaysMs: [1, 1] } },
+      );
+    }
+
+    test("new booklets are tried newest season first within the row budget", async () => {
+      const provincial = booklet("Provincial", "2023-09-02", "2023-09-03");
+      const coupe = booklet("Coupe", "2026-03-01", "2026-03-02");
+      sitePages.set("/files/provincial-2023.pdf", provincial.bytes);
+      sitePages.set("/files/coupe-2026.pdf", coupe.bytes);
+      sitePages.set("/archive-old", `<a href="/files/provincial-2023.pdf">Provincial 2023</a>`);
+      sitePages.set("/archive-new", `<a href="/files/coupe-2026.pdf">Coupe 2026</a>`);
+
+      const first = await ingest(
+        ["/archive-old", "/archive-new"],
+        ["--max-rows", String(BOOKLET_ROW_CEILING)],
+      );
+      expect(first).toMatchObject({ ingested: 1, deferred: 1, failed: 0 });
+      expect(Object.keys(await versions())).toEqual([coupe.sha256]);
+
+      const second = await ingest(["/archive-old", "/archive-new"]);
+      expect(second).toMatchObject({ ingested: 1, skipped: 1, deferred: 0, failed: 0 });
+      expect(Object.keys(await versions()).sort()).toEqual(
+        [coupe.sha256, provincial.sha256].sort(),
+      );
     });
   });
 
