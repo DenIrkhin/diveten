@@ -1,0 +1,52 @@
+{
+  "season": {
+    "season": "2026-2027",
+    "sourceUrl": "https://example.org/saison-2026-2027",
+    "updatedAt": "2026-11-14T08:00:00.000Z"
+  },
+  "entries": [
+    {
+      "position": 1,
+      "section": "provincial",
+      "title": "Invitation Exemple",
+      "dateText": "4 au 6 décembre 2026",
+      "startDate": "2026-12-04",
+      "endDate": "2026-12-06",
+      "place": "Villefictive",
+      "sportityCode": "EXEMPLE26",
+      "links": [
+        {
+          "label": "Invitation",
+          "url": "https://example.org/invitation-exemple.pdf"
+        }
+      ]
+    },
+    {
+      "position": 2,
+      "section": "regional",
+      "title": "Régionale Fictive",
+      "dateText": "À venir",
+      "startDate": null,
+      "endDate": null,
+      "place": null,
+      "sportityCode": null,
+      "links": []
+    },
+    {
+      "position": 3,
+      "section": "other",
+      "title": "Coupe Modèle",
+      "dateText": "18 octobre 2026",
+      "startDate": "2026-10-18",
+      "endDate": "2026-10-18",
+      "place": "Bourg-Essai",
+      "sportityCode": null,
+      "links": [
+        {
+          "label": "Résultats",
+          "url": "https://example.org/resultats-coupe-modele.pdf"
+        }
+      ]
+    }
+  ]
+}
