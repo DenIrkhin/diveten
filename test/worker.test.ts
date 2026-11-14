@@ -8,6 +8,7 @@ import type { DiverObservation } from "../src/ingest/types.ts";
 import { generateCandidates } from "../src/match/names.ts";
 import { parseIssBooklet } from "../src/parsers/iss-booklet.ts";
 import { getVisibleClub, listEvents } from "../worker/app/data.ts";
+import { splitCalendarEntries } from "../worker/app/render.ts";
 import { formatDateRange } from "../worker/i18n.ts";
 import { storeBookletAtomic } from "../worker/store.ts";
 import {
@@ -4378,6 +4379,128 @@ describe("Worker results pages behind Cloudflare Access", () => {
     expect(unfollowRes.status).toBe(302);
     expect(unfollowRes.headers.get("location")).toBe(`${worker.url.origin}/settings`);
     expect(unfollowRes.headers.get("set-cookie") ?? "").toContain("Max-Age=0");
+  });
+
+  test("calendar page lists upcoming, undated and past meets in French and English", async () => {
+    const headers = await viewerHeaders();
+    const empty = await (await worker.fetch("/calendar", { headers })).text();
+    expect(empty).toContain("Le calendrier de la saison n&#39;est pas encore chargé.");
+    expect((await worker.fetch("/calendar")).status).toBe(401);
+
+    const day = (offset: number) =>
+      new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
+    const meet = (title: string, extra: Record<string, unknown>) => ({
+      section: "provincial",
+      title,
+      dateText: null,
+      startDate: null,
+      endDate: null,
+      place: "Piscine Test",
+      sportityCode: null,
+      links: [],
+      ...extra,
+    });
+    const put = await worker.fetch("/api/ingest/calendar", {
+      method: "PUT",
+      headers: { authorization: "Bearer r1-ingest-token", "content-type": "application/json" },
+      body: JSON.stringify({
+        season: "2026-2027",
+        sourceUrl: "https://www.plongeon.qc.ca/saison-20262027-copie",
+        entries: [
+          meet("Undated meet", { section: "other", dateText: "À venir" }),
+          meet("Past meet", {
+            section: "regional",
+            dateText: "past",
+            startDate: day(-42),
+            endDate: day(-40),
+            links: [
+              {
+                label: "Formulaire d’inscription",
+                url: "https://www.plongeon.qc.ca/s/form.xlsx",
+              },
+            ],
+            sportityCode: "2026PAST",
+          }),
+          meet("Upcoming meet", {
+            dateText: "soon",
+            startDate: day(40),
+            endDate: day(42),
+            links: [{ label: "Invitation", url: "https://www.plongeon.qc.ca/s/invitation.pdf" }],
+          }),
+        ],
+      }),
+    });
+    expect(put.status).toBe(200);
+
+    const fr = await (await worker.fetch("/calendar", { headers })).text();
+    expect(fr).toContain("<h1>Calendrier</h1>");
+    expect(fr).toContain("Saison 2026-2027");
+    expect(fr).toContain('href="https://www.plongeon.qc.ca/saison-20262027-copie"');
+    const at = (needle: string) => fr.indexOf(needle);
+    expect(at("À venir</h2>")).toBeGreaterThan(-1);
+    expect(at("Upcoming meet")).toBeGreaterThan(at("À venir</h2>"));
+    expect(at("Undated meet")).toBeGreaterThan(at("Upcoming meet"));
+    expect(fr).toContain("Date à venir");
+    expect(at("Déjà tenues</h2>")).toBeGreaterThan(at("Undated meet"));
+    expect(at("Past meet")).toBeGreaterThan(at("Déjà tenues</h2>"));
+    expect(fr).toContain('<span class="calendar-tag">Provincial</span>');
+    expect(fr).toContain('<span class="calendar-tag">Autre</span>');
+    expect(fr).toContain('<span class="calendar-tag">Régional</span>');
+    expect(fr).toContain("Code Sportity : 2026PAST");
+    expect(fr).toContain(">Formulaire d&#39;inscription</a>");
+    expect(fr).toContain(">Invitation</a>");
+
+    const en = await (await worker.fetch("/calendar?lang=en", { headers })).text();
+    expect(en).toContain("<h1>Calendar</h1>");
+    expect(en).toContain("Upcoming</h2>");
+    expect(en).toContain("Date TBA");
+    expect(en).toContain("Past</h2>");
+    expect(en).toContain(">Registration form</a>");
+
+    // Five tabs in order, the calendar one current.
+    const tabs = Array.from(fr.matchAll(/<a href="([^"]+)" class="tab-item"([^>]*)>/g));
+    expect(tabs.map((m) => m[1])).toEqual([
+      "/meets",
+      "/calendar",
+      "/athletes",
+      "/clubs",
+      "/settings",
+    ]);
+    expect(tabs.map((m) => m[2].includes('aria-current="page"'))).toEqual([
+      false,
+      true,
+      false,
+      false,
+      false,
+    ]);
+  });
+
+  test("splitCalendarEntries keeps today's meets upcoming", () => {
+    const row = (position: number, start: string | null, end: string | null) => ({
+      position,
+      section: "regional",
+      title: `Meet ${position}`,
+      date_text: null,
+      start_date: start,
+      end_date: end,
+      place: null,
+      sportity_code: null,
+      links_json: "[]",
+    });
+    const { upcoming, past } = splitCalendarEntries(
+      [
+        row(0, null, null),
+        row(1, "2026-11-18", "2026-11-19"),
+        row(2, "2026-12-01", "2026-12-02"),
+        row(3, "2026-11-20", "2026-11-20"),
+        row(4, "2026-11-20", "2026-11-22"),
+        row(5, null, null),
+        row(6, "2026-11-10", "2026-11-12"),
+      ],
+      "2026-11-20",
+    );
+    expect(upcoming.map((e) => e.position)).toEqual([3, 4, 2, 0, 5]);
+    expect(past.map((e) => e.position)).toEqual([6, 1]);
   });
 });
 

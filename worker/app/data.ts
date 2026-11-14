@@ -299,6 +299,44 @@ export async function listUnhiddenDiverIds(db: D1Database, ids: string[]): Promi
   return new Set(res.results.map((row) => row.id));
 }
 
+export interface CalendarSeasonRow {
+  season: string;
+  source_url: string;
+  updated_at: string;
+}
+
+export interface CalendarEntryRow {
+  position: number;
+  section: string;
+  title: string;
+  date_text: string | null;
+  start_date: string | null;
+  end_date: string | null;
+  place: string | null;
+  sportity_code: string | null;
+  links_json: string;
+}
+
+/** The newest stored season's calendar, or null before the first calendar ingest. */
+export async function getLatestCalendar(
+  db: D1Database,
+): Promise<{ season: CalendarSeasonRow; entries: CalendarEntryRow[] } | null> {
+  const season = await db
+    .prepare(
+      "SELECT season, source_url, updated_at FROM calendar_season ORDER BY season DESC LIMIT 1",
+    )
+    .first<CalendarSeasonRow>();
+  if (!season) return null;
+  const res = await db
+    .prepare(
+      `SELECT position, section, title, date_text, start_date, end_date, place, sportity_code, links_json
+       FROM calendar_entry WHERE season = ?1 ORDER BY position`,
+    )
+    .bind(season.season)
+    .all<CalendarEntryRow>();
+  return { season, entries: res.results };
+}
+
 /**
  * Each followed diver's first visible result in their newest published meet, in the order of
  * `ids`: the row the diver page lists first (`listDiverResults`), which the three-tap path opens.

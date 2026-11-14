@@ -370,7 +370,21 @@ export type AppKey =
   | "offlineNote"
   | "dataSources"
   | "privacy"
-  | "notFound";
+  | "notFound"
+  | "navCalendar"
+  | "calendarSeason"
+  | "calendarSourceLink"
+  | "calendarUpcoming"
+  | "calendarPast"
+  | "calendarDateTba"
+  | "calendarEmpty"
+  | "calendarNoUpcoming"
+  | "calendarSectionProvincial"
+  | "calendarSectionOther"
+  | "calendarSectionRegional"
+  | "calendarSportity"
+  | "calendarLinkInvitation"
+  | "calendarLinkRegistration";
 
 export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
   fr: {
@@ -463,6 +477,20 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     dataSources: "Sources des données",
     privacy: "Confidentialité",
     notFound: "Page introuvable.",
+    navCalendar: "Calendrier",
+    calendarSeason: "Saison {season}",
+    calendarSourceLink: "Page de Plongeon Québec",
+    calendarUpcoming: "À venir",
+    calendarPast: "Déjà tenues",
+    calendarDateTba: "Date à venir",
+    calendarEmpty: "Le calendrier de la saison n'est pas encore chargé.",
+    calendarNoUpcoming: "Aucune compétition à venir.",
+    calendarSectionProvincial: "Provincial",
+    calendarSectionOther: "Autre",
+    calendarSectionRegional: "Régional",
+    calendarSportity: "Code Sportity : {code}",
+    calendarLinkInvitation: "Invitation",
+    calendarLinkRegistration: "Formulaire d'inscription",
   },
   en: {
     navMeets: "Meets",
@@ -552,6 +580,20 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     dataSources: "Data sources",
     privacy: "Privacy",
     notFound: "Page not found.",
+    navCalendar: "Calendar",
+    calendarSeason: "{season} season",
+    calendarSourceLink: "Plongeon Québec page",
+    calendarUpcoming: "Upcoming",
+    calendarPast: "Past",
+    calendarDateTba: "Date TBA",
+    calendarEmpty: "The season calendar is not loaded yet.",
+    calendarNoUpcoming: "No upcoming meets.",
+    calendarSectionProvincial: "Provincial",
+    calendarSectionOther: "Other",
+    calendarSectionRegional: "Regional",
+    calendarSportity: "Sportity code: {code}",
+    calendarLinkInvitation: "Invitation",
+    calendarLinkRegistration: "Registration form",
   },
 };
 

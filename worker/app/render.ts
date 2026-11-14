@@ -12,6 +12,8 @@ import {
   roundLabel,
 } from "../i18n.ts";
 import type {
+  CalendarEntryRow,
+  CalendarSeasonRow,
   ClubAthleteRow,
   ClubMeetRow,
   ClubRow,
@@ -72,6 +74,11 @@ function svgIcon(size: number, className: string, body: string): string {
   return `<svg class="${className}" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${body}</svg>`;
 }
 
+const ICON_TROPHY = svgIcon(
+  16,
+  "nav-icon",
+  '<path d="M10 14.66v1.626a2 2 0 0 1-.976 1.696A5 5 0 0 0 7 21.978"/><path d="M14 14.66v1.626a2 2 0 0 0 .976 1.696A5 5 0 0 1 17 21.978"/><path d="M18 9h1.5a1 1 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M6 9a6 6 0 0 0 12 0V3a1 1 0 0 0-1-1H7a1 1 0 0 0-1 1z"/><path d="M6 9H4.5a1 1 0 0 1 0-5H6"/>',
+);
 const ICON_CALENDAR_DAYS = svgIcon(
   16,
   "nav-icon",
@@ -111,12 +118,13 @@ const ICON_SETTINGS = svgIcon(
 );
 
 const NAV_ITEMS: Array<{
-  id: "meets" | "athletes" | "clubs" | "settings";
+  id: "meets" | "calendar" | "athletes" | "clubs" | "settings";
   href: string;
   icon: string;
-  label: "navMeets" | "navAthletes" | "navClubs" | "navSettings";
+  label: "navMeets" | "navCalendar" | "navAthletes" | "navClubs" | "navSettings";
 }> = [
-  { id: "meets", href: "/meets", icon: ICON_CALENDAR_DAYS, label: "navMeets" },
+  { id: "meets", href: "/meets", icon: ICON_TROPHY, label: "navMeets" },
+  { id: "calendar", href: "/calendar", icon: ICON_CALENDAR_DAYS, label: "navCalendar" },
   { id: "athletes", href: "/athletes", icon: ICON_USERS, label: "navAthletes" },
   { id: "clubs", href: "/clubs", icon: ICON_BUILDING_2, label: "navClubs" },
   { id: "settings", href: "/settings", icon: ICON_SETTINGS, label: "navSettings" },
@@ -207,7 +215,7 @@ function rankBadge(
 
 export interface LayoutOptions {
   title: string;
-  activeNav?: "meets" | "athletes" | "clubs" | "settings";
+  activeNav?: "meets" | "calendar" | "athletes" | "clubs" | "settings";
   breadcrumbs?: BreadcrumbItem[];
   body: string;
 }
@@ -1064,6 +1072,144 @@ ${privacyHtml}`;
     breadcrumbs: [{ label: t.navAthletes, href: "/athletes" }, { label: athlete.display_name }],
     body,
   });
+}
+
+/** Today's date in Toronto (YYYY-MM-DD): the calendar is Quebec's, whatever the Worker's zone. */
+export function torontoToday(now: Date): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Toronto",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(now);
+}
+
+/**
+ * Meets still to come (or undated) and past ones, each ascending: dated ones by start date then
+ * page position, undated ones after the dated upcoming ones by position.
+ */
+export function splitCalendarEntries(
+  entries: CalendarEntryRow[],
+  today: string,
+): { upcoming: CalendarEntryRow[]; past: CalendarEntryRow[] } {
+  const dated: CalendarEntryRow[] = [];
+  const undated: CalendarEntryRow[] = [];
+  const past: CalendarEntryRow[] = [];
+  for (const entry of entries) {
+    if (entry.start_date === null) undated.push(entry);
+    else if ((entry.end_date ?? entry.start_date) >= today) dated.push(entry);
+    else past.push(entry);
+  }
+  const byStart = (a: CalendarEntryRow, b: CalendarEntryRow) =>
+    (a.start_date ?? "").localeCompare(b.start_date ?? "") || a.position - b.position;
+  dated.sort(byStart);
+  past.sort(byStart);
+  undated.sort((a, b) => a.position - b.position);
+  return { upcoming: [...dated, ...undated], past };
+}
+
+function calendarLinkLabel(label: string, t: (typeof APP_TEXT)[Lang]): string {
+  const key = label.trim().toLowerCase().replaceAll("’", "'");
+  if (key === "invitation") return t.calendarLinkInvitation;
+  if (key === "formulaire d'inscription") return t.calendarLinkRegistration;
+  return label;
+}
+
+function isSafeCalendarUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    return (
+      parsed.protocol === "https:" ||
+      (parsed.protocol === "http:" &&
+        (parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost"))
+    );
+  } catch {
+    return false;
+  }
+}
+
+function renderCalendarEntry(entry: CalendarEntryRow, lang: Lang): string {
+  const t = APP_TEXT[lang];
+  const date =
+    entry.start_date === null
+      ? t.calendarDateTba
+      : formatDateRange(entry.start_date, entry.end_date, lang);
+  const meta = entry.place ? `${date} · ${entry.place}` : date;
+  const sectionLabel =
+    entry.section === "provincial"
+      ? t.calendarSectionProvincial
+      : entry.section === "regional"
+        ? t.calendarSectionRegional
+        : t.calendarSectionOther;
+  const sportity = entry.sportity_code
+    ? `<span>${escapeHtml(fmt(t.calendarSportity, { code: entry.sportity_code }))}</span>`
+    : "";
+
+  let links: Array<{ label: string; url: string }> = [];
+  try {
+    const parsed: unknown = JSON.parse(entry.links_json);
+    if (Array.isArray(parsed)) {
+      links = parsed.filter(
+        (l): l is { label: string; url: string } =>
+          typeof l === "object" &&
+          l !== null &&
+          typeof l.label === "string" &&
+          typeof l.url === "string" &&
+          isSafeCalendarUrl(l.url),
+      );
+    }
+  } catch {
+    links = [];
+  }
+  const linksHtml =
+    links.length > 0
+      ? `<ul class="calendar-links">${links
+          .map(
+            (l) =>
+              `<li><a href="${escapeHtml(l.url)}" rel="noreferrer">${escapeHtml(calendarLinkLabel(l.label, t))}</a></li>`,
+          )
+          .join("")}</ul>`
+      : "";
+
+  return `<li class="calendar-entry">
+<h3>${escapeHtml(entry.title)}</h3>
+<p class="meta">${escapeHtml(meta)}</p>
+<p class="calendar-details"><span class="calendar-tag">${escapeHtml(sectionLabel)}</span>${sportity}</p>
+${linksHtml}
+</li>`;
+}
+
+export function renderCalendarPage(
+  ctx: AppPageContext,
+  calendar: { season: CalendarSeasonRow; entries: CalendarEntryRow[] } | null,
+  today: string,
+): string {
+  const t = APP_TEXT[ctx.lang];
+  let content: string;
+  if (!calendar) {
+    content = `<p class="empty">${escapeHtml(t.calendarEmpty)}</p>`;
+  } else {
+    const { upcoming, past } = splitCalendarEntries(calendar.entries, today);
+    const list = (items: CalendarEntryRow[]) =>
+      `<ul class="calendar-list">${items.map((e) => renderCalendarEntry(e, ctx.lang)).join("")}</ul>`;
+    const pastHtml =
+      past.length > 0
+        ? `<section class="content-section">
+  <h2>${escapeHtml(t.calendarPast)}</h2>
+  ${list(past)}
+</section>`
+        : "";
+    content = `<p class="meta">${escapeHtml(fmt(t.calendarSeason, { season: calendar.season.season }))} · <a href="${escapeHtml(calendar.season.source_url)}" rel="noreferrer">${escapeHtml(t.calendarSourceLink)}</a></p>
+<section class="content-section">
+  <h2>${escapeHtml(t.calendarUpcoming)}</h2>
+  ${upcoming.length > 0 ? list(upcoming) : `<p class="empty">${escapeHtml(t.calendarNoUpcoming)}</p>`}
+</section>
+${pastHtml}`;
+  }
+
+  const body = `<h1>${escapeHtml(t.navCalendar)}</h1>
+${content}`;
+  return layout(ctx, { title: t.navCalendar, activeNav: "calendar", body });
 }
 
 export function renderSettingsPage(ctx: AppPageContext, followed: FollowedResultRow[]): string {

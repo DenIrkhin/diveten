@@ -4,6 +4,7 @@ import { resolveLang } from "../i18n.ts";
 import type { Bindings } from "../index.ts";
 import {
   getEvent,
+  getLatestCalendar,
   getPublishedMeet,
   getVisibleClub,
   getVisibleDiver,
@@ -28,6 +29,7 @@ import {
   type MeetsListState,
   renderAthletePage,
   renderAthletesPage,
+  renderCalendarPage,
   renderClubPage,
   renderClubsPage,
   renderDivesPage,
@@ -36,6 +38,7 @@ import {
   renderMeetsPage,
   renderNotFoundPage,
   renderSettingsPage,
+  torontoToday,
 } from "./render.ts";
 
 const APP_CSP_HEADER =
@@ -476,6 +479,16 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
       return htmlResponse(renderNotFoundPage(ctx), 404, request.method, setCookie);
     }
     return htmlResponse(renderAthletePage(ctx, athlete, results), 200, request.method, setCookie);
+  }
+
+  if (pathname === "/calendar") {
+    const calendar = await getLatestCalendar(env.DB);
+    return htmlResponse(
+      renderCalendarPage(ctx, calendar, torontoToday(new Date())),
+      200,
+      request.method,
+      setCookie,
+    );
   }
 
   if (pathname === "/settings") {

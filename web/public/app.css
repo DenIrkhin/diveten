@@ -418,7 +418,7 @@ main {
   justify-content: center;
   gap: 2px;
   color: var(--rail-muted);
-  font-size: 0.75rem;
+  font-size: 0.6875rem;
   text-decoration: none;
 }
 
@@ -1483,6 +1483,49 @@ table.event-table .col-club {
 .followed-latest {
   display: block;
   color: var(--muted);
+}
+
+/* Calendar */
+.calendar-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.calendar-entry {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.calendar-entry h3 {
+  margin: 0 0 4px;
+  font-size: 1rem;
+}
+
+.calendar-details {
+  margin: 4px 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.calendar-tag {
+  font-size: 0.75rem;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+}
+
+.calendar-links {
+  list-style: none;
+  padding: 0;
+  margin: 4px 0 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
 }
 
 /* Privacy notice */
