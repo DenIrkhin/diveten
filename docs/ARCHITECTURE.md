@@ -188,7 +188,14 @@ Parser rules taken from real booklets:
   skipped (`page of another meet`; that meet's own booklet reads it). A `1.3.0` booklet with no cover
   dates takes the first and last day of its timetable rows, else of its results pages' `Imprimé:` print
   stamps; print-stamp dates are left out of the results fingerprint, so two exports of the same
-  undated results printed on different days still link. The version is
+  undated results printed on different days still link. Version `1.4.0` works out a final's carried
+  prelim points when its dive lines print points only and the booklet prints the matching prelim (all
+  of the prelim total, half of it, or its first dives; with no matching prelim the entry total is
+  checked as before), reads titles that start with `Open` and name no sex as mixed (`Open Other` stays
+  dropped), the `Mixed`/`Mixe` entry group and the `E` position letter, and checks a synchro event
+  scored with the individual rule by that rule (one problem). It skips, with one problem each, a relay
+  of teams printed as entries under the group `Mixed`/`Mixe` and slots printed `Nom` or `Name`, and
+  drops an all-zero copy of an entry. The version is
   `BOOKLET_PARSER_VERSION` in `src/ingest/booklet.ts`; the CLI stamps it on every parse. Unknown lines
   stay in `problems`.
 - The nightly run re-reads stored booklets first, then stores new booklets with the rows left, so after

@@ -31,7 +31,7 @@ Milestones, in order (each one or more cycles, with a brief in `temp/ultra-cycle
 |---|---|---|
 | 1 | Season calendar and M3 follow-ups (`diveten-season-calendar`) | The 2026-27 calendar shows in a fifth tab; the nightly reads every season page from 2025-26 on, found from the results index. |
 | 2 | Past seasons (`diveten-past-seasons`) | The 2024-25 and 2023-24 booklets from Plongeon Québec and diving.ca are stored, unpublished, within the daily write limit. |
-| 3 | Parser fixes from the past-seasons census | Every ISS booklet the census lists is read, or listed with its reason. |
+| 3 | Parser fixes from the past-seasons census (`diveten-census-parse`), done with parser 1.4.0 | Every ISS booklet the census lists is read, or listed with its reason. |
 | 4 | M4, live meets | See [M4](#m4--live-meets). Owner step: Workers Paid. |
 | 5 | M5, the web app complete | See [M5](#m5--the-web-app-complete). |
 | 6 | M6, the admin site complete | See [M6](#m6--the-admin-site-complete). |
@@ -197,8 +197,45 @@ on 2023-24, 43 diving.ca links naming 2023 or 2024); 43 results booklets (39 new
 repeat a file already stored), 54 unsupported (invitations, timetables, lists), 22 out of season, 0
 failed. They write 208,740 D1 rows: 3 nights at 90,000 rows a night, once the nightly has finished
 the parser re-read and the diving.ca booklets from 2025 on. The local copy of the database grows
-from 35.7 MB to 61.6 MB (Workers Free allows 500 MB). 12 stored booklets print sum-check problems;
-milestone 3 takes them from the census list.
+from 35.7 MB to 61.6 MB (Workers Free allows 500 MB). 12 stored booklets printed sum-check problems
+under parser 1.3.0. Parser 1.4.0 (milestone 3) reads them; see Census results.
+
+Census results (parser 1.4.0, 2026-11-14): the 197 distinct PDFs of the census, 91 of them storable
+(in season, at least one event), go from 763 to 219 problems, 3,776 to 3,780 events, 21,210 to 21,227
+entries and 135,498 to 135,574 dives. Problems before → after, by booklet file:
+
+- Read now:
+  - Finals that carry prelim points: Sherbrooke 2024 (`Jeux-du-Quebec-Sherbrooke-2024-…`, the whole
+    prelim total) 126 → 0; Windsor 2024 trials (half of it) 46 → 0; Speedo 2024 (the first dives)
+    61 → 0; Jr-Elites 2024 (the first dives) 130 → 3. Only finals whose booklet prints the matching
+    prelim carry points; the 3 left in Jr-Elites are divers with no entry in the prelim.
+  - `Open` titles naming no sex, read as mixed: Levis (2 events, 7 entries), Dive Manitoba (an `Open A -
+    Group 3 M Synchro Prelims`, 3 entries), BC 2024 Winter Provincials (an `Open Open 3 M Synchro
+    Finals`, 5 entries). `Open Other` stays dropped.
+  - The `Mixed`/`Mixe` entry group and the `E` position letter: Dive Manitoba's `Open Mixed High Diving
+    Prelims` (11 entries) and its `202E` dive. Dive Manitoba goes 46 → 4 (with the `Nom`/`Name` slots).
+  - A synchro event scored with the individual rule (one problem): BC 2024 Winter Provincials, 1 → 9;
+    the 8 new problems are code-less dive lines of two named pairs, a booklet defect.
+  - `Nom`/`Name` slots skipped, one problem per event: Levis 146 → 1, Dive Manitoba (2 events).
+  - An all-zero copy of a final page dropped: Jr-Elites (5 entries), and one entry each in the
+    Terrebonne 2024 Espoir, the 2025 BC Summer Provincials and one more 2025 booklet.
+  - A relay of team names printed under the group `Mixe` skipped: Repentigny 2024, 6 → 1 (one entry
+    lost, `Garçons Mixe Plate-forme Prélims`).
+- Listed, not read:
+  - The CAMO International November 2023 booklet: Dive Live, not ISS, a second dialect.
+  - The 2023 CANAMEX high-diving booklet: ISS, one page per round and a high-diving points rule the
+    parser does not know.
+  - The totals-only tables: the CAMO Dive Live summary, Mauricie 2023, Outaouais 2024, the 2024
+    delegations table.
+  - The misprints left as problems: letterless codes in SFEA 2025 (2), Saskatchewan Winter 2024 (2) and
+    Alberta Summer 2024 (2); Western Canadian 2024's three synchro dives printed with DD 1.5 and scored
+    with 2.0 (3).
+  - The problems left in Jr-Elites (3, divers with no prelim entry), Levis (1, the count of skipped
+    slots), BC (9, above) and Manitoba (4: 2 slot counts, 1 unrecognized line and 1 points mismatch in
+    the newly read synchro event), by kind.
+- Re-read cost, on a local copy of the 91 stored booklets: 82,798 rows in all, 1 night at 90,000 rows.
+  11 booklets rewrote their results (the largest 14,351 rows) and 80 only their parse record (1 row
+  each). A second run wrote 0 rows.
 
 Backfilled meets stay unpublished until Den publishes them in `/admin`.
 
