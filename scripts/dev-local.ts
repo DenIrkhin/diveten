@@ -28,9 +28,14 @@ import { connect } from "node:net";
 import { basename, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
-import { discoverPdfs, downloadPdf, type IngestSummary } from "../ingest/index.ts";
+import {
+  discoverPdfs,
+  downloadPdf,
+  expandSeasonIndex,
+  type IngestSummary,
+} from "../ingest/index.ts";
 import { BOOKLET_PARSER_VERSION } from "../src/ingest/booklet.ts";
-import { DEFAULT_SOURCE_PAGES } from "../src/ingest/source-pages.ts";
+import { DEFAULT_SOURCE_PAGES, SEASON_INDEX_PAGE } from "../src/ingest/source-pages.ts";
 import type { IngestStateResponse } from "../src/ingest/types.ts";
 
 const REPO_ROOT = resolve(import.meta.dir, "..");
@@ -217,7 +222,8 @@ async function readCacheIndex(): Promise<Record<string, string>> {
 async function bookletsFromSourcePages(): Promise<Booklet[]> {
   await mkdir(PDF_CACHE, { recursive: true });
   const index = await readCacheIndex();
-  const urls = await discoverPdfs(DEFAULT_SOURCE_PAGES);
+  const { pages } = await expandSeasonIndex(DEFAULT_SOURCE_PAGES, SEASON_INDEX_PAGE);
+  const urls = await discoverPdfs(pages);
   console.log(`Discovered ${urls.length} PDFs on ${DEFAULT_SOURCE_PAGES.length} source pages`);
   const booklets: Booklet[] = [];
   let downloaded = 0;

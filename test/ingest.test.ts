@@ -8,6 +8,7 @@ import {
   DEFAULT_MAX_ROWS,
   discoverPdfs,
   downloadPdf,
+  expandSeasonIndex,
   parseCliArgs,
   problemsLogLine,
   runIngest,
@@ -18,6 +19,7 @@ import {
   isHostAllowed,
 } from "../ingest/sources.ts";
 import { BOOKLET_PARSER_VERSION } from "../src/ingest/booklet.ts";
+import { DEFAULT_SOURCE_PAGES, SEASON_INDEX_PAGE } from "../src/ingest/source-pages.ts";
 import type { IngestStateResponse } from "../src/ingest/types.ts";
 import { parseIssBooklet } from "../src/parsers/iss-booklet.ts";
 import { createTestWorker, resetWorkerBundleCache } from "./helpers/worker.ts";
@@ -110,6 +112,13 @@ describe("ingest sources discovery and download", () => {
     expect(links).toHaveLength(2);
     expect(links).toContain("https://diving.ca/wp-content/uploads/2026/02/provincial.pdf");
     expect(links).toContain("https://diving.ca/files/championship.pdf");
+
+    const later = await extractPdfLinksFromHtml(
+      `<a href="/files/worlds.pdf">Mondiaux 2027</a><a href="/uploads/2024/old.pdf">Old</a>`,
+      "https://diving.ca/archive",
+      false,
+    );
+    expect(later).toEqual(["https://diving.ca/files/worlds.pdf"]);
   });
 
   test("disallowed external hosts are filtered out", async () => {
@@ -446,12 +455,121 @@ describe("ingest sources discovery and download", () => {
     });
     expect(prodParsed.local).toBe(false);
     expect(prodParsed.apiUrl).toBe("https://diveten.i-den.click");
-    // With no --source-page, the nightly reads Plongeon Québec and both diving.ca result pages.
-    expect(prodParsed.sourcePages).toEqual([
-      "https://www.plongeon.qc.ca/saison-2025-2026",
-      "https://diving.ca/international-and-national-event-results/",
-      "https://diving.ca/provincial-and-local-events/",
+    // With no --source-page, the nightly expands the results index and reads both diving.ca pages.
+    expect(prodParsed.sourcePages).toEqual(DEFAULT_SOURCE_PAGES);
+    expect(prodParsed.seasonIndex).toBe(SEASON_INDEX_PAGE);
+
+    // A production --source-page alone reads that page and expands no index.
+    const prodSingle = parseCliArgs(
+      [
+        "--api-url",
+        "https://diveten.i-den.click",
+        "--source-page",
+        "https://www.plongeon.qc.ca/saison-2025-2026",
+      ],
+      { INGEST_TOKEN: "tok" },
+    );
+    expect(prodSingle.seasonIndex).toBeNull();
+    expect(prodSingle.sourcePages).toEqual(["https://www.plongeon.qc.ca/saison-2025-2026"]);
+
+    // --season-index alone satisfies local mode and goes first in the page list.
+    const localIndex = parseCliArgs(
+      [
+        "--local",
+        "--api-url",
+        "http://127.0.0.1:8787",
+        "--season-index",
+        "http://127.0.0.1:8791/index",
+      ],
+      { INGEST_TOKEN: "tok" },
+    );
+    expect(localIndex.seasonIndex).toBe("http://127.0.0.1:8791/index");
+    expect(localIndex.sourcePages).toEqual(["http://127.0.0.1:8791/index"]);
+    expect(() =>
+      parseCliArgs(["--local", "--api-url", "http://127.0.0.1:8787", "--season-index"], {
+        INGEST_TOKEN: "tok",
+      }),
+    ).toThrow("--season-index requires a value");
+  });
+
+  test("season index expansion keeps seasons from the floor, newest first", async () => {
+    const seen: string[] = [];
+    server = Bun.serve({
+      port: 0,
+      fetch(req) {
+        const url = new URL(req.url);
+        seen.push(url.pathname);
+        if (url.pathname === "/index") {
+          return new Response(
+            `<html><body>
+              <a href="/saison-20262027-copie"><img src="/s/a.jpg" alt=""></a>
+              <a href="/saison-20262027-copie">SAISON 2026-2027</a>
+              <a href="/saison-2025-2026">SAISON 2025-2026</a>
+              <a href="/saison-20242025">SAISON 2024-2025</a>
+              <a href="saison-20222023">SAISON 2022-2023</a>
+              <a href="/saison-nouvelle">Prochaine saison</a>
+              <a href="/archives">Archives</a>
+            </body></html>`,
+            { headers: { "content-type": "text/html" } },
+          );
+        }
+        if (url.pathname === "/saison-nouvelle") {
+          return new Response("<html><body><h1>SAISON 2027-2028</h1></body></html>", {
+            headers: { "content-type": "text/html" },
+          });
+        }
+        return new Response("Not Found", { status: 404 });
+      },
+    });
+    const base = `http://127.0.0.1:${server.port}`;
+    const other = `${base}/other-source`;
+    const { pages, seasons } = await expandSeasonIndex(
+      [`${base}/index`, other],
+      `${base}/index`,
+      true,
+      undefined,
+      2025,
+    );
+    expect(seasons.map((s) => s.startYear)).toEqual([2027, 2026, 2025]);
+    expect(seasons.map((s) => s.season)).toEqual(["2027-2028", "2026-2027", "2025-2026"]);
+    expect(pages).toEqual([
+      `${base}/saison-nouvelle`,
+      `${base}/saison-20262027-copie`,
+      `${base}/saison-2025-2026`,
+      other,
     ]);
+    expect(seen).toEqual(["/index", "/saison-nouvelle"]);
+
+    // Not the index: the pages come back untouched.
+    const plain = await expandSeasonIndex([other], null, true);
+    expect(plain).toEqual({ pages: [other], seasons: [] });
+  });
+
+  test("season index failures stop the run", async () => {
+    let mode: "error" | "old" = "error";
+    server = Bun.serve({
+      port: 0,
+      fetch(req) {
+        const url = new URL(req.url);
+        if (url.pathname === "/index") {
+          if (mode === "error") return new Response("Boom", { status: 500 });
+          return new Response(
+            `<a href="/saison-20232024">2023-2024</a><a href="/saison-20242025">2024-2025</a>`,
+            { headers: { "content-type": "text/html" } },
+          );
+        }
+        return new Response("Not Found", { status: 404 });
+      },
+    });
+    const index = `http://127.0.0.1:${server.port}/index`;
+    // requestWithRetry turns a 5xx into its own HttpStatusError before the page reader sees it.
+    await expect(expandSeasonIndex([index], index, true, { retryDelaysMs: [] })).rejects.toThrow(
+      "HTTP 500 from",
+    );
+    mode = "old";
+    await expect(expandSeasonIndex([index], index, true)).rejects.toThrow(
+      "No season page from 2025-2026",
+    );
   });
 
   test("runIngest rejects when fresh-state fetch returns non-2xx", async () => {
