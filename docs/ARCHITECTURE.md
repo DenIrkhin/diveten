@@ -45,7 +45,7 @@ flowchart LR
   API --> R2[("R2: diveten-raw")]
   PHONE["Phone: installable web app"] --> WEB
   PHONE --> API
-  ADMIN["/admin* four owner pages<br/>behind Cloudflare Access"] --> API
+  ADMIN["/admin* five owner pages<br/>behind Cloudflare Access"] --> API
 ```
 
 One Worker holds the API, the cron handler, the Durable Object class and the web app's static files.
@@ -62,12 +62,12 @@ with `PUT /api/ingest/calendar` and the app shows them in the Calendrier tab.
 | `src/match/` | Normalize diver and club names, score candidate duplicates | TypeScript |
 | `ingest/` | Discover results PDFs from the 2023–24 season on, newest season first, skip booklets whose meet starts before 1 September 2023, skip known SHA-256 hashes, upload originals via `PUT /api/ingest/raw/<sha256>`, parse, POST to `/api/ingest`, isolate failures, run matching. With `--reread` (the nightly's first pass): re-read stored originals with an older parser version from the Worker | Bun CLI via `scripts/nightly.ts` on Formik, `pdftotext -layout` (pinned poppler) |
 | `scripts/dev-local.ts` | Local check before anything reaches Cloudflare: serve the real Worker with local D1 and R2, load every booklet on the source pages with the real ingest, and open the app and `/admin` as the owner (`bun run dev:local`) | `wrangler dev` (workerd, state in `.wrangler/state`), a loopback stand-in for Cloudflare Access, Bun |
-| `worker/` API | Token-checked `/api/ingest/raw/<sha256>` (`PUT` upload, `GET` stored original), `/api/ingest`, `/api/ingest/state` (files with their `parser_version`), `/api/ingest/candidates`, health probe | Cloudflare Worker, Kysely on D1, R2 |
+| `worker/` API | Token-checked `/api/ingest/raw/<sha256>` (`PUT` upload, `GET` stored original), `/api/ingest`, `/api/ingest/state` (files with their `parser_version`), `/api/ingest/candidates`, health probe; every request that passes the token check is recorded in ingest_log (kept 15 days) for /admin/status | Cloudflare Worker, Kysely on D1, R2 |
 | `worker/` LiveMeet | One per live meet: fetch ISS-Live every 10 s, parse, write changes to D1, keep a snapshot for phones. Stops when the meet ends. | Durable Object with an alarm (planned) |
 | `worker/` cron | Every 5 min: read the ISS-Live schedule and wake the LiveMeet for an active meet | Cron Trigger (planned) |
 | `worker/app/` | Published meets, clubs, and athletes as Worker-rendered HTML in French and English, behind Cloudflare Access | Same Worker, `lang` cookie + `worker/i18n.ts` |
 | `worker/api/` | `/api/v1/*`: the iOS app's read-only JSON API (meets, events, dives, divers, clubs, calendar) with the same published and hidden rules as `worker/app/`; each reply has the shape of its fixture in `api/v1/fixtures/` (`api/v1/README.md`) | Same Worker, behind Cloudflare Access |
-| `/admin`, `/admin/matches`, `/admin/clubs`, `/admin/divers` | Owner-only admin pages: Compétitions / Meets (publish, edit), Doublons / Duplicates (merge, reject, undo a merge), Clubs (merge, rename), Plongeurs / Divers (rename, hide, unhide) | Same Worker, behind Cloudflare Access + `OWNER_EMAIL` |
+| `/admin`, `/admin/matches`, `/admin/clubs`, `/admin/divers`, `/admin/status` | Owner-only admin pages: Compétitions / Meets (publish, edit), Doublons / Duplicates (merge, reject, undo a merge), Clubs (merge, rename), Plongeurs / Divers (rename, hide, unhide), État / Status (the nightly's last 14 days as the Worker received them, today's rows against the 90,000 budget, the calendar's last change and check, each booklet's parse problems) | Same Worker, behind Cloudflare Access + `OWNER_EMAIL` |
 | Alerts | The ingest job and the live poller ping Healthchecks.io; silence sends a Telegram message | Same pattern as `503infra/formik-cam` |
 
 ## Data model
@@ -89,6 +89,7 @@ dive             entry_id, round_no, code, height, diver_positions (JSON positio
 merge_candidate  id, alias_a, alias_b, score, status (open | merged | rejected), resolution_key
 diver_merge      discarded_id, kept_id (a diver merged away in /admin: follows and old links reach the kept diver)
 diver_merge_undo id, candidate_id, resolution_key, merged_at, kept_id, discarded_id, discarded_name, discarded_sex, discarded_hidden, kept_sex, kept_hidden, alias_ids (JSON), redirected_ids (JSON): what an /admin diver merge removed, so it can be undone
+ingest_log       id, at, kind (start | state | raw_get | raw_put | booklet | candidates | calendar | other), status, outcome, rows_written, ref: one row per ingest request that passed the token check, kept 15 days; the start row marks when logging began
 ```
 
 `event.apparatus` and `event.round` have no value list in the database since migration `0005`. The
@@ -186,14 +187,28 @@ Parser rules taken from real booklets:
     - the candidates that merge closed, reopened.
   - **Limits.** Undo answers 409 once a later merge involves either diver. Merges made before
     `0007` cannot be undone.
-- Admin UI routes serve four owner-only pages (`/admin` and `/admin/` for Compétitions / Meets, `/admin/matches` for Doublons / Duplicates, `/admin/clubs` for Clubs, and `/admin/divers` for Plongeurs / Divers; non-GET page requests return `405` and other `/admin/*` paths return `404` JSON). Breakpoints stay at `640 px` and `1280 px`: below `640 px` a sticky top bar pairs with a scrollable row of visible tabs, stacked meet/diver cards, and a descriptor-driven Sort by select and direction button (table `thead` uses `display: none`); from `640` to `1279 px` the menu button, brand, and visible tabs share one sticky top bar above sortable tables; below `1280 px` the menu button opens the unchanged native `popover="auto"` left drawer holding the four links, View results (`/meets`), and the account footer (email, initials tile, FR/EN language switch, and Sign out linking to `/cdn-cgi/access/logout`). From `1280 px`, the left rail toggles between `240 px` (expanded) and `64 px` (collapsed with the 32 px mark, centered icons, screen-reader-only labels, hover/focus fixed tooltips, and an icon footer ordered initials-expand button, View results, other-language link, and Sign out). The toggle writes `diveten-admin-rail=collapsed|expanded` (`Path=/admin; Max-Age=31536000; SameSite=Lax`, plus `Secure` over HTTPS), which the Worker reads on GET for matching first-paint state.
+- Status page (migration `0008`): `/admin/status` reads `GET /admin/api/status`.
+  - **Nightly runs.** The Worker writes one `ingest_log` row per ingest request that passes the
+    token check, in a best-effort write that never changes the reply, and deletes rows older than
+    15 days in the same batch. The page groups them by UTC day for the last 14 days. A day with no
+    row means the run never reached the Worker; the nightly's log and Healthchecks say why.
+  - **Row budget.** Today's `rows_written` total against the nightly's 90,000
+    (`DAILY_ROW_BUDGET`). The nightly also charges a ceiling for an unanswered request, so its own
+    count can be higher. The log's own writes, about 4 D1 rows per request with the index and the
+    pruning, come from the 10,000 rows the nightly leaves free.
+  - **Calendar.** `calendar_season.updated_at` is the last change; the newest `calendar` row in
+    `ingest_log` is the last check.
+  - **Parse problems.** Each `source_file` with problems, grouped by `problemKind`
+    (`src/ingest/problems.ts`, the same rule as the ingest CLI's diagnostics line), with line
+    numbers.
+- Admin UI routes serve five owner-only pages (`/admin` and `/admin/` for Compétitions / Meets, `/admin/matches` for Doublons / Duplicates, `/admin/clubs` for Clubs, `/admin/divers` for Plongeurs / Divers, and `/admin/status` for État / Status; non-GET page requests return `405` and other `/admin/*` paths return `404` JSON). Breakpoints stay at `640 px` and `1280 px`: below `640 px` a sticky top bar pairs with a scrollable row of visible tabs, stacked meet/diver cards, and a descriptor-driven Sort by select and direction button (table `thead` uses `display: none`); from `640` to `1279 px` the menu button, brand, and visible tabs share one sticky top bar above sortable tables; below `1280 px` the menu button opens the unchanged native `popover="auto"` left drawer holding the five links, View results (`/meets`), and the account footer (email, initials tile, FR/EN language switch, and Sign out linking to `/cdn-cgi/access/logout`). From `1280 px`, the left rail toggles between `240 px` (expanded) and `64 px` (collapsed with the 32 px mark, centered icons, screen-reader-only labels, hover/focus fixed tooltips, and an icon footer ordered initials-expand button, View results, other-language link, and Sign out). The toggle writes `diveten-admin-rail=collapsed|expanded` (`Path=/admin; Max-Age=31536000; SameSite=Lax`, plus `Secure` over HTTPS), which the Worker reads on GET for matching first-paint state.
 - Admin notices render in a bottom-right fixed toast stack (at most 3 visible, newest at the bottom, backed by a FIFO pending queue that never evicts errors). Success toasts (`role="status"`) expire after 10 s of unpaused time with a synchronized 2 px life stripe; error toasts (`role="alert"`) have no timer or stripe and remain until closed. Non-touch hover and contained keyboard focus pause remaining time and stripe animation together without resetting either; `prefers-reduced-motion: reduce` removes the 8 px entrance translation and freezes the stripe while keeping the 10 s timer. Close buttons stay at least 44×44 px below `1280 px` or on coarse pointers, and 28×28 px on fine-pointer desktop.
 - On Meets, a live search input filters locally across name, venue, source hostname, ISO dates, and formatted dates using case- and accent-insensitive Unicode NFD folding, displaying an `n of m` / `n sur m` counter and one full-span empty row/card when nothing matches. Both Meets and Divers sort locally on their currently loaded records (using `Intl.Collator` for text/status, numeric comparison for counts, and ISO start dates for Meets dates with missing start dates kept last in both directions; Divers retains its existing explicit Search/Enter 50-row server query without paging or live search). Hide refetches the committed query and does not submit an unfinished input draft. Active `q`, `sort`, and `dir` parameters sync via `history.replaceState`, restore on load, `popstate`, and `pageshow`, and propagate to language-switch links; history restoration invalidates pending Divers searches even when cached rows are reused. Admin dates format via `Intl.DateTimeFormat` (`fr-CA`/`en-CA`, `timeZone: "UTC"`, `month: "short"`, `formatRange`), while the results app retains its long-month UTC formatter.
 - Ingest envelope size is capped at 8 MiB and prepared batches at 40 statements.
   Raw original PDFs are uploaded via authenticated `PUT /api/ingest/raw/<sha256>` (25 MiB cap) into private bucket `diveten-raw/iss_booklet/<sha256>.pdf` and never re-hosted.
 - Parser diagnostics (printed point/total arithmetic discrepancies or unrecognized lines) are stored
   in `source_file.problems` and reported to stderr as structured summaries (`{sha256, problems, lines}`)
-  without diver names, problem reasons, or raw source text.
+  without diver names, problem reasons, or raw source text; /admin/status lists them per booklet.
 - Parser version `1.1.0` reads the bilingual Diving Canada titles (`Boys-Garçons`, `Girls-Filles`,
   `Mens-Hommes`, `Womens-Femmes`, their reversed forms, `Open Mixed`) and the English column header and
   footers printed next to the French ones. Version `1.2.0` adds `[V]` visitor entries, Mixed Team pages

@@ -35,7 +35,7 @@ Milestones, in order (each one or more cycles, with a brief in `temp/ultra-cycle
 | 4 | M7, the API for the iOS app (`diveten-api-v1`), done | See [M7](#m7--the-api-for-the-ios-app). |
 | 5 | M8 parts 1–3, the SwiftUI app's screens (`diveten-ios-kit`, `diveten-ios-app-shell`, `diveten-ios-screens`), done | See [M8](#m8--the-swiftui-ios-app). |
 | 6 | M6 part 1, admin edits (`diveten-admin-edits`), done | Meet edits, diver and club renames, unhide and merge undo work in `/admin`. |
-| 7 | M6 part 2, the admin status page (`diveten-admin-status`) | See [M6](#m6--the-admin-site-complete). After it M6 is done. |
+| 7 | M6 part 2, the admin status page (`diveten-admin-status`), done | See [M6](#m6--the-admin-site-complete). After it M6 is done. |
 | 8 | M5 part 1, the web app complete (`diveten-web-complete`) | See [M5](#m5--the-web-app-complete). |
 | 9 | M8 part 4, App Store readiness with no owner step (`diveten-ios-release-prep`) | The app has its icon, privacy manifest and version numbers, and CI builds an unsigned release archive. |
 | 10 | M8 part 5, TestFlight and the App Store | See [M8](#m8--the-swiftui-ios-app). Owner steps: Apple sign-ins, signing secrets, the Access test login. |
@@ -277,7 +277,7 @@ Done when Den makes every data fix in `/admin`, on a phone or a desktop, without
 - [x] Publish or unpublish a meet; merge or reject candidates; merge clubs; hide a diver.
 - [x] Edit a meet's name, dates, city and level.
 - [x] Rename a diver or a club; unhide a diver; undo a diver merge.
-- [ ] See each booklet's parse problems, the nightly's last runs and its row budget, and when the
+- [x] See each booklet's parse problems, the nightly's last runs and its row budget, and when the
   calendar was last refreshed.
 
 ## M7 — the API for the iOS app
