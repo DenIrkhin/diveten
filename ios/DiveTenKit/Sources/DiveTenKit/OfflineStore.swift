@@ -45,6 +45,11 @@ public struct OfflineStore: Sendable {
         try? FileManager.default.removeItem(at: url(for: key))
     }
 
+    /// Deletes every saved reply, with the folder; a later `save` makes the folder again.
+    public func removeAll() {
+        try? FileManager.default.removeItem(at: folder)
+    }
+
     private func url(for key: String) -> URL {
         let digest = SHA256.hash(data: Data(key.utf8))
         let name = digest.map { String(format: "%02x", $0) }.joined()

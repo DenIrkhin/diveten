@@ -130,6 +130,15 @@ final class AppModel {
         reply.results.filter { follows.contains($0.athlete.id) }
     }
 
+    /// True once the followed divers' reply has loaded and lists none of the divers this device
+    /// still follows: the API leaves out a diver with no visible result. Athlètes then hides Suivis
+    /// and Réglages says no diver is followed, as the web does (`worker/app/render.ts:990-997`,
+    /// `:1410-1419`). False while loading or after an error.
+    var followedShowsNone: Bool {
+        guard case .loaded(let reply, _) = followed else { return false }
+        return shownFollowed(reply).isEmpty
+    }
+
     func follow(_ id: String) {
         follows.follow(id)
         saveFollows()
@@ -156,7 +165,9 @@ final class AppModel {
         isSignInShown = false
     }
 
-    /// Forgets the token and all of the sign-in web view's data, then shows the sign-in sheet.
+    /// Forgets the token, all of the sign-in web view's data and the kept replies, then shows the
+    /// sign-in sheet. The follows stay: they are ids picked on this device and show nothing until
+    /// someone signs in again. The kept replies go after the token, so no load saves one again.
     func signOut() async {
         if !isUITesting {
             Keychain.deleteToken()
@@ -165,6 +176,8 @@ final class AppModel {
         }
         token = nil
         info = nil
+        followed = .loading
+        store.removeAll()
         isSignInShown = true
     }
 
