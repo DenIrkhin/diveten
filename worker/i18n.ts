@@ -620,7 +620,19 @@ export type AppKey =
   | "calendarSectionRegional"
   | "calendarSportity"
   | "calendarLinkInvitation"
-  | "calendarLinkRegistration";
+  | "calendarLinkRegistration"
+  | "levelRegional"
+  | "levelProvincial"
+  | "levelNational"
+  | "levelInternational"
+  | "filterLevel"
+  | "offlineSearchNote"
+  | "offlineSearchMissing"
+  | "resultsView"
+  | "viewByMeet"
+  | "viewByBoard"
+  | "bestTotals"
+  | "colEventType";
 
 export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
   fr: {
@@ -710,7 +722,7 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
       "Aucun plongeur suivi pour l'instant. Cherchez un athlète et touchez Suivre sur sa fiche.",
     offline: "Hors ligne",
     offlineNote:
-      "Les pages que vous ouvrez sont gardées sur cet appareil pour les consulter hors ligne.",
+      "Les pages que vous ouvrez sont gardées sur cet appareil pour les consulter hors ligne. La recherche d'athlètes marche aussi hors ligne une fois Athlètes ouvert en ligne.",
     dataSources: "Sources des données",
     privacy: "Confidentialité",
     notFound: "Page introuvable.",
@@ -728,6 +740,19 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     calendarSportity: "Code Sportity : {code}",
     calendarLinkInvitation: "Invitation",
     calendarLinkRegistration: "Formulaire d'inscription",
+    levelRegional: "Régional",
+    levelProvincial: "Provincial",
+    levelNational: "National",
+    levelInternational: "International",
+    filterLevel: "Filtrer par niveau",
+    offlineSearchNote: "Recherche hors ligne, liste du {date}",
+    offlineSearchMissing:
+      "Recherche hors ligne indisponible : ouvrez Athlètes une fois en ligne sur cet appareil.",
+    resultsView: "Affichage des résultats",
+    viewByMeet: "Par compétition",
+    viewByBoard: "Par tremplin",
+    bestTotals: "Meilleurs totaux",
+    colEventType: "Épreuve",
   },
   en: {
     navMeets: "Meets",
@@ -814,7 +839,8 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     followedDivers: "Followed divers",
     noFollowed: "You don't follow any divers yet. Find an athlete and tap Follow on their page.",
     offline: "Offline",
-    offlineNote: "Pages you open are kept on this device so you can read them offline.",
+    offlineNote:
+      "Pages you open are kept on this device so you can read them offline. Athlete search also works offline once you have opened Athletes online.",
     dataSources: "Data sources",
     privacy: "Privacy",
     notFound: "Page not found.",
@@ -832,6 +858,19 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     calendarSportity: "Sportity code: {code}",
     calendarLinkInvitation: "Invitation",
     calendarLinkRegistration: "Registration form",
+    levelRegional: "Regional",
+    levelProvincial: "Provincial",
+    levelNational: "National",
+    levelInternational: "International",
+    filterLevel: "Filter by level",
+    offlineSearchNote: "Offline search, list from {date}",
+    offlineSearchMissing:
+      "Offline search is not ready: open Athletes once while online on this device.",
+    resultsView: "Results view",
+    viewByMeet: "By meet",
+    viewByBoard: "By board",
+    bestTotals: "Best totals",
+    colEventType: "Event",
   },
 };
 
@@ -887,6 +926,15 @@ export function boardLabel(apparatus: EventTable["apparatus"], lang: Lang): stri
   }
 }
 
+/** An age group as event labels print it: no "- Groupe", Other/Autre in the page language. */
+export function cleanAgeGroup(ageGroup: string, lang: Lang): string {
+  return ageGroup
+    .replace(/\s*-\s*Groupe?\b/i, "")
+    .replace(/\b(?:Other|Autre)\b/gi, lang === "fr" ? "Autre" : "Other")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 export function eventLabel(
   e: {
     title: string;
@@ -916,11 +964,7 @@ export function eventLabel(
     e.apparatus === "team" || e.apparatus === "handstand" || e.apparatus === "high_diving";
   if (e.round === null && !roundless && !sexWord) return e.title;
 
-  const ageGroup = e.age_group
-    .replace(/\s*-\s*Groupe?\b/i, "")
-    .replace(/\b(?:Other|Autre)\b/gi, lang === "fr" ? "Autre" : "Other")
-    .replace(/\s+/g, " ")
-    .trim();
+  const ageGroup = cleanAgeGroup(e.age_group, lang);
 
   const board = boardLabel(e.apparatus, lang);
   const roundWord = e.round === null ? "" : ROUND_LABELS[e.round][lang];
@@ -964,4 +1008,16 @@ export function formatDateRange(start: string | null, end: string | null, lang: 
     return formatter.formatRange(startDate, endDate);
   }
   return APP_TEXT[lang].noDate;
+}
+
+/** "Mai 2026" / "May 2026" for a start date (UTC); null when it is missing or invalid. */
+export function formatMonth(start: string | null, lang: Lang): string | null {
+  const date = start ? parseUtcDate(start) : null;
+  if (!date) return null;
+  const text = new Intl.DateTimeFormat(lang === "fr" ? "fr-CA" : "en-CA", {
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(date);
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }

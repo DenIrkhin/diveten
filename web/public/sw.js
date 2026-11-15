@@ -1,6 +1,9 @@
 // DiveTen service worker: network first; saved copies only when the network fails.
 const STATIC_CACHE = "diveten-v1";
 const PAGE_CACHE = "diveten-pages-v1";
+// The diver index the Athlètes page saves for offline search (web/public/app.js).
+const INDEX_CACHE = "diveten-index-v1";
+const INDEX_URL = "/athletes/index.json";
 const PAGE_LIMIT = 200;
 const PRECACHE = [
   "/app.css",
@@ -29,7 +32,11 @@ self.addEventListener("activate", (event) => {
         Promise.all(
           names
             .filter(
-              (name) => name.startsWith("diveten-") && name !== STATIC_CACHE && name !== PAGE_CACHE,
+              (name) =>
+                name.startsWith("diveten-") &&
+                name !== STATIC_CACHE &&
+                name !== PAGE_CACHE &&
+                name !== INDEX_CACHE,
             )
             .map((name) => caches.delete(name)),
         ),
@@ -44,11 +51,13 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
   // Owner pages, the ingest API and Cloudflare's `/cdn-cgi/` endpoints (Access login, challenges)
-  // never go through the worker (the Worker routes `/admin*`).
+  // never go through the worker (the Worker routes `/admin*`). The diver index goes straight to
+  // the network too: the page keeps its own copy in INDEX_CACHE, never in the page cache.
   if (
     url.pathname.startsWith("/admin") ||
     url.pathname.startsWith("/api/") ||
-    url.pathname.startsWith("/cdn-cgi/")
+    url.pathname.startsWith("/cdn-cgi/") ||
+    url.pathname === INDEX_URL
   ) {
     return;
   }
@@ -67,6 +76,12 @@ async function networkFirst(event, request, url) {
     const saved = await caches.match(request, { cacheName });
     if (saved) return saved;
     if (request.mode === "navigate") {
+      // A search on Athlètes with no saved copy opens the saved Athlètes page, whose script
+      // searches the saved diver index.
+      if (url.pathname === "/athletes" && url.searchParams.has("q")) {
+        const athletes = await savedAthletesPage(url);
+        if (athletes) return athletes;
+      }
       const offline = await caches.match("/offline.html", { cacheName: STATIC_CACHE });
       if (offline) return offline;
     }
@@ -90,4 +105,15 @@ async function store(cacheName, request, response) {
   await Promise.all(
     keys.slice(0, Math.max(0, keys.length - PAGE_LIMIT)).map((key) => cache.delete(key)),
   );
+}
+
+async function savedAthletesPage(url) {
+  const lang = url.searchParams.get("lang");
+  const paths =
+    lang === "fr" || lang === "en" ? [`/athletes?lang=${lang}`, "/athletes"] : ["/athletes"];
+  for (const path of paths) {
+    const page = await caches.match(path, { cacheName: PAGE_CACHE, ignoreVary: true });
+    if (page) return page;
+  }
+  return null;
 }

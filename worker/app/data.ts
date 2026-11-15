@@ -3,6 +3,28 @@ import type { EntryTable, EventTable } from "../db.ts";
 const NOT_HIDDEN =
   "NOT EXISTS (SELECT 1 FROM entry_diver hx JOIN diver hd ON hd.id = hx.diver_id WHERE hx.entry_id = en.id AND hd.hidden = 1)";
 
+/** Divers search and the diver index can find: not hidden, with a visible entry in a published meet. */
+const VISIBLE_DIVER = `d.hidden = 0
+  AND EXISTS (SELECT 1 FROM entry_diver px JOIN entry en ON en.id = px.entry_id
+              JOIN event e ON e.id = en.event_id JOIN meet m ON m.id = e.meet_id
+              WHERE px.diver_id = d.id AND m.published = 1 AND ${NOT_HIDDEN})`;
+
+/**
+ * The club code of diver `d`'s newest visible result outside team events that names a club, in
+ * the order the diver page lists results (`listDiverResults`); NULL when none does. A team's
+ * name is not a club.
+ */
+const DIVER_CLUB = `(SELECT COALESCE(c.code, en.raw_club)
+   FROM entry_diver cx
+   JOIN entry en ON en.id = cx.entry_id
+   JOIN event e ON e.id = en.event_id
+   JOIN meet m ON m.id = e.meet_id
+   LEFT JOIN club c ON c.id = en.club_id
+   WHERE cx.diver_id = d.id AND m.published = 1 AND ${NOT_HIDDEN}
+     AND e.apparatus IS NOT 'team' AND COALESCE(c.code, en.raw_club) IS NOT NULL
+   ORDER BY date(m.start_date) IS NULL, date(m.start_date) DESC, m.name, m.slug, e.source_ordinal, en.source_ordinal
+   LIMIT 1)`;
+
 export interface PublishedMeetRow {
   slug: string;
   name: string;
@@ -10,12 +32,13 @@ export interface PublishedMeetRow {
   city: string | null;
   start_date: string | null;
   end_date: string | null;
+  level: string | null;
   event_count: number;
   athlete_count: number;
 }
 
 export interface PublishedMeetDetail
-  extends Omit<PublishedMeetRow, "event_count" | "athlete_count"> {
+  extends Omit<PublishedMeetRow, "event_count" | "athlete_count" | "level"> {
   id: string;
   source_url: string;
 }
@@ -72,6 +95,16 @@ export interface DiverSummaryRow {
   display_name: string;
 }
 
+export interface DiverSearchRow extends DiverSummaryRow {
+  /** The club beside the name in search results and the diver index (`DIVER_CLUB`). */
+  club: string | null;
+}
+
+export interface DiverIndexRow extends DiverSearchRow {
+  /** Every normalized alias of the diver, as search matches them. */
+  aliases: string[];
+}
+
 export interface DiverResultRow {
   slug: string;
   name: string;
@@ -108,12 +141,15 @@ export interface ClubAthleteRow {
   latest_meet_end_date: string | null;
 }
 
-export type ClubMeetRow = Omit<PublishedMeetRow, "event_count" | "athlete_count" | "city">;
+export type ClubMeetRow = Omit<
+  PublishedMeetRow,
+  "event_count" | "athlete_count" | "city" | "level"
+>;
 
 export async function listPublishedMeets(db: D1Database): Promise<PublishedMeetRow[]> {
   const res = await db
     .prepare(
-      `SELECT m.slug, m.name, m.venue, m.city, m.start_date, m.end_date,
+      `SELECT m.slug, m.name, m.venue, m.city, m.start_date, m.end_date, m.level,
               COUNT(DISTINCT e.id) AS event_count,
               COUNT(DISTINCT ed.diver_id) AS athlete_count
        FROM meet m
@@ -246,20 +282,37 @@ export function diverSearchPattern(normalized: string): string {
 export async function searchVisibleDivers(
   db: D1Database,
   pattern: string,
-): Promise<DiverSummaryRow[]> {
+): Promise<DiverSearchRow[]> {
   const res = await db
     .prepare(
-      `SELECT DISTINCT d.id, d.display_name FROM diver d
+      `SELECT DISTINCT d.id, d.display_name, ${DIVER_CLUB} AS club FROM diver d
        JOIN diver_alias da ON da.diver_id = d.id
-       WHERE d.hidden = 0 AND da.normalized LIKE ?1 ESCAPE '\\'
-         AND EXISTS (SELECT 1 FROM entry_diver px JOIN entry en ON en.id = px.entry_id
-                     JOIN event e ON e.id = en.event_id JOIN meet m ON m.id = e.meet_id
-                     WHERE px.diver_id = d.id AND m.published = 1 AND ${NOT_HIDDEN})
-       ORDER BY d.display_name LIMIT 51`,
+       WHERE da.normalized LIKE ?1 ESCAPE '\\' AND ${VISIBLE_DIVER}
+       ORDER BY d.display_name, d.id LIMIT 51`,
     )
     .bind(pattern)
-    .all<DiverSummaryRow>();
+    .all<DiverSearchRow>();
   return res.results;
+}
+
+/**
+ * Every diver `searchVisibleDivers` can find, in its order, with each one's club and normalized
+ * aliases: the index Athlètes saves on the device for offline search (`/athletes/index.json`).
+ */
+export async function listDiverIndex(db: D1Database): Promise<DiverIndexRow[]> {
+  const res = await db
+    .prepare(
+      `SELECT d.id, d.display_name, ${DIVER_CLUB} AS club,
+              (SELECT json_group_array(a.normalized) FROM diver_alias a WHERE a.diver_id = d.id) AS aliases
+       FROM diver d
+       WHERE ${VISIBLE_DIVER}
+       ORDER BY d.display_name, d.id`,
+    )
+    .all<Omit<DiverIndexRow, "aliases"> & { aliases: string }>();
+  return res.results.map((row) => ({
+    ...row,
+    aliases: (JSON.parse(row.aliases) as string[]).sort(),
+  }));
 }
 
 export async function getVisibleDiver(db: D1Database, id: string): Promise<DiverSummaryRow | null> {

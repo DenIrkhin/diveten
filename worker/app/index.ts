@@ -12,6 +12,7 @@ import {
   getVisibleEntry,
   listClubAthletes,
   listClubMeets,
+  listDiverIndex,
   listDiverMerges,
   listDiverResults,
   listDives,
@@ -31,8 +32,10 @@ import {
   parseDiverId,
   readFollowedIds,
 } from "./follow.ts";
+import { isMeetLevel, meetLevel } from "./level.ts";
 import {
   type AppPageContext,
+  type AthleteView,
   type ClubsListState,
   type MeetsListState,
   renderAthletePage,
@@ -174,6 +177,25 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
     });
   }
 
+  // The diver index Athlètes saves for offline search (web/public/app.js): every diver search
+  // can find, with their club and normalized aliases. Same Access check and headers as the
+  // pages; no D1 write.
+  if (pathname === "/athletes/index.json") {
+    const divers = await listDiverIndex(env.DB);
+    const body = JSON.stringify({
+      generatedAt: new Date().toISOString(),
+      divers: divers.map((d) => [d.id, d.display_name, d.club, d.aliases]),
+    });
+    return new Response(request.method === "HEAD" ? null : body, {
+      status: 200,
+      headers: {
+        "content-type": "application/json; charset=utf-8",
+        "cache-control": "no-store",
+        "x-robots-tag": "noindex",
+      },
+    });
+  }
+
   // Consume rail preference if valid
   const railParam = url.searchParams.get("rail");
   if (railParam === "collapsed" || railParam === "expanded") {
@@ -262,6 +284,8 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
 
     const dir: MeetsListState["dir"] =
       dirParam === "asc" || dirParam === "desc" ? dirParam : sort === "dates" ? "desc" : "asc";
+    const levelParam = url.searchParams.get("level");
+    const level = isMeetLevel(levelParam) ? levelParam : null;
 
     let meets = await listPublishedMeets(env.DB);
 
@@ -272,6 +296,10 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
         const venueNorm = m.venue ? normalizeName(m.venue) : "";
         return nameNorm.includes(norm) || venueNorm.includes(norm);
       });
+    }
+
+    if (level) {
+      meets = meets.filter((m) => meetLevel(m.level, m.name) === level);
     }
 
     const collator = new Intl.Collator(lang, { sensitivity: "base", numeric: true });
@@ -296,7 +324,7 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
       return collator.compare(a.name, b.name) || a.slug.localeCompare(b.slug);
     });
 
-    const state: MeetsListState = { query, sort, dir };
+    const state: MeetsListState = { query, sort, dir, level };
     return htmlResponse(renderMeetsPage(ctx, meets, state), 200, request.method, setCookie);
   }
 
@@ -511,7 +539,13 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
     if (!athlete || results.length === 0) {
       return htmlResponse(renderNotFoundPage(ctx), 404, request.method, setCookie);
     }
-    return htmlResponse(renderAthletePage(ctx, athlete, results), 200, request.method, setCookie);
+    const view: AthleteView = url.searchParams.get("view") === "board" ? "board" : "meets";
+    return htmlResponse(
+      renderAthletePage(ctx, athlete, results, view),
+      200,
+      request.method,
+      setCookie,
+    );
   }
 
   if (pathname === "/calendar") {
