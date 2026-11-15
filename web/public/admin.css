@@ -1461,3 +1461,150 @@ input:focus-visible {
     flex: 1 1 auto;
   }
 }
+
+/* Status page */
+.status-figure {
+  margin: 0 0 0.5rem;
+  font-size: 1.1rem;
+  font-weight: 600;
+}
+
+.status-meter {
+  width: 100%;
+  height: 1rem;
+}
+
+.status-facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.4rem 1rem;
+  margin: 0;
+}
+
+.status-facts dt {
+  color: var(--text-muted);
+}
+
+.status-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.status-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 1rem;
+  font-size: 0.9rem;
+}
+
+.status-table th,
+.status-table td {
+  padding: 0.6rem 0.75rem;
+  text-align: left;
+  border-bottom: 1px solid var(--border);
+}
+
+.status-table th {
+  background-color: #f1f5f9;
+  font-weight: 600;
+}
+
+.status-day-empty td {
+  color: var(--text-muted);
+  font-style: italic;
+}
+
+.status-day-empty td.cell-primary {
+  font-style: normal;
+}
+
+.status-booklet {
+  border-bottom: 1px solid var(--border);
+}
+
+.status-booklet summary {
+  padding: 0.75rem 0;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.status-booklet > .item-meta,
+.status-original {
+  display: block;
+  margin: 0 0 0.4rem;
+}
+
+@media (max-width: 639px) {
+  .status-facts {
+    grid-template-columns: 1fr;
+    gap: 0.15rem;
+  }
+
+  .status-facts dd {
+    margin-bottom: 0.5rem;
+  }
+
+  .status-table,
+  .status-table tbody {
+    display: block;
+    width: 100%;
+  }
+
+  .status-table thead {
+    display: none;
+  }
+
+  .status-table tbody {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+  }
+
+  .status-table tbody tr {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 0.85rem;
+    background-color: #fafbfc;
+  }
+
+  .status-table td {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 0.75rem;
+    min-width: 0;
+    padding: 0;
+    border-bottom: 0;
+    text-align: right;
+    overflow-wrap: anywhere;
+  }
+
+  .status-table td::before {
+    content: attr(data-label);
+    color: var(--text-muted);
+    font-size: 0.85rem;
+    font-weight: 500;
+    text-align: left;
+    flex-shrink: 0;
+  }
+
+  .status-table td.cell-primary,
+  .status-table td.cell-note {
+    display: block;
+    text-align: left;
+  }
+
+  .status-table td.cell-primary {
+    padding-bottom: 0.4rem;
+    border-bottom: 1px solid var(--border);
+    font-weight: 600;
+  }
+
+  .status-table td.cell-primary::before,
+  .status-table td.cell-note::before {
+    display: none;
+  }
+}

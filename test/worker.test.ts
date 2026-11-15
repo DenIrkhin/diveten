@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { generateKeyPair, SignJWT } from "jose";
+import { DAILY_ROW_BUDGET } from "../scripts/nightly.ts";
 import type { BookletDive, BookletEntry, ParsedBooklet } from "../src/domain/types.ts";
 import { DEFAULT_SOURCE_PAGES } from "../src/ingest/source-pages.ts";
 import type { DiverObservation } from "../src/ingest/types.ts";
@@ -2775,7 +2776,7 @@ describe("Worker admin API and security", () => {
     const viewerToken = await jwtIssuer.signToken({ email: "viewer@example.com" });
     const ownerToken = await jwtIssuer.signToken({ email: "owner@example.com" });
 
-    for (const path of ["/admin/matches", "/admin/clubs", "/admin/divers"]) {
+    for (const path of ["/admin/matches", "/admin/clubs", "/admin/divers", "/admin/status"]) {
       const noTokenRes = await worker.fetch(path);
       expect(noTokenRes.status).toBe(401);
 
@@ -6201,6 +6202,11 @@ describe("Worker ingest log and the admin status page", () => {
         )
         .all()
     ).results;
+  const owner = async () => ({
+    "cf-access-jwt-assertion": await jwtIssuer.signToken({ email: "owner@example.com" }),
+  });
+  const utcDay = (daysAgo: number) =>
+    new Date(Date.now() - daysAgo * 86_400_000).toISOString().slice(0, 10);
 
   beforeEach(async () => {
     resetWorkerBundleCache();
@@ -6270,5 +6276,109 @@ describe("Worker ingest log and the admin status page", () => {
     expect(state.status).toBe(200);
     expect(Array.isArray(((await state.json()) as { files: unknown }).files)).toBe(true);
     expect((await postBooklet(withProblems())).status).toBe(201);
+  });
+
+  test("GET /admin/api/status reports today's rows, 14 days, the calendar and each booklet's problems", async () => {
+    // Logging began five days ago; three days ago a pass re-read one booklet and one request failed.
+    await worker.db
+      .prepare("UPDATE ingest_log SET at = ?1 WHERE kind = 'start'")
+      .bind(`${utcDay(5)}T00:00:00.000Z`)
+      .run();
+    const old = `${utcDay(3)}T05:`;
+    const seeded: Array<[string, string, number, string | null, number]> = [
+      [`${old}00:00.000Z`, "state", 200, null, 0],
+      [`${old}00:04.000Z`, "booklet", 201, "reread", 1200],
+      [`${old}10:00.000Z`, "booklet", 500, null, 0],
+    ];
+    for (const [at, kind, status, outcome, rows] of seeded) {
+      await worker.db
+        .prepare(
+          "INSERT INTO ingest_log (at, kind, status, outcome, rows_written) VALUES (?1, ?2, ?3, ?4, ?5)",
+        )
+        .bind(at, kind, status, outcome, rows)
+        .run();
+    }
+    expect((await getState()).status).toBe(200);
+    const insertedRows = await rowsOf(await postBooklet(withProblems()));
+    const replacedRows = await rowsOf(await putCalendar("Rencontre Démo"));
+
+    const res = await worker.fetch("/admin/api/status", { headers: await owner() });
+    expect(res.status).toBe(200);
+    const status = (await res.json()) as {
+      budget: Record<string, unknown>;
+      days: Array<Record<string, unknown>>;
+      calendar: Record<string, unknown>;
+      booklets: { files: number; withProblems: number; list: Array<Record<string, unknown>> };
+    };
+    expect(status.budget).toEqual({
+      utcDate: utcDay(0),
+      rowsWritten: insertedRows + replacedRows,
+      nightlyCeiling: DAILY_ROW_BUDGET,
+      d1DailyLimit: 100_000,
+    });
+    expect(status.days.map((day) => day.date)).toEqual(
+      Array.from({ length: 14 }, (_, i) => utcDay(i)),
+    );
+    expect(status.days.map((day) => day.recorded)).toEqual(
+      Array.from({ length: 14 }, (_, i) => i <= 5),
+    );
+    expect(status.days[0]).toMatchObject({
+      requests: 3,
+      passes: 1,
+      booklets: { inserted: 1, reread: 0, linked: 0, skipped: 0 },
+      calendar: "replaced",
+      errors: 0,
+      rowsWritten: insertedRows + replacedRows,
+    });
+    expect(status.days[1]).toMatchObject({ requests: 0, firstAt: null, lastAt: null });
+    expect(status.days[3]).toMatchObject({
+      requests: 3,
+      firstAt: `${old}00:00.000Z`,
+      lastAt: `${old}10:00.000Z`,
+      passes: 1,
+      booklets: { inserted: 0, reread: 1, linked: 0, skipped: 0 },
+      calendar: null,
+      errors: 1,
+      rowsWritten: 1200,
+    });
+    expect(status.calendar).toMatchObject({
+      season: "2026-2027",
+      entries: 1,
+      checkedOutcome: "replaced",
+      lastFailureAt: null,
+      lastFailureStatus: null,
+    });
+    expect(status.booklets).toMatchObject({ files: 1, withProblems: 1 });
+    expect(status.booklets.list).toHaveLength(1);
+    expect(status.booklets.list[0]).toMatchObject({
+      sha256: SHA,
+      parserVersion: "1.1.0",
+      problems: 3,
+      kinds: [
+        { kind: "points mismatch", count: 2, lines: [12, 40] },
+        { kind: "unrecognized line", count: 1, lines: [7] },
+      ],
+    });
+  });
+
+  test("the status API is owner-only and GET-only", async () => {
+    expect((await worker.fetch("/admin/api/status")).status).toBe(401);
+    const viewer = await worker.fetch("/admin/api/status", {
+      headers: {
+        "cf-access-jwt-assertion": await jwtIssuer.signToken({ email: "viewer@example.com" }),
+      },
+    });
+    expect(viewer.status).toBe(403);
+    const post = await worker.fetch("/admin/api/status", {
+      method: "POST",
+      headers: {
+        ...(await owner()),
+        "content-type": "application/json",
+        origin: worker.url.origin,
+      },
+      body: "{}",
+    });
+    expect(post.status).toBe(405);
+    expect(post.headers.get("allow")).toBe("GET");
   });
 });

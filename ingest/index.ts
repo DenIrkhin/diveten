@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { BookletProblem, ParsedBooklet } from "../src/domain/types.ts";
 import { BOOKLET_PARSER_VERSION, compareParserVersions } from "../src/ingest/booklet.ts";
+import { problemKind } from "../src/ingest/problems.ts";
 import {
   DEFAULT_SOURCE_PAGES,
   FIRST_SEASON_START_YEAR,
@@ -416,14 +417,14 @@ function formatSafeError(err: unknown, token: string): string {
 }
 
 /**
- * The per-booklet parser diagnostics line: problem count, the lines, and a count per kind of
- * reason (the reason's text before any `: expected …` numbers). It never holds names.
+ * The per-booklet parser diagnostics line: problem count, the lines, and a count per kind of reason
+ * (`problemKind`). It never holds names.
  */
 export function problemsLogLine(sha256: string, problems: readonly BookletProblem[]): string {
   const lines = Array.from(new Set(problems.map((p) => p.line))).sort((a, b) => a - b);
   const reasons: Record<string, number> = {};
   for (const { reason } of problems) {
-    const kind = reason.split(":")[0].trim();
+    const kind = problemKind(reason);
     reasons[kind] = (reasons[kind] ?? 0) + 1;
   }
   return JSON.stringify({ sha256, problems: problems.length, lines, reasons });

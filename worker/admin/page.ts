@@ -1,6 +1,6 @@
 import { ADMIN_TEXT, type Lang, langSwitchHref } from "../i18n.ts";
 
-export type AdminPage = "meets" | "matches" | "clubs" | "divers";
+export type AdminPage = "meets" | "matches" | "clubs" | "divers" | "status";
 
 export function adminPageForPath(pathname: string): AdminPage | null {
   switch (pathname) {
@@ -13,6 +13,8 @@ export function adminPageForPath(pathname: string): AdminPage | null {
       return "clubs";
     case "/admin/divers":
       return "divers";
+    case "/admin/status":
+      return "status";
     default:
       return null;
   }
@@ -29,7 +31,7 @@ function escapeHtml(value: string): string {
 
 /*
  * Inline SVG icon geometry copied from lucide-react v1.70.0
- * (calendar-days, git-merge, building-complex [Building2], users, menu, x, log-out,
+ * (calendar-days, git-merge, building-complex [Building2], users, activity, menu, x, log-out,
  *  panel-left-close, panel-left-open, external-link).
  *
  * ISC License
@@ -102,6 +104,12 @@ const ICON_USERS = svgIcon(
   '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><path d="M16 3.128a4 4 0 0 1 0 7.744"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><circle cx="9" cy="7" r="4"/>',
 );
 
+const ICON_ACTIVITY = svgIcon(
+  16,
+  "nav-icon",
+  '<path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"/>',
+);
+
 const ICON_MENU = svgIcon(
   20,
   "menu-icon",
@@ -137,7 +145,7 @@ const ICON_EXTERNAL_LINK = svgIcon(
 interface AdminNavDescriptor {
   readonly page: AdminPage;
   readonly href: string;
-  readonly key: "navMeets" | "navMatches" | "navClubs" | "navDivers";
+  readonly key: "navMeets" | "navMatches" | "navClubs" | "navDivers" | "navStatus";
   readonly icon: string;
 }
 
@@ -146,6 +154,7 @@ const ADMIN_NAV_ITEMS: readonly AdminNavDescriptor[] = [
   { page: "matches", href: "/admin/matches", key: "navMatches", icon: ICON_GIT_MERGE },
   { page: "clubs", href: "/admin/clubs", key: "navClubs", icon: ICON_BUILDING_2 },
   { page: "divers", href: "/admin/divers", key: "navDivers", icon: ICON_USERS },
+  { page: "status", href: "/admin/status", key: "navStatus", icon: ICON_ACTIVITY },
 ];
 
 const NON_ALPHANUMERIC_PATTERN = /[^A-Za-z0-9]+/;
@@ -377,6 +386,26 @@ function renderSection(t: (typeof ADMIN_TEXT)[Lang], page: AdminPage): string {
           <div id="divers-results" class="divers-results"></div>
           ${renderRenameDialog(t)}
         </section>`;
+    case "status":
+      return `<section class="admin-card" id="status-budget-section">
+          <h2>${escapeHtml(t.statusBudgetTitle)}</h2>
+          <p class="section-desc">${escapeHtml(t.statusBudgetDesc)}</p>
+          <div id="status-budget"><p class="loading-state">${escapeHtml(t.loading)}</p></div>
+        </section>
+        <section class="admin-card" id="status-calendar-section">
+          <h2>${escapeHtml(t.statusCalendarTitle)}</h2>
+          <div id="status-calendar"><p class="loading-state">${escapeHtml(t.loading)}</p></div>
+        </section>
+        <section class="admin-card" id="status-runs-section">
+          <h2>${escapeHtml(t.statusRunsTitle)}</h2>
+          <p class="section-desc">${escapeHtml(t.statusRunsDesc)}</p>
+          <div id="status-runs"><p class="loading-state">${escapeHtml(t.loading)}</p></div>
+        </section>
+        <section class="admin-card" id="status-problems-section">
+          <h2>${escapeHtml(t.statusProblemsTitle)}</h2>
+          <p class="section-desc">${escapeHtml(t.statusProblemsDesc)}</p>
+          <div id="status-problems"><p class="loading-state">${escapeHtml(t.loading)}</p></div>
+        </section>`;
   }
 }
 
@@ -399,7 +428,8 @@ export function renderAdminPage(
   const tabLinks = renderRailLinks(t, page, "tab-link", false, false);
   const desktopFooter = renderAccountBlock(lang, url, email, "desktop");
   const drawerFooter = renderAccountBlock(lang, url, email, "drawer");
-  const frameClass = page === "meets" ? "page-frame" : "page-frame page-frame-compact";
+  const frameClass =
+    page === "meets" || page === "status" ? "page-frame" : "page-frame page-frame-compact";
   const railState = railCollapsed ? "collapsed" : "expanded";
   const toggleLabel = railCollapsed ? t.expandRail : t.collapseRail;
 

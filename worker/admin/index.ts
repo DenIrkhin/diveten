@@ -5,6 +5,7 @@ import { resolveLang } from "../i18n.ts";
 import type { Bindings } from "../index.ts";
 import { ADMIN_HEADERS, verifyAdminAuth, verifyMutationOrigin } from "./auth.ts";
 import { adminPageForPath, renderAdminPage } from "./page.ts";
+import { buildAdminStatus } from "./status.ts";
 
 function parseRailCollapsed(request: Request): boolean {
   const cookieHeader = request.headers.get("cookie") ?? "";
@@ -1000,6 +1001,18 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
       { error: "Stale or conflicting undo" },
       { status: 409, headers: ADMIN_HEADERS },
     );
+  }
+
+  // 14. GET /admin/api/status
+  if (pathname === "/admin/api/status") {
+    if (request.method !== "GET") {
+      return Response.json(
+        { error: "Method Not Allowed" },
+        { status: 405, headers: { allow: "GET", ...ADMIN_HEADERS } },
+      );
+    }
+    const status = await buildAdminStatus(env.DB, new Date());
+    return Response.json(status, { status: 200, headers: ADMIN_HEADERS });
   }
 
   if (pathname.startsWith("/admin/api/") || pathname === "/admin/api") {
