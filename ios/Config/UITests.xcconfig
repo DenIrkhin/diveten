@@ -1,0 +1,6 @@
+// Build settings of the DiveTenUITests target: those of Base.xcconfig and Local.xcconfig, with the
+// test runner's own bundle id.
+
+#include "Base.xcconfig"
+
+PRODUCT_BUNDLE_IDENTIFIER = $(DIVETEN_BUNDLE_ID_PREFIX).diveten.uitests

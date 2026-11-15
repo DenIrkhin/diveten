@@ -1,0 +1,18 @@
+// Build settings of the DiveTen app target, for Debug and Release.
+// Your own team and bundle id prefix go in Local.xcconfig: copy Local.example.xcconfig.
+
+IPHONEOS_DEPLOYMENT_TARGET = 26.0
+TARGETED_DEVICE_FAMILY = 1,2
+SWIFT_VERSION = 6.0
+GENERATE_INFOPLIST_FILE = YES
+
+DIVETEN_BUNDLE_ID_PREFIX = io.github.example
+PRODUCT_BUNDLE_IDENTIFIER = $(DIVETEN_BUNDLE_ID_PREFIX).diveten
+
+INFOPLIST_KEY_CFBundleDisplayName = DiveTen
+INFOPLIST_KEY_UILaunchScreen_Generation = YES
+
+CODE_SIGN_STYLE = Automatic
+DEVELOPMENT_TEAM =
+
+#include? "Local.xcconfig"

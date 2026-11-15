@@ -6,7 +6,7 @@
     "useIgnoreFile": true
   },
   "files": {
-    "includes": ["**/*.{ts,tsx,js,jsx,mjs,cjs,json,jsonc}", "!**/*.d.ts"]
+    "includes": ["**/*.{ts,tsx,js,jsx,mjs,cjs,json,jsonc}", "!**/*.d.ts", "!**/*.xcassets"]
   },
   "formatter": {
     "enabled": true,
