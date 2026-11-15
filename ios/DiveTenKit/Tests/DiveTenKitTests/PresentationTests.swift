@@ -1,0 +1,104 @@
+import Foundation
+import Testing
+
+@testable import DiveTenKit
+
+@Suite struct PresentationTests {
+    @Test func droppedScoresFollowThePanelRule() throws {
+        let entry = try Fixture.decode(EntryReply.self, "entry.json")
+        #expect(Scores.dropped(entry.dives[0].scores, apparatus: "1m") == [0, 3])
+        #expect(Scores.dropped(entry.dives[1].scores, apparatus: "1m") == [2, 4])
+        #expect(Scores.dropped([6, 7, 8], apparatus: "3m") == [])
+        #expect(Scores.dropped([5, 6, 7, 8, 9, 6, 7], apparatus: "platform") == [0, 1, 3, 4])
+        #expect(Scores.dropped([6, 7, 8, 9], apparatus: "3m") == [])
+    }
+
+    @Test func synchroAndRipPanels() {
+        #expect(Scores.dropped([6, 7, 8, 9, 5, 6, 7, 8, 9], apparatus: "synchro_3m") == [0, 3, 4, 8])
+        #expect(Scores.dropped([6, 7, 5, 6, 7, 8, 9], apparatus: "synchro_10m") == [2, 6])
+        #expect(Scores.dropped([5, 6, 7, 8, 9, 6], apparatus: "synchro_3m") == [])
+        #expect(Scores.dropped([5, 6, 7, 8, 9], apparatus: "rip") == [])
+    }
+
+    @Test func eventLabelsMatchTheWeb() throws {
+        let events = try Fixture.decode(MeetReply.self, "meet.json").events
+        #expect(EventText.label(events[0], lang: .fr) == "Filles 13-14 1 m Finale")
+        #expect(EventText.label(events[0], lang: .en) == "Girls 13-14 1 m Final")
+        #expect(EventText.label(events[1], lang: .fr) == "Mixte Open Synchro 3 m Finale")
+        #expect(EventText.label(events[1], lang: .en) == "Mixed Open Synchro 3 m Final")
+    }
+
+    @Test func eventLabelEdgeCases() {
+        // No board: the booklet's title.
+        #expect(
+            EventText.label(
+                title: "Épreuve libre", sex: .female, ageGroup: "Open", apparatus: nil, round: "final",
+                lang: .fr) == "Épreuve libre")
+        // No round and no sex word: the booklet's title.
+        #expect(
+            EventText.label(title: "Open 1m", sex: nil, ageGroup: "Open", apparatus: "1m", round: nil, lang: .en)
+                == "Open 1m")
+        // A team prints no round; French puts the sex after the board.
+        #expect(
+            EventText.label(
+                title: "Mixed Team", sex: .mixed, ageGroup: "Open", apparatus: "team", round: nil, lang: .fr)
+                == "Équipe mixte Open")
+        #expect(
+            EventText.label(
+                title: "Mixed Team", sex: .mixed, ageGroup: "Open", apparatus: "team", round: nil, lang: .en)
+                == "Mixed Open Team")
+        // The age group loses "- Groupe" and says Other in the page's language.
+        #expect(
+            EventText.label(
+                title: "Garçons 3m", sex: .male, ageGroup: "12-13 - Groupe A", apparatus: "3m",
+                round: "prelim", lang: .fr) == "Garçons 12-13 A 3 m Préliminaires")
+        #expect(
+            EventText.label(
+                title: "Boys Other 3m", sex: .male, ageGroup: "Other", apparatus: "3m", round: "semi",
+                lang: .fr) == "Garçons Autre 3 m Demi-finale")
+        // The sex field when the title starts with no sex word.
+        #expect(
+            EventText.label(
+                title: "13-14 1m", sex: .female, ageGroup: "13-14", apparatus: "1m", round: nil, lang: .en)
+                == "Women 13-14 1 m")
+    }
+
+    @Test func boardsKeepTheMeetPagesOrder() throws {
+        let events = try Fixture.decode(MeetReply.self, "meet.json").events
+        let unknown = EventItem(
+            ordinal: 9, title: "Exemple", sex: nil, ageGroup: "Open", apparatus: "new_board", round: nil,
+            entryCount: 1)
+        let groups = EventText.groups([unknown] + events.reversed())
+        #expect(groups.map(\.apparatus) == ["1m", "synchro_3m", nil])
+        #expect(groups.last?.events == [unknown])
+        #expect(EventText.label(unknown, lang: .fr) == "Exemple")
+        #expect(EventText.board("platform", lang: .fr) == "Plate-forme")
+        #expect(EventText.board("new_board", lang: .en) == "Other")
+        #expect(EventText.board(nil, lang: .fr) == "Autres")
+        #expect(EventText.round("repechage", lang: .fr) == "Repêchage")
+        #expect(EventText.round(nil, lang: .en) == nil)
+    }
+
+    @Test func datesFollowTheWebsRules() {
+        #expect(DateText.range(nil, nil, lang: .fr) == nil)
+        #expect(DateText.range("2026-02-30", nil, lang: .fr) == nil)
+        #expect(DateText.range("2026-02-15", "2026-02-12", lang: .en) == nil)
+        #expect(DateText.range("2026-02-12", "garbage", lang: .en) == nil)
+        let single = DateText.range("2026-02-12", "2026-02-12", lang: .fr)
+        #expect(single == DateText.range("2026-02-12", nil, lang: .fr))
+        #expect(single?.contains("février") == true && single?.contains("2026") == true)
+        let span = DateText.range("2026-02-12", "2026-02-15", lang: .en)
+        #expect(span?.contains("February") == true && span?.contains("15") == true)
+        #expect(DateText.range(nil, "2025-11-23", lang: .en)?.contains("November") == true)
+    }
+
+    @Test func calendarLinksFollowTheWeb() {
+        #expect(CalendarLinks.kind(" Invitation ") == .invitation)
+        #expect(CalendarLinks.kind("Formulaire d’inscription") == .registration)
+        #expect(CalendarLinks.kind("Résultats") == .other)
+        #expect(CalendarLinks.isSafe("https://example.org/a.pdf"))
+        #expect(CalendarLinks.isSafe("http://localhost:8788/a.pdf"))
+        #expect(!CalendarLinks.isSafe("http://example.org/a.pdf"))
+        #expect(!CalendarLinks.isSafe("javascript:alert(1)"))
+    }
+}
