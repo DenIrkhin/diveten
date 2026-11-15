@@ -1,0 +1,18 @@
+{
+  "clubs": [
+    {
+      "id": "00000000-0000-4000-8000-0000000000c1",
+      "code": "CLUBX",
+      "name": "Club Exemple",
+      "athleteCount": 3,
+      "meetCount": 2
+    },
+    {
+      "id": "00000000-0000-4000-8000-0000000000c2",
+      "code": "CLUBY",
+      "name": "Club Fictif Natation",
+      "athleteCount": 1,
+      "meetCount": 1
+    }
+  ]
+}

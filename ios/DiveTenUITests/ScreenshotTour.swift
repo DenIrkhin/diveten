@@ -70,12 +70,4 @@ final class ScreenshotTour: XCTestCase {
         XCTAssertTrue(element(offline, "load.error").waitForExistence(timeout: 10))
         shot(offline, language, "12-offline-error")
     }
-
-    @MainActor
-    private func shot(_ app: XCUIApplication, _ language: String, _ name: String) {
-        let attachment = XCTAttachment(screenshot: app.screenshot())
-        attachment.name = "\(isPhone ? "iphone" : "ipad")-\(language)-\(name)"
-        attachment.lifetime = .keepAlways
-        add(attachment)
-    }
 }

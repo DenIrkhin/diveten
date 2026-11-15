@@ -1,0 +1,67 @@
+{
+  "results": [
+    {
+      "athlete": {
+        "id": "00000000-0000-4000-8000-000000000001",
+        "name": "EXEMPLE, Alice"
+      },
+      "result": {
+        "meet": {
+          "slug": "5ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad1",
+          "name": "Rencontre Test 2026",
+          "startDate": "2026-02-12",
+          "endDate": "2026-02-15"
+        },
+        "event": {
+          "ordinal": 1,
+          "title": "Filles 13-14 ans 1 m Finale",
+          "sex": "F",
+          "ageGroup": "13-14",
+          "apparatus": "1m",
+          "round": "final"
+        },
+        "entry": {
+          "ordinal": 1,
+          "rank": 1,
+          "total": 78.2,
+          "status": "ranked",
+          "club": "CLUBX",
+          "clubId": "00000000-0000-4000-8000-0000000000c1"
+        }
+      }
+    },
+    {
+      "athlete": {
+        "id": "00000000-0000-4000-8000-000000000002",
+        "name": "FICTIF, Hugo"
+      },
+      "result": {
+        "meet": {
+          "slug": "5ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad1",
+          "name": "Rencontre Test 2026",
+          "startDate": "2026-02-12",
+          "endDate": "2026-02-15"
+        },
+        "event": {
+          "ordinal": 2,
+          "title": "Mixte Synchro 3 m Finale",
+          "sex": "X",
+          "ageGroup": "Open",
+          "apparatus": "synchro_3m",
+          "round": "final"
+        },
+        "entry": {
+          "ordinal": 1,
+          "rank": 1,
+          "total": 250.08,
+          "status": "ranked",
+          "club": null,
+          "clubId": null
+        }
+      }
+    }
+  ],
+  "merged": {
+    "00000000-0000-4000-8000-000000000009": "00000000-0000-4000-8000-000000000001"
+  }
+}

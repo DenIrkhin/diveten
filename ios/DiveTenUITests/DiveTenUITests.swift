@@ -105,6 +105,48 @@ final class DiveTenUITests: XCTestCase {
         XCTAssertFalse(row(app, "meets.row", "Rencontre Test 2026").exists)
     }
 
+    /// Signed out (every fixture request gets a 401), "Explorer avec des données d'exemple" opens the
+    /// tabs on the sample replies bundled in the app, with the sample label, and Réglages has the
+    /// privacy and support links. "Quitter les données d'exemple" brings the sign-in sheet back. The
+    /// four screenshots are the cycle's proof.
+    @MainActor
+    func testSampleDataWithoutSignIn() throws {
+        let app = launch(["-ui-testing-signed-out"])
+        let sample = app.buttons["signin.sample"]
+        XCTAssertTrue(sample.waitForExistence(timeout: 10))
+        XCTAssertEqual(sample.label, "Explorer avec des données d'exemple")
+        shot(app, "fr", "sample-01-signin")
+        sample.tap()
+
+        XCTAssertTrue(row(app, "meets.row", "Rencontre Test 2026").waitForExistence(timeout: 10))
+        XCTAssertTrue(row(app, "sample.label", "Données d'exemple").waitForExistence(timeout: 10))
+        XCTAssertTrue(eventually { !app.buttons["signin.cancel"].exists }, "sign-in sheet closed")
+        shot(app, "fr", "sample-02-meets")
+
+        openTab(app, "tab.calendar")
+        XCTAssertTrue(row(app, "calendar.row", "Invitation Exemple").waitForExistence(timeout: 10))
+        XCTAssertTrue(row(app, "sample.label", "Données d'exemple").waitForExistence(timeout: 10))
+
+        openTab(app, "tab.settings")
+        let leave = app.buttons["settings.leaveSample"]
+        XCTAssertTrue(leave.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["settings.signOut"].exists)
+        XCTAssertTrue(row(app, "sample.label", "Données d'exemple").waitForExistence(timeout: 10))
+        shot(app, "fr", "sample-03-settings")
+
+        let support = element(app, "settings.support")
+        for _ in 0..<4 where !support.exists { app.swipeUp() }
+        XCTAssertTrue(support.exists)
+        XCTAssertTrue(element(app, "settings.privacyPolicy").exists)
+        shot(app, "fr", "sample-04-links")
+
+        for _ in 0..<4 { app.swipeDown() }
+        XCTAssertTrue(leave.waitForExistence(timeout: 10))
+        leave.tap()
+        XCTAssertTrue(app.buttons["signin.sample"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["signin.cancel"].exists)
+    }
+
     /// The language picker in Réglages renames the tabs: French at launch, English, then French.
     @MainActor
     func testLanguageRenamesTabs() throws {
