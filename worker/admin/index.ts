@@ -1,5 +1,6 @@
 import { type CompiledQuery, sql } from "kysely";
 import { normalizeName } from "../../src/match/names.ts";
+import { isMeetLevel } from "../app/level.ts";
 import { buildSexRefreshQuery, createDb, executeBatch } from "../db.ts";
 import { resolveLang } from "../i18n.ts";
 import type { Bindings } from "../index.ts";
@@ -37,8 +38,6 @@ function cleanName(value: unknown): string | null {
   const trimmed = value.trim();
   return trimmed.length > 0 && trimmed.length <= 120 ? trimmed : null;
 }
-
-const MEET_LEVELS = new Set(["regional", "provincial", "national", "international"]);
 
 function isIsoDate(value: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
@@ -80,7 +79,7 @@ function parseMeetEdit(body: Record<string, unknown>): MeetEdit | string {
   }
   if (start > end) return "startDate must not be after endDate";
   const trimmedLevel = level.trim();
-  if (trimmedLevel !== "" && !MEET_LEVELS.has(trimmedLevel)) {
+  if (trimmedLevel !== "" && !isMeetLevel(trimmedLevel)) {
     return "level must be regional, provincial, national, international or empty";
   }
   return {

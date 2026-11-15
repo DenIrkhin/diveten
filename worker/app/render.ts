@@ -1,12 +1,15 @@
 import { droppedScoreIndexes, droppedSynchroScoreIndexes } from "../../src/domain/scoring.ts";
 import { DEFAULT_SOURCE_PAGES } from "../../src/ingest/source-pages.ts";
+import { normalizeName } from "../../src/match/names.ts";
 import type { EventTable } from "../db.ts";
 import {
   APP_TEXT,
   boardLabel,
+  cleanAgeGroup,
   eventLabel,
   fmt,
   formatDateRange,
+  formatMonth,
   type Lang,
   langSwitchHref,
   roundLabel,
@@ -19,6 +22,7 @@ import type {
   ClubRow,
   DiveRow,
   DiverResultRow,
+  DiverSearchRow,
   DiverSummaryRow,
   EntryDiverRow,
   EntryRow,
@@ -28,6 +32,7 @@ import type {
   PublishedMeetDetail,
   PublishedMeetRow,
 } from "./data.ts";
+import { MEET_LEVELS, type MeetLevel, meetLevel } from "./level.ts";
 
 export interface AppPageContext {
   lang: Lang;
@@ -40,6 +45,7 @@ export interface MeetsListState {
   query: string;
   sort: "name" | "dates" | "events" | "athletes";
   dir: "asc" | "desc";
+  level: MeetLevel | null;
 }
 
 export interface ClubsListState {
@@ -47,6 +53,9 @@ export interface ClubsListState {
   sort: "code" | "name" | "athletes" | "meets";
   dir: "asc" | "desc";
 }
+
+/** The diver page: by meet (the default) or by board (`?view=board`). */
+export type AthleteView = "meets" | "board";
 
 const APPARATUS_ORDER: Array<EventTable["apparatus"]> = [
   "1m",
@@ -60,6 +69,16 @@ const APPARATUS_ORDER: Array<EventTable["apparatus"]> = [
   "rip",
   null,
 ];
+
+const LEVEL_LABELS: Record<
+  MeetLevel,
+  "levelRegional" | "levelProvincial" | "levelNational" | "levelInternational"
+> = {
+  regional: "levelRegional",
+  provincial: "levelProvincial",
+  national: "levelNational",
+  international: "levelInternational",
+};
 
 export function escapeHtml(s: string): string {
   return s
@@ -334,24 +353,50 @@ export function renderMeetsPage(
     return `<th class="sortable${isNum ? " num" : ""}"${ariaSort}><a href="${href}">${escapeHtml(label)}${sortIndicator}</a></th>`;
   };
 
-  const rowsHtml = meets
-    .map((m) => {
-      const dates = formatDateRange(m.start_date, m.end_date, ctx.lang);
-      return `<tr class="card-row">
+  const rowHtml = (m: PublishedMeetRow) => {
+    const dates = formatDateRange(m.start_date, m.end_date, ctx.lang);
+    const level = meetLevel(m.level, m.name);
+    const levelTag = level
+      ? ` <span class="level-tag">${escapeHtml(t[LEVEL_LABELS[level]])}</span>`
+      : "";
+    return `<tr class="card-row">
   <td class="col-meet" data-label="${escapeHtml(t.colMeet)}">
-    <a href="/meets/${encodeURIComponent(m.slug)}" class="meet-link">${escapeHtml(m.name)}</a>
+    <a href="/meets/${encodeURIComponent(m.slug)}" class="meet-link">${escapeHtml(m.name)}</a>${levelTag}
     ${m.venue ? `<div class="venue">${escapeHtml(m.venue)}</div>` : ""}
   </td>
   <td class="col-dates" data-label="${escapeHtml(t.colDates)}">${escapeHtml(dates)}</td>
   <td class="col-events num" data-label="${escapeHtml(t.colEvents)}">${m.event_count}</td>
   <td class="col-athletes num" data-label="${escapeHtml(t.colAthletes)}">${m.athlete_count}</td>
 </tr>`;
+  };
+
+  // Sorted by date, the list has one group per start month and undated meets last (the route
+  // sorts them last in both directions). Other sorts keep one group with no heading.
+  const groups: Array<{ label: string | null; meets: PublishedMeetRow[] }> = [];
+  for (const m of meets) {
+    const label = state.sort === "dates" ? (formatMonth(m.start_date, ctx.lang) ?? t.noDate) : null;
+    const last = groups[groups.length - 1];
+    if (last !== undefined && last.label === label) {
+      last.meets.push(m);
+    } else {
+      groups.push({ label, meets: [m] });
+    }
+  }
+  const bodiesHtml = groups
+    .map((g) => {
+      const heading =
+        g.label === null
+          ? ""
+          : `<tr class="month-row"><th colspan="4" scope="rowgroup">${escapeHtml(g.label)}</th></tr>`;
+      return `<tbody>
+      ${heading}${g.meets.map(rowHtml).join("")}
+    </tbody>`;
     })
-    .join("");
+    .join("\n    ");
 
   const tableOrEmpty =
     meets.length === 0
-      ? `<p class="empty">${escapeHtml(state.query ? t.noMeetsFound : t.noMeets)}</p>`
+      ? `<p class="empty">${escapeHtml(state.query || state.level ? t.noMeetsFound : t.noMeets)}</p>`
       : `<div class="table-wrap">
   <table class="responsive-table">
     <thead>
@@ -362,15 +407,25 @@ export function renderMeetsPage(
         ${buildHeader("athletes", t.colAthletes, true)}
       </tr>
     </thead>
-    <tbody>
-      ${rowsHtml}
-    </tbody>
+    ${bodiesHtml}
   </table>
 </div>`;
+
+  // Level chips: links only, so they work without script and offline for each URL opened before.
+  const levelInput = state.level
+    ? `<input type="hidden" name="level" value="${escapeHtml(state.level)}">`
+    : "";
+  const levelChip = (level: MeetLevel | null, label: string) =>
+    `<a href="${escapeHtml(buildQueryHref(ctx.url, { level }))}" class="chip"${state.level === level ? ' aria-current="true"' : ""}>${escapeHtml(label)}</a>`;
+  const levelNav = `<nav class="filter-chips" aria-label="${escapeHtml(t.filterLevel)}">
+  ${levelChip(null, t.filterAll)}
+  ${MEET_LEVELS.map((level) => levelChip(level, t[LEVEL_LABELS[level]])).join("\n  ")}
+</nav>`;
 
   const body = `<h1>${escapeHtml(t.navMeets)}</h1>
 <form method="get" action="/meets" class="search-form">
   <input type="hidden" name="lang" value="${escapeHtml(ctx.lang)}">
+  ${levelInput}
   <label for="q" class="sr-only">${escapeHtml(t.colMeet)}</label>
   <div class="search-controls">
     <input id="q" type="search" name="q" value="${escapeHtml(state.query)}" placeholder="${escapeHtml(t.searchPlaceholder)}" autocomplete="off">
@@ -382,6 +437,7 @@ export function renderMeetsPage(
 </form>
 <form method="get" action="/meets" class="mobile-sort-form">
   <input type="hidden" name="lang" value="${escapeHtml(ctx.lang)}">
+  ${levelInput}
   ${state.query ? `<input type="hidden" name="q" value="${escapeHtml(state.query)}">` : ""}
   <div class="mobile-sort-controls">
     <label for="m-sort">${escapeHtml(t.sortBy)}</label>
@@ -399,6 +455,7 @@ export function renderMeetsPage(
     <button type="submit">${escapeHtml(t.applySort)}</button>
   </div>
 </form>
+${levelNav}
 ${tableOrEmpty}`;
 
   return layout(ctx, {
@@ -895,7 +952,7 @@ export function renderAthletesPage(
   followed: FollowedResultRow[],
   query: string,
   tooShort: boolean,
-  athletes: DiverSummaryRow[],
+  athletes: DiverSearchRow[],
   hasMore: boolean,
 ): string {
   const t = APP_TEXT[ctx.lang];
@@ -905,10 +962,11 @@ export function renderAthletesPage(
   } else if (athletes.length === 0) {
     resultsHtml = `<p class="empty">${escapeHtml(t.noAthletes)}</p>`;
   } else {
+    // Each name with its club; app.js builds the same markup for offline results.
     const items = athletes
       .map(
         (d) =>
-          `<li><a href="/athletes/${encodeURIComponent(d.id)}">${escapeHtml(d.display_name)}</a></li>`,
+          `<li><a href="/athletes/${encodeURIComponent(d.id)}">${escapeHtml(d.display_name)}</a>${d.club ? ` <span class="athlete-club">· ${escapeHtml(d.club)}</span>` : ""}</li>`,
       )
       .join("");
     const moreHtml = hasMore ? `<p class="meta">${escapeHtml(t.tooMany)}</p>` : "";
@@ -938,8 +996,10 @@ export function renderAthletesPage(
 `
       : "";
 
+  // The data attributes give app.js the query this page was rendered with and the messages for
+  // an offline search of the diver index.
   const body = `<h1>${escapeHtml(t.navAthletes)}</h1>
-${followedHtml}<form method="get" action="/athletes" class="search-form">
+${followedHtml}<form method="get" action="/athletes" class="search-form" id="athlete-search" data-query="${escapeHtml(query)}" data-hint="${escapeHtml(t.searchHint)}" data-none="${escapeHtml(t.noAthletes)}" data-more="${escapeHtml(t.tooMany)}" data-offline-note="${escapeHtml(t.offlineSearchNote)}" data-offline-missing="${escapeHtml(t.offlineSearchMissing)}">
   <input type="hidden" name="lang" value="${escapeHtml(ctx.lang)}">
   <label for="q">${escapeHtml(t.searchLabel)}</label>
   <div class="search-controls">
@@ -947,7 +1007,7 @@ ${followedHtml}<form method="get" action="/athletes" class="search-form">
     <button type="submit">${escapeHtml(t.search)}</button>
   </div>
 </form>
-${resultsHtml}`;
+<div id="athlete-results" aria-live="polite">${resultsHtml}</div>`;
 
   return layout(ctx, {
     title: t.navAthletes,
@@ -960,6 +1020,7 @@ export function renderAthletePage(
   ctx: AppPageContext,
   athlete: DiverSummaryRow,
   results: DiverResultRow[],
+  view: AthleteView,
 ): string {
   const t = APP_TEXT[ctx.lang];
 
@@ -1056,6 +1117,9 @@ export function renderAthletePage(
 
   const following = ctx.followedIds.includes(athlete.id);
 
+  const viewChip = (value: AthleteView, label: string) =>
+    `<a href="${escapeHtml(buildQueryHref(ctx.url, { view: value === "board" ? "board" : null }))}" class="chip"${view === value ? ' aria-current="true"' : ""}>${escapeHtml(label)}</a>`;
+
   const body = `<div class="header-card">
   <h1>${escapeHtml(athlete.display_name)}</h1>
   <div class="meta meta-counts">
@@ -1064,7 +1128,11 @@ export function renderAthletePage(
   </div>
   <a class="follow-link" href="/athletes/${encodeURIComponent(athlete.id)}?${following ? "unfollow" : "follow"}=${encodeURIComponent(athlete.id)}">${escapeHtml(following ? t.unfollow : t.follow)}</a>
 </div>
-${meetsHtml}
+<nav class="filter-chips" aria-label="${escapeHtml(t.resultsView)}">
+  ${viewChip("meets", t.viewByMeet)}
+  ${viewChip("board", t.viewByBoard)}
+</nav>
+${view === "board" ? renderBoardView(ctx, results) : meetsHtml}
 ${privacyHtml}`;
 
   return layout(ctx, {
@@ -1073,6 +1141,129 @@ ${privacyHtml}`;
     breadcrumbs: [{ label: t.navAthletes, href: "/athletes" }, { label: athlete.display_name }],
     body,
   });
+}
+
+export interface BestTotal {
+  apparatus: NonNullable<EventTable["apparatus"]>;
+  /** Board, then the cleaned age group: "3 m · Junior". */
+  label: string;
+  result: DiverResultRow;
+}
+
+/**
+ * The diver's best printed total per event type: board plus age group, the age group cleaned as
+ * event labels clean it and compared after normalizeName. Ranked and visitor entries count;
+ * exhibition entries, team events (a team total is not the diver's own) and events with no board
+ * do not. A final's printed total already includes the points it carries from the prelims, so
+ * totals are compared as printed. On a tie the newer meet stays. Rows follow APPARATUS_ORDER,
+ * then the age group in the page language's order.
+ */
+export function bestTotals(results: readonly DiverResultRow[], lang: Lang): BestTotal[] {
+  const best = new Map<
+    string,
+    { apparatus: NonNullable<EventTable["apparatus"]>; ageGroup: string; result: DiverResultRow }
+  >();
+  for (const r of results) {
+    if (r.status === "exhibition" || r.apparatus === null || r.apparatus === "team") continue;
+    const ageGroup = cleanAgeGroup(r.age_group, lang);
+    const key = `${r.apparatus}|${normalizeName(ageGroup)}`;
+    const kept = best.get(key);
+    const better =
+      kept === undefined ||
+      r.total > kept.result.total ||
+      (r.total === kept.result.total && (r.start_date ?? "") > (kept.result.start_date ?? ""));
+    if (better) best.set(key, { apparatus: r.apparatus, ageGroup, result: r });
+  }
+  const collator = new Intl.Collator(lang, { sensitivity: "base", numeric: true });
+  return [...best.values()]
+    .sort(
+      (a, b) =>
+        APPARATUS_ORDER.indexOf(a.apparatus) - APPARATUS_ORDER.indexOf(b.apparatus) ||
+        collator.compare(a.ageGroup, b.ageGroup),
+    )
+    .map(({ apparatus, ageGroup, result }) => ({
+      apparatus,
+      label: [boardLabel(apparatus, lang), ageGroup].filter(Boolean).join(" · "),
+      result,
+    }));
+}
+
+/** The diver page by board: best totals, then each board's results, newest meet first. */
+function renderBoardView(ctx: AppPageContext, results: DiverResultRow[]): string {
+  const t = APP_TEXT[ctx.lang];
+  const meetHref = (r: DiverResultRow) => `/meets/${encodeURIComponent(r.slug)}`;
+  const meetCell = (r: DiverResultRow) =>
+    `<td><a href="${meetHref(r)}">${escapeHtml(r.name)}</a><div class="meta">${escapeHtml(formatDateRange(r.start_date, r.end_date, ctx.lang))}</div></td>`;
+
+  const best = bestTotals(results, ctx.lang);
+  const bestHtml =
+    best.length === 0
+      ? ""
+      : `<section class="content-section" aria-labelledby="best-totals-title">
+  <h2 id="best-totals-title">${escapeHtml(t.bestTotals)}</h2>
+  <div class="table-wrap">
+    <table class="board-table">
+      <thead>
+        <tr>
+          <th>${escapeHtml(t.colEventType)}</th>
+          <th class="num">${escapeHtml(t.colTotal)}</th>
+          <th>${escapeHtml(t.colMeet)}</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${best
+          .map(
+            (b) => `<tr>
+  <td>${escapeHtml(b.label)}</td>
+  <td class="num"><a href="${meetHref(b.result)}/${b.result.event_ordinal}/${b.result.entry_ordinal}">${escapeHtml(b.result.total.toFixed(2))}</a></td>
+  ${meetCell(b.result)}
+</tr>`,
+          )
+          .join("")}
+      </tbody>
+    </table>
+  </div>
+</section>`;
+
+  // `results` come newest meet first (listDiverResults), so each board keeps that order.
+  const boardsHtml = APPARATUS_ORDER.map((apparatus) => ({
+    apparatus,
+    rows: results.filter((r) => r.apparatus === apparatus),
+  }))
+    .filter((group) => group.rows.length > 0)
+    .map(
+      ({ apparatus, rows }) => `<section class="content-section">
+  <h2>${escapeHtml(boardLabel(apparatus, ctx.lang))}</h2>
+  <div class="table-wrap">
+    <table class="board-table">
+      <thead>
+        <tr>
+          <th>${escapeHtml(t.colMeet)}</th>
+          <th>${escapeHtml(t.colEventType)}</th>
+          <th class="col-rank">${escapeHtml(t.colRank)}</th>
+          <th class="num">${escapeHtml(t.colTotal)}</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${rows
+          .map((r) => {
+            const eventHref = `${meetHref(r)}/${r.event_ordinal}`;
+            return `<tr${r.status === "exhibition" ? ' class="exhibition"' : ""}>
+  ${meetCell(r)}
+  <td><a href="${eventHref}">${escapeHtml(eventLabel(r, ctx.lang))}</a>${r.apparatus === "team" && r.club ? ` <span class="result-team">· ${escapeHtml(r.club)}</span>` : ""}</td>
+  <td class="col-rank">${rankBadge(r.rank, r.status, t)}</td>
+  <td class="num"><a href="${eventHref}/${r.entry_ordinal}">${escapeHtml(r.total.toFixed(2))}</a></td>
+</tr>`;
+          })
+          .join("")}
+      </tbody>
+    </table>
+  </div>
+</section>`,
+    )
+    .join("");
+
+  return `${bestHtml}${boardsHtml}`;
 }
 
 /** Today's date in Toronto (YYYY-MM-DD): the calendar is Quebec's, whatever the Worker's zone. */

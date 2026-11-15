@@ -8,8 +8,9 @@ import { DEFAULT_SOURCE_PAGES } from "../src/ingest/source-pages.ts";
 import type { DiverObservation } from "../src/ingest/types.ts";
 import { generateCandidates } from "../src/match/names.ts";
 import { parseIssBooklet } from "../src/parsers/iss-booklet.ts";
-import { getVisibleClub, listEvents } from "../worker/app/data.ts";
-import { splitCalendarEntries } from "../worker/app/render.ts";
+import { type DiverResultRow, getVisibleClub, listEvents } from "../worker/app/data.ts";
+import { meetLevel } from "../worker/app/level.ts";
+import { bestTotals, splitCalendarEntries } from "../worker/app/render.ts";
 import { formatDateRange } from "../worker/i18n.ts";
 import { storeBookletAtomic } from "../worker/store.ts";
 import {
@@ -4904,6 +4905,350 @@ describe("Worker results pages behind Cloudflare Access", () => {
     const setCookie = unfollow.headers.get("set-cookie") ?? "";
     expect(setCookie).not.toContain(discarded.diver_id);
     expect(setCookie).not.toContain(kept.diver_id);
+  });
+
+  const diverIdOf = async (normalized: string) => {
+    const row = await worker.db
+      .prepare("SELECT diver_id FROM diver_alias WHERE normalized = ?")
+      .bind(normalized)
+      .first<{ diver_id: string }>();
+    expect(row).not.toBeNull();
+    return row?.diver_id ?? "";
+  };
+
+  const hideDiver = async (id: string) => {
+    const ownerToken = await jwtIssuer.signToken({ email: "owner@example.com" });
+    const res = await worker.fetch(`/admin/api/divers/${id}/hide`, {
+      method: "POST",
+      headers: {
+        "cf-access-jwt-assertion": ownerToken,
+        "content-type": "application/json",
+        origin: worker.url.origin,
+      },
+      body: JSON.stringify({}),
+    });
+    expect(res.status).toBe(200);
+  };
+
+  test("the diver index lists exactly the divers search finds, each with a club", async () => {
+    const shaA = "a".repeat(64); // Rencontre Exemple 2026, 14 February 2026
+    const shaB = "b".repeat(64); // Rencontre Test 2026, never published
+    const shaC = "c".repeat(64); // a team meet in July 2026
+    const shaD = "d".repeat(64); // April 2026: MODÈLE, Chloé under another club
+    const shaE = "e".repeat(64); // May 2026: a synchro pair whose partner gets hidden
+    await ingest(meetFixtureText, shaA);
+    await ingest(fixtureText, shaB);
+    const team = parseIssBooklet(fixture("team"));
+    team.meet = { ...team.meet, name: "Rencontre Équipe 2026" };
+    team.events[0].entries[1].divers = ["DELTA, Dora", "ECHO, Eli", "EXEMPLE, Alice"];
+    await ingestBooklet(team, shaC);
+    const april = parseIssBooklet(meetFixtureText);
+    april.meet = {
+      ...april.meet,
+      name: "Rencontre Avril 2026",
+      startDate: "2026-04-11",
+      endDate: "2026-04-12",
+    };
+    april.events = [april.events[0]];
+    april.events[0].entries = [{ ...april.events[0].entries[2], club: "CLUBN" }];
+    await ingestBooklet(april, shaD);
+    const pair = parseIssBooklet(fixtureText);
+    pair.meet = {
+      ...pair.meet,
+      name: "Rencontre Synchro 2026",
+      startDate: "2026-05-09",
+      endDate: "2026-05-09",
+    };
+    pair.events = [pair.events[1]];
+    pair.events[0].entries[0].divers = ["PAIRE, Uma", "PAIRE, Vic"];
+    await ingestBooklet(pair, shaE);
+    for (const sha of [shaA, shaC, shaD, shaE]) await publish(sha, true);
+
+    const alice = await diverIdOf("EXEMPLE, ALICE");
+    const chloe = await diverIdOf("MODELE, CHLOE");
+    const ana = await diverIdOf("ALPHA, ANA");
+    const damien = await diverIdOf("TESTEUR, DAMIEN");
+    const uma = await diverIdOf("PAIRE, UMA");
+    const vic = await diverIdOf("PAIRE, VIC");
+    const zoe = await diverIdOf("CALQUE, ZOE");
+    await hideDiver(damien);
+    await hideDiver(vic);
+
+    expect((await worker.fetch("/athletes/index.json")).status).toBe(401);
+    const headers = await viewerHeaders();
+    const post = await worker.fetch("/athletes/index.json", { method: "POST", headers });
+    expect(post.status).toBe(405);
+    const res = await worker.fetch("/athletes/index.json", { headers });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(res.headers.get("x-robots-tag")).toBe("noindex");
+    expect(res.headers.get("content-type")).toContain("application/json");
+    const index = (await res.json()) as {
+      generatedAt: string;
+      divers: Array<[string, string, string | null, string[]]>;
+    };
+    expect(Math.abs(Date.now() - Date.parse(index.generatedAt))).toBeLessThan(60_000);
+    const names = index.divers.map((d) => d[1]);
+    expect(names).toEqual([...names].sort());
+    const byId = new Map(index.divers.map((d) => [d[0], d]));
+    // The July team result is skipped: a team's name is not a club.
+    expect(byId.get(alice)?.[2]).toBe("CLUBX");
+    expect(byId.get(alice)?.[3]).toContain("EXEMPLE, ALICE");
+    // April's club, newer than February's CLUBY.
+    expect(byId.get(chloe)?.[2]).toBe("CLUBN");
+    // Only a team result: no club.
+    expect(byId.get(ana)?.[2]).toBeNull();
+    // Hidden; only an entry with a hidden partner; only in an unpublished meet.
+    for (const id of [damien, vic, uma, zoe]) expect(byId.has(id)).toBe(false);
+
+    // Search finds the same divers, in the same order.
+    for (const q of ["ex", "mo", "al", "pa", "te"]) {
+      const html = await (await worker.fetch(`/athletes?q=${q}`, { headers })).text();
+      const list = html.match(/<ul class="athlete-list">([\s\S]*?)<\/ul>/)?.[1] ?? "";
+      const found = [...list.matchAll(/href="\/athletes\/([0-9a-f-]{36})"/g)].map((m) => m[1]);
+      const wanted = q.toUpperCase();
+      const expected = index.divers
+        .filter((d) => d[3].some((alias) => alias.includes(wanted)))
+        .map((d) => d[0]);
+      expect(found).toEqual(expected);
+      if (q === "ex" || q === "mo") expect(found.length).toBeGreaterThan(0);
+    }
+    const modele = await (await worker.fetch("/athletes?q=modele", { headers })).text();
+    expect(modele).toContain(`/athletes/${chloe}"`);
+    expect(modele).toContain(' <span class="athlete-club">· CLUBN</span></li>');
+    const alpha = await (await worker.fetch("/athletes?q=alpha", { headers })).text();
+    expect(alpha).toMatch(new RegExp(`/athletes/${ana}">[^<]+</a></li>`));
+  });
+
+  test("the meets list groups meets by start month and filters them by level", async () => {
+    const shaA = "a".repeat(64); // Rencontre Exemple 2026, 14 February 2026
+    const shaP = "c".repeat(64); // provincial by its name, April 2026
+    const shaU = "d".repeat(64); // no dates
+    await ingest(meetFixtureText, shaA);
+    const provincial = parseIssBooklet(meetFixtureText);
+    provincial.meet = {
+      ...provincial.meet,
+      name: "Championnat provincial Démo",
+      startDate: "2026-04-11",
+      endDate: "2026-04-12",
+    };
+    provincial.events = [provincial.events[0]];
+    await ingestBooklet(provincial, shaP);
+    const undated = parseIssBooklet(meetFixtureText);
+    undated.meet = { ...undated.meet, name: "Rencontre Sans Date", startDate: null, endDate: null };
+    undated.events = [undated.events[1]];
+    await ingestBooklet(undated, shaU);
+    for (const sha of [shaA, shaP, shaU]) await publish(sha, true);
+    await worker.db.prepare("UPDATE meet SET level = 'national' WHERE slug = ?").bind(shaA).run();
+
+    const headers = await viewerHeaders();
+    const page = async (query: string) =>
+      (await worker.fetch(`/meets${query}`, { headers })).text();
+    const month = (label: string) =>
+      `<tr class="month-row"><th colspan="4" scope="rowgroup">${label}</th></tr>`;
+    const inOrder = (html: string, parts: string[]) => {
+      const at = parts.map((part) => html.indexOf(part));
+      expect(at.every((p) => p >= 0)).toBe(true);
+      expect(at).toEqual([...at].sort((a, b) => a - b));
+    };
+
+    // Newest month first, undated meets last, one <tbody> per group.
+    const fr = await page("?lang=fr");
+    inOrder(fr, [
+      month("Avril 2026"),
+      "Championnat provincial Démo",
+      month("Février 2026"),
+      "Rencontre Exemple 2026",
+      month("Date inconnue"),
+      "Rencontre Sans Date",
+    ]);
+    expect(fr.split("<tbody>").length - 1).toBe(3);
+    expect(fr).toContain('<a href="/meets?lang=fr" class="chip" aria-current="true">Toutes</a>');
+    expect(fr).toContain('<a href="/meets?lang=fr&amp;level=national" class="chip">National</a>');
+    expect(fr).toContain('>Rencontre Exemple 2026</a> <span class="level-tag">National</span>');
+    expect(fr).toContain(
+      '>Championnat provincial Démo</a> <span class="level-tag">Provincial</span>',
+    );
+    expect(fr).not.toContain('>Rencontre Sans Date</a> <span class="level-tag">');
+    const asc = await page("?lang=en&sort=dates&dir=asc");
+    inOrder(asc, [month("February 2026"), month("April 2026"), month("Date unknown")]);
+    expect(await page("?lang=fr&sort=name")).not.toContain("month-row");
+
+    // The level from /admin, then the level read from the name.
+    const national = await page("?lang=fr&level=national");
+    expect(national).toContain("Rencontre Exemple 2026");
+    expect(national).not.toContain("Championnat provincial Démo");
+    expect(national).not.toContain("Rencontre Sans Date");
+    expect(national).toContain('class="chip" aria-current="true">National</a>');
+    expect(national).toContain('<input type="hidden" name="level" value="national">');
+    const byName = await page("?lang=fr&level=provincial&sort=name");
+    expect(byName).toContain("Championnat provincial Démo");
+    expect(byName).not.toContain("Rencontre Exemple 2026");
+    expect(byName).toContain('href="/meets?lang=fr&amp;level=national&amp;sort=name"');
+    expect(await page("?lang=fr&level=regional")).toContain("Aucune compétition trouvée.");
+    // Any other value is ignored.
+    const ignored = await page("?lang=fr&level=county");
+    for (const name of [
+      "Rencontre Exemple 2026",
+      "Championnat provincial Démo",
+      "Rencontre Sans Date",
+    ]) {
+      expect(ignored).toContain(name);
+    }
+    expect(ignored).toContain('class="chip" aria-current="true">Toutes</a>');
+  });
+
+  test("the diver page shows results by board with best totals; the default view is unchanged", async () => {
+    const shaA = "a".repeat(64); // Rencontre Exemple 2026, 14 February 2026
+    const shaM = "c".repeat(64); // May 2026: EXEMPLE, Alice beats her 1 m total and dives 3 m
+    await ingest(meetFixtureText, shaA);
+    const may = parseIssBooklet(meetFixtureText);
+    may.meet = {
+      ...may.meet,
+      name: "Rencontre Mai 2026",
+      startDate: "2026-05-09",
+      endDate: "2026-05-10",
+    };
+    const oneMetre = { ...may.events[0].entries[0], total: 130.5 };
+    const threeMetre = {
+      ...may.events[3].entries[0],
+      divers: ["EXEMPLE, Alice"],
+      club: "CLUBX",
+      total: 90,
+    };
+    may.events = [
+      { ...may.events[0], entries: [oneMetre] },
+      { ...may.events[3], entries: [threeMetre] },
+    ];
+    await ingestBooklet(may, shaM);
+    await publish(shaA, true);
+    await publish(shaM, true);
+    const alice = await diverIdOf("EXEMPLE, ALICE");
+    const headers = await viewerHeaders();
+    const view = async (query: string) =>
+      (await worker.fetch(`/athletes/${alice}${query}`, { headers })).text();
+
+    const board = await view("?lang=fr&view=board");
+    expect(board).toContain('class="chip" aria-current="true">Par tremplin</a>');
+    const bestAt = board.indexOf('<h2 id="best-totals-title">Meilleurs totaux</h2>');
+    const oneAt = board.indexOf("<h2>1 m</h2>");
+    const threeAt = board.indexOf("<h2>3 m</h2>");
+    expect(bestAt).toBeGreaterThan(-1);
+    expect(bestAt).toBeLessThan(oneAt);
+    expect(oneAt).toBeLessThan(threeAt);
+    // Best totals: 1 m · A from May (130.50 beats February's 125.75), then 3 m · Junior.
+    const best = board.slice(bestAt, oneAt);
+    expect(best).toContain(
+      `<td>1 m · A</td>\n  <td class="num"><a href="/meets/${shaM}/0/0">130.50</a></td>`,
+    );
+    expect(best).toContain(
+      `<td>3 m · Junior</td>\n  <td class="num"><a href="/meets/${shaM}/1/0">90.00</a></td>`,
+    );
+    expect(best).not.toContain("125.75");
+    expect(best.indexOf("1 m · A")).toBeLessThan(best.indexOf("3 m · Junior"));
+    // The 1 m section lists May before February.
+    const oneSection = board.slice(oneAt, threeAt);
+    expect(oneSection.indexOf("130.50")).toBeLessThan(oneSection.indexOf("125.75"));
+    expect(oneSection).toContain(`href="/meets/${shaA}/0/0">125.75</a>`);
+    const english = await view("?lang=en&view=board");
+    expect(english).toContain('<h2 id="best-totals-title">Best totals</h2>');
+    expect(english).toContain('class="chip" aria-current="true">By board</a>');
+
+    // The default view: no best totals, and the first total is the newest meet's first result.
+    const byMeet = await view("?lang=fr");
+    expect(byMeet).toContain('class="chip" aria-current="true">Par compétition</a>');
+    expect(byMeet).not.toContain("Meilleurs totaux");
+    expect(byMeet.match(/<td class="num"><a href="([^"]+)">/)?.[1]).toBe(`/meets/${shaM}/0/0`);
+    const other = await view("?lang=fr&view=other");
+    expect(other).not.toContain("Meilleurs totaux");
+    expect(other).toContain('class="chip" aria-current="true">Par compétition</a>');
+  });
+});
+
+describe("Meet levels and best totals on the results pages", () => {
+  test("meetLevel uses the level set in /admin, else the meet name", () => {
+    const cases: Array<[string, string | null]> = [
+      ["Competition Regionale Agami 2026", "regional"],
+      ["FRJQ Capitale-Nationale, Chaudiere-Appalaches", "regional"],
+      ["Qualification des Jeux du Québec 2026 Rive-Sud et Richelieu-Yamaska", "regional"],
+      ["2025 Canada Cup of Diving", "international"],
+      ["Coupe Canada de plongeon 2026 Canada Cup of Diving", "international"],
+      ["2024 International Diving & High Diving Winter Festival Invitational", "international"],
+      ["2026 Winter National Championships", "national"],
+      ["2025 Canada Games / Diving", "national"],
+      ["Sask Provincials 2025", "provincial"],
+      ["Championnat provincial Espoir", "provincial"],
+      ["Jeux du Québec, Sherbrooke 2024", "provincial"],
+      ["Westerns", null],
+      ["Polar Bear Classic", null],
+      ["2025 Tinnerman Invitational", null],
+      ["Super Finale Espoir 2026", null],
+    ];
+    for (const [name, level] of cases) expect(meetLevel(null, name)).toBe(level);
+    expect(meetLevel("national", "Westerns")).toBe("national");
+    expect(meetLevel("provincial", "2025 Canada Cup of Diving")).toBe("provincial");
+    expect(meetLevel("county", "Sask Provincials 2025")).toBe("provincial");
+    expect(meetLevel("", "Westerns")).toBeNull();
+  });
+
+  test("bestTotals keeps each board and age group's best printed total", () => {
+    const row = (over: Partial<DiverResultRow>): DiverResultRow => ({
+      slug: "0".repeat(64),
+      name: "Rencontre Démo",
+      start_date: "2026-02-14",
+      end_date: "2026-02-14",
+      event_ordinal: 0,
+      title: "Filles Junior 3 M Finale",
+      sex: "F",
+      age_group: "Junior",
+      apparatus: "3m",
+      round: "final",
+      entry_ordinal: 0,
+      rank: 1,
+      total: 100,
+      status: "ranked",
+      club: "CLUBX",
+      club_id: null,
+      ...over,
+    });
+    const best = bestTotals(
+      [
+        row({ age_group: "Junior", round: "prelim", total: 82.2, slug: "a".repeat(64) }),
+        // A final's printed total carries its prelim points; it is compared as printed.
+        row({ age_group: "Junior - Groupe", total: 162.9, slug: "b".repeat(64) }),
+        row({ age_group: "A", total: 50, status: "visitor", rank: 2, slug: "c".repeat(64) }),
+        row({
+          apparatus: "1m",
+          age_group: "A",
+          total: 999,
+          status: "exhibition",
+          slug: "d".repeat(64),
+        }),
+        row({ apparatus: "team", age_group: "", total: 999, slug: "e".repeat(64) }),
+        row({ apparatus: null, age_group: "", total: 999, slug: "f".repeat(64) }),
+        // A tie keeps the newer meet, whatever the order.
+        row({
+          apparatus: "1m",
+          age_group: "A",
+          total: 60,
+          start_date: "2026-02-14",
+          slug: "1".repeat(64),
+        }),
+        row({
+          apparatus: "1m",
+          age_group: "A",
+          total: 60,
+          start_date: "2026-05-09",
+          slug: "2".repeat(64),
+        }),
+      ],
+      "fr",
+    );
+    expect(best.map((b) => [b.label, b.result.total, b.result.slug])).toEqual([
+      ["1 m · A", 60, "2".repeat(64)],
+      ["3 m · A", 50, "c".repeat(64)],
+      ["3 m · Junior", 162.9, "b".repeat(64)],
+    ]);
   });
 });
 

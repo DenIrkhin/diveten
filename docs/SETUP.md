@@ -119,13 +119,16 @@ Check (logged out): `/`, `/meets`, and `/admin` each return `302` to Cloudflare 
 - Every app file (`/app.js`, `/sw.js`, `/manifest.webmanifest`, `/offline.html`, the icons) stays behind Access, with no bypass.
 - When the session expires, page loads reach the Access login. A service worker update fails until the next sign-in, and the old worker keeps serving.
 - Saved pages stay on the device until its site data is cleared. A page that now answers 404 (a hidden athlete, an unpublished meet) loses its saved copy the next time it is opened online.
+- Athlètes saves the diver index (Cache Storage `diveten-index-v1`) for offline search: downloaded the first time Athlètes opens online, then at most once a day.
 - Den's phone check, after the deploy (iOS home-screen apps keep their own cookies, so this can't be proved locally):
   1. Log in through Access on the phone.
   2. Open a published meet that shows events.
   3. Add the site to the home screen.
-  4. Switch to airplane mode and reopen that meet from the home-screen app: it shows.
-  5. Open a page never opened before: the offline page shows.
-  6. Come back online and confirm the Access login still works from the home-screen app.
+  4. From the home-screen app, open Athlètes once while online.
+  5. Switch to airplane mode and reopen that meet from the home-screen app: it shows.
+  6. Open Athlètes and search two letters of a diver's name: the results show with clubs, under "Recherche hors ligne, liste du …".
+  7. Open a page never opened before: the offline page shows.
+  8. Come back online and confirm the Access login still works from the home-screen app.
 
 ## 8. Healthchecks.io monitoring
 

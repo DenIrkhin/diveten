@@ -1049,6 +1049,15 @@ table.event-table .col-club {
   }
 }
 
+/* Month headings in the meets list sorted by date */
+.responsive-table tr.month-row th {
+  padding: 20px 12px 8px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.95rem;
+  text-align: left;
+}
+
 /* Responsive Table for Meets and Clubs */
 @media (max-width: 639px) {
   table.responsive-table,
@@ -1114,6 +1123,12 @@ table.event-table .col-club {
   .responsive-table tr.card-row td.col-code::before,
   .responsive-table tr.card-row td.col-athlete::before {
     display: none;
+  }
+
+  .responsive-table tr.month-row th {
+    display: block;
+    padding: 12px 0 8px;
+    border: none;
   }
 
   .responsive-table tr.card-row td.col-latest-meet {
@@ -1210,6 +1225,29 @@ table.event-table .col-club {
   line-height: 1.4;
   text-decoration: none;
   vertical-align: middle;
+}
+
+/* Meet level after the name in the meets list */
+.level-tag {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.4;
+  vertical-align: middle;
+}
+
+/* Diver page by board: narrow rank and total columns */
+table.board-table .col-rank {
+  width: 56px;
+}
+
+table.board-table .num {
+  width: 80px;
 }
 
 /* Team events: the team's name over its members */
@@ -1446,6 +1484,10 @@ table.event-table .col-club {
 .meet-list li:last-child,
 .athlete-list li:last-child {
   border-bottom: none;
+}
+
+.athlete-club {
+  color: var(--muted);
 }
 
 /* Followed divers */
