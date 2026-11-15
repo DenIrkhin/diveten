@@ -129,6 +129,27 @@ export interface MergeCandidateTable {
   status: "open" | "merged" | "rejected";
   resolution_key: string | null;
 }
+
+export type IngestLogKind =
+  | "start"
+  | "state"
+  | "raw_get"
+  | "raw_put"
+  | "booklet"
+  | "candidates"
+  | "calendar"
+  | "other";
+
+export interface IngestLogTable {
+  id: Generated<number>;
+  at: string;
+  kind: IngestLogKind;
+  status: number;
+  outcome: string | null;
+  rows_written: number;
+  ref: string | null;
+}
+
 export interface Database {
   source_file: SourceFileTable;
   meet: MeetTable;
@@ -142,6 +163,7 @@ export interface Database {
   entry_diver: EntryDiverTable;
   dive: DiveTable;
   merge_candidate: MergeCandidateTable;
+  ingest_log: IngestLogTable;
 }
 
 /**

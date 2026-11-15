@@ -12,7 +12,7 @@ import type {
   IngestStateResponse,
 } from "../src/ingest/types.ts";
 import { normalizeName } from "../src/match/names.ts";
-import { createDb, executeBatch, sumRowsWritten } from "./db.ts";
+import { createDb, executeBatch, type IngestLogKind, sumRowsWritten } from "./db.ts";
 import type { Bindings } from "./index.ts";
 import {
   chunkJsonArray,
@@ -509,10 +509,7 @@ function validateCalendarPayload(
   return { ok: true, data: { season: season as string, sourceUrl, entries: clean } };
 }
 
-export async function handleIngest(request: Request, env: Bindings): Promise<Response> {
-  const auth = await verifyIngestAuth(request, env);
-  if (!auth.ok) return auth.response;
-
+async function routeIngest(request: Request, env: Bindings): Promise<Response> {
   const url = new URL(request.url);
   const pathname = url.pathname;
 
@@ -961,4 +958,128 @@ export async function handleIngest(request: Request, env: Bindings): Promise<Res
   }
 
   return Response.json({ error: "Not Found" }, { status: 404, headers: COMMON_HEADERS });
+}
+
+/** Days of ingest_log the Worker keeps. The status page lists 14, so the oldest listed day is whole. */
+const INGEST_LOG_DAYS = 15;
+
+interface IngestLogEntry {
+  kind: IngestLogKind;
+  status: number;
+  outcome: string | null;
+  rowsWritten: number;
+  ref: string | null;
+}
+
+function ingestLogKind(pathname: string, method: string): IngestLogKind {
+  if (pathname === "/api/ingest/raw" || pathname.startsWith("/api/ingest/raw/")) {
+    if (method === "GET") return "raw_get";
+    if (method === "PUT") return "raw_put";
+    return "other";
+  }
+  if (pathname === "/api/ingest" && method === "POST") return "booklet";
+  if (pathname === "/api/ingest/state" && method === "GET") return "state";
+  if (pathname === "/api/ingest/candidates" && method === "POST") return "candidates";
+  if (pathname === "/api/ingest/calendar" && method === "PUT") return "calendar";
+  return "other";
+}
+
+/** The SHA-256 a raw route names in its path, else null. */
+function rawRef(kind: IngestLogKind, pathname: string): string | null {
+  if (kind !== "raw_get" && kind !== "raw_put") return null;
+  const sha = pathname.slice("/api/ingest/raw/".length);
+  return /^[0-9a-f]{64}$/i.test(sha) ? sha.toLowerCase() : null;
+}
+
+/**
+ * The log row for one reply. Only the small JSON replies of the write routes are read, from a clone:
+ * never the state reply or a PDF.
+ */
+async function describeIngestReply(
+  kind: IngestLogKind,
+  pathname: string,
+  response: Response,
+): Promise<IngestLogEntry> {
+  const entry: IngestLogEntry = {
+    kind,
+    status: response.status,
+    outcome: null,
+    rowsWritten: 0,
+    ref: rawRef(kind, pathname),
+  };
+  const readsBody =
+    kind === "booklet" || kind === "calendar" || kind === "candidates" || kind === "raw_put";
+  if (!readsBody || response.status < 200 || response.status >= 300) return entry;
+  try {
+    const body = (await response.clone().json()) as Record<string, unknown>;
+    const rows = body.rowsWritten;
+    if (typeof rows === "number" && Number.isInteger(rows) && rows >= 0) entry.rowsWritten = rows;
+    if (kind === "booklet") {
+      if (body.status === "ingested" && typeof body.operation === "string") {
+        entry.outcome = body.operation;
+      } else if (typeof body.status === "string") {
+        entry.outcome = body.status;
+      }
+      if (typeof body.sha256 === "string") entry.ref = body.sha256;
+    } else if (kind === "calendar") {
+      if (typeof body.status === "string") entry.outcome = body.status;
+      if (typeof body.season === "string") entry.ref = body.season;
+    } else if (kind === "raw_put" && typeof body.status === "string") {
+      entry.outcome = body.status;
+    }
+  } catch {
+    // A reply that is not JSON keeps only its status.
+  }
+  return entry;
+}
+
+/** Best effort: a failed log write never changes the reply. */
+async function recordIngest(d1: D1Database, entry: IngestLogEntry): Promise<void> {
+  const now = Date.now();
+  const db = createDb(d1);
+  try {
+    await executeBatch(d1, [
+      db
+        .insertInto("ingest_log")
+        .values({
+          at: new Date(now).toISOString(),
+          kind: entry.kind,
+          status: entry.status,
+          outcome: entry.outcome,
+          rows_written: entry.rowsWritten,
+          ref: entry.ref,
+        })
+        .compile(),
+      db
+        .deleteFrom("ingest_log")
+        .where("at", "<", new Date(now - INGEST_LOG_DAYS * 86_400_000).toISOString())
+        .where("kind", "<>", "start")
+        .compile(),
+    ]);
+  } catch {
+    console.error("Failed to record the ingest request");
+  }
+}
+
+export async function handleIngest(request: Request, env: Bindings): Promise<Response> {
+  const auth = await verifyIngestAuth(request, env);
+  if (!auth.ok) return auth.response;
+
+  const pathname = new URL(request.url).pathname;
+  const kind = ingestLogKind(pathname, request.method);
+  let response: Response;
+  try {
+    response = await routeIngest(request, env);
+  } catch (err) {
+    await recordIngest(env.DB, {
+      kind,
+      status: 500,
+      outcome: null,
+      rowsWritten: 0,
+      ref: rawRef(kind, pathname),
+    });
+    throw err;
+  }
+  await recordIngest(env.DB, await describeIngestReply(kind, pathname, response));
+  return response;
 }
