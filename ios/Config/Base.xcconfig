@@ -12,6 +12,15 @@ PRODUCT_BUNDLE_IDENTIFIER = $(DIVETEN_BUNDLE_ID_PREFIX).diveten
 INFOPLIST_KEY_CFBundleDisplayName = DiveTen
 INFOPLIST_KEY_UILaunchScreen_Generation = YES
 
+// The App Store version and build number. CI's Release archive replaces the build number with the
+// ios workflow's run number (.github/workflows/ios.yml).
+MARKETING_VERSION = 1.0
+CURRENT_PROJECT_VERSION = 1
+
+// Export compliance: the app uses only exempt encryption (HTTPS through URLSession and WebKit,
+// SHA-256 for the kept replies' file names), so App Store Connect asks nothing at each upload.
+INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO
+
 CODE_SIGN_STYLE = Automatic
 DEVELOPMENT_TEAM =
 
