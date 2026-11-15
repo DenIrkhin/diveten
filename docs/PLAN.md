@@ -33,13 +33,18 @@ Milestones, in order (each one or more cycles, with a brief in `temp/ultra-cycle
 | 2 | Past seasons (`diveten-past-seasons`), done | The 2024-25 and 2023-24 booklets from Plongeon Québec and diving.ca are stored, unpublished, within the daily write limit. |
 | 3 | Parser fixes from the past-seasons census (`diveten-census-parse`), done with parser 1.4.0 | Every ISS booklet the census lists is read, or listed with its reason. |
 | 4 | M7, the API for the iOS app (`diveten-api-v1`), done | See [M7](#m7--the-api-for-the-ios-app). |
-| 5 | M8, the SwiftUI iOS app | See [M8](#m8--the-swiftui-ios-app). |
-| 6 | M6, the admin site complete | See [M6](#m6--the-admin-site-complete). |
-| 7 | M5, the web app complete | See [M5](#m5--the-web-app-complete). |
-| 8 | M4, live meets | See [M4](#m4--live-meets). Owner step: Workers Paid. |
+| 5 | M8 parts 1–3, the SwiftUI app's screens (`diveten-ios-kit`, `diveten-ios-app-shell`, `diveten-ios-screens`), done | See [M8](#m8--the-swiftui-ios-app). |
+| 6 | M6 part 1, admin edits (`diveten-admin-edits`), done | Meet edits, diver and club renames, unhide and merge undo work in `/admin`. |
+| 7 | M6 part 2, the admin status page (`diveten-admin-status`) | See [M6](#m6--the-admin-site-complete). After it M6 is done. |
+| 8 | M5 part 1, the web app complete (`diveten-web-complete`) | See [M5](#m5--the-web-app-complete). |
+| 9 | M8 part 4, App Store readiness with no owner step (`diveten-ios-release-prep`) | The app has its icon, privacy manifest and version numbers, and CI builds an unsigned release archive. |
+| 10 | M8 part 5, TestFlight and the App Store | See [M8](#m8--the-swiftui-ios-app). Owner steps: Apple sign-ins, signing secrets, the Access test login. |
+| 11 | M4, live meets | See [M4](#m4--live-meets). Owner step: Workers Paid. |
 
 Order set by Den on 2026-11-14: the API and the iOS app come right after milestone 3; M4 waits for
-Workers Paid.
+Workers Paid. On 2026-11-15 the queue after `diveten-admin-edits` became rows 7–9: the rest of M6,
+then M5, then the iOS work that needs no owner step, so the queue does not run dry while the
+TestFlight steps wait for Den.
 
 ## Repo layout
 
