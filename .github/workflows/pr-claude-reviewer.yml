@@ -50,7 +50,7 @@ jobs:
           contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association) &&
           startsWith(github.event.comment.body, '/claude-review'))
       }}
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, formik]
     timeout-minutes: 5
     permissions:
       actions: read
@@ -100,8 +100,9 @@ jobs:
         run: |
           set -euo pipefail
           NOW=$(date -u +%s)
-          DAY_AGO=$(date -u -d "@$((NOW - 86400))" +%Y-%m-%dT%H:%M:%SZ)
-          HOUR_AGO=$(date -u -d "@$((NOW - 3600))" +%Y-%m-%dT%H:%M:%SZ)
+          # jq's todate, not GNU `date -d`: the runner is macOS, whose BSD date lacks -d.
+          DAY_AGO=$(jq -rn --argjson t "$((NOW - 86400))" '$t | todate')
+          HOUR_AGO=$(jq -rn --argjson t "$((NOW - 3600))" '$t | todate')
 
           RUNS=$(gh api -X GET --paginate "repos/${REPO}/actions/workflows/pr-claude-reviewer.yml/runs" \
             -f event=pull_request -f "created=>=${DAY_AGO}" -f per_page=100 --jq '.workflow_runs[]' | jq -s '.')
@@ -135,7 +136,7 @@ jobs:
   pr_claude_reviewer_job:
     name: Claude review (Opus 5.5)
     needs: rate_guard
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, formik]
     # Opus at `xhigh` takes 7-11 minutes on a typical diff (Sepay's runs). 25 sits above the worst
     # observed run and is the only spend ceiling here (`--max-turns` is unset). A cycle that
     # approaches it calls for a smaller PR, not a bigger number.

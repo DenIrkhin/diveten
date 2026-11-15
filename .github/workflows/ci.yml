@@ -15,7 +15,7 @@ concurrency:
 jobs:
   check:
     name: build · lint · typecheck · migrations · test
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, formik]
     timeout-minutes: 10
     if: github.actor != 'dependabot[bot]'
     steps:
@@ -40,20 +40,14 @@ jobs:
       - name: Apply local D1 migrations
         run: bunx wrangler d1 migrations apply diveten --local
 
-      - name: Install poppler-utils
+      # The formik Mac has pdftotext from Homebrew's poppler; a runner without it fails here.
+      - name: Check pdftotext (poppler)
         run: |
-          for attempt in 1 2 3 4 5; do
-            if sudo apt-get update && sudo apt-get install -y --no-install-recommends poppler-utils; then
-              pdftotext -v
-              exit 0
-            fi
-            if [ "$attempt" -eq 5 ]; then
-              echo "::error::Failed to install poppler-utils after 5 attempts."
-              exit 1
-            fi
-            echo "apt-get attempt $attempt failed; retrying in 60s..."
-            sleep 60
-          done
+          if ! command -v pdftotext > /dev/null; then
+            echo "::error::pdftotext is missing on this runner: run 'brew install poppler' on the host."
+            exit 1
+          fi
+          pdftotext -v
 
       - name: Test (bun test)
         run: bun run test
