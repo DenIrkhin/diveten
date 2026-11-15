@@ -36,7 +36,7 @@ Milestones, in order (each one or more cycles, with a brief in `temp/ultra-cycle
 | 5 | M8 parts 1–3, the SwiftUI app's screens (`diveten-ios-kit`, `diveten-ios-app-shell`, `diveten-ios-screens`), done | See [M8](#m8--the-swiftui-ios-app). |
 | 6 | M6 part 1, admin edits (`diveten-admin-edits`), done | Meet edits, diver and club renames, unhide and merge undo work in `/admin`. |
 | 7 | M6 part 2, the admin status page (`diveten-admin-status`), done | See [M6](#m6--the-admin-site-complete). After it M6 is done. |
-| 8 | M5 part 1, the web app complete (`diveten-web-complete`) | See [M5](#m5--the-web-app-complete). |
+| 8 | M5 part 1, the web app complete (`diveten-web-complete`), done | See [M5](#m5--the-web-app-complete). |
 | 9 | M8 part 4, App Store readiness with no owner step (`diveten-ios-release-prep`) | The app has its icon, privacy manifest and version numbers, and CI builds an unsigned release archive. |
 | 10 | M8 part 5, TestFlight and the App Store | See [M8](#m8--the-swiftui-ios-app). Owner steps: Apple sign-ins, signing secrets, the Access test login. |
 | 11 | M4, live meets | See [M4](#m4--live-meets). Owner step: Workers Paid. |
@@ -169,18 +169,18 @@ French by default, English toggle.
 
 | Screen | Shows | Route |
 |---|---|---|
-| Meets | Season list, sortable and searchable | `/meets` |
+| Meets | Season list, sortable and searchable; sorted by date it is grouped by month. A level filter (Régional, Provincial, National, International) uses the level set in /admin or read from the meet name | `/meets` |
 | Meet | Events by board | `/meets/:meet` |
 | Event | Ranking: rank, diver, club, total. Tap a row for the dives. | `/meets/:meet/:event` |
 | Dives | One entry: each dive's code, DD, judges' scores (dropped ones greyed), points, rank after the round | `/meets/:meet/:event/:entry` |
 | Calendar | The season's meets from Plongeon Québec: upcoming first, undated last, then past | `/calendar` |
-| Athletes | Followed divers, each with the first result of their newest meet (the diver page's first row), then name search | `/athletes` |
-| Athlete | Club, meets, results; Follow / Unfollow | `/athletes/:athlete` |
+| Athletes | Followed divers, each with the first result of their newest meet (the diver page's first row), then name search with each diver's club, which also works offline | `/athletes` |
+| Athlete | Club, meets, results, by meet or by board (`?view=board`: the best total per board and age group, then each board's results); Follow / Unfollow | `/athletes/:athlete` |
 | Clubs | Clubs and their athletes and meets | `/clubs`, `/clubs/:club` |
 | Settings | Language, followed divers (kept on the device), offline note, data sources, privacy notice | `/settings` |
 
 Offline viewing: a service worker keeps the pages you open on the device (network first, newest 200
-pages) and shows an offline page for pages never opened.
+pages) and shows an offline page for pages never opened. Diver search works offline too: Athlètes keeps the diver index on the device, downloaded the first time it opens online and then at most once a day.
 
 Later: the Live tab and `/live` (M4); the rest is in M5.
 
@@ -265,10 +265,10 @@ Done when, at a real meet, a dive reaches the phone within 20 s of appearing on 
 Done when every screen in the M3 table, the calendar and the Live tab works in French and English,
 on a phone and a desktop, offline for pages already opened, within the Lighthouse budget, and:
 
-- [ ] The diver name index downloaded once, so diver search works offline.
-- [ ] Meets by month, with a level filter (levels set in M6 or read from the meet name).
-- [ ] Events grouped by day, once the parser reads session dates.
-- [ ] On the diver page: best total per event type and results by board.
+- [x] The diver name index downloaded once, so diver search works offline.
+- [x] Meets by month, with a level filter (levels set in M6 or read from the meet name).
+- [ ] Events grouped by day, once the parser reads session dates. Still open: the parser stores no date per event, so this needs a parser change, a migration and a re-read of every stored booklet, in a cycle of its own.
+- [x] On the diver page: best total per event type and results by board.
 
 ## M6 — the admin site complete
 
