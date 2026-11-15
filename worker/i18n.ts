@@ -111,7 +111,46 @@ export type AdminKey =
   | "noMatchingMeets"
   | "sortBy"
   | "sortAscending"
-  | "sortDescending";
+  | "sortDescending"
+  | "edit"
+  | "edited"
+  | "save"
+  | "editMeetTitle"
+  | "editMeetHint"
+  | "fieldMeetName"
+  | "fieldVenue"
+  | "fieldCity"
+  | "fieldStartDate"
+  | "fieldEndDate"
+  | "fieldLevel"
+  | "levelNone"
+  | "levelRegional"
+  | "levelProvincial"
+  | "levelNational"
+  | "levelInternational"
+  | "nameRequired"
+  | "datesBothOrNone"
+  | "datesOrder"
+  | "meetEdited"
+  | "rename"
+  | "newName"
+  | "renameDiverTitle"
+  | "renameClubTitle"
+  | "diverRenamed"
+  | "clubRenamed"
+  | "unhide"
+  | "diverUnhidden"
+  | "clubsListTitle"
+  | "clubsListDesc"
+  | "noClubs"
+  | "mergesTitle"
+  | "mergesDesc"
+  | "noMerges"
+  | "mergeLine"
+  | "diverGone"
+  | "undo"
+  | "yesUndo"
+  | "mergeUndone";
 
 export const ADMIN_TEXT: Record<Lang, Record<AdminKey, string>> = {
   fr: {
@@ -191,12 +230,52 @@ export const ADMIN_TEXT: Record<Lang, Record<AdminKey, string>> = {
     collapseRail: "Réduire la barre latérale",
     expandRail: "Développer la barre latérale",
     meetsSearchLabel: "Rechercher des compétitions",
-    meetsSearchPlaceholder: "Nom, lieu, source ou dates…",
+    meetsSearchPlaceholder: "Nom, lieu, ville, source ou dates…",
     meetsResultCount: "{count} sur {total}",
     noMatchingMeets: "Aucune compétition ne correspond à la recherche.",
     sortBy: "Trier par",
     sortAscending: "Croissant",
     sortDescending: "Décroissant",
+    edit: "Modifier",
+    edited: "Modifiée",
+    save: "Enregistrer",
+    editMeetTitle: "Modifier la compétition",
+    editMeetHint: "Une nouvelle lecture du livret garde ces valeurs.",
+    fieldMeetName: "Nom de la compétition",
+    fieldVenue: "Lieu",
+    fieldCity: "Ville",
+    fieldStartDate: "Début",
+    fieldEndDate: "Fin",
+    fieldLevel: "Niveau",
+    levelNone: "Non précisé",
+    levelRegional: "Régional",
+    levelProvincial: "Provincial",
+    levelNational: "National",
+    levelInternational: "International",
+    nameRequired: "Le nom est obligatoire.",
+    datesBothOrNone: "Indiquez les deux dates, ou aucune.",
+    datesOrder: "La fin ne peut pas précéder le début.",
+    meetEdited: "Compétition modifiée.",
+    rename: "Renommer",
+    newName: "Nouveau nom",
+    renameDiverTitle: "Renommer le plongeur",
+    renameClubTitle: "Renommer le club",
+    diverRenamed: "Plongeur renommé : {name}.",
+    clubRenamed: "Club renommé : {name}.",
+    unhide: "Réafficher",
+    diverUnhidden: "Le plongeur {name} est de nouveau visible.",
+    clubsListTitle: "Renommer un club",
+    clubsListDesc: "Le nouveau nom reste après chaque lecture de livret.",
+    noClubs: "Aucun club stocké.",
+    mergesTitle: "Fusions récentes",
+    mergesDesc:
+      "Les 20 dernières fusions de plongeurs. Annuler une fusion rend au plongeur fusionné son nom, ses résultats et son statut, et rouvre le candidat. Les fusions faites avant cette version n’y figurent pas.",
+    noMerges: "Aucune fusion récente.",
+    mergeLine: "{discarded} fusionné dans {kept}",
+    diverGone: "(plongeur supprimé)",
+    undo: "Annuler la fusion",
+    yesUndo: "Oui, annuler",
+    mergeUndone: "Fusion annulée.",
   },
   en: {
     navMeets: "Meets",
@@ -274,12 +353,52 @@ export const ADMIN_TEXT: Record<Lang, Record<AdminKey, string>> = {
     collapseRail: "Collapse sidebar",
     expandRail: "Expand sidebar",
     meetsSearchLabel: "Search meets",
-    meetsSearchPlaceholder: "Name, venue, source, or dates…",
+    meetsSearchPlaceholder: "Name, venue, city, source, or dates…",
     meetsResultCount: "{count} of {total}",
     noMatchingMeets: "No meets match your search.",
     sortBy: "Sort by",
     sortAscending: "Ascending",
     sortDescending: "Descending",
+    edit: "Edit",
+    edited: "Edited",
+    save: "Save",
+    editMeetTitle: "Edit meet",
+    editMeetHint: "A re-read of the booklet keeps these values.",
+    fieldMeetName: "Meet name",
+    fieldVenue: "Venue",
+    fieldCity: "City",
+    fieldStartDate: "Start",
+    fieldEndDate: "End",
+    fieldLevel: "Level",
+    levelNone: "Not set",
+    levelRegional: "Regional",
+    levelProvincial: "Provincial",
+    levelNational: "National",
+    levelInternational: "International",
+    nameRequired: "A name is required.",
+    datesBothOrNone: "Enter both dates, or neither.",
+    datesOrder: "The end cannot be before the start.",
+    meetEdited: "Meet updated.",
+    rename: "Rename",
+    newName: "New name",
+    renameDiverTitle: "Rename diver",
+    renameClubTitle: "Rename club",
+    diverRenamed: "Diver renamed to {name}.",
+    clubRenamed: "Club renamed to {name}.",
+    unhide: "Unhide",
+    diverUnhidden: "{name} is visible again.",
+    clubsListTitle: "Rename a club",
+    clubsListDesc: "A new name stays after every booklet read.",
+    noClubs: "No stored clubs.",
+    mergesTitle: "Recent merges",
+    mergesDesc:
+      "The last 20 diver merges. Undoing one gives the merged diver back their name, results and status, and reopens the candidate. Merges made before this version are not listed.",
+    noMerges: "No recent merges.",
+    mergeLine: "{discarded} merged into {kept}",
+    diverGone: "(diver removed)",
+    undo: "Undo merge",
+    yesUndo: "Yes, undo",
+    mergeUndone: "Merge undone.",
   },
 };
 
