@@ -297,8 +297,8 @@ to sign in less often.
 
 Replaces the earlier "App Store and Google Play through Capacitor" line (Den, 2026-11-14).
 
-- [ ] Design: the web app's tabs and screens in native SwiftUI, French and English, followed divers
-  kept on the device, results kept for offline viewing.
+- [x] Design: the web app's tabs and screens in native SwiftUI, French and English, followed divers
+  kept on the device, results kept for offline viewing (`diveten-ios-screens`).
 - [x] The `DiveTenKit` Swift package in `ios/DiveTenKit`: models, API client, the web's list and
   filter rules, follow list, offline store, French and English error messages, tested with
   `swift test` in `.github/workflows/ios.yml` (`diveten-ios-kit`).

@@ -15,85 +15,97 @@ nonisolated enum LanguageChoice: String, CaseIterable, Sendable {
     }
 }
 
-/// The app's words. Tab and Settings words are the web app's (`worker/i18n.ts`, `APP_TEXT`).
+/// A word of `Localizable.xcstrings`; the key is the case's name. The French and English values
+/// reuse the web app's wording (`worker/i18n.ts`, `APP_TEXT`) where the web has the same idea.
+nonisolated enum Word: String, CaseIterable, Sendable {
+    // Tabs
+    case meets, calendar, athletes, clubs, settings
+    // Loading, errors and the saved copy
+    case loading, retry, savedCopy, signIn
+    // Search and sort
+    case searchPlaceholder, clearSearch, sortBy, sortDirection, sortAsc, sortDesc
+    case colMeet, colDates, colEvents, colAthletes, colCode, colName, colMeets
+    // Compétitions
+    case noMeets, noMeetsFound, noDate, originalPdf
+    case filterEvents, filterAll, filterGirls, filterBoys, filterMixed, noEventsMatching
+    case exhibition, exhibitionTitle, visitor, visitorTitle
+    case scoreRound, scoreDd, scorePenalty, scorePoints, scoreTotal, scoreRank
+    case notPerformed, carried, droppedNote, droppedScore, finalRank
+    // Calendrier
+    case calendarEmpty, calendarSeason, calendarSourceLink, calendarUpcoming, calendarPast
+    case calendarDateTba, calendarNoUpcoming, calendarSectionProvincial, calendarSectionOther
+    case calendarSectionRegional, calendarSportity, calendarLinkInvitation, calendarLinkRegistration
+    // Athlètes
+    case searchLabel, searchHint, noAthletes, tooMany, following, follow, unfollow
+    case meetCountSingle, meetCountPlural, privacyNoticeAthlete
+    // Clubs
+    case noClubs, clubAthletes, clubMeets, latestMeetLine
+    // Réglages
+    case language, languageSystem, followedDivers, noFollowed, offline, offlineNote
+    case signedInAs, signOut, dataSources, privacy, privacyNotice
+    // Sign-in
+    case signInTitle, signInHint, cancel
+}
+
+/// The app's words in one language. Each comes from the table compiled from
+/// `Localizable.xcstrings` in that language's folder of the app, so the language chosen in Réglages
+/// wins over the device's.
 nonisolated struct AppText: Sendable {
     let lang: Lang
-    let meets: String
-    let calendar: String
-    let athletes: String
-    let clubs: String
-    let settings: String
-    let loading: String
-    let empty: String
-    let calendarEmpty: String
-    let searchLabel: String
-    let searchHint: String
-    let noAthletes: String
-    let language: String
-    let languageSystem: String
-    let signedInAs: String
-    let signOut: String
-    let dataSources: String
-    let privacy: String
-    let privacyNotice: String
-    let signInTitle: String
-    let signInHint: String
-    let signIn: String
-    let cancel: String
 
     static func of(_ lang: Lang) -> AppText {
-        lang == .en ? en : fr
+        AppText(lang: lang)
     }
 
-    static let fr = AppText(
-        lang: .fr,
-        meets: "Compétitions",
-        calendar: "Calendrier",
-        athletes: "Athlètes",
-        clubs: "Clubs",
-        settings: "Réglages",
-        loading: "Chargement…",
-        empty: "Rien à afficher pour l'instant.",
-        calendarEmpty: "Le calendrier de la saison n'est pas encore chargé.",
-        searchLabel: "Nom de l'athlète",
-        searchHint: "Au moins 2 lettres.",
-        noAthletes: "Aucun athlète trouvé.",
-        language: "Langue",
-        languageSystem: "Système",
-        signedInAs: "Connecté en tant que",
-        signOut: "Se déconnecter",
-        dataSources: "Sources des données",
-        privacy: "Confidentialité",
-        privacyNotice: "Pour masquer un profil, demandez à la personne qui vous a invité.",
-        signInTitle: "Connexion",
-        signInHint: "Entrez votre courriel : Cloudflare Access vous envoie un code de connexion.",
-        signIn: "Se connecter",
-        cancel: "Annuler")
+    /// The word in this language; its key when the catalog lacks it.
+    func callAsFunction(_ word: Word) -> String {
+        guard let path = Bundle.main.path(forResource: lang.rawValue, ofType: "lproj"),
+            let bundle = Bundle(path: path)
+        else { return word.rawValue }
+        return bundle.localizedString(forKey: word.rawValue, value: word.rawValue, table: nil)
+    }
 
-    static let en = AppText(
-        lang: .en,
-        meets: "Meets",
-        calendar: "Calendar",
-        athletes: "Athletes",
-        clubs: "Clubs",
-        settings: "Settings",
-        loading: "Loading…",
-        empty: "Nothing to show yet.",
-        calendarEmpty: "The season calendar is not loaded yet.",
-        searchLabel: "Athlete name",
-        searchHint: "At least 2 letters.",
-        noAthletes: "No athlete found.",
-        language: "Language",
-        languageSystem: "System",
-        signedInAs: "Signed in as",
-        signOut: "Sign out",
-        dataSources: "Data sources",
-        privacy: "Privacy",
-        privacyNotice: "To hide a profile, ask the person who invited you.",
-        signInTitle: "Sign in",
-        signInHint: "Enter your email: Cloudflare Access sends you a login code.",
-        signIn: "Sign in",
-        cancel: "Cancel")
+    /// The word with each `{name}` replaced by its value, like the web's `fmt`.
+    func callAsFunction(_ word: Word, _ values: [String: String]) -> String {
+        values.reduce(self(word)) { text, pair in
+            text.replacingOccurrences(of: "{\(pair.key)}", with: pair.value)
+        }
+    }
+
+    /// A meet's dates as the web shows them, or "Date inconnue".
+    func dates(_ start: String?, _ end: String?) -> String {
+        DateText.range(start, end, lang: lang) ?? self(.noDate)
+    }
+
+    /// When a saved copy was saved: the date and the time.
+    func dateTime(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: lang == .fr ? "fr_CA" : "en_CA")
+        formatter.dateStyle = .long
+        formatter.timeStyle = .short
+        return formatter.string(from: date)
+    }
+
+    /// Points or a total with two decimals, as the web's `toFixed(2)`.
+    func points(_ value: Double) -> String {
+        String(format: "%.2f", value)
+    }
+
+    func event(_ event: EventDetail) -> String {
+        EventText.label(event, lang: lang)
+    }
+
+    func event(_ event: EventItem) -> String {
+        EventText.label(event, lang: lang)
+    }
+
+    /// The words the catalog lacks, as `<lang>.<key>`. A `-ui-testing` launch asserts it is empty.
+    static func missingWords() -> [String] {
+        Lang.allCases.flatMap { lang in
+            Word.allCases.filter { AppText(lang: lang)($0) == $0.rawValue }
+                .map { "\(lang.rawValue).\($0.rawValue)" }
+        }
+    }
 
     /// The pages the nightly ingest reads (`src/ingest/source-pages.ts`, `DEFAULT_SOURCE_PAGES`).
     static let sourcePages = [

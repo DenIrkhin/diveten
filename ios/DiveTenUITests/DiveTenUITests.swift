@@ -1,86 +1,13 @@
 import UIKit
 import XCTest
 
-/// The shell on fixture data. The app runs with `-ui-testing` and reads the repo's
-/// `api/v1/fixtures/` (a Simulator app can read the Mac's disk), so no test needs the network.
-/// Every test starts the app in French.
+/// The app on fixture data (Helpers.swift). Every test starts the app in French unless it says
+/// otherwise.
 final class DiveTenUITests: XCTestCase {
-    private static let fixtures = URL(filePath: #filePath)
-        .deletingLastPathComponent()  // DiveTenUITests
-        .deletingLastPathComponent()  // ios
-        .deletingLastPathComponent()  // repo root
-        .appending(path: "api/v1/fixtures")
-        .path(percentEncoded: false)
-
-    private static let tabs = ["tab.meets", "tab.calendar", "tab.athletes", "tab.clubs", "tab.settings"]
     private static let frenchLabels = ["Compétitions", "Calendrier", "Athlètes", "Clubs", "Réglages"]
 
     override func setUpWithError() throws {
         continueAfterFailure = false
-    }
-
-    /// `-AppleLanguages (fr)` comes first, so that its value directly follows it; the app's
-    /// "System" language is then French.
-    @MainActor
-    private func launch(_ arguments: [String] = []) -> XCUIApplication {
-        let app = XCUIApplication()
-        app.launchArguments = ["-AppleLanguages", "(fr)", "-ui-testing"] + arguments
-        app.launchEnvironment["DIVETEN_FIXTURES"] = Self.fixtures
-        app.launch()
-        return app
-    }
-
-    @MainActor
-    private var isPhone: Bool {
-        UIDevice.current.userInterfaceIdiom == .phone
-    }
-
-    /// Checks `condition` every quarter second until it holds or `timeout` runs out.
-    @MainActor
-    private func eventually(timeout: TimeInterval = 10, _ condition: () -> Bool) -> Bool {
-        let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline {
-            if condition() { return true }
-            Thread.sleep(forTimeInterval: 0.25)
-        }
-        return condition()
-    }
-
-    /// The button of the tab with this identifier.
-    /// - iPhone: iOS 26 and later leave the bottom tab bar's buttons without their accessibility
-    ///   identifiers, so this is the button at the tab's position in the tab bar.
-    ///   `testTabsOpenTheirLists` checks the five labels in order.
-    /// - iPad: the strip at the top keeps the identifiers but shows only the tabs that fit, with
-    ///   "Page précédente" and "Page suivante" buttons for the others, so this pages back, then
-    ///   forward, until the tab shows.
-    @MainActor
-    private func tab(_ app: XCUIApplication, _ id: String) -> XCUIElement {
-        if isPhone {
-            return app.tabBars.buttons.element(boundBy: Self.tabs.firstIndex(of: id) ?? 0)
-        }
-        let button = app.buttons[id].firstMatch
-        if button.waitForExistence(timeout: 5) { return button }
-        let pagers = [
-            NSPredicate(format: "label BEGINSWITH[c] 'Page préc' OR label BEGINSWITH[c] 'Previous'"),
-            NSPredicate(format: "label BEGINSWITH[c] 'Page suiv' OR label BEGINSWITH[c] 'Next'"),
-        ]
-        for pager in pagers {
-            for _ in 0..<5 where !button.exists {
-                let page = app.buttons.matching(pager).firstMatch
-                guard page.exists else { break }
-                page.tap()
-                _ = button.waitForExistence(timeout: 1)
-            }
-        }
-        return button
-    }
-
-    /// Taps a tab, after paging to it when the iPad strip hides it.
-    @MainActor
-    private func openTab(_ app: XCUIApplication, _ id: String) {
-        let button = tab(app, id)
-        XCTAssertTrue(button.waitForExistence(timeout: 10), id)
-        button.tap()
     }
 
     /// The labels of the iPhone tab bar's buttons, from the left.
@@ -108,19 +35,19 @@ final class DiveTenUITests: XCTestCase {
         } else {
             let anyTab = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'tab.'")).firstMatch
             XCTAssertTrue(anyTab.waitForExistence(timeout: 10))
-            let shown = Self.tabs.map { app.buttons[$0].firstMatch }.filter { $0.exists }
+            let shown = UITestData.tabs.map { app.buttons[$0].firstMatch }.filter { $0.exists }
             let xs = shown.map { $0.frame.minX }
             XCTAssertEqual(xs, xs.sorted(), "tab order")
         }
 
         let lists = [
-            ("tab.meets", "Rencontre Test 2026"),
-            ("tab.calendar", "Invitation Exemple"),
-            ("tab.clubs", "Club Exemple"),
+            ("tab.meets", "meets.row", "Rencontre Test 2026"),
+            ("tab.calendar", "calendar.row", "Invitation Exemple"),
+            ("tab.clubs", "clubs.row", "Club Exemple"),
         ]
-        for (id, text) in lists {
-            openTab(app, id)
-            XCTAssertTrue(app.staticTexts[text].waitForExistence(timeout: 10), "\(id): \(text)")
+        for (tabId, rowId, label) in lists {
+            openTab(app, tabId)
+            XCTAssertTrue(row(app, rowId, label).waitForExistence(timeout: 10), "\(tabId): \(label)")
         }
 
         openTab(app, "tab.settings")
@@ -128,13 +55,12 @@ final class DiveTenUITests: XCTestCase {
         XCTAssertTrue(email.waitForExistence(timeout: 10))
         XCTAssertEqual(email.label, "parent@example.com")
 
-        // Last: the search field keeps the keyboard up, and a tab tap after it can be lost.
         openTab(app, "tab.athletes")
-        let search = app.searchFields.firstMatch
+        let search = app.textFields["athletes.search"]
         XCTAssertTrue(search.waitForExistence(timeout: 10))
         search.tap()
-        search.typeText("le")
-        XCTAssertTrue(app.staticTexts["EXEMPLE, Alice"].waitForExistence(timeout: 10))
+        search.typeText("le\n")
+        XCTAssertTrue(row(app, "athletes.result", "EXEMPLE, Alice").waitForExistence(timeout: 10))
     }
 
     /// A 401 on every request shows the sign-in sheet; after Cancel, the list offers Sign in.
@@ -172,5 +98,145 @@ final class DiveTenUITests: XCTestCase {
         app.buttons["Français"].tap()
         XCTAssertTrue(
             eventually(timeout: 20) { meetsLabel(app) == "Compétitions" }, "meets tab after Français")
+    }
+
+    /// Athlètes, a followed diver, then the newest result: three taps. The followed merged id …09
+    /// shows as Alice once the reply's `merged` map replaces it.
+    @MainActor
+    func testThreeTapsReachTheNewestResult() throws {
+        let app = launch(follows: [UITestData.mergedAlice, UITestData.hugo])
+        openTab(app, "tab.athletes")
+        let alice = row(app, "athletes.followed", "EXEMPLE, Alice")
+        XCTAssertTrue(alice.waitForExistence(timeout: 10))
+        XCTAssertTrue(row(app, "athletes.followed", "FICTIF, Hugo").exists)
+        alice.tap()
+        let newest = element(app, "athlete.result")
+        XCTAssertTrue(newest.waitForExistence(timeout: 10))
+        XCTAssertTrue(newest.label.contains("Filles 13-14 1 m Finale"), newest.label)
+        newest.tap()
+        XCTAssertTrue(row(app, "entry.dive", "103B").waitForExistence(timeout: 10))
+    }
+
+    /// Compétitions, a meet, an event, an entry: the sex filter, the rank tags, the struck scores.
+    @MainActor
+    func testMeetEventAndDives() throws {
+        let app = launch()
+        let meet = row(app, "meets.row", "Rencontre Test 2026")
+        XCTAssertTrue(meet.waitForExistence(timeout: 10))
+        meet.tap()
+        let girls = row(app, "meet.event", "Filles 13-14 1 m Finale")
+        XCTAssertTrue(girls.waitForExistence(timeout: 10))
+        XCTAssertTrue(row(app, "meet.event", "Mixte Open Synchro 3 m Finale").exists)
+        app.buttons["Mixte"].tap()
+        XCTAssertTrue(eventually { !girls.exists }, "the girls' event is hidden by Mixte")
+        XCTAssertTrue(row(app, "meet.event", "Mixte Open Synchro 3 m Finale").exists)
+        app.buttons["Toutes"].tap()
+        XCTAssertTrue(girls.waitForExistence(timeout: 10))
+        girls.tap()
+        let first = row(app, "event.row", "EXEMPLE, Alice")
+        XCTAssertTrue(first.waitForExistence(timeout: 10))
+        XCTAssertTrue(first.label.contains("78.20"), first.label)
+        XCTAssertTrue(row(app, "event.row", "Visiteur").exists)
+        XCTAssertTrue(row(app, "event.row", "Hors concours").exists)
+        first.tap()
+        XCTAssertTrue(row(app, "entry.dive", "103B").waitForExistence(timeout: 10))
+        XCTAssertTrue(row(app, "entry.dive", "Non exécuté").exists)
+        XCTAssertTrue(row(app, "entry.dive", "ne compte pas").exists)
+        let summary = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS %@", "Rang final : 1"))
+            .firstMatch
+        XCTAssertTrue(summary.exists)
+    }
+
+    /// Calendrier on 2026-11-15: the upcoming dated meet, the undated one, then the past one.
+    @MainActor
+    func testCalendarOrder() throws {
+        let app = launch()
+        openTab(app, "tab.calendar")
+        let upcoming = row(app, "calendar.row", "Invitation Exemple")
+        let undated = row(app, "calendar.row", "Régionale Fictive")
+        let past = row(app, "calendar.row", "Coupe Modèle")
+        XCTAssertTrue(upcoming.waitForExistence(timeout: 10))
+        XCTAssertTrue(undated.exists)
+        XCTAssertTrue(past.exists)
+        let pastHeader = text(app, "Déjà tenues")
+        XCTAssertTrue(pastHeader.exists)
+        XCTAssertLessThan(upcoming.frame.minY, undated.frame.minY)
+        XCTAssertLessThan(undated.frame.minY, pastHeader.frame.minY)
+        XCTAssertLessThan(pastHeader.frame.minY, past.frame.minY)
+        XCTAssertTrue(undated.label.contains("Date à venir"), undated.label)
+    }
+
+    /// Follow on the diver's page, then unfollow in Réglages, which lists only that diver; back in
+    /// Athlètes, the diver's page offers Suivre again.
+    @MainActor
+    func testFollowThenUnfollow() throws {
+        let app = launch()
+        openTab(app, "tab.athletes")
+        let search = app.textFields["athletes.search"]
+        XCTAssertTrue(search.waitForExistence(timeout: 10))
+        search.tap()
+        search.typeText("le\n")
+        let result = row(app, "athletes.result", "EXEMPLE, Alice")
+        XCTAssertTrue(result.waitForExistence(timeout: 10))
+        result.tap()
+        let follow = app.buttons["athlete.follow"]
+        XCTAssertTrue(follow.waitForExistence(timeout: 10))
+        XCTAssertTrue(follow.label.contains("Suivre"), follow.label)
+        follow.tap()
+        XCTAssertTrue(eventually { follow.label.contains("Ne plus suivre") }, follow.label)
+        openTab(app, "tab.settings")
+        let unfollow = app.buttons["settings.unfollow"]
+        XCTAssertTrue(unfollow.waitForExistence(timeout: 10))
+        XCTAssertTrue(unfollow.label.contains("EXEMPLE, Alice"), unfollow.label)
+        XCTAssertEqual(app.buttons.matching(identifier: "settings.unfollow").count, 1)
+        unfollow.tap()
+        XCTAssertTrue(app.staticTexts["settings.noFollowed"].waitForExistence(timeout: 10))
+        openTab(app, "tab.athletes")
+        XCTAssertTrue(eventually { follow.label.contains("Suivre") }, follow.label)
+    }
+
+    /// Offline: Compétitions shows the reply the run before kept, under the offline line; a meet
+    /// never opened shows the offline error with Réessayer.
+    @MainActor
+    func testOfflineShowsTheSavedReply() throws {
+        let online = launch()
+        XCTAssertTrue(row(online, "meets.row", "Rencontre Test 2026").waitForExistence(timeout: 10))
+        online.terminate()
+        let app = launch(["-ui-testing-offline"])
+        let meet = row(app, "meets.row", "Rencontre Test 2026")
+        XCTAssertTrue(meet.waitForExistence(timeout: 10))
+        let banner = app.descendants(matching: .any).matching(
+            NSPredicate(format: "label CONTAINS %@", "Affiché hors ligne")
+        ).firstMatch
+        XCTAssertTrue(banner.waitForExistence(timeout: 10))
+        XCTAssertTrue(banner.label.contains("Affiché hors ligne"), banner.label)
+        meet.tap()
+        XCTAssertTrue(element(app, "load.error").waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Pas de connexion Internet."].exists)
+        XCTAssertTrue(app.buttons["load.retry"].exists)
+    }
+
+    /// English: the tabs, the meet page's events and filter, the calendar's sections and Réglages.
+    @MainActor
+    func testEnglishScreens() throws {
+        let app = launch(language: "en")
+        XCTAssertTrue(eventually { meetsLabel(app) == "Meets" }, "meets tab in English")
+        let meet = row(app, "meets.row", "Rencontre Test 2026")
+        XCTAssertTrue(meet.waitForExistence(timeout: 10))
+        meet.tap()
+        XCTAssertTrue(row(app, "meet.event", "Girls 13-14 1 m Final").waitForExistence(timeout: 10))
+        for word in ["All", "Girls", "Boys", "Mixed"] {
+            XCTAssertTrue(app.buttons[word].exists, word)
+        }
+        openTab(app, "tab.calendar")
+        XCTAssertTrue(text(app, "Upcoming").waitForExistence(timeout: 10))
+        XCTAssertTrue(text(app, "Past").exists)
+        openTab(app, "tab.settings")
+        XCTAssertTrue(text(app, "Followed divers").waitForExistence(timeout: 10))
+        let noFollowed = app.staticTexts["settings.noFollowed"]
+        XCTAssertTrue(noFollowed.exists)
+        XCTAssertEqual(
+            noFollowed.label, "You don't follow any divers yet. Find an athlete and tap Follow on their page.")
     }
 }

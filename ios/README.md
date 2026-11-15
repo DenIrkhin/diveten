@@ -2,10 +2,11 @@
 
 ## What is here
 
-- `DiveTen.xcodeproj`: the iPhone and iPad app. It signs in through Cloudflare Access and shows five
-  tabs in the web app's order: Compétitions, Calendrier, Athlètes, Clubs, Réglages. For now the list
-  tabs show plain lists; the screens come in `diveten-ios-screens`.
-- `DiveTen/`: the app's Swift files. `DiveTenUITests/`: the UI tests.
+- `DiveTen.xcodeproj`: the iPhone and iPad app. It signs in through Cloudflare Access and shows the
+  web app's five tabs and their screens, in French and English: Compétitions, Calendrier, Athlètes,
+  Clubs, Réglages.
+- `DiveTen/`: the app's Swift files, and `Localizable.xcstrings`, its words in French and English.
+  `DiveTenUITests/`: the UI tests and the screenshot tour.
 - `Config/`: the build settings. `Base.xcconfig` is the app's, `UITests.xcconfig` the UI tests', and
   `Local.example.xcconfig` the template for your own signing settings.
 - `DiveTenKit/`: the Swift package the app builds on:
@@ -13,8 +14,49 @@
   - `APIClient`, which sends the Access token header and turns failures into plain French and English
     sentences;
   - the web's list rules (search, sorts, sex filter, calendar order);
+  - the web's page rules (event names, boards, the judges' scores that do not count, dates, calendar
+    links);
   - `FollowList`, the divers a family follows;
   - `OfflineStore`, the last good replies on disk.
+
+## Screens
+
+Each screen shows what its web page shows, in the same order and with the same rules
+(`worker/app/render.ts`):
+
+- **Compétitions:** the meets, with a search box and a sort menu (dates, name, events, athletes;
+  undated meets last). A meet shows its events by board, a Toutes / Filles / Garçons / Mixte filter
+  and the original booklet. An event shows the ranking: rank, divers, club and total, with `V` for a
+  visitor and `HC` for an exhibition entry. An entry shows each dive's code, DD, judges' scores (the
+  ones that do not count struck through), penalty, points, running total and rank after it.
+- **Calendrier:** the season's meets from Plongeon Québec, upcoming first with undated ones after
+  them, then past ones. Links open in Safari.
+- **Athlètes:** the followed divers, each with the first result of their newest meet, then the name
+  search (2 letters or more, 50 names at most). A diver's page shows the clubs, meets and results,
+  with Follow / Unfollow. Athlètes, a followed diver, then the first result: three taps to a diver's
+  newest result.
+- **Clubs:** the clubs, with a search box and a sort menu (code, name, athletes, meets). A club shows
+  its athletes with their latest meet, and its meets.
+- **Réglages:** the language, the signed-in email with Sign out, the followed divers with Unfollow,
+  the offline note, the data sources and the privacy note.
+
+Follows stay on the device (`UserDefaults`, 30 at most, newest first). When the server says a
+followed diver was merged into another, the app follows the kept diver instead.
+
+The app keeps the newest 200 replies it reads (`OfflineStore`, in the app's caches). With no network,
+a screen shows its kept reply under the line "Affiché hors ligne, mis à jour le …"; a screen never
+opened shows the error with Réessayer.
+
+## Languages
+
+The app follows the device's language: English when the device prefers English, French otherwise.
+Réglages can set French or English instead.
+
+The words are in `DiveTen/Localizable.xcstrings`, with the web's wording (`worker/i18n.ts`) where the
+web says the same thing. `AppText` reads them from the chosen language's folder in the app, so the
+choice in Réglages wins over the device's language. To add a word, add a case to `Word` in
+`DiveTen/AppText.swift` and its French and English values to the catalog. A UI test run stops at
+launch when a word is missing in either language.
 
 ## Open and run
 
@@ -23,9 +65,6 @@ Open `ios/DiveTen.xcodeproj` in Xcode 27 or later and run the `DiveTen` scheme o
 `io.github.example.diveten` and no team. To run on your own device, copy
 `Config/Local.example.xcconfig` to `Config/Local.xcconfig`, which git ignores, and set
 `DEVELOPMENT_TEAM` and `DIVETEN_BUNDLE_ID_PREFIX`.
-
-The app follows the device's language: English when the device prefers English, French otherwise.
-Réglages can set French or English instead.
 
 ## Sign-in
 
@@ -58,16 +97,32 @@ xcodebuild test -project ios/DiveTen.xcodeproj -scheme DiveTen -destination 'pla
 xcodebuild test -project ios/DiveTen.xcodeproj -scheme DiveTen -destination 'platform=iOS Simulator,name=diveten-iPad'
 ```
 
-Debug builds read two launch arguments:
+Debug builds read these launch arguments and environment variables:
 
 - `-ui-testing`: the app answers from the JSON files in `api/v1/fixtures/` (the folder comes in the
-  environment variable `DIVETEN_FIXTURES`), skips sign-in, and starts with no saved settings;
-- `-ui-testing-signed-out`: every request also gets a 401, so the sign-in sheet shows.
+  environment variable `DIVETEN_FIXTURES`), whatever meet, event, diver or club is asked. It skips
+  sign-in, starts with no saved settings and no kept replies, and stops when `Localizable.xcstrings`
+  lacks a word;
+- `-ui-testing-signed-out`: every request also gets a 401, so the sign-in sheet shows;
+- `-ui-testing-offline`: every request fails as with no network, so the screens show the replies the
+  run before kept;
+- `DIVETEN_TODAY` (`YYYY-MM-DD`): the calendar's today, so its order does not change with the date;
+- `DIVETEN_FOLLOWS`: diver ids, comma-separated, that the app follows at launch.
 
-The UI tests launch the app with `-AppleLanguages (fr)`, so it starts in French. On iPad they find
-the tabs by their accessibility identifiers (`tab.meets` and so on). On iPhone, iOS 26 and later
-leave the tab bar's buttons without identifiers, so the tests find the tabs by position and check
-their labels in order.
+The UI tests launch the app with `-AppleLanguages (fr)`, or `(en)` for the English test, so it starts
+in that language. On iPad they find the tabs by their accessibility identifiers (`tab.meets` and so
+on). On iPhone, iOS 26 and later leave the tab bar's buttons without identifiers, so the tests find
+the tabs by position and check their labels in order. Lists, rows, filters, search fields, the follow
+button and the error view carry identifiers too: `meets.row`, `meet.filter`, `athletes.search`,
+`athlete.follow`, `load.error` and so on.
+
+`ScreenshotTour` saves a screenshot of every screen, in French then English, into the result bundle.
+It runs only when asked, on one simulator at a time; then export the screenshots:
+
+```sh
+TEST_RUNNER_DIVETEN_SCREENSHOTS=1 xcodebuild test -project ios/DiveTen.xcodeproj -scheme DiveTen -destination 'platform=iOS Simulator,name=diveten-iPhone' -only-testing:DiveTenUITests/ScreenshotTour -resultBundlePath /tmp/diveten-tour.xcresult
+xcrun xcresulttool export attachments --path /tmp/diveten-tour.xcresult --output-path /tmp/diveten-tour
+```
 
 ## Contract
 

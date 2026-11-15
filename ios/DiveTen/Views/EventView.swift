@@ -1,0 +1,65 @@
+import DiveTenKit
+import SwiftUI
+
+/// An event's ranking: rank, divers, club and total, in the reply's order (ranked and visitor by
+/// rank, then exhibition; `api/v1/README.md:55`). A team row shows the team's name with its members
+/// under it (`worker/app/render.ts:648-727`). A row opens the entry's dives.
+struct EventView: View {
+    let t: AppText
+    let slug: String
+    let ordinal: Int
+
+    var body: some View {
+        RemoteContent(
+            t: t, key: "\(slug)/\(ordinal)",
+            load: { [slug, ordinal] client in try await client.event(meet: slug, ordinal: ordinal) }
+        ) { reply in
+            List {
+                ForEach(reply.entries, id: \.ordinal) { entry in
+                    NavigationLink(
+                        value: Destination.entry(slug: slug, event: reply.event.ordinal, entry: entry.ordinal)
+                    ) {
+                        EntryRow(t: t, entry: entry, team: reply.event.apparatus == "team")
+                    }
+                    .accessibilityIdentifier("event.row")
+                }
+            }
+            .accessibilityIdentifier("event.list")
+            .navigationTitle(t.event(reply.event))
+            .navigationBarTitleDisplayMode(.inline)
+        }
+    }
+}
+
+/// One ranking row, read by VoiceOver as one sentence; an exhibition entry is dimmed.
+private struct EntryRow: View {
+    let t: AppText
+    let entry: EntryItem
+    let team: Bool
+
+    var body: some View {
+        let names = entry.divers.map(\.name).joined(separator: " / ")
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            RankText(t: t, rank: entry.rank, status: entry.status)
+                .frame(minWidth: 44, alignment: .leading)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(team ? (entry.club ?? "") : names)
+                    .font(.headline)
+                if team {
+                    Text(names)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                } else if let club = entry.club {
+                    Text(club)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Spacer()
+            Text(t.points(entry.total))
+                .monospacedDigit()
+        }
+        .opacity(entry.status == .exhibition ? 0.6 : 1)
+        .accessibilityElement(children: .combine)
+    }
+}

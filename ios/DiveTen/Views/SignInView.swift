@@ -14,7 +14,7 @@ struct SignInView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                Text(t.signInHint)
+                Text(t(.signInHint))
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .padding()
@@ -25,11 +25,11 @@ struct SignInView: View {
             }
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("signin.sheet")
-            .navigationTitle(t.signInTitle)
+            .navigationTitle(t(.signInTitle))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(t.cancel) { model.isSignInShown = false }
+                    Button(t(.cancel)) { model.isSignInShown = false }
                         .accessibilityIdentifier("signin.cancel")
                 }
             }
