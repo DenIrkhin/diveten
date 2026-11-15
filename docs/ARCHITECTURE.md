@@ -67,7 +67,7 @@ with `PUT /api/ingest/calendar` and the app shows them in the Calendrier tab.
 | `worker/` cron | Every 5 min: read the ISS-Live schedule and wake the LiveMeet for an active meet | Cron Trigger (planned) |
 | `worker/app/` | Published meets, clubs, and athletes as Worker-rendered HTML in French and English, behind Cloudflare Access | Same Worker, `lang` cookie + `worker/i18n.ts` |
 | `worker/api/` | `/api/v1/*`: the iOS app's read-only JSON API (meets, events, dives, divers, clubs, calendar) with the same published and hidden rules as `worker/app/`; each reply has the shape of its fixture in `api/v1/fixtures/` (`api/v1/README.md`) | Same Worker, behind Cloudflare Access |
-| `/admin`, `/admin/matches`, `/admin/clubs`, `/admin/divers` | Owner-only admin pages: Compétitions / Meets, Doublons / Duplicates, Clubs, Plongeurs / Divers | Same Worker, behind Cloudflare Access + `OWNER_EMAIL` |
+| `/admin`, `/admin/matches`, `/admin/clubs`, `/admin/divers` | Owner-only admin pages: Compétitions / Meets (publish, edit), Doublons / Duplicates (merge, reject, undo a merge), Clubs (merge, rename), Plongeurs / Divers (rename, hide, unhide) | Same Worker, behind Cloudflare Access + `OWNER_EMAIL` |
 | Alerts | The ingest job and the live poller ping Healthchecks.io; silence sends a Telegram message | Same pattern as `503infra/formik-cam` |
 
 ## Data model
@@ -76,7 +76,7 @@ D1 (SQLite). Migrations in `db/migrations/*.sql`, applied with `wrangler d1 migr
 
 ```text
 source_file      id (sha256), url, sha256, fetched_at, kind, parser_version, status, raw_key, problems
-meet             id, slug (sha256), name, city, venue, start_date, end_date, level, source_file_id (the file whose result rows are shown), published (0|1), results_fingerprint (sha256 of the parsed results, NULL until a parse supplies it)
+meet             id, slug (sha256), name, city, venue, start_date, end_date, level, source_file_id (the file whose result rows are shown), published (0|1), results_fingerprint (sha256 of the parsed results, NULL until a parse supplies it), edited (0|1, 1 after an /admin edit: a re-read then keeps name, venue and dates)
 meet_source      meet_id, source_file_id (every file that printed the meet's results; source_file_id is unique)
 event            id, meet_id, source_ordinal, source_line, title, sex, age_group, apparatus (1m | 3m | platform | synchro_3m | synchro_10m | team | handstand | high_diving | rip), round (prelim | semi | final | repechage), judges
 club             id, code, name
@@ -87,6 +87,8 @@ entry            id, event_id, source_ordinal, source_line, group_name, club_id,
 entry_diver      entry_id, position (0, 0–1 for a synchro pair, 0–3 for a team), diver_id, alias_id, raw_name
 dive             entry_id, round_no, code, height, diver_positions (JSON positions of who did a team dive; NULL when every diver did), dd, scores (JSON text), penalty, points, running_total, rank_after, performed, check_status
 merge_candidate  id, alias_a, alias_b, score, status (open | merged | rejected), resolution_key
+diver_merge      discarded_id, kept_id (a diver merged away in /admin: follows and old links reach the kept diver)
+diver_merge_undo id, candidate_id, resolution_key, merged_at, kept_id, discarded_id, discarded_name, discarded_sex, discarded_hidden, kept_sex, kept_hidden, alias_ids (JSON), redirected_ids (JSON): what an /admin diver merge removed, so it can be undone
 ```
 
 `event.apparatus` and `event.round` have no value list in the database since migration `0005`. The
@@ -169,6 +171,21 @@ Parser rules taken from real booklets:
 - The whole site sits behind one Cloudflare Access application (`DiveTen`), with a second Bypass application covering `/api/health` and `/api/ingest*` so Formik nightly ingestion runs without a login. Every page and asset—including the shared pool-blue `"10"` mark at `/favicon.svg`, `/favicon.png` (32×32), and `/apple-touch-icon.png` (180×180)—checks the Cloudflare Access JWT assertion (RS256 via `/cdn-cgi/access/certs`), and `/admin*` additionally requires the JWT `email` claim to match `OWNER_EMAIL` (returning 403 for other signed-in viewers, or 503 if unset). The iOS app's JSON API under `/api/v1/*` sits under the main application too (no bypass): the app signs in through Access in a web view and sends the `CF_Authorization` cookie's value as the `cf-access-token` header, which Access turns into the `Cf-Access-Jwt-Assertion` the Worker checks.
 - Language defaults to French, controlled by `?lang=fr|en` and stored in an `HttpOnly` `lang` cookie, with one French/English dictionary per surface (`APP_TEXT` and `ADMIN_TEXT` in `worker/i18n.ts`). Document titles end with the suffix `· DiveTen Admin` (after a space) in admin (`img-src 'self'` added to its strict CSP) and `· DiveTen` in the results app.
 - Admin mutations are restricted to same-origin JSON POST requests. HTML, JSON, and static asset responses are marked `no-store` with `X-Robots-Tag: noindex`.
+- Admin edits (migration `0007`):
+  - **Meets.** Edit opens a form (`POST /admin/api/meets/<slug>/edit`) and sets `meet.edited = 1`.
+    A re-read with new results then keeps the meet's name, venue and dates, and still replaces its
+    results; ingest never writes city or level. When a re-read merges two meets, the kept meet
+    takes the edited one's fields.
+  - **Renames and unhide.** `POST /admin/api/divers/<id>/rename`, `…/divers/<id>/unhide` and
+    `…/clubs/<id>/rename`. Ingest never rewrites a diver's or a club's name, so a rename stays.
+  - **Merge snapshot.** Each diver merge writes a `diver_merge_undo` row in its own batch.
+  - **Undo.** Duplicates lists the newest 20, and `POST /admin/api/merges/<id>/undo` puts back:
+    - the discarded diver, with its aliases and entry rows;
+    - the kept diver's sex and hidden flag;
+    - the earlier redirects;
+    - the candidates that merge closed, reopened.
+  - **Limits.** Undo answers 409 once a later merge involves either diver. Merges made before
+    `0007` cannot be undone.
 - Admin UI routes serve four owner-only pages (`/admin` and `/admin/` for Compétitions / Meets, `/admin/matches` for Doublons / Duplicates, `/admin/clubs` for Clubs, and `/admin/divers` for Plongeurs / Divers; non-GET page requests return `405` and other `/admin/*` paths return `404` JSON). Breakpoints stay at `640 px` and `1280 px`: below `640 px` a sticky top bar pairs with a scrollable row of visible tabs, stacked meet/diver cards, and a descriptor-driven Sort by select and direction button (table `thead` uses `display: none`); from `640` to `1279 px` the menu button, brand, and visible tabs share one sticky top bar above sortable tables; below `1280 px` the menu button opens the unchanged native `popover="auto"` left drawer holding the four links, View results (`/meets`), and the account footer (email, initials tile, FR/EN language switch, and Sign out linking to `/cdn-cgi/access/logout`). From `1280 px`, the left rail toggles between `240 px` (expanded) and `64 px` (collapsed with the 32 px mark, centered icons, screen-reader-only labels, hover/focus fixed tooltips, and an icon footer ordered initials-expand button, View results, other-language link, and Sign out). The toggle writes `diveten-admin-rail=collapsed|expanded` (`Path=/admin; Max-Age=31536000; SameSite=Lax`, plus `Secure` over HTTPS), which the Worker reads on GET for matching first-paint state.
 - Admin notices render in a bottom-right fixed toast stack (at most 3 visible, newest at the bottom, backed by a FIFO pending queue that never evicts errors). Success toasts (`role="status"`) expire after 10 s of unpaused time with a synchronized 2 px life stripe; error toasts (`role="alert"`) have no timer or stripe and remain until closed. Non-touch hover and contained keyboard focus pause remaining time and stripe animation together without resetting either; `prefers-reduced-motion: reduce` removes the 8 px entrance translation and freezes the stripe while keeping the 10 s timer. Close buttons stay at least 44×44 px below `1280 px` or on coarse pointers, and 28×28 px on fine-pointer desktop.
 - On Meets, a live search input filters locally across name, venue, source hostname, ISO dates, and formatted dates using case- and accent-insensitive Unicode NFD folding, displaying an `n of m` / `n sur m` counter and one full-span empty row/card when nothing matches. Both Meets and Divers sort locally on their currently loaded records (using `Intl.Collator` for text/status, numeric comparison for counts, and ISO start dates for Meets dates with missing start dates kept last in both directions; Divers retains its existing explicit Search/Enter 50-row server query without paging or live search). Hide refetches the committed query and does not submit an unfinished input draft. Active `q`, `sort`, and `dir` parameters sync via `history.replaceState`, restore on load, `popstate`, and `pageshow`, and propagate to language-switch links; history restoration invalidates pending Divers searches even when cached rows are reused. Admin dates format via `Intl.DateTimeFormat` (`fr-CA`/`en-CA`, `timeZone: "UTC"`, `month: "short"`, `formatRange`), while the results app retains its long-month UTC formatter.

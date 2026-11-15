@@ -286,10 +286,10 @@ Nightly ingestion runs on Formik via `scripts/nightly.ts` from a pinned `omp` ch
 
 Access the owner-only admin interface across four pages under `https://diveten.i-den.click`:
 
-- **Compétitions / Meets** (`/admin`, also `/admin/`): publish or unpublish stored meets.
-- **Doublons / Duplicates** (`/admin/matches`): review, merge, or reject open duplicate-diver candidates.
-- **Clubs** (`/admin/clubs`): merge a source club into a target club.
-- **Plongeurs / Divers** (`/admin/divers`): search divers and hide a diver from public results.
+- **Compétitions / Meets** (`/admin`, also `/admin/`): publish or unpublish stored meets, and edit a meet's name, venue, city, dates and level.
+- **Doublons / Duplicates** (`/admin/matches`): review, merge, or reject open duplicate-diver candidates, and undo one of the 20 newest diver merges.
+- **Clubs** (`/admin/clubs`): merge a source club into a target club, and rename a club.
+- **Plongeurs / Divers** (`/admin/divers`): search divers, rename a diver, and hide or unhide a diver.
 
 On desktop screens (`1280 px` and wider), a sticky `240 px` left sidebar lists the four pages, `View results` (`/meets`), and an account footer with the signed-in email, FR/EN switch, and **Sign out** (`/cdn-cgi/access/logout`). On phone (`< 640 px`) and tablet (`640–1279 px`) widths, all four page links stay visible as tabs in the sticky top bar, and the menu button opens a left drawer holding those destinations, `View results`, the FR/EN switch, and **Sign out**.
 
@@ -301,3 +301,20 @@ On desktop screens (`1280 px` and wider), a sticky `240 px` left sidebar lists t
 - **Reject action**: Marks candidate `rejected`. Preserved across all future nightly ingestion runs.
 - **Hide diver**: Idempotently sets `hidden = 1` for a diver. The public view excludes hidden divers.
 - **Publish a meet**: New meets arrive with `published = 0` and remain hidden from the results pages until published. On Compétitions / Meets (`/admin`), each stored meet lists its source, dates, event/dive/problem counts, status, and a Publish / Unpublish toggle (`POST /admin/api/meets/<slug>/publish`).
+- **Edit a meet**: Modifier / Edit on a meet's row opens a form (`POST /admin/api/meets/<slug>/edit`).
+  - The name is required.
+  - Give both dates or neither; the start comes on or before the end.
+  - The level is regional, provincial, national, international, or not set.
+
+  The row then shows Modifiée / Edited. A re-read of the meet's booklet keeps these values and still
+  replaces its results. When a re-read merges two meets, the kept meet takes the edited one's values.
+- **Rename**: a diver (`POST /admin/api/divers/<id>/rename`) or a club (`POST /admin/api/clubs/<id>/rename`), 1 to 120 characters. Ingest never rewrites these names, so a rename stays.
+- **Unhide diver**: sets `hidden = 0` (`POST /admin/api/divers/<id>/unhide`).
+- **Undo a merge**: Duplicates lists the 20 newest diver merges. Undo
+  (`POST /admin/api/merges/<id>/undo`):
+  - brings the merged diver back with its name, sex, hidden flag, aliases and results;
+  - restores the kept diver's sex and hidden flag;
+  - reopens the candidates the merge closed.
+
+  Undo answers 409 once a later merge involves either diver: undo that one first. Merges made
+  before migration `0007` cannot be undone.
