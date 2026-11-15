@@ -108,4 +108,13 @@ extension XCTestCase {
     func text(_ app: XCUIApplication, _ text: String) -> XCUIElement {
         app.staticTexts.matching(NSPredicate(format: "label ==[c] %@", text)).firstMatch
     }
+
+    /// Saves a screenshot in the result bundle as `<iphone|ipad>-<language>-<name>`.
+    @MainActor
+    func shot(_ app: XCUIApplication, _ language: String, _ name: String) {
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = "\(isPhone ? "iphone" : "ipad")-\(language)-\(name)"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
 }

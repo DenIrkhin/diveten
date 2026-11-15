@@ -3,8 +3,9 @@ import Foundation
 import SwiftUI
 
 /// Réglages (`worker/app/render.ts:1215-1257`), in the web Settings page's order with the account
-/// after the language: language, the signed-in email with Sign out, the followed divers with
-/// Unfollow, the offline note, the data sources and the privacy note.
+/// after the language: language, the signed-in email with Sign out (in sample-data mode, Quitter les
+/// données d'exemple instead), the followed divers with Unfollow, the offline note, the data
+/// sources, the privacy note with the privacy policy link, and the support link.
 struct SettingsTab: View {
     @Environment(AppModel.self) private var model
     @AppStorage("language") private var language: LanguageChoice = .system
@@ -28,13 +29,20 @@ struct SettingsTab: View {
                     .controlSize(.large)
                     .accessibilityIdentifier("settings.language")
                 }
-                Section(t(.signedInAs)) {
-                    Text(model.info?.signedInAs ?? "—")
-                        .accessibilityIdentifier("settings.email")
-                    Button(t(.signOut), role: .destructive) {
-                        Task { await model.signOut() }
+                if model.isSampleMode {
+                    Section(t(.sampleData)) {
+                        Button(t(.sampleLeave)) { model.leaveSampleMode() }
+                            .accessibilityIdentifier("settings.leaveSample")
                     }
-                    .accessibilityIdentifier("settings.signOut")
+                } else {
+                    Section(t(.signedInAs)) {
+                        Text(model.info?.signedInAs ?? "—")
+                            .accessibilityIdentifier("settings.email")
+                        Button(t(.signOut), role: .destructive) {
+                            Task { await model.signOut() }
+                        }
+                        .accessibilityIdentifier("settings.signOut")
+                    }
                 }
                 Section(t(.followedDivers)) {
                     if model.follows.ids.isEmpty || model.followedShowsNone {

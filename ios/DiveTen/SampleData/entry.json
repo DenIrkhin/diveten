@@ -1,0 +1,66 @@
+{
+  "event": {
+    "ordinal": 1,
+    "title": "Filles 13-14 ans 1 m Finale",
+    "sex": "F",
+    "ageGroup": "13-14",
+    "apparatus": "1m",
+    "round": "final"
+  },
+  "entry": {
+    "ordinal": 1,
+    "rank": 1,
+    "total": 78.2,
+    "carriedTotal": null,
+    "status": "ranked",
+    "club": "CLUBX",
+    "clubId": "00000000-0000-4000-8000-0000000000c1",
+    "divers": [
+      {
+        "id": "00000000-0000-4000-8000-000000000001",
+        "name": "EXEMPLE, Alice"
+      }
+    ]
+  },
+  "dives": [
+    {
+      "round": 1,
+      "code": "103B",
+      "height": null,
+      "diverPositions": null,
+      "dd": 1.6,
+      "scores": [6.5, 7, 6.5, 7, 6.5],
+      "penalty": null,
+      "points": 32.0,
+      "runningTotal": 32.0,
+      "rankAfter": 2,
+      "performed": true
+    },
+    {
+      "round": 2,
+      "code": "5132D",
+      "height": null,
+      "diverPositions": null,
+      "dd": 2.2,
+      "scores": [7, 7, 6.5, 7, 7.5],
+      "penalty": null,
+      "points": 46.2,
+      "runningTotal": 78.2,
+      "rankAfter": 1,
+      "performed": true
+    },
+    {
+      "round": 3,
+      "code": "201C",
+      "height": null,
+      "diverPositions": null,
+      "dd": 1.5,
+      "scores": [0, 0, 0, 0, 0],
+      "penalty": null,
+      "points": 0,
+      "runningTotal": 78.2,
+      "rankAfter": 1,
+      "performed": false
+    }
+  ]
+}

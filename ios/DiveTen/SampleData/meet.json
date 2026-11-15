@@ -1,0 +1,31 @@
+{
+  "meet": {
+    "slug": "5ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad1",
+    "name": "Rencontre Test 2026",
+    "venue": "Piscine Exemple",
+    "city": "Villefictive",
+    "startDate": "2026-02-12",
+    "endDate": "2026-02-15",
+    "sourceUrl": "https://example.org/resultats/rencontre-test-2026.pdf"
+  },
+  "events": [
+    {
+      "ordinal": 1,
+      "title": "Filles 13-14 ans 1 m Finale",
+      "sex": "F",
+      "ageGroup": "13-14",
+      "apparatus": "1m",
+      "round": "final",
+      "entryCount": 3
+    },
+    {
+      "ordinal": 2,
+      "title": "Mixte Synchro 3 m Finale",
+      "sex": "X",
+      "ageGroup": "Open",
+      "apparatus": "synchro_3m",
+      "round": "final",
+      "entryCount": 1
+    }
+  ]
+}
