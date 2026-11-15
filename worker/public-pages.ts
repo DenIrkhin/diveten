@@ -1,0 +1,204 @@
+// DiveTen's two public pages: the privacy policy and support, for the App Store listing and App
+// Review. The Worker answers them before any Access check (worker/index.ts), so they show no
+// results data. French first, then English on the same URL; inline CSS, no script, no outside asset.
+
+export type PublicPagePath = "/privacy" | "/support";
+
+/** The one contact address on both pages. */
+const CONTACT_EMAIL = "support@i-den.click";
+const CONTACT = `<a href="mailto:${CONTACT_EMAIL}">${CONTACT_EMAIL}</a>`;
+
+const PUBLIC_PAGE_HEADERS: Record<string, string> = {
+  "content-type": "text/html; charset=utf-8",
+  "cache-control": "no-store",
+  "x-robots-tag": "noindex",
+  "content-security-policy":
+    "default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+};
+
+const STYLE = `
+:root{color-scheme:light dark;--bg:#ffffff;--border:#e2e8f0;--text:#0f172a;--muted:#5b6b82;--link:#0369a1;--link-hover:#0284c7;--focus:#67e8f9}
+@media (prefers-color-scheme:dark){:root{--bg:#0f172a;--border:#334155;--text:#f1f5f9;--muted:#94a3b8;--link:#38bdf8;--link-hover:#7dd3fc}}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;line-height:1.5}
+body{padding:16px}
+@media (min-width:640px){body{padding:24px}}
+header,main,footer{max-width:42rem;margin:0 auto}
+a{color:var(--link)}
+a:hover{color:var(--link-hover)}
+:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.brand{display:inline-flex;align-items:center;gap:8px;color:var(--text);font-weight:700;text-decoration:none}
+h1,.lang-title{font-size:1.45rem;line-height:1.25;margin:24px 0 4px;overflow-wrap:break-word}
+h2{font-size:1.2rem;line-height:1.3;margin:24px 0 8px;overflow-wrap:break-word}
+h3{font-size:1.05rem;line-height:1.3;margin:20px 0 8px;overflow-wrap:break-word}
+.meta{color:var(--muted);font-size:.9rem;margin:4px 0 16px}
+li{margin:4px 0}
+dt{font-weight:600;margin-top:12px}
+dd{margin:4px 0 0}
+#en{margin-top:40px;padding-top:24px;border-top:1px solid var(--border)}
+footer{margin-top:40px;padding-top:16px;border-top:1px solid var(--border);color:var(--muted);font-size:.9rem}
+`;
+
+const MARK =
+  '<svg viewBox="0 0 64 64" width="32" height="32" aria-hidden="true" focusable="false"><rect width="64" height="64" rx="14" fill="#0c4a6e"/><text x="32" y="33" text-anchor="middle" dominant-baseline="central" fill="#ffffff" font-family="Arial, Helvetica, sans-serif" font-size="38" font-weight="700" letter-spacing="-1">10</text></svg>';
+
+const PRIVACY_FR = `<h1>Politique de confidentialité</h1>
+<p class="meta">Mise à jour le 15&nbsp;novembre 2026 · <a href="#en">English</a></p>
+<p>DiveTen présente les résultats publiés des compétitions de plongeon (tremplin et haut-vol) sur le site diveten.i-den.click et dans l'application iPhone DiveTen. Seules les personnes invitées peuvent s'y connecter. Cette page dit quelles données DiveTen traite, où elles sont gardées et comment demander une correction ou un retrait.</p>
+<h2>Les données</h2>
+<ul>
+<li><strong>Votre courriel.</strong> Vous l'entrez sur la page de connexion de Cloudflare Access, qui vous envoie un code et vérifie que vous êtes invité. DiveTen lit ensuite ce courriel dans votre jeton de connexion pour savoir qui est connecté. Il ne l'enregistre pas dans sa base de données.</li>
+<li><strong>Votre jeton de connexion.</strong> Sur le web, Cloudflare Access le garde dans un témoin (cookie) de votre navigateur. Sur iPhone, l'application le garde dans le trousseau de l'appareil et l'efface quand vous vous déconnectez.</li>
+<li><strong>Les plongeurs que vous suivez et les copies hors ligne.</strong> Ils restent sur votre appareil, et DiveTen ne les garde pas sur ses serveurs. Sur le web, la liste suivie est dans un témoin de votre navigateur, et le navigateur garde les pages déjà ouvertes pour la consultation hors ligne. Sur iPhone, la liste suivie est dans les réglages de l'application, et les copies hors ligne dans son cache. Le site garde aussi votre langue et l'état du menu dans des témoins.</li>
+<li><strong>Les résultats.</strong> Les noms des athlètes, leurs clubs, leurs catégories et leurs notes, tels qu'imprimés dans les livrets de résultats publiés en ligne après les compétitions, par exemple sur les sites de Plongeon Québec et de Diving Plongeon Canada. DiveTen lit ces livrets chaque nuit et ne montre les résultats qu'aux personnes invitées.</li>
+</ul>
+<h2>Ce que DiveTen n'utilise pas</h2>
+<p>DiveTen n'utilise ni statistiques d'audience, ni publicité, ni pistage. L'application iPhone n'intègre aucune bibliothèque tierce, et le site ne charge rien depuis d'autres sites.</p>
+<h2>Où sont gardées les données</h2>
+<p>DiveTen fonctionne chez Cloudflare&nbsp;: le site tourne sur Cloudflare Workers, les résultats sont dans une base Cloudflare D1 et les livrets originaux dans un stockage Cloudflare R2. Cloudflare Access gère la connexion. Cloudflare garde des journaux techniques des requêtes et des connexions.</p>
+<h2>Combien de temps</h2>
+<p>Les témoins de DiveTen expirent après un an. Sur iPhone, la déconnexion efface le jeton et les copies hors ligne&nbsp;; la liste suivie reste jusqu'à ce que vous supprimiez l'application.</p>
+<h2>Corriger ou retirer des données</h2>
+<p>Le propriétaire de DiveTen peut corriger le nom d'un athlète ou d'un club, et masquer un athlète&nbsp;: un athlète masqué n'apparaît plus nulle part, ni sur le site ni dans l'application. Pour le demander, écrivez à ${CONTACT} en indiquant la compétition et le nom concerné.</p>
+<p>Pour ne plus avoir accès à DiveTen, demandez que votre courriel soit retiré de la liste des invités.</p>
+<h2>Contact</h2>
+<p>Écrivez à ${CONTACT}.</p>`;
+
+const PRIVACY_EN = `<h2 class="lang-title">Privacy policy</h2>
+<p class="meta">Updated November 15, 2026</p>
+<p>DiveTen shows published springboard and platform diving results on the diveten.i-den.click website and in the DiveTen iPhone app. Only invited people can sign in. This page says what data DiveTen handles, where it is kept, and how to ask for a correction or a removal.</p>
+<h3>The data</h3>
+<ul>
+<li><strong>Your email.</strong> You enter it on the Cloudflare Access sign-in page, which sends you a code and checks that you are invited. DiveTen then reads this email from your sign-in token to know who is signed in. It does not store it in its database.</li>
+<li><strong>Your sign-in token.</strong> On the web, Cloudflare Access keeps it in a cookie in your browser. On iPhone, the app keeps it in the device's keychain and erases it when you sign out.</li>
+<li><strong>The divers you follow and offline copies.</strong> They stay on your device, and DiveTen does not keep them on its servers. On the web, the follow list is in a browser cookie, and the browser keeps pages you have opened for offline reading. On iPhone, the follow list is in the app's settings, and offline copies are in its cache. The site also keeps your language and the menu state in cookies.</li>
+<li><strong>Results.</strong> Athletes' names, clubs, categories and scores, as printed in the results booklets published online after competitions, for example on the Plongeon Québec and Diving Plongeon Canada websites. DiveTen reads these booklets every night and shows the results only to invited people.</li>
+</ul>
+<h3>What DiveTen does not use</h3>
+<p>DiveTen uses no audience analytics, no advertising and no tracking. The iPhone app includes no third-party library, and the website loads nothing from other sites.</p>
+<h3>Where the data is kept</h3>
+<p>DiveTen runs on Cloudflare: the site runs on Cloudflare Workers, results are in a Cloudflare D1 database, and the original booklets are in Cloudflare R2 storage. Cloudflare Access handles sign-in. Cloudflare keeps technical logs of requests and sign-ins.</p>
+<h3>How long</h3>
+<p>DiveTen's cookies expire after one year. On iPhone, signing out erases the token and the offline copies; the follow list stays until you delete the app.</p>
+<h3>Correct or remove data</h3>
+<p>DiveTen's owner can correct an athlete's or a club's name, and can hide an athlete: a hidden athlete no longer appears anywhere, on the site or in the app. To ask, write to ${CONTACT} and name the competition and the person.</p>
+<p>To stop having access to DiveTen, ask for your email to be removed from the invitation list.</p>
+<h3>Contact</h3>
+<p>Write to ${CONTACT}.</p>`;
+
+const SUPPORT_FR = `<h1>Aide</h1>
+<p class="meta"><a href="#en">English</a></p>
+<p>DiveTen présente les résultats publiés des compétitions de plongeon (tremplin et haut-vol), en français et en anglais, sur le web et sur iPhone.</p>
+<h2>Qui peut se connecter</h2>
+<p>DiveTen est réservé aux personnes invitées par son propriétaire. La connexion passe par Cloudflare Access&nbsp;: vous entrez votre courriel, puis le code de connexion reçu par courriel. Il n'y a ni compte à créer ni mot de passe.</p>
+<h2>Se connecter sur le web</h2>
+<ol>
+<li>Ouvrez <a href="/">diveten.i-den.click</a>.</li>
+<li>Entrez votre courriel sur la page Cloudflare Access.</li>
+<li>Entrez le code reçu par courriel.</li>
+</ol>
+<h2>Se connecter sur iPhone</h2>
+<ol>
+<li>Ouvrez l'application DiveTen&nbsp;: l'écran «&nbsp;Connexion&nbsp;» s'affiche.</li>
+<li>Entrez votre courriel, puis le code reçu par courriel.</li>
+<li>Pour vous déconnecter, ouvrez Réglages et touchez «&nbsp;Se déconnecter&nbsp;».</li>
+</ol>
+<p>Si l'application affiche «&nbsp;Se connecter&nbsp;», touchez ce bouton pour rouvrir l'écran de connexion.</p>
+<h2>Essayer avec des données d'exemple</h2>
+<p>Sur l'écran «&nbsp;Connexion&nbsp;», touchez «&nbsp;Explorer avec des données d'exemple&nbsp;» pour parcourir l'application avec des données fictives, sans compte. L'étiquette «&nbsp;Données d'exemple&nbsp;» le rappelle sur chaque onglet. Pour revenir à la connexion, ouvrez Réglages et touchez «&nbsp;Quitter les données d'exemple&nbsp;».</p>
+<h2>Questions fréquentes</h2>
+<dl>
+<dt>Une compétition manque</dt>
+<dd>DiveTen lit chaque nuit les livrets de résultats publiés en ligne. Une compétition apparaît une fois que son livret est publié et que le propriétaire de DiveTen l'a mise en ligne. Si elle manque encore quelques jours après la publication du livret, écrivez à ${CONTACT} avec son nom et ses dates.</dd>
+<dt>Un résultat semble faux</dt>
+<dd>DiveTen montre les résultats tels qu'imprimés dans le livret. Si l'erreur est dans le livret lui-même, signalez-la à l'organisateur de la compétition. Si DiveTen a mal lu le livret, écrivez à ${CONTACT} avec la compétition, l'épreuve et le nom de l'athlète.</dd>
+<dt>Retirer un profil</dt>
+<dd>Le propriétaire de DiveTen peut masquer un athlète&nbsp;: il n'apparaît plus nulle part, ni sur le site ni dans l'application. Écrivez à ${CONTACT} pour le demander.</dd>
+</dl>
+<h2>Contact</h2>
+<p>Écrivez à ${CONTACT}.</p>`;
+
+const SUPPORT_EN = `<h2 class="lang-title">Support</h2>
+<p>DiveTen shows published springboard and platform diving results, in French and English, on the web and on iPhone.</p>
+<h3>Who can sign in</h3>
+<p>DiveTen is for people its owner has invited. Sign-in goes through Cloudflare Access: you enter your email, then the sign-in code you receive by email. There is no account to create and no password.</p>
+<h3>Sign in on the web</h3>
+<ol>
+<li>Open <a href="/">diveten.i-den.click</a>.</li>
+<li>Enter your email on the Cloudflare Access page.</li>
+<li>Enter the code you receive by email.</li>
+</ol>
+<h3>Sign in on iPhone</h3>
+<ol>
+<li>Open the DiveTen app: the "Sign in" screen appears.</li>
+<li>Enter your email, then the code you receive by email.</li>
+<li>To sign out, open Settings and tap "Sign out".</li>
+</ol>
+<p>If the app shows "Sign in", tap it to open the sign-in screen again.</p>
+<h3>Try it with sample data</h3>
+<p>On the "Sign in" screen, tap "Explore with sample data" to use the app with fictional data and no account. A "Sample data" label on every tab reminds you. To go back to sign-in, open Settings and tap "Leave sample data".</p>
+<h3>Frequently asked questions</h3>
+<dl>
+<dt>A meet is missing</dt>
+<dd>DiveTen reads the results booklets published online every night. A meet appears once its booklet is out and DiveTen's owner has made it visible. If it is still missing a few days after the booklet came out, write to ${CONTACT} with its name and dates.</dd>
+<dt>A result looks wrong</dt>
+<dd>DiveTen shows results as printed in the booklet. If the mistake is in the booklet itself, tell the meet's organizer. If DiveTen misread the booklet, write to ${CONTACT} with the meet, the event and the athlete's name.</dd>
+<dt>Removing a profile</dt>
+<dd>DiveTen's owner can hide an athlete: a hidden athlete no longer appears anywhere, on the site or in the app. Write to ${CONTACT} to ask.</dd>
+</dl>
+<h3>Contact</h3>
+<p>Write to ${CONTACT}.</p>`;
+
+function page(title: string, fr: string, en: string, footer: string): string {
+  return `<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${title}</title>
+<link rel="icon" href="data:,">
+<style>${STYLE}</style>
+</head>
+<body>
+<header><a class="brand" href="/">${MARK}<span>DiveTen</span></a></header>
+<main>
+<section lang="fr">
+${fr}
+</section>
+<section id="en" lang="en">
+${en}
+</section>
+</main>
+<footer>${footer}</footer>
+</body>
+</html>
+`;
+}
+
+const PAGES: Record<PublicPagePath, string> = {
+  "/privacy": page(
+    "Politique de confidentialité · Privacy policy · DiveTen",
+    PRIVACY_FR,
+    PRIVACY_EN,
+    `<a href="/support">Aide · Support</a>`,
+  ),
+  "/support": page(
+    "Aide · Support · DiveTen",
+    SUPPORT_FR,
+    SUPPORT_EN,
+    `<a href="/privacy">Politique de confidentialité · Privacy policy</a>`,
+  ),
+};
+
+export function handlePublicPage(request: Request, path: PublicPagePath): Response {
+  if (request.method !== "GET" && request.method !== "HEAD") {
+    return new Response("Method Not Allowed", {
+      status: 405,
+      headers: { allow: "GET, HEAD", "cache-control": "no-store" },
+    });
+  }
+  return new Response(request.method === "HEAD" ? null : PAGES[path], {
+    status: 200,
+    headers: PUBLIC_PAGE_HEADERS,
+  });
+}
