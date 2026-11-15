@@ -601,8 +601,16 @@ export async function storeBookletAtomic(
       );
       if (loser !== undefined) {
         queries.push(
-          // Publication is read here, inside the batch, so a concurrent admin change is not lost.
-          sql`UPDATE meet SET published = (SELECT MAX(published) FROM meet WHERE id IN (${survivor.id}, ${loser.id}))
+          // Publication and an /admin edit are read here, inside the batch, so a concurrent admin
+          // change is not lost. The edited meet's fields win; when both or neither were edited, the
+          // survivor keeps its own.
+          sql`UPDATE meet
+              SET published = (SELECT MAX(published) FROM meet WHERE id IN (${survivor.id}, ${loser.id})),
+                  (name, venue, city, start_date, end_date, level, edited) = (
+                    SELECT name, venue, city, start_date, end_date, level, edited FROM meet
+                    WHERE id IN (${survivor.id}, ${loser.id})
+                    ORDER BY edited DESC, id = ${survivor.id} DESC
+                    LIMIT 1)
               WHERE id = ${survivor.id}`.compile(db),
           sql`UPDATE meet_source SET meet_id = ${survivor.id} WHERE meet_id = ${loser.id}`.compile(
             db,
@@ -611,9 +619,12 @@ export async function storeBookletAtomic(
         );
       }
       queries.push(
+        // An edited meet keeps the name, venue and dates set in /admin; its results still change.
         sql`UPDATE meet
-            SET name = ${booklet.meet.name}, venue = ${booklet.meet.venue || null},
-                start_date = ${booklet.meet.startDate || null}, end_date = ${booklet.meet.endDate || null},
+            SET name = CASE WHEN edited = 1 THEN name ELSE ${booklet.meet.name} END,
+                venue = CASE WHEN edited = 1 THEN venue ELSE ${booklet.meet.venue || null} END,
+                start_date = CASE WHEN edited = 1 THEN start_date ELSE ${booklet.meet.startDate || null} END,
+                end_date = CASE WHEN edited = 1 THEN end_date ELSE ${booklet.meet.endDate || null} END,
                 results_fingerprint = ${fingerprint}, source_file_id = ${sha256}
             WHERE id = ${survivor.id}`.compile(db),
       );
