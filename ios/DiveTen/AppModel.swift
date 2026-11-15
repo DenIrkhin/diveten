@@ -12,12 +12,22 @@ enum Fetch<Value: Sendable> {
 }
 
 /// What the whole app shares: the Access token, the API client built on it with the offline store,
-/// the followed divers, the signed-in reply, and whether the sign-in sheet shows.
+/// the followed divers, the signed-in reply, whether the sign-in sheet shows, and sample-data mode.
 @Observable
 final class AppModel {
     static let siteHost = "diveten.i-den.click"
     static let siteURL = URL(string: "https://\(siteHost)")!
     private static let followsKey = "follows"
+    /// Sample-data mode's token: it stays in memory, and the sample transport never reads it.
+    private static let sampleToken = "sample-data"
+    /// Sample-data mode's network: each route's file from the copies bundled in the app
+    /// (`ios/DiveTen/SampleData/`).
+    private static let sampleTransport = SampleData.transport { name in
+        guard let url = Bundle.main.url(forResource: name, withExtension: nil) else {
+            throw URLError(.fileDoesNotExist)
+        }
+        return try Data(contentsOf: url)
+    }
 
     /// `-ui-testing` (Debug builds only): replies come from `api/v1/fixtures/`, the token stays in
     /// memory, and the Keychain and the web view's data are never touched.
@@ -34,6 +44,10 @@ final class AppModel {
     /// The newest result of each followed diver, for Athlètes and Réglages.
     private(set) var followed: Fetch<LatestResultsReply> = .loading
     var isSignInShown = false
+    /// Sample-data mode, from the sign-in sheet's "Explorer avec des données d'exemple": every reply
+    /// comes from the sample files bundled in the app. The device keeps nothing from it: no token
+    /// in the Keychain, no saved reply, no follow. A relaunch starts without it.
+    private(set) var isSampleMode = false
 
     init(
         arguments: [String] = ProcessInfo.processInfo.arguments,
@@ -68,13 +82,19 @@ final class AppModel {
         isSignInShown = token == nil
     }
 
+    /// The API client. In sample-data mode it uses the sample transport and no offline store, so no
+    /// sample reply is saved and no saved reply shows.
     var client: APIClient {
-        APIClient(baseURL: Self.siteURL, token: token, transport: transport, store: store)
+        if isSampleMode {
+            return APIClient(baseURL: Self.siteURL, token: token, transport: Self.sampleTransport)
+        }
+        return APIClient(baseURL: Self.siteURL, token: token, transport: transport, store: store)
     }
 
-    /// Today in Toronto (`YYYY-MM-DD`), which splits the calendar into upcoming and past.
+    /// Today in Toronto (`YYYY-MM-DD`), which splits the calendar into upcoming and past. Sample-data
+    /// mode uses the sample's day (`SampleData.today`).
     var today: String {
-        fixedToday ?? CalendarOrder.torontoToday(Date())
+        isSampleMode ? SampleData.today : (fixedToday ?? CalendarOrder.torontoToday(Date()))
     }
 
     /// The sign-in sheet's page: Access shows its login page, then this JSON reply once signed in.
@@ -165,6 +185,28 @@ final class AppModel {
         isSignInShown = false
     }
 
+    /// "Explorer avec des données d'exemple": closes the sign-in sheet, and every screen reloads from
+    /// the bundled sample files. The follows start empty and stay in memory.
+    func startSampleMode() {
+        isSampleMode = true
+        token = Self.sampleToken
+        info = nil
+        follows = FollowList()
+        followed = .loading
+        isSignInShown = false
+    }
+
+    /// "Quitter les données d'exemple" in Réglages: the device's own follows come back and the
+    /// sign-in sheet shows, as at a launch with no token.
+    func leaveSampleMode() {
+        isSampleMode = false
+        token = nil
+        info = nil
+        follows = Self.savedFollows()
+        followed = .loading
+        isSignInShown = true
+    }
+
     /// Forgets the token, all of the sign-in web view's data and the kept replies, then shows the
     /// sign-in sheet. The follows stay: they are ids picked on this device and show nothing until
     /// someone signs in again. The kept replies go after the token, so no load saves one again.
@@ -181,8 +223,9 @@ final class AppModel {
         isSignInShown = true
     }
 
+    /// Saves the follows on the device; never in sample-data mode.
     private func saveFollows() {
-        guard let data = try? JSONEncoder().encode(follows) else { return }
+        guard !isSampleMode, let data = try? JSONEncoder().encode(follows) else { return }
         UserDefaults.standard.set(data, forKey: Self.followsKey)
     }
 

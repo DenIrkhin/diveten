@@ -101,7 +101,7 @@ Every content question is answered None or No:
 The capability questions:
 
 - **Unrestricted web access:** No. The only web page the app opens itself is the Cloudflare Access
-  sign-in page; calendar links and booklets open in Safari.
+  sign-in page; calendar links, booklets, and the privacy policy and support links open in Safari.
 - **User-generated content:** No.
 - **Messaging or chat:** No.
 - **Advertising:** No.
@@ -127,13 +127,20 @@ The app's Info.plist sets `ITSAppUsesNonExemptEncryption` to `NO`, so App Store 
 The app uses only exempt encryption: HTTPS through Apple's `URLSession` and WebKit, and SHA-256 for
 the kept replies' file names.
 
-## App Review notes (draft)
+## Notes for App Review
+
+Paste this block into App Store Connect, App Review Information, Notes, and leave "Sign-in required"
+unchecked: the sample-data mode replaces a test login.
 
 ```text
-DiveTen shows diving results to invited families and coaches. At first launch the app shows the Cloudflare Access sign-in page. Access sends a one-time login code to the email address entered. Please sign in with the test login below. After sign-in, Compétitions lists the published meets; open one, then an event, then a diver's dives. Réglages shows the signed-in email and Sign out.
-```
+DiveTen shows springboard and platform diving results to an invite-only audience: the families and coaches of diving clubs. Members sign in with Cloudflare Access: they enter the email address they were invited with, and Access emails them a one-time login code.
 
-The test login and its details are added here once Den has made it (brief, question 5).
+To review the app without an invitation, tap "Explore with sample data" under the sign-in page (in French: "Explorer avec des données d'exemple"). Every screen then works with fictional data bundled in the app: Meets (open a meet, an event, then a diver's dives), Calendar, Athletes (search "le", then follow a diver), Clubs and Settings. A "Sample data" label shows on every tab. To leave, open Settings and tap "Leave sample data"; the sign-in page shows again. Sample mode also ends when the app is relaunched.
+
+Support: https://diveten.i-den.click/support
+Privacy policy: https://diveten.i-den.click/privacy
+Both pages are also linked in Settings.
+```
 
 ## Screenshots
 
@@ -154,9 +161,10 @@ Apple asks for a 6.9-inch iPhone and a 13-inch iPad. The tour runs on the iPhone
 
 ## Waiting for Den
 
-- **Privacy policy URL and support URL:** both must open without signing in (brief, question 9).
+- **Privacy policy URL and support URL:** `https://diveten.i-den.click/privacy` and
+  `https://diveten.i-den.click/support`, made by the `diveten-public-pages` cycle. Both open without
+  signing in once Den adds their Access bypass.
 - **Support email** shown in the listing (question 9).
 - **Copyright line:** the name shown.
 - **Listing type:** a public listing, an unlisted app, or TestFlight only (question 8).
-- **The App Review test login** (question 5).
 - **Price and countries:** proposed free, in Canada.

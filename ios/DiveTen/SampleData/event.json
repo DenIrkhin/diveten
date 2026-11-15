@@ -1,0 +1,57 @@
+{
+  "event": {
+    "ordinal": 1,
+    "title": "Filles 13-14 ans 1 m Finale",
+    "sex": "F",
+    "ageGroup": "13-14",
+    "apparatus": "1m",
+    "round": "final"
+  },
+  "entries": [
+    {
+      "ordinal": 1,
+      "rank": 1,
+      "total": 78.2,
+      "carriedTotal": null,
+      "status": "ranked",
+      "club": "CLUBX",
+      "clubId": "00000000-0000-4000-8000-0000000000c1",
+      "divers": [
+        {
+          "id": "00000000-0000-4000-8000-000000000001",
+          "name": "EXEMPLE, Alice"
+        }
+      ]
+    },
+    {
+      "ordinal": 2,
+      "rank": 2,
+      "total": 70.35,
+      "carriedTotal": 31.0,
+      "status": "visitor",
+      "club": "ESPCLUBX",
+      "clubId": null,
+      "divers": [
+        {
+          "id": "00000000-0000-4000-8000-000000000003",
+          "name": "MODÈLE, Chloé"
+        }
+      ]
+    },
+    {
+      "ordinal": 3,
+      "rank": null,
+      "total": 55.0,
+      "carriedTotal": null,
+      "status": "exhibition",
+      "club": "CLUBX",
+      "clubId": "00000000-0000-4000-8000-0000000000c1",
+      "divers": [
+        {
+          "id": "00000000-0000-4000-8000-000000000004",
+          "name": "ESSAI, Zoé"
+        }
+      ]
+    }
+  ]
+}

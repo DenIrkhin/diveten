@@ -1,0 +1,56 @@
+{
+  "athlete": {
+    "id": "00000000-0000-4000-8000-000000000001",
+    "name": "EXEMPLE, Alice"
+  },
+  "results": [
+    {
+      "meet": {
+        "slug": "5ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad1",
+        "name": "Rencontre Test 2026",
+        "startDate": "2026-02-12",
+        "endDate": "2026-02-15"
+      },
+      "event": {
+        "ordinal": 1,
+        "title": "Filles 13-14 ans 1 m Finale",
+        "sex": "F",
+        "ageGroup": "13-14",
+        "apparatus": "1m",
+        "round": "final"
+      },
+      "entry": {
+        "ordinal": 1,
+        "rank": 1,
+        "total": 78.2,
+        "status": "ranked",
+        "club": "CLUBX",
+        "clubId": "00000000-0000-4000-8000-0000000000c1"
+      }
+    },
+    {
+      "meet": {
+        "slug": "b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2",
+        "name": "Invitation Fictive 2025",
+        "startDate": "2025-11-21",
+        "endDate": "2025-11-23"
+      },
+      "event": {
+        "ordinal": 4,
+        "title": "Filles 13-14 ans 3 m Préliminaire",
+        "sex": "F",
+        "ageGroup": "13-14",
+        "apparatus": "3m",
+        "round": "prelim"
+      },
+      "entry": {
+        "ordinal": 6,
+        "rank": 3,
+        "total": 190.15,
+        "status": "ranked",
+        "club": "CLUBX",
+        "clubId": "00000000-0000-4000-8000-0000000000c1"
+      }
+    }
+  ]
+}

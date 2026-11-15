@@ -42,9 +42,11 @@ nonisolated enum Word: String, CaseIterable, Sendable {
     case noClubs, clubAthletes, clubMeets, latestMeetLine
     // Réglages
     case language, languageSystem, followedDivers, noFollowed, offline, offlineNote
-    case signedInAs, signOut, dataSources, privacy, privacyNotice
+    case signedInAs, signOut, dataSources, privacy, privacyNotice, privacyPolicy, support
     // Sign-in
     case signInTitle, signInHint, cancel
+    // Sample data
+    case sampleData, sampleExplore, sampleLeave
 }
 
 /// The app's words in one language. Each comes from the table compiled from
