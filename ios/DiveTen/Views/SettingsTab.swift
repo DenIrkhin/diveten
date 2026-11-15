@@ -61,6 +61,12 @@ struct SettingsTab: View {
                 }
                 Section(t(.privacy)) {
                     Text(t(.privacyNotice))
+                    Link(t(.privacyPolicy), destination: AppModel.siteURL.appending(path: "privacy"))
+                        .accessibilityIdentifier("settings.privacyPolicy")
+                }
+                Section {
+                    Link(t(.support), destination: AppModel.siteURL.appending(path: "support"))
+                        .accessibilityIdentifier("settings.support")
                 }
             }
             .navigationTitle(t(.settings))
