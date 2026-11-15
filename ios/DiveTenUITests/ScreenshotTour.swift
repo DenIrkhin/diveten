@@ -63,7 +63,10 @@ final class ScreenshotTour: XCTestCase {
         XCTAssertTrue(savedMeet.waitForExistence(timeout: 10))
         XCTAssertTrue(element(offline, "offline.banner").waitForExistence(timeout: 10))
         shot(offline, language, "11-offline")
-        savedMeet.tap()
+        // The tour never opens this meet online, so the device has no copy of it: the offline error.
+        let unopenedMeet = row(offline, "meets.row", "Championnat Maquette")
+        XCTAssertTrue(unopenedMeet.waitForExistence(timeout: 10))
+        unopenedMeet.tap()
         XCTAssertTrue(element(offline, "load.error").waitForExistence(timeout: 10))
         shot(offline, language, "12-offline-error")
     }
