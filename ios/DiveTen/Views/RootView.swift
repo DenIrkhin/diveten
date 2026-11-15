@@ -9,23 +9,23 @@ struct RootView: View {
         @Bindable var model = model
         let t = AppText.of(language.lang)
         TabView {
-            Tab(t.meets, systemImage: "trophy") {
+            Tab(t(.meets), systemImage: "trophy") {
                 MeetsTab(t: t)
             }
             .accessibilityIdentifier("tab.meets")
-            Tab(t.calendar, systemImage: "calendar") {
+            Tab(t(.calendar), systemImage: "calendar") {
                 CalendarTab(t: t)
             }
             .accessibilityIdentifier("tab.calendar")
-            Tab(t.athletes, systemImage: "person.2") {
+            Tab(t(.athletes), systemImage: "person.2") {
                 AthletesTab(t: t)
             }
             .accessibilityIdentifier("tab.athletes")
-            Tab(t.clubs, systemImage: "building.2") {
+            Tab(t(.clubs), systemImage: "building.2") {
                 ClubsTab(t: t)
             }
             .accessibilityIdentifier("tab.clubs")
-            Tab(t.settings, systemImage: "gearshape") {
+            Tab(t(.settings), systemImage: "gearshape") {
                 SettingsTab(t: t)
             }
             .accessibilityIdentifier("tab.settings")
