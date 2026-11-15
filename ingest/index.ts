@@ -10,14 +10,15 @@ import {
   isBeforeFirstSeason,
   SEASON_INDEX_PAGE,
 } from "../src/ingest/source-pages.ts";
-import type {
-  CalendarRequestBody,
-  CalendarResponse,
-  CandidatesRequestBody,
-  CandidatesResponse,
-  IngestRequestBody,
-  IngestResponse,
-  IngestStateResponse,
+import {
+  type CalendarRequestBody,
+  type CalendarResponse,
+  type CandidatesRequestBody,
+  type CandidatesResponse,
+  INGEST_STEP_HEADER,
+  type IngestRequestBody,
+  type IngestResponse,
+  type IngestStateResponse,
 } from "../src/ingest/types.ts";
 import { generateCandidates } from "../src/match/names.ts";
 import { parseIssBooklet } from "../src/parsers/iss-booklet.ts";
@@ -827,7 +828,8 @@ export async function runIngest(
     }
 
     // 4. Reconciliation: fetch fresh observations and generate candidate pairs. A re-read that
-    // changed nothing sends nothing.
+    // changed nothing sends nothing. This second state read of the pass carries
+    // INGEST_STEP_HEADER, so the Worker's ingest log counts each pass once (/admin/status).
     let candidatesInserted = 0;
     if (!opts.reread || rereadPostAttempted) {
       const freshState = await requestWithRetry(
@@ -837,6 +839,7 @@ export async function runIngest(
           headers: {
             authorization: `Bearer ${opts.token}`,
             accept: "application/json",
+            [INGEST_STEP_HEADER]: "reconcile",
           },
         },
         async (res) => {

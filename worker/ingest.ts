@@ -1,15 +1,16 @@
 import { sql } from "kysely";
 import { compareParserVersions, parseParserVersion } from "../src/ingest/booklet.ts";
-import type {
-  CalendarEntry,
-  CalendarLink,
-  CalendarRequestBody,
-  CalendarResponse,
-  CalendarSection,
-  DiverObservation,
-  IngestRequestBody,
-  IngestResponse,
-  IngestStateResponse,
+import {
+  type CalendarEntry,
+  type CalendarLink,
+  type CalendarRequestBody,
+  type CalendarResponse,
+  type CalendarSection,
+  type DiverObservation,
+  INGEST_STEP_HEADER,
+  type IngestRequestBody,
+  type IngestResponse,
+  type IngestStateResponse,
 } from "../src/ingest/types.ts";
 import { normalizeName } from "../src/match/names.ts";
 import { createDb, executeBatch, type IngestLogKind, sumRowsWritten } from "./db.ts";
@@ -1067,6 +1068,11 @@ export async function handleIngest(request: Request, env: Bindings): Promise<Res
 
   const pathname = new URL(request.url).pathname;
   const kind = ingestLogKind(pathname, request.method);
+  // The CLI marks its second state read of a pass, so the status page counts each pass once.
+  const stateStep =
+    kind === "state" && request.headers.get(INGEST_STEP_HEADER) === "reconcile"
+      ? "reconcile"
+      : null;
   let response: Response;
   try {
     response = await routeIngest(request, env);
@@ -1074,12 +1080,14 @@ export async function handleIngest(request: Request, env: Bindings): Promise<Res
     await recordIngest(env.DB, {
       kind,
       status: 500,
-      outcome: null,
+      outcome: stateStep,
       rowsWritten: 0,
       ref: rawRef(kind, pathname),
     });
     throw err;
   }
-  await recordIngest(env.DB, await describeIngestReply(kind, pathname, response));
+  const entry = await describeIngestReply(kind, pathname, response);
+  if (stateStep !== null) entry.outcome = stateStep;
+  await recordIngest(env.DB, entry);
   return response;
 }

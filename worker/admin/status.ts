@@ -133,7 +133,8 @@ function summarizeDays(rows: readonly LogRow[], startAt: string | null, now: Dat
     if (day.lastAt === null || row.at > day.lastAt) day.lastAt = row.at;
     day.rowsWritten += Number(row.rows_written);
     if (status >= 400) day.errors += 1;
-    if (row.kind === "state" && ok) {
+    // A pass starts with a state read; the CLI's second state read of a pass is logged `reconcile`.
+    if (row.kind === "state" && ok && row.outcome !== "reconcile") {
       day.passes += 1;
     } else if (row.kind === "booklet" && ok && isBookletOutcome(row.outcome)) {
       day.booklets[row.outcome] += 1;

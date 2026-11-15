@@ -6192,6 +6192,10 @@ describe("Worker ingest log and the admin status page", () => {
     });
   const getState = (headers: Record<string, string> = ingestHeaders) =>
     worker.fetch("/api/ingest/state", { headers });
+  const getReconcileState = () =>
+    worker.fetch("/api/ingest/state", {
+      headers: { ...ingestHeaders, "x-diveten-ingest-step": "reconcile" },
+    });
   const rowsOf = async (res: Response) =>
     ((await res.json()) as { rowsWritten: number }).rowsWritten;
   const logRows = async () =>
@@ -6226,6 +6230,7 @@ describe("Worker ingest log and the admin status page", () => {
 
   test("records each authenticated ingest request with its outcome, rows and reference", async () => {
     expect((await getState()).status).toBe(200);
+    expect((await getReconcileState()).status).toBe(200);
     const inserted = await postBooklet(withProblems());
     expect(inserted.status).toBe(201);
     const insertedRows = await rowsOf(inserted);
@@ -6242,6 +6247,7 @@ describe("Worker ingest log and the admin status page", () => {
     expect(replacedRows).toBeGreaterThan(0);
     expect(await logRows()).toEqual([
       { kind: "state", status: 200, outcome: null, rows_written: 0, ref: null },
+      { kind: "state", status: 200, outcome: "reconcile", rows_written: 0, ref: null },
       { kind: "booklet", status: 201, outcome: "inserted", rows_written: insertedRows, ref: SHA },
       { kind: "booklet", status: 200, outcome: "skipped", rows_written: 0, ref: SHA },
       {
@@ -6279,7 +6285,8 @@ describe("Worker ingest log and the admin status page", () => {
   });
 
   test("GET /admin/api/status reports today's rows, 14 days, the calendar and each booklet's problems", async () => {
-    // Logging began five days ago; three days ago a pass re-read one booklet and one request failed.
+    // Logging began five days ago; three days ago a pass re-read one booklet,
+    // read state again before candidates, and one request failed.
     await worker.db
       .prepare("UPDATE ingest_log SET at = ?1 WHERE kind = 'start'")
       .bind(`${utcDay(5)}T00:00:00.000Z`)
@@ -6288,6 +6295,7 @@ describe("Worker ingest log and the admin status page", () => {
     const seeded: Array<[string, string, number, string | null, number]> = [
       [`${old}00:00.000Z`, "state", 200, null, 0],
       [`${old}00:04.000Z`, "booklet", 201, "reread", 1200],
+      [`${old}00:06.000Z`, "state", 200, "reconcile", 0],
       [`${old}10:00.000Z`, "booklet", 500, null, 0],
     ];
     for (const [at, kind, status, outcome, rows] of seeded) {
@@ -6299,6 +6307,7 @@ describe("Worker ingest log and the admin status page", () => {
         .run();
     }
     expect((await getState()).status).toBe(200);
+    expect((await getReconcileState()).status).toBe(200);
     const insertedRows = await rowsOf(await postBooklet(withProblems()));
     const replacedRows = await rowsOf(await putCalendar("Rencontre Démo"));
 
@@ -6323,7 +6332,7 @@ describe("Worker ingest log and the admin status page", () => {
       Array.from({ length: 14 }, (_, i) => i <= 5),
     );
     expect(status.days[0]).toMatchObject({
-      requests: 3,
+      requests: 4,
       passes: 1,
       booklets: { inserted: 1, reread: 0, linked: 0, skipped: 0 },
       calendar: "replaced",
@@ -6332,7 +6341,7 @@ describe("Worker ingest log and the admin status page", () => {
     });
     expect(status.days[1]).toMatchObject({ requests: 0, firstAt: null, lastAt: null });
     expect(status.days[3]).toMatchObject({
-      requests: 3,
+      requests: 4,
       firstAt: `${old}00:00.000Z`,
       lastAt: `${old}10:00.000Z`,
       passes: 1,

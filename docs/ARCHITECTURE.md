@@ -89,7 +89,7 @@ dive             entry_id, round_no, code, height, diver_positions (JSON positio
 merge_candidate  id, alias_a, alias_b, score, status (open | merged | rejected), resolution_key
 diver_merge      discarded_id, kept_id (a diver merged away in /admin: follows and old links reach the kept diver)
 diver_merge_undo id, candidate_id, resolution_key, merged_at, kept_id, discarded_id, discarded_name, discarded_sex, discarded_hidden, kept_sex, kept_hidden, alias_ids (JSON), redirected_ids (JSON): what an /admin diver merge removed, so it can be undone
-ingest_log       id, at, kind (start | state | raw_get | raw_put | booklet | candidates | calendar | other), status, outcome, rows_written, ref: one row per ingest request that passed the token check, kept 15 days; the start row marks when logging began
+ingest_log       id, at, kind (start | state | raw_get | raw_put | booklet | candidates | calendar | other), status, outcome, rows_written, ref: one row per ingest request that passed the token check, kept 15 days; the start row marks when logging began; outcome reconcile marks the ingest CLI's second state read of a pass
 ```
 
 `event.apparatus` and `event.round` have no value list in the database since migration `0005`. The
@@ -190,8 +190,10 @@ Parser rules taken from real booklets:
 - Status page (migration `0008`): `/admin/status` reads `GET /admin/api/status`.
   - **Nightly runs.** The Worker writes one `ingest_log` row per ingest request that passes the
     token check, in a best-effort write that never changes the reply, and deletes rows older than
-    15 days in the same batch. The page groups them by UTC day for the last 14 days. A day with no
-    row means the run never reached the Worker; the nightly's log and Healthchecks say why.
+    15 days in the same batch. The page groups them by UTC day for the last 14 days. A pass counts
+    at each state read except the one the ingest CLI marks with `x-diveten-ingest-step: reconcile`:
+    its second read of a pass, before duplicate candidates, logged with outcome `reconcile`. A day
+    with no row means the run never reached the Worker; the nightly's log and Healthchecks say why.
   - **Row budget.** Today's `rows_written` total against the nightly's 90,000
     (`DAILY_ROW_BUDGET`). The nightly also charges a ceiling for an unanswered request, so its own
     count can be higher. The log's own writes, about 4 D1 rows per request with the index and the

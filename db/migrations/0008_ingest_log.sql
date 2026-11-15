@@ -4,9 +4,11 @@
 -- ingest_log gets one row per ingest request that passed the token check (worker/ingest.ts): when,
 -- which route (kind), the HTTP status, the outcome the reply named (inserted, reread, linked,
 -- skipped, replaced, unchanged, stored, exists), the D1 rows the reply reported, and the booklet
--- SHA-256 or calendar season (ref). Each write also deletes rows older than 15 days, except the
--- start row. The status page groups rows by UTC day: a day with no row means the nightly never
--- reached the Worker. The log's own writes are not counted in rows_written.
+-- SHA-256 or calendar season (ref). The ingest CLI marks its second state read of a pass with the
+-- x-diveten-ingest-step header, logged as outcome reconcile, so the status page counts a pass at
+-- each other state read. Each write also deletes rows older than 15 days, except the start row.
+-- The status page groups rows by UTC day: a day with no row means the nightly never reached the
+-- Worker. The log's own writes are not counted in rows_written.
 --
 -- The start row marks when logging began, so the days before it read "not recorded yet".
 --

@@ -804,13 +804,14 @@ describe("ingest sources discovery and download", () => {
     }
   });
 
-  test("runIngest rejects when candidate POST returns non-2xx", async () => {
+  test("runIngest marks its fresh-state read, and rejects when candidate POST returns non-2xx", async () => {
     const pdfBytes = Buffer.from("%PDF-1.4\n%synthetic\n%%EOF");
     const hasher = new Bun.CryptoHasher("sha256");
     hasher.update(pdfBytes);
     const pdfSha = hasher.digest("hex").toLowerCase();
 
     let stateCallCount = 0;
+    const stateSteps: Array<string | null> = [];
     server = Bun.serve({
       port: 0,
       fetch(req) {
@@ -827,6 +828,7 @@ describe("ingest sources discovery and download", () => {
         }
         if (url.pathname === "/api/ingest/state") {
           stateCallCount++;
+          stateSteps.push(req.headers.get("x-diveten-ingest-step"));
           if (stateCallCount === 1) {
             return Response.json({
               files: [
@@ -889,6 +891,7 @@ describe("ingest sources discovery and download", () => {
           { http: { retryDelaysMs: [1, 1] } },
         ),
       ).rejects.toThrow("Candidate POST failed: HTTP 500");
+      expect(stateSteps).toEqual([null, "reconcile"]);
     } finally {
       if (origEnv !== undefined) process.env.INGEST_TOKEN = origEnv;
       else delete process.env.INGEST_TOKEN;
