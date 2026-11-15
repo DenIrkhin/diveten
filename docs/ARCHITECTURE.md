@@ -67,6 +67,7 @@ with `PUT /api/ingest/calendar` and the app shows them in the Calendrier tab.
 | `worker/` cron | Every 5 min: read the ISS-Live schedule and wake the LiveMeet for an active meet | Cron Trigger (planned) |
 | `worker/app/` | Published meets, clubs, and athletes as Worker-rendered HTML in French and English, behind Cloudflare Access | Same Worker, `lang` cookie + `worker/i18n.ts` |
 | `worker/api/` | `/api/v1/*`: the iOS app's read-only JSON API (meets, events, dives, divers, clubs, calendar) with the same published and hidden rules as `worker/app/`; each reply has the shape of its fixture in `api/v1/fixtures/` (`api/v1/README.md`) | Same Worker, behind Cloudflare Access |
+| `ios/` | The iPhone and iPad app: Access sign-in in a web view, the web app's five tabs in French and English, follows and the newest 200 replies kept on the device (sign out deletes the replies), and `DiveTenKit`, its Swift package. Its privacy manifest declares the email address and no tracking | SwiftUI, Xcode 27; `.github/workflows/ios.yml` runs `swift test`, a Simulator build and an unsigned Release archive |
 | `/admin`, `/admin/matches`, `/admin/clubs`, `/admin/divers`, `/admin/status` | Owner-only admin pages: Compétitions / Meets (publish, edit), Doublons / Duplicates (merge, reject, undo a merge), Clubs (merge, rename), Plongeurs / Divers (rename, hide, unhide), État / Status (the nightly's last 14 days as the Worker received them, today's rows against the 90,000 budget, the calendar's last change and check, each booklet's parse problems) | Same Worker, behind Cloudflare Access + `OWNER_EMAIL` |
 | Alerts | The ingest job and the live poller ping Healthchecks.io; silence sends a Telegram message | Same pattern as `503infra/formik-cam` |
 
@@ -335,7 +336,7 @@ Pilot: $0. From the first live meet: $5/month (Workers Paid).
 | Fuzzy name matching in TypeScript, in the ingest job | D1 has no `pg_trgm`. A few thousand divers fit in memory. | Database-side matching |
 | Durable Object for live polling | One timer per meet, nothing runs between meets | pg-boss on a server (Sepay), BullMQ on Redis (Taiichi) |
 | Kysely for SQL | Typed SQL with no ORM layer; same tool as Sepay | Prisma, Drizzle |
-| Installable web app first | One codebase for iPhone and Android, no store review | Native apps. Wrap with Capacitor later for the stores. |
+| Installable web app first, then a native SwiftUI iOS app for the App Store (Den, 2026-11-14) | The web app works on any phone with no store review; the iOS app reads the same data through `/api/v1` | A Capacitor wrapper around the web app |
 | Cloudflare Access on `/admin` | No login code to write | Kinde, Cognito |
 
 Not used: Next.js and OpenNext, Redis, BullMQ, Datadog, OpenTelemetry, Terraform, CDK, Kubernetes.
@@ -351,5 +352,5 @@ Cloudflare Tunnel, switching the Kysely dialect.
 | Diver profiles, personal bests, rankings | SQL views or tables rebuilt after each ingest |
 | More sources (Jeux du Québec, DiveRecorder, DiveMeets) | One parser per source, same ingest batch format |
 | Push alerts for a followed diver | Web Push sent from LiveMeet. On iPhone this needs the app on the home screen (iOS 16.4 or later). |
-| App Store and Google Play | Capacitor wrapper around the same web app |
+| App Store | Done as the native SwiftUI app in `ios/` (M8 in `PLAN.md`), reading `/api/v1`. No Google Play app is planned. |
 | Scoring at the pool | LiveMeet becomes the single writer for a meet. Pool Wi-Fi is the risk. |

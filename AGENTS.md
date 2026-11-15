@@ -23,13 +23,14 @@ from the repo root.
 | -------------- | -------------------------------------------------- | --------------------------------------------------------------------------------------- |
 | repo root      | DiveTen diving results: Cloudflare Worker, D1, R2  | `bun run build`, `bun run lint`, `bun run typecheck`, `bun run test`, `bunx biome ci .` |
 | ios/DiveTenKit | Swift package for the iOS app (models, API client) | `swift test --package-path ios/DiveTenKit`, run from the repo root                      |
-| ios (app) | The DiveTen iOS app: Xcode project, Access sign-in, tabs, UI tests | `xcodebuild build -project ios/DiveTen.xcodeproj -scheme DiveTen -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO`; `xcodebuild test -project ios/DiveTen.xcodeproj -scheme DiveTen -destination 'platform=iOS Simulator,name=diveten-iPhone'`, and the same with `name=diveten-iPad` |
+| ios (app) | The DiveTen iOS app: Xcode project, Access sign-in, tabs, UI tests | `xcodebuild build -project ios/DiveTen.xcodeproj -scheme DiveTen -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO`; `xcodebuild archive -project ios/DiveTen.xcodeproj -scheme DiveTen -configuration Release -destination 'generic/platform=iOS' -archivePath /tmp/DiveTen.xcarchive CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION=1`, then `bash ios/scripts/check-archive.sh /tmp/DiveTen.xcarchive 1`; `xcodebuild test -project ios/DiveTen.xcodeproj -scheme DiveTen -destination 'platform=iOS Simulator,name=diveten-iPhone'`, and the same with `name=diveten-iPad` |
 
 Bun discovers the repository suite under `test/` via `bunfig.toml`; ignored proof/snapshot
-checkouts under `temp/` are not part of that suite (`.gitignore:15-16`).
+checkouts under `temp/` are not part of that suite (`.gitignore:20`).
 
-`swift test` and the app need Xcode 27 (Swift 6.2 or later, macOS 26 or later). CI runs `swift test`
-and the app build in `.github/workflows/ios.yml` only when `ios/`, `api/` or that workflow changes.
+`swift test` and the app need Xcode 27 (Swift 6.2 or later, macOS 26 or later). CI runs `swift test`,
+the app build, and the unsigned Release archive with `ios/scripts/check-archive.sh`, in
+`.github/workflows/ios.yml`, only when `ios/`, `api/` or that workflow changes.
 The UI tests run only on a Mac, on the simulators `diveten-iPhone` and `diveten-iPad`; `ios/README.md`
 says how to make them.
 
