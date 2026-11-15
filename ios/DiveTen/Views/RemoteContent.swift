@@ -39,7 +39,7 @@ struct RemoteContent<Value: Sendable, Content: View>: View {
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(.horizontal)
                                 .padding(.vertical, 8)
-                                .background(.bar)
+                                .background(.bar, ignoresSafeAreaEdges: [])
                         }
                     }
             case .failed(let error):
