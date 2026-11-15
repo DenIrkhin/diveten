@@ -37,7 +37,7 @@ struct SettingsTab: View {
                     .accessibilityIdentifier("settings.signOut")
                 }
                 Section(t(.followedDivers)) {
-                    if model.follows.ids.isEmpty {
+                    if model.follows.ids.isEmpty || model.followedShowsNone {
                         Text(t(.noFollowed))
                             .foregroundStyle(.secondary)
                             .accessibilityIdentifier("settings.noFollowed")

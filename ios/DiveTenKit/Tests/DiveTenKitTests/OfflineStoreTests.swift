@@ -46,6 +46,20 @@ private func makeStore(limit: Int = 200, clock: Clock = Clock()) -> (OfflineStor
         store.remove(for: "k")
     }
 
+    @Test func removeAllDeletesEverySavedReply() throws {
+        let (store, folder) = makeStore()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try store.save(Data("a".utf8), for: "api/v1/meets")
+        try store.save(Data("b".utf8), for: "api/v1/clubs")
+        store.removeAll()
+        #expect(store.load(for: "api/v1/meets") == nil)
+        #expect(store.load(for: "api/v1/clubs") == nil)
+        #expect(FileManager.default.fileExists(atPath: folder.path(percentEncoded: false)) == false)
+        store.removeAll()
+        try store.save(Data("c".utf8), for: "api/v1/meets")
+        #expect(store.load(for: "api/v1/meets")?.data == Data("c".utf8))
+    }
+
     @Test func keepsTheNewestFiles() throws {
         let clock = Clock()
         let (store, folder) = makeStore(limit: 3, clock: clock)

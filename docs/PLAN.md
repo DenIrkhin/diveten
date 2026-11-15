@@ -37,7 +37,7 @@ Milestones, in order (each one or more cycles, with a brief in `temp/ultra-cycle
 | 6 | M6 part 1, admin edits (`diveten-admin-edits`), done | Meet edits, diver and club renames, unhide and merge undo work in `/admin`. |
 | 7 | M6 part 2, the admin status page (`diveten-admin-status`), done | See [M6](#m6--the-admin-site-complete). After it M6 is done. |
 | 8 | M5 part 1, the web app complete (`diveten-web-complete`), done | See [M5](#m5--the-web-app-complete). |
-| 9 | M8 part 4, App Store readiness with no owner step (`diveten-ios-release-prep`) | The app has its icon, privacy manifest and version numbers, and CI builds an unsigned release archive. |
+| 9 | M8 part 4, App Store readiness with no owner step (`diveten-ios-release-prep`), done | The app has its icon, privacy manifest and version numbers, and CI builds an unsigned release archive. |
 | 10 | M8 part 5, TestFlight and the App Store | See [M8](#m8--the-swiftui-ios-app). Owner steps: Apple sign-ins, signing secrets, the Access test login. |
 | 11 | M4, live meets | See [M4](#m4--live-meets). Owner step: Workers Paid. |
 
@@ -307,13 +307,16 @@ Replaces the earlier "App Store and Google Play through Capacitor" line (Den, 20
 - [x] The `DiveTenKit` Swift package in `ios/DiveTenKit`: models, API client, the web's list and
   filter rules, follow list, offline store, French and English error messages, tested with
   `swift test` in `.github/workflows/ios.yml` (`diveten-ios-kit`).
-- [ ] The app in `ios/`, built and tested in GitHub Actions on a macOS runner.
+- [x] The app in `ios/`, built in GitHub Actions on a macOS runner: `swift test`, the Debug
+  Simulator build and an unsigned Release archive checked for the App Store keys. The UI tests run
+  on a Mac (`diveten-ios-app-shell`, `diveten-ios-screens`, `diveten-ios-release-prep`).
 - [ ] TestFlight builds uploaded from CI. Owner steps: Apple Developer membership, App Store Connect
   sign-in, an App Store Connect API key and signing certificates stored as GitHub secrets.
 - [ ] Notifications for followed divers through Apple Push Notification service (owner step: the
   push key).
 - [ ] App Store listing: description, screenshots, privacy details. Owner steps: the submission and
-  the public release.
+  the public release. The draft, in French and English, is `ios/AppStore/listing.md`
+  (`diveten-ios-release-prep`); its screenshots still need the larger simulators Apple asks for.
 
 ## After the goal
 

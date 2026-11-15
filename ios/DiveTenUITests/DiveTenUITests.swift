@@ -85,6 +85,26 @@ final class DiveTenUITests: XCTestCase {
         XCTAssertTrue(app.buttons["signin.cancel"].waitForExistence(timeout: 10))
     }
 
+    /// Sign out forgets the kept replies: offline afterwards, Compétitions has no copy to show.
+    @MainActor
+    func testSignOutForgetsSavedReplies() throws {
+        let online = launch()
+        XCTAssertTrue(row(online, "meets.row", "Rencontre Test 2026").waitForExistence(timeout: 10))
+        openTab(online, "tab.settings")
+        let signOut = online.buttons["settings.signOut"]
+        XCTAssertTrue(signOut.waitForExistence(timeout: 10))
+        signOut.tap()
+        let cancel = online.buttons["signin.cancel"]
+        XCTAssertTrue(cancel.waitForExistence(timeout: 10))
+        cancel.tap()
+        online.terminate()
+        let app = launch(["-ui-testing-offline"])
+        XCTAssertTrue(element(app, "load.error").waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Pas de connexion Internet."].exists)
+        XCTAssertFalse(element(app, "offline.banner").exists)
+        XCTAssertFalse(row(app, "meets.row", "Rencontre Test 2026").exists)
+    }
+
     /// The language picker in Réglages renames the tabs: French at launch, English, then French.
     @MainActor
     func testLanguageRenamesTabs() throws {
@@ -115,6 +135,19 @@ final class DiveTenUITests: XCTestCase {
         XCTAssertTrue(newest.label.contains("Filles 13-14 1 m Finale"), newest.label)
         newest.tap()
         XCTAssertTrue(row(app, "entry.dive", "103B").waitForExistence(timeout: 10))
+    }
+
+    /// A followed diver with no visible result (an id no fixture has): once the reply has loaded,
+    /// Athlètes shows no Suivis section, and Réglages says no diver is followed.
+    @MainActor
+    func testFollowedWithNoVisibleResult() throws {
+        let app = launch(follows: ["00000000-0000-4000-8000-0000000000ff"])
+        openTab(app, "tab.athletes")
+        XCTAssertTrue(app.textFields["athletes.search"].waitForExistence(timeout: 10))
+        XCTAssertTrue(eventually { !text(app, "Suivis").exists }, "the Suivis heading is hidden")
+        XCTAssertFalse(element(app, "athletes.followed").exists)
+        openTab(app, "tab.settings")
+        XCTAssertTrue(app.staticTexts["settings.noFollowed"].waitForExistence(timeout: 10))
     }
 
     /// Compétitions, a meet, an event, an entry: the sex filter, the rank tags, the struck scores.
@@ -197,7 +230,7 @@ final class DiveTenUITests: XCTestCase {
     }
 
     /// Offline: Compétitions shows the reply the run before kept, under the offline line; a meet
-    /// never opened shows the offline error with Réessayer.
+    /// never opened shows the offline error with Réessayer right under the sentence.
     @MainActor
     func testOfflineShowsTheSavedReply() throws {
         let online = launch()
@@ -206,15 +239,17 @@ final class DiveTenUITests: XCTestCase {
         let app = launch(["-ui-testing-offline"])
         let meet = row(app, "meets.row", "Rencontre Test 2026")
         XCTAssertTrue(meet.waitForExistence(timeout: 10))
-        let banner = app.descendants(matching: .any).matching(
-            NSPredicate(format: "label CONTAINS %@", "Affiché hors ligne")
-        ).firstMatch
+        let banner = element(app, "offline.banner")
         XCTAssertTrue(banner.waitForExistence(timeout: 10))
         XCTAssertTrue(banner.label.contains("Affiché hors ligne"), banner.label)
         meet.tap()
         XCTAssertTrue(element(app, "load.error").waitForExistence(timeout: 10))
-        XCTAssertTrue(app.staticTexts["Pas de connexion Internet."].exists)
-        XCTAssertTrue(app.buttons["load.retry"].exists)
+        let sentence = app.staticTexts["Pas de connexion Internet."]
+        XCTAssertTrue(sentence.exists)
+        let retry = app.buttons["load.retry"]
+        XCTAssertTrue(retry.exists)
+        XCTAssertGreaterThanOrEqual(retry.frame.minY, sentence.frame.maxY, "Réessayer is under the sentence")
+        XCTAssertLessThan(retry.frame.minY - sentence.frame.maxY, 80, "Réessayer is right under the sentence")
     }
 
     /// English: the tabs, the meet page's events and filter, the calendar's sections and Réglages.

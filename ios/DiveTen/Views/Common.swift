@@ -126,13 +126,18 @@ struct SavedCopyLine: View {
     let saved: SavedCopy
 
     var body: some View {
-        Label(t(.savedCopy, ["date": t.dateTime(saved.savedAt)]), systemImage: "wifi.slash")
-            .font(.footnote)
-            .accessibilityIdentifier("offline.banner")
+        Label {
+            Text(t(.savedCopy, ["date": t.dateTime(saved.savedAt)]))
+                .accessibilityIdentifier("offline.banner")
+        } icon: {
+            Image(systemName: "wifi.slash")
+                .accessibilityHidden(true)
+        }
+        .font(.footnote)
     }
 }
 
-/// A reply's error: the sentence, then Se connecter for a sign-in error, else Réessayer.
+/// A reply's error: the sentence, with Se connecter for a sign-in error, else Réessayer, right under it.
 struct ErrorView: View {
     @Environment(AppModel.self) private var model
     private let t: AppText
@@ -146,8 +151,9 @@ struct ErrorView: View {
     }
 
     var body: some View {
-        VStack(spacing: 16) {
-            ContentUnavailableView(error.message(t.lang), systemImage: "exclamationmark.triangle")
+        ContentUnavailableView {
+            Label(error.message(t.lang), systemImage: "exclamationmark.triangle")
+        } actions: {
             if error == .signInNeeded {
                 Button(t(.signIn)) { model.isSignInShown = true }
                     .buttonStyle(.borderedProminent)

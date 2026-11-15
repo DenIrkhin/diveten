@@ -7,8 +7,9 @@
   Clubs, Réglages.
 - `DiveTen/`: the app's Swift files, and `Localizable.xcstrings`, its words in French and English.
   `DiveTenUITests/`: the UI tests and the screenshot tour.
-- `Config/`: the build settings. `Base.xcconfig` is the app's, `UITests.xcconfig` the UI tests', and
-  `Local.example.xcconfig` the template for your own signing settings.
+- `Config/`: the build settings. `Base.xcconfig` is the app's, with the version and build number;
+  `UITests.xcconfig` is the UI tests', and `Local.example.xcconfig` the template for your own
+  signing settings.
 - `DiveTenKit/`: the Swift package the app builds on:
   - models for the `/api/v1` replies;
   - `APIClient`, which sends the Access token header and turns failures into plain French and English
@@ -18,6 +19,9 @@
     links);
   - `FollowList`, the divers a family follows;
   - `OfflineStore`, the last good replies on disk.
+- `scripts/`: `make-app-icon.swift` draws the app icon, and `check-archive.sh` checks an archived
+  app before it can go to App Store Connect.
+- `AppStore/listing.md`: the App Store listing draft, in French and English.
 
 ## Screens
 
@@ -45,7 +49,7 @@ followed diver was merged into another, the app follows the kept diver instead.
 
 The app keeps the newest 200 replies it reads (`OfflineStore`, in the app's caches). With no network,
 a screen shows its kept reply under the line "Affiché hors ligne, mis à jour le …"; a screen never
-opened shows the error with Réessayer.
+opened shows the error with Réessayer right under the sentence. Sign out deletes the kept replies.
 
 ## Languages
 
@@ -62,9 +66,10 @@ launch when a word is missing in either language.
 
 Open `ios/DiveTen.xcodeproj` in Xcode 27 or later and run the `DiveTen` scheme on a simulator.
 `Config/Base.xcconfig` sets iOS 26 or later, iPhone and iPad, Swift 6, the bundle id
-`io.github.example.diveten` and no team. To run on your own device, copy
-`Config/Local.example.xcconfig` to `Config/Local.xcconfig`, which git ignores, and set
-`DEVELOPMENT_TEAM` and `DIVETEN_BUNDLE_ID_PREFIX`.
+`io.github.example.diveten`, no team, the version (`MARKETING_VERSION = 1.0`) and the build number
+(`CURRENT_PROJECT_VERSION = 1`). To run on your own device, copy `Config/Local.example.xcconfig` to
+`Config/Local.xcconfig`, which git ignores, and set `DEVELOPMENT_TEAM` and
+`DIVETEN_BUNDLE_ID_PREFIX`.
 
 ## Sign-in
 
@@ -74,7 +79,8 @@ code Access sends you; the passkey button may not work inside the app. The page 
 it as the `cf-access-token` header on every request. There is no service token in the app.
 
 When Access wants a new login (the session ended), the sheet comes back. Réglages shows the signed-in
-email; Sign out deletes the token and the web view's cookies.
+email. Sign out deletes the token, the web view's cookies and the kept replies. The followed divers
+stay on the device and show again after the next sign-in.
 
 ## Test
 
@@ -83,10 +89,13 @@ From the repo root:
 ```sh
 swift test --package-path ios/DiveTenKit
 xcodebuild build -project ios/DiveTen.xcodeproj -scheme DiveTen -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO
+xcodebuild archive -project ios/DiveTen.xcodeproj -scheme DiveTen -configuration Release -destination 'generic/platform=iOS' -archivePath /tmp/DiveTen.xcarchive CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION=1
+bash ios/scripts/check-archive.sh /tmp/DiveTen.xcarchive 1
 ```
 
-These need Xcode 27 (Swift 6.2 or later) on macOS 26 or later. CI runs both in
-`.github/workflows/ios.yml` when `ios/`, `api/` or that file changes.
+These need Xcode 27 (Swift 6.2 or later) on macOS 26 or later. CI runs all four in
+`.github/workflows/ios.yml` when `ios/`, `api/` or that file changes. Its archive takes the
+workflow's run number as the build number.
 
 The UI tests run only on a Mac. Make the two simulators once, then run the tests on each:
 
@@ -128,3 +137,20 @@ xcrun xcresulttool export attachments --path /tmp/diveten-tour.xcresult --output
 
 The replies are the JSON files in `api/v1/fixtures/`, described in `api/v1/README.md`.
 `ContractTests` fails when a fixture has no model or a model has no fixture.
+
+## App Store
+
+- **Icon.** `DiveTen/Assets.xcassets/AppIcon.appiconset/AppIcon.png` is the web's mark (a white "10"
+  on pool blue, `web/public/favicon.svg`) at 1024 × 1024, with no transparency and square corners.
+  `swift ios/scripts/make-app-icon.swift <out.png>` draws it again, with no font.
+- **Export answer.** `Base.xcconfig` sets `ITSAppUsesNonExemptEncryption` to `NO`: the app uses only
+  HTTPS (through `URLSession` and WebKit) and SHA-256 for the kept replies' file names.
+- **Privacy manifest.** `DiveTen/PrivacyInfo.xcprivacy`:
+  - no tracking;
+  - the email address, linked to the person, for the app's own use (sign-in, Réglages);
+  - `UserDefaults` (reason `CA92.1`), and the kept replies' file dates (reason `C617.1`).
+- **Archive check.** `scripts/check-archive.sh` fails when the archived app has a wrong build or
+  version number, or lacks the export answer, the icon or the privacy manifest. It also fails when
+  the app holds UI-test code.
+- **Listing.** `AppStore/listing.md` is the draft. Signing, the TestFlight upload, the real bundle
+  id and the submission come in a later cycle, with Den's steps.

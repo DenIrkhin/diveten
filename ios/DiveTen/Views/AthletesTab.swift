@@ -20,7 +20,7 @@ struct AthletesTab: View {
     var body: some View {
         NavigationStack {
             List {
-                if !model.follows.ids.isEmpty {
+                if !model.follows.ids.isEmpty && !model.followedShowsNone {
                     Section(t(.following)) {
                         FetchRows(t: t, fetch: model.followed, retry: { followedAttempt += 1 }) { reply in
                             ForEach(model.shownFollowed(reply), id: \.athlete.id) { item in
