@@ -576,7 +576,8 @@ export function renderMeetPage(
 ): string {
   const t = APP_TEXT[ctx.lang];
   const dates = formatDateRange(meet.start_date, meet.end_date, ctx.lang);
-  const meta = meet.venue ? `${dates} · ${meet.venue}` : dates;
+  const place = [meet.venue, meet.city].filter(Boolean).join(", ");
+  const meta = place ? `${dates} · ${place}` : dates;
 
   let pdfLink = "";
   try {

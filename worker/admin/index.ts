@@ -18,6 +18,80 @@ function parseRailCollapsed(request: Request): boolean {
   return false;
 }
 
+/** The request body when it is a JSON object, else null. */
+async function readJsonObject(request: Request): Promise<Record<string, unknown> | null> {
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return null;
+  }
+  if (typeof body !== "object" || body === null || Array.isArray(body)) return null;
+  return body as Record<string, unknown>;
+}
+
+/** A trimmed name of 1 to 120 characters, else null. */
+function cleanName(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return trimmed.length > 0 && trimmed.length <= 120 ? trimmed : null;
+}
+
+const MEET_LEVELS = new Set(["regional", "provincial", "national", "international"]);
+
+function isIsoDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const parsed = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+}
+
+interface MeetEdit {
+  name: string;
+  venue: string | null;
+  city: string | null;
+  startDate: string | null;
+  endDate: string | null;
+  level: string | null;
+}
+
+/** The meet form's values, or why they are refused. Empty optional fields become null. */
+function parseMeetEdit(body: Record<string, unknown>): MeetEdit | string {
+  const { name, venue, city, startDate, endDate, level } = body;
+  if (
+    typeof name !== "string" ||
+    typeof venue !== "string" ||
+    typeof city !== "string" ||
+    typeof startDate !== "string" ||
+    typeof endDate !== "string" ||
+    typeof level !== "string"
+  ) {
+    return "name, venue, city, startDate, endDate and level must be strings";
+  }
+  const trimmedName = name.trim();
+  if (trimmedName === "") return "name must not be empty";
+  const start = startDate.trim();
+  const end = endDate.trim();
+  if ((start === "") !== (end === "")) {
+    return "startDate and endDate must both be set or both be empty";
+  }
+  if (start !== "" && (!isIsoDate(start) || !isIsoDate(end))) {
+    return "startDate and endDate must be dates written YYYY-MM-DD";
+  }
+  if (start > end) return "startDate must not be after endDate";
+  const trimmedLevel = level.trim();
+  if (trimmedLevel !== "" && !MEET_LEVELS.has(trimmedLevel)) {
+    return "level must be regional, provincial, national, international or empty";
+  }
+  return {
+    name: trimmedName,
+    venue: venue.trim() || null,
+    city: city.trim() || null,
+    startDate: start || null,
+    endDate: end || null,
+    level: trimmedLevel || null,
+  };
+}
+
 export async function handleAdmin(request: Request, env: Bindings): Promise<Response> {
   const auth = await verifyAdminAuth(request, env);
   if (!auth.ok) return auth.response;
@@ -153,7 +227,31 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
       aliases: aliasesByClub.get(c.id) ?? [],
     }));
 
-    return Response.json({ candidates, counts, clubs }, { status: 200, headers: ADMIN_HEADERS });
+    // Recent diver merges that can be undone, newest first
+    const mergeRows = await env.DB.prepare(
+      `SELECT u.id, u.merged_at, u.kept_id, k.display_name AS kept_name, u.discarded_name
+       FROM diver_merge_undo u LEFT JOIN diver k ON k.id = u.kept_id
+       ORDER BY u.id DESC
+       LIMIT 20`,
+    ).all<{
+      id: number;
+      merged_at: string;
+      kept_id: string;
+      kept_name: string | null;
+      discarded_name: string;
+    }>();
+    const merges = mergeRows.results.map((row) => ({
+      id: row.id,
+      mergedAt: row.merged_at,
+      keptId: row.kept_id,
+      keptName: row.kept_name,
+      discardedName: row.discarded_name,
+    }));
+
+    return Response.json(
+      { candidates, counts, clubs, merges },
+      { status: 200, headers: ADMIN_HEADERS },
+    );
   }
 
   // 2. GET /admin/api/divers?q=<search>
@@ -263,18 +361,12 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
     if (originErr) return originErr;
 
     const candidateId = mergeMatch[1];
-    let body: unknown;
-    try {
-      body = await request.json();
-    } catch {
+    const body = await readJsonObject(request);
+    if (!body) {
       return Response.json({ error: "Invalid JSON body" }, { status: 400, headers: ADMIN_HEADERS });
     }
 
-    if (typeof body !== "object" || body === null || Array.isArray(body)) {
-      return Response.json({ error: "Invalid JSON body" }, { status: 400, headers: ADMIN_HEADERS });
-    }
-
-    const keepDiverId = (body as Record<string, unknown>).keepDiverId;
+    const keepDiverId = body.keepDiverId;
     if (typeof keepDiverId !== "string" || keepDiverId.trim() === "") {
       return Response.json(
         { error: "Missing keepDiverId parameter" },
@@ -353,6 +445,7 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
 
     const discardDiverId = diverA === keepDiverId ? diverB : diverA;
     const resKey = crypto.randomUUID();
+    const mergedAt = new Date().toISOString();
 
     const statements: CompiledQuery[] = [
       // 1. Claim candidate
@@ -361,6 +454,19 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
          WHERE id = ${candidateId} AND status = 'open'
            AND (SELECT diver_id FROM diver_alias WHERE id = alias_a) = ${diverA}
            AND (SELECT diver_id FROM diver_alias WHERE id = alias_b) = ${diverB}`.compile(db),
+
+      // 1b. Keep what this merge removes, so /admin can undo it (written before anything moves)
+      sql`INSERT INTO diver_merge_undo (candidate_id, resolution_key, merged_at, kept_id, discarded_id,
+           discarded_name, discarded_sex, discarded_hidden, kept_sex, kept_hidden, alias_ids, redirected_ids)
+         SELECT ${candidateId}, ${resKey}, ${mergedAt}, k.id, d.id, d.display_name, d.sex, d.hidden,
+                k.sex, k.hidden,
+                (SELECT json_group_array(id) FROM diver_alias WHERE diver_id = d.id),
+                (SELECT json_group_array(discarded_id) FROM diver_merge WHERE kept_id = d.id)
+         FROM diver k JOIN diver d ON d.id = ${discardDiverId}
+         WHERE k.id = ${keepDiverId}
+           AND (SELECT resolution_key FROM merge_candidate WHERE id = ${candidateId}) = ${resKey}`.compile(
+        db,
+      ),
 
       // 2. Auto-close other open candidates that point between aliases of keepDiverId and discardDiverId
       sql`UPDATE merge_candidate
@@ -473,18 +579,12 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
     const originErr = verifyMutationOrigin(request);
     if (originErr) return originErr;
 
-    let body: unknown;
-    try {
-      body = await request.json();
-    } catch {
+    const body = await readJsonObject(request);
+    if (!body) {
       return Response.json({ error: "Invalid JSON body" }, { status: 400, headers: ADMIN_HEADERS });
     }
 
-    if (typeof body !== "object" || body === null || Array.isArray(body)) {
-      return Response.json({ error: "Invalid JSON body" }, { status: 400, headers: ADMIN_HEADERS });
-    }
-
-    const { fromClubId, toClubId } = body as Record<string, unknown>;
+    const { fromClubId, toClubId } = body;
     if (
       typeof fromClubId !== "string" ||
       fromClubId.trim() === "" ||
@@ -579,6 +679,9 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
       venue: string | null;
       start_date: string | null;
       end_date: string | null;
+      city: string | null;
+      level: string | null;
+      edited: number;
       published: number;
       url: string;
       problems: number | null;
@@ -587,7 +690,7 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
     }
 
     const result = await env.DB.prepare(
-      `SELECT m.slug, m.name, m.venue, m.start_date, m.end_date, m.published, sf.url,
+      `SELECT m.slug, m.name, m.venue, m.city, m.level, m.edited, m.start_date, m.end_date, m.published, sf.url,
               json_array_length(sf.problems) AS problems,
               (SELECT count(*) FROM event e WHERE e.meet_id = m.id) AS events,
               (SELECT count(*) FROM dive dv JOIN entry en ON en.id = dv.entry_id
@@ -607,6 +710,9 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
         slug: row.slug,
         name: row.name,
         venue: row.venue,
+        city: row.city,
+        level: row.level,
+        edited: row.edited === 1,
         startDate: row.start_date,
         endDate: row.end_date,
         source,
@@ -627,18 +733,12 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
     if (originErr) return originErr;
 
     const slug = publishMatch[1];
-    let body: unknown;
-    try {
-      body = await request.json();
-    } catch {
+    const body = await readJsonObject(request);
+    if (!body) {
       return Response.json({ error: "Invalid JSON body" }, { status: 400, headers: ADMIN_HEADERS });
     }
 
-    if (typeof body !== "object" || body === null || Array.isArray(body)) {
-      return Response.json({ error: "Invalid JSON body" }, { status: 400, headers: ADMIN_HEADERS });
-    }
-
-    const published = (body as Record<string, unknown>).published;
+    const published = body.published;
     if (typeof published !== "boolean") {
       return Response.json(
         { error: "published must be a boolean" },
@@ -657,6 +757,248 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
     return Response.json(
       { status: published ? "published" : "unpublished", slug },
       { status: 200, headers: ADMIN_HEADERS },
+    );
+  }
+
+  // 9. POST /admin/api/meets/<slug>/edit
+  const editMatch = pathname.match(/^\/admin\/api\/meets\/([0-9a-f]{64})\/edit$/);
+  if (editMatch) {
+    const originErr = verifyMutationOrigin(request);
+    if (originErr) return originErr;
+
+    const slug = editMatch[1];
+    const body = await readJsonObject(request);
+    if (!body) {
+      return Response.json({ error: "Invalid JSON body" }, { status: 400, headers: ADMIN_HEADERS });
+    }
+    const edit = parseMeetEdit(body);
+    if (typeof edit === "string") {
+      return Response.json({ error: edit }, { status: 400, headers: ADMIN_HEADERS });
+    }
+
+    const updateRes = await db
+      .updateTable("meet")
+      .set({
+        name: edit.name,
+        venue: edit.venue,
+        city: edit.city,
+        start_date: edit.startDate,
+        end_date: edit.endDate,
+        level: edit.level,
+        edited: 1,
+      })
+      .where("slug", "=", slug)
+      .executeTakeFirst();
+    if (Number(updateRes.numUpdatedRows) === 0) {
+      return Response.json({ error: "Meet not found" }, { status: 404, headers: ADMIN_HEADERS });
+    }
+    return Response.json({ status: "edited", slug }, { status: 200, headers: ADMIN_HEADERS });
+  }
+
+  // 10. POST /admin/api/divers/<id>/rename
+  const diverRenameMatch = pathname.match(/^\/admin\/api\/divers\/([^/]+)\/rename$/);
+  if (diverRenameMatch) {
+    const originErr = verifyMutationOrigin(request);
+    if (originErr) return originErr;
+
+    const diverId = diverRenameMatch[1];
+    const body = await readJsonObject(request);
+    if (!body) {
+      return Response.json({ error: "Invalid JSON body" }, { status: 400, headers: ADMIN_HEADERS });
+    }
+    const displayName = cleanName(body.displayName);
+    if (displayName === null) {
+      return Response.json(
+        { error: "displayName must be 1 to 120 characters" },
+        { status: 400, headers: ADMIN_HEADERS },
+      );
+    }
+
+    const updateRes = await db
+      .updateTable("diver")
+      .set({ display_name: displayName })
+      .where("id", "=", diverId)
+      .executeTakeFirst();
+    if (Number(updateRes.numUpdatedRows) === 0) {
+      return Response.json({ error: "Diver not found" }, { status: 404, headers: ADMIN_HEADERS });
+    }
+    return Response.json(
+      { status: "renamed", id: diverId, displayName },
+      { status: 200, headers: ADMIN_HEADERS },
+    );
+  }
+
+  // 11. POST /admin/api/divers/<id>/unhide
+  const unhideMatch = pathname.match(/^\/admin\/api\/divers\/([^/]+)\/unhide$/);
+  if (unhideMatch) {
+    const originErr = verifyMutationOrigin(request);
+    if (originErr) return originErr;
+
+    const diverId = unhideMatch[1];
+    const updateRes = await db
+      .updateTable("diver")
+      .set({ hidden: 0 })
+      .where("id", "=", diverId)
+      .executeTakeFirst();
+    if (Number(updateRes.numUpdatedRows) === 0) {
+      return Response.json({ error: "Diver not found" }, { status: 404, headers: ADMIN_HEADERS });
+    }
+    return Response.json(
+      { status: "visible", id: diverId },
+      { status: 200, headers: ADMIN_HEADERS },
+    );
+  }
+
+  // 12. POST /admin/api/clubs/<id>/rename
+  const clubRenameMatch = pathname.match(/^\/admin\/api\/clubs\/([^/]+)\/rename$/);
+  if (clubRenameMatch) {
+    const originErr = verifyMutationOrigin(request);
+    if (originErr) return originErr;
+
+    const clubId = clubRenameMatch[1];
+    const body = await readJsonObject(request);
+    if (!body) {
+      return Response.json({ error: "Invalid JSON body" }, { status: 400, headers: ADMIN_HEADERS });
+    }
+    const name = cleanName(body.name);
+    if (name === null) {
+      return Response.json(
+        { error: "name must be 1 to 120 characters" },
+        { status: 400, headers: ADMIN_HEADERS },
+      );
+    }
+
+    const updateRes = await db
+      .updateTable("club")
+      .set({ name })
+      .where("id", "=", clubId)
+      .executeTakeFirst();
+    if (Number(updateRes.numUpdatedRows) === 0) {
+      return Response.json({ error: "Club not found" }, { status: 404, headers: ADMIN_HEADERS });
+    }
+    return Response.json(
+      { status: "renamed", id: clubId, name },
+      { status: 200, headers: ADMIN_HEADERS },
+    );
+  }
+
+  // 13. POST /admin/api/merges/<id>/undo
+  const undoMatch = pathname.match(/^\/admin\/api\/merges\/([1-9]\d{0,14})\/undo$/);
+  if (undoMatch) {
+    const originErr = verifyMutationOrigin(request);
+    if (originErr) return originErr;
+
+    const undoId = Number(undoMatch[1]);
+    const snapshot = await env.DB.prepare(
+      `SELECT u.kept_id, u.discarded_id,
+              EXISTS (SELECT 1 FROM diver WHERE id = u.kept_id) AS kept_exists,
+              EXISTS (
+                SELECT 1 FROM diver_merge_undo later
+                WHERE later.id > u.id
+                  AND (later.kept_id IN (u.kept_id, u.discarded_id)
+                       OR later.discarded_id IN (u.kept_id, u.discarded_id))
+              ) AS later_merge
+       FROM diver_merge_undo u
+       WHERE u.id = ?1`,
+    )
+      .bind(undoId)
+      .first<{ kept_id: string; discarded_id: string; kept_exists: number; later_merge: number }>();
+    if (!snapshot) {
+      return Response.json({ error: "Merge not found" }, { status: 404, headers: ADMIN_HEADERS });
+    }
+    if (snapshot.later_merge === 1) {
+      return Response.json(
+        { error: "A later merge involves one of these divers; undo that merge first" },
+        { status: 409, headers: ADMIN_HEADERS },
+      );
+    }
+    if (snapshot.kept_exists !== 1) {
+      return Response.json(
+        { error: "The kept diver no longer exists" },
+        { status: 409, headers: ADMIN_HEADERS },
+      );
+    }
+
+    const keptId = snapshot.kept_id;
+    const discardedId = snapshot.discarded_id;
+    // True only after statement 1 re-created the diver and while the snapshot row is still there.
+    const restored = sql`EXISTS (SELECT 1 FROM diver WHERE id = ${discardedId})
+      AND EXISTS (SELECT 1 FROM diver_merge_undo WHERE id = ${undoId})`;
+    const aliasIds = sql`SELECT value FROM json_each((SELECT alias_ids FROM diver_merge_undo WHERE id = ${undoId}))`;
+
+    const statements: CompiledQuery[] = [
+      // 1. Re-create the discarded diver; the checks above repeat inside the batch
+      sql`INSERT INTO diver (id, display_name, sex, hidden)
+         SELECT u.discarded_id, u.discarded_name, u.discarded_sex, u.discarded_hidden
+         FROM diver_merge_undo u
+         WHERE u.id = ${undoId}
+           AND EXISTS (SELECT 1 FROM diver WHERE id = u.kept_id)
+           AND NOT EXISTS (
+             SELECT 1 FROM diver_merge_undo later
+             WHERE later.id > u.id
+               AND (later.kept_id IN (u.kept_id, u.discarded_id)
+                    OR later.discarded_id IN (u.kept_id, u.discarded_id))
+           )`.compile(db),
+
+      // 2. Its aliases come back
+      sql`UPDATE diver_alias SET diver_id = ${discardedId}
+         WHERE diver_id = ${keptId} AND id IN (${aliasIds}) AND ${restored}`.compile(db),
+
+      // 3. Its entry rows come back
+      sql`UPDATE entry_diver SET diver_id = ${discardedId}
+         WHERE diver_id = ${keptId} AND alias_id IN (${aliasIds}) AND ${restored}`.compile(db),
+
+      // 4. The kept diver's sex and hidden flag as they were before the merge
+      sql`UPDATE diver
+         SET (sex, hidden) = (SELECT kept_sex, kept_hidden FROM diver_merge_undo WHERE id = ${undoId})
+         WHERE id = ${keptId} AND ${restored}`.compile(db),
+
+      // 5. Earlier merges into the discarded diver point at it again
+      sql`UPDATE diver_merge SET kept_id = ${discardedId}
+         WHERE kept_id = ${keptId}
+           AND discarded_id IN (
+             SELECT value FROM json_each((SELECT redirected_ids FROM diver_merge_undo WHERE id = ${undoId}))
+           )
+           AND ${restored}`.compile(db),
+
+      // 6. The restored id no longer redirects
+      sql`DELETE FROM diver_merge WHERE discarded_id = ${discardedId} AND ${restored}`.compile(db),
+
+      // 7. Every candidate this merge closed is open again
+      sql`UPDATE merge_candidate SET status = 'open', resolution_key = NULL
+         WHERE status = 'merged'
+           AND resolution_key = (SELECT resolution_key FROM diver_merge_undo WHERE id = ${undoId})
+           AND ${restored}`.compile(db),
+
+      // 8. The snapshot goes last
+      sql`DELETE FROM diver_merge_undo WHERE id = ${undoId} AND ${restored}`.compile(db),
+    ];
+
+    try {
+      await executeBatch(env.DB, statements);
+    } catch {
+      console.error("Batch undo failed");
+      return Response.json(
+        { error: "Conflict undoing merge" },
+        { status: 409, headers: ADMIN_HEADERS },
+      );
+    }
+
+    const remaining = await env.DB.prepare("SELECT id FROM diver_merge_undo WHERE id = ?1")
+      .bind(undoId)
+      .first();
+    const restoredDiver = await env.DB.prepare("SELECT id FROM diver WHERE id = ?1")
+      .bind(discardedId)
+      .first();
+    if (remaining === null && restoredDiver !== null) {
+      return Response.json(
+        { status: "undone", id: undoId, keptId, restoredId: discardedId },
+        { status: 200, headers: ADMIN_HEADERS },
+      );
+    }
+    return Response.json(
+      { error: "Stale or conflicting undo" },
+      { status: 409, headers: ADMIN_HEADERS },
     );
   }
 

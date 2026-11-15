@@ -245,6 +245,73 @@ function renderAccountBlock(
       </div>`;
 }
 
+function renderMeetEditDialog(t: (typeof ADMIN_TEXT)[Lang]): string {
+  const levels: Array<[string, string]> = [
+    ["", t.levelNone],
+    ["regional", t.levelRegional],
+    ["provincial", t.levelProvincial],
+    ["national", t.levelNational],
+    ["international", t.levelInternational],
+  ];
+  const options = levels
+    .map(([value, label]) => `<option value="${value}">${escapeHtml(label)}</option>`)
+    .join("");
+  return `<dialog id="meet-edit-dialog" class="edit-dialog" aria-labelledby="meet-edit-title">
+          <form id="meet-edit-form" class="edit-form" novalidate>
+            <h2 id="meet-edit-title">${escapeHtml(t.editMeetTitle)}</h2>
+            <div class="form-row">
+              <label for="meet-edit-name">${escapeHtml(t.fieldMeetName)}</label>
+              <input type="text" id="meet-edit-name" autocomplete="off">
+            </div>
+            <div class="form-row">
+              <label for="meet-edit-venue">${escapeHtml(t.fieldVenue)}</label>
+              <input type="text" id="meet-edit-venue" autocomplete="off">
+            </div>
+            <div class="form-row">
+              <label for="meet-edit-city">${escapeHtml(t.fieldCity)}</label>
+              <input type="text" id="meet-edit-city" autocomplete="off">
+            </div>
+            <div class="form-row-pair">
+              <div class="form-row">
+                <label for="meet-edit-start">${escapeHtml(t.fieldStartDate)}</label>
+                <input type="date" id="meet-edit-start">
+              </div>
+              <div class="form-row">
+                <label for="meet-edit-end">${escapeHtml(t.fieldEndDate)}</label>
+                <input type="date" id="meet-edit-end">
+              </div>
+            </div>
+            <div class="form-row">
+              <label for="meet-edit-level">${escapeHtml(t.fieldLevel)}</label>
+              <select id="meet-edit-level">${options}</select>
+            </div>
+            <p class="form-hint">${escapeHtml(t.editMeetHint)}</p>
+            <p id="meet-edit-error" class="form-error" role="alert" hidden></p>
+            <div class="dialog-actions">
+              <button type="button" id="meet-edit-cancel" class="btn btn-secondary">${escapeHtml(t.cancel)}</button>
+              <button type="submit" id="meet-edit-save" class="btn btn-primary">${escapeHtml(t.save)}</button>
+            </div>
+          </form>
+        </dialog>`;
+}
+
+function renderRenameDialog(t: (typeof ADMIN_TEXT)[Lang]): string {
+  return `<dialog id="rename-dialog" class="edit-dialog" aria-labelledby="rename-dialog-title">
+          <form id="rename-form" class="edit-form" novalidate>
+            <h2 id="rename-dialog-title"></h2>
+            <div class="form-row">
+              <label for="rename-input">${escapeHtml(t.newName)}</label>
+              <input type="text" id="rename-input" maxlength="120" autocomplete="off">
+            </div>
+            <p id="rename-error" class="form-error" role="alert" hidden></p>
+            <div class="dialog-actions">
+              <button type="button" id="rename-cancel" class="btn btn-secondary">${escapeHtml(t.cancel)}</button>
+              <button type="submit" id="rename-save" class="btn btn-primary">${escapeHtml(t.save)}</button>
+            </div>
+          </form>
+        </dialog>`;
+}
+
 function renderSection(t: (typeof ADMIN_TEXT)[Lang], page: AdminPage): string {
   switch (page) {
     case "meets":
@@ -261,6 +328,7 @@ function renderSection(t: (typeof ADMIN_TEXT)[Lang], page: AdminPage): string {
             </div>
           </div>
           <div id="meets-list"><p class="loading-state">${escapeHtml(t.loading)}</p></div>
+          ${renderMeetEditDialog(t)}
         </section>`;
     case "matches":
       return `<section class="admin-card" id="candidates-section">
@@ -268,6 +336,11 @@ function renderSection(t: (typeof ADMIN_TEXT)[Lang], page: AdminPage): string {
           <div id="candidates-list" class="candidates-list">
             <p class="loading-state">${escapeHtml(t.candidatesLoading)}</p>
           </div>
+        </section>
+        <section class="admin-card" id="merges-section">
+          <h2>${escapeHtml(t.mergesTitle)}</h2>
+          <p class="section-desc">${escapeHtml(t.mergesDesc)}</p>
+          <div id="merges-list"><p class="loading-state">${escapeHtml(t.loading)}</p></div>
         </section>`;
     case "clubs":
       return `<section class="admin-card" id="clubs-section">
@@ -284,6 +357,12 @@ function renderSection(t: (typeof ADMIN_TEXT)[Lang], page: AdminPage): string {
             </div>
             <button type="submit" id="merge-clubs-button" class="btn btn-primary">${escapeHtml(t.mergeClubs)}</button>
           </form>
+        </section>
+        <section class="admin-card" id="club-names-section">
+          <h2>${escapeHtml(t.clubsListTitle)}</h2>
+          <p class="section-desc">${escapeHtml(t.clubsListDesc)}</p>
+          <div id="clubs-list"><p class="loading-state">${escapeHtml(t.loading)}</p></div>
+          ${renderRenameDialog(t)}
         </section>`;
     case "divers":
       return `<section class="admin-card" id="divers-section">
@@ -296,6 +375,7 @@ function renderSection(t: (typeof ADMIN_TEXT)[Lang], page: AdminPage): string {
           </div>
           <div id="divers-mobile-sort" class="mobile-sort-slot"></div>
           <div id="divers-results" class="divers-results"></div>
+          ${renderRenameDialog(t)}
         </section>`;
   }
 }

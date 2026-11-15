@@ -2906,6 +2906,333 @@ describe("Worker admin API and security", () => {
     const enHtml = await enAdminRes.text();
     expect(enHtml).toContain('<html lang="en">');
   });
+
+  const ownerHeaders = async () => ({
+    "cf-access-jwt-assertion": await jwtIssuer.signToken({ email: "owner@example.com" }),
+    "content-type": "application/json",
+    origin: worker.url.origin,
+  });
+
+  const ingestFixture = async (sha: string) => {
+    await worker.raw.put(`iss_booklet/${sha}.pdf`, "bytes");
+    const res = await worker.fetch("/api/ingest", {
+      method: "POST",
+      headers: { authorization: "Bearer valid-secret-token", "content-type": "application/json" },
+      body: JSON.stringify({
+        source: {
+          url: `https://diving.ca/${sha.slice(0, 8)}.pdf`,
+          sha256: sha,
+          fetchedAt: "2026-03-02T16:00:00Z",
+          parserVersion: "1.0.0",
+        },
+        booklet: parseIssBooklet(fixtureText),
+      }),
+    });
+    expect(res.status).toBe(201);
+  };
+
+  const aliasRow = async (normalized: string) => {
+    const row = await worker.db
+      .prepare("SELECT id, diver_id FROM diver_alias WHERE normalized = ?")
+      .bind(normalized)
+      .first<{ id: string; diver_id: string }>();
+    if (row === null) throw new Error(`no alias ${normalized}`);
+    return row;
+  };
+
+  test("owner edits a meet; the admin list and the meet page show the edit", async () => {
+    const sha = "d1".repeat(32);
+    await ingestFixture(sha);
+    const headers = await ownerHeaders();
+    const read = { "cf-access-jwt-assertion": headers["cf-access-jwt-assertion"] };
+    const edit = (body: unknown, slug = sha) =>
+      worker.fetch(`/admin/api/meets/${slug}/edit`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify(body),
+      });
+    const listed = async () =>
+      (
+        (await (await worker.fetch("/admin/api/meets", { headers: read })).json()) as {
+          meets: Array<Record<string, unknown>>;
+        }
+      ).meets[0];
+    const valid = {
+      name: "  Rencontre Démo 2026  ",
+      venue: "Piscine Exemple",
+      city: "Ville-Exemple",
+      startDate: "2026-03-07",
+      endDate: "2026-03-08",
+      level: "provincial",
+    };
+
+    for (const bad of [
+      [],
+      { ...valid, name: "   " },
+      { ...valid, venue: 5 },
+      { ...valid, level: "county" },
+      { ...valid, startDate: "2026-02-30", endDate: "2026-03-01" },
+      { ...valid, startDate: "2026-03-09" },
+      { ...valid, endDate: "" },
+    ]) {
+      expect((await edit(bad)).status).toBe(400);
+    }
+    expect((await edit(valid, "0".repeat(64))).status).toBe(404);
+    expect(await listed()).toMatchObject({ edited: false, city: null, level: null });
+
+    const cleared = await edit({
+      name: "Rencontre Démo 2026",
+      venue: "",
+      city: "",
+      startDate: "",
+      endDate: "",
+      level: "",
+    });
+    expect(cleared.status).toBe(200);
+    expect(await listed()).toMatchObject({
+      slug: sha,
+      name: "Rencontre Démo 2026",
+      venue: null,
+      city: null,
+      startDate: null,
+      endDate: null,
+      level: null,
+      edited: true,
+    });
+
+    const saved = await edit(valid);
+    expect(saved.status).toBe(200);
+    expect(await saved.json()).toEqual({ status: "edited", slug: sha });
+    expect(await listed()).toMatchObject({
+      slug: sha,
+      name: "Rencontre Démo 2026",
+      venue: "Piscine Exemple",
+      city: "Ville-Exemple",
+      startDate: "2026-03-07",
+      endDate: "2026-03-08",
+      level: "provincial",
+      edited: true,
+    });
+
+    const publish = await worker.fetch(`/admin/api/meets/${sha}/publish`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ published: true }),
+    });
+    expect(publish.status).toBe(200);
+    const page = await worker.fetch(`/meets/${sha}`, {
+      headers: {
+        "cf-access-jwt-assertion": await jwtIssuer.signToken({ email: "viewer@example.com" }),
+      },
+    });
+    expect(page.status).toBe(200);
+    const html = await page.text();
+    expect(html).toContain("Rencontre Démo 2026");
+    expect(html).toContain("Piscine Exemple, Ville-Exemple");
+  });
+
+  test("owner renames a diver and a club", async () => {
+    await ingestFixture("d2".repeat(32));
+    const headers = await ownerHeaders();
+    const read = { "cf-access-jwt-assertion": headers["cf-access-jwt-assertion"] };
+    const post = (path: string, body: unknown) =>
+      worker.fetch(path, { method: "POST", headers, body: JSON.stringify(body) });
+    const zoe = await aliasRow("CALQUE, ZOE");
+    const club = await worker.db
+      .prepare("SELECT id FROM club WHERE code = 'CLUBX'")
+      .first<{ id: string }>();
+    if (club === null) throw new Error("no CLUBX");
+
+    for (const bad of [
+      {},
+      { displayName: "  " },
+      { displayName: 7 },
+      { displayName: "x".repeat(121) },
+    ]) {
+      expect((await post(`/admin/api/divers/${zoe.diver_id}/rename`, bad)).status).toBe(400);
+    }
+    expect(
+      (await post("/admin/api/divers/no-such-diver/rename", { displayName: "DÉMO, Zoé" })).status,
+    ).toBe(404);
+    const renamed = await post(`/admin/api/divers/${zoe.diver_id}/rename`, {
+      displayName: "  DÉMO, Zoé  ",
+    });
+    expect(renamed.status).toBe(200);
+    expect(await renamed.json()).toEqual({
+      status: "renamed",
+      id: zoe.diver_id,
+      displayName: "DÉMO, Zoé",
+    });
+    const search = await worker.fetch(`/admin/api/divers?q=${zoe.diver_id}`, { headers: read });
+    expect(
+      ((await search.json()) as { divers: Array<{ displayName: string }> }).divers[0]?.displayName,
+    ).toBe("DÉMO, Zoé");
+
+    for (const bad of [{}, { name: "" }, { name: "x".repeat(121) }]) {
+      expect((await post(`/admin/api/clubs/${club.id}/rename`, bad)).status).toBe(400);
+    }
+    expect((await post("/admin/api/clubs/no-such-club/rename", { name: "Club Démo" })).status).toBe(
+      404,
+    );
+    const clubRes = await post(`/admin/api/clubs/${club.id}/rename`, { name: "Club Démo" });
+    expect(clubRes.status).toBe(200);
+    expect(await clubRes.json()).toEqual({ status: "renamed", id: club.id, name: "Club Démo" });
+    const state = (await (await worker.fetch("/admin/api/state", { headers: read })).json()) as {
+      clubs: Array<{ id: string; code: string; name: string }>;
+    };
+    expect(state.clubs.find((c) => c.id === club.id)).toMatchObject({
+      code: "CLUBX",
+      name: "Club Démo",
+    });
+  });
+
+  test("owner unhides a hidden diver", async () => {
+    await ingestFixture("d3".repeat(32));
+    const headers = await ownerHeaders();
+    const read = { "cf-access-jwt-assertion": headers["cf-access-jwt-assertion"] };
+    const post = (path: string) => worker.fetch(path, { method: "POST", headers, body: "{}" });
+    const zo = await aliasRow("CALQUE, ZO");
+
+    expect((await post(`/admin/api/divers/${zo.diver_id}/hide`)).status).toBe(200);
+    expect((await post("/admin/api/divers/no-such-diver/unhide")).status).toBe(404);
+    const res = await post(`/admin/api/divers/${zo.diver_id}/unhide`);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ status: "visible", id: zo.diver_id });
+    const search = await worker.fetch(`/admin/api/divers?q=${zo.diver_id}`, { headers: read });
+    expect(
+      ((await search.json()) as { divers: Array<{ hidden: boolean }> }).divers[0]?.hidden,
+    ).toBe(false);
+  });
+
+  test("a diver merge can be undone while no later merge involves its divers", async () => {
+    await ingestFixture("d4".repeat(32));
+    const headers = await ownerHeaders();
+    const read = { "cf-access-jwt-assertion": headers["cf-access-jwt-assertion"] };
+    const post = (path: string, body: unknown) =>
+      worker.fetch(path, { method: "POST", headers, body: JSON.stringify(body) });
+    const zoe = await aliasRow("CALQUE, ZOE");
+    const zo = await aliasRow("CALQUE, ZO");
+    const elodi = await aliasRow("FICTIF, ELODI");
+    // A hidden discarded diver: the merge hides the kept one, and the undo must restore both flags.
+    expect((await post(`/admin/api/divers/${zo.diver_id}/hide`, {})).status).toBe(200);
+
+    const candidate = async (a: { id: string }, b: { id: string }) => {
+      const [aliasA, aliasB] = [a.id, b.id].sort();
+      const id = crypto.randomUUID();
+      await worker.db
+        .prepare(
+          "INSERT INTO merge_candidate (id, alias_a, alias_b, score, status) VALUES (?, ?, ?, 0.9, 'open')",
+        )
+        .bind(id, aliasA, aliasB)
+        .run();
+      return id;
+    };
+    const zoeZo = await candidate(zoe, zo);
+    const zoeElodi = await candidate(zoe, elodi);
+
+    const snapshot = async () => {
+      const all = async (query: string) => (await worker.db.prepare(query).all()).results;
+      return JSON.stringify({
+        divers: await all("SELECT id, display_name, sex, hidden FROM diver ORDER BY id"),
+        aliases: await all("SELECT id, diver_id FROM diver_alias ORDER BY id"),
+        links: await all(
+          "SELECT entry_id, position, diver_id, alias_id FROM entry_diver ORDER BY entry_id, position",
+        ),
+        redirects: await all("SELECT discarded_id, kept_id FROM diver_merge ORDER BY discarded_id"),
+        candidates: await all("SELECT id, status, resolution_key FROM merge_candidate ORDER BY id"),
+      });
+    };
+    const merges = async () =>
+      (
+        (await (await worker.fetch("/admin/api/state", { headers: read })).json()) as {
+          merges: Array<{
+            id: number;
+            mergedAt: string;
+            keptId: string;
+            keptName: string | null;
+            discardedName: string;
+          }>;
+        }
+      ).merges;
+    const before = await snapshot();
+
+    // Zo into Zoé, then Zoé into Elodi
+    expect(
+      (await post(`/admin/api/candidates/${zoeZo}/merge`, { keepDiverId: zoe.diver_id })).status,
+    ).toBe(200);
+    expect(
+      (await post(`/admin/api/candidates/${zoeElodi}/merge`, { keepDiverId: elodi.diver_id }))
+        .status,
+    ).toBe(200);
+    const listed = await merges();
+    expect(listed).toHaveLength(2);
+    expect(listed[0]).toMatchObject({
+      keptId: elodi.diver_id,
+      keptName: "FICTIF, Elodi",
+      discardedName: "CALQUE, Zoé",
+    });
+    expect(listed[1]).toMatchObject({
+      keptId: zoe.diver_id,
+      keptName: null,
+      discardedName: "CALQUE, Zo",
+    });
+    expect(listed[0].id).toBeGreaterThan(listed[1].id);
+
+    // The older merge waits for the newer one
+    const refused = await post(`/admin/api/merges/${listed[1].id}/undo`, {});
+    expect(refused.status).toBe(409);
+    expect((await post("/admin/api/merges/999999/undo", {})).status).toBe(404);
+
+    // Newest first, then the older one: every row is as it was before the merges
+    const undoNewest = await post(`/admin/api/merges/${listed[0].id}/undo`, {});
+    expect(undoNewest.status).toBe(200);
+    expect(await undoNewest.json()).toEqual({
+      status: "undone",
+      id: listed[0].id,
+      keptId: elodi.diver_id,
+      restoredId: zoe.diver_id,
+    });
+    expect((await post(`/admin/api/merges/${listed[1].id}/undo`, {})).status).toBe(200);
+    expect(await snapshot()).toBe(before);
+    expect(await merges()).toEqual([]);
+    expect((await post(`/admin/api/merges/${listed[1].id}/undo`, {})).status).toBe(404);
+  });
+
+  test("the edit routes accept only the owner's same-origin JSON POST", async () => {
+    const owner = await jwtIssuer.signToken({ email: "owner@example.com" });
+    const viewer = await jwtIssuer.signToken({ email: "viewer@example.com" });
+    const json = { "content-type": "application/json", origin: worker.url.origin };
+    for (const path of [
+      `/admin/api/meets/${"a".repeat(64)}/edit`,
+      "/admin/api/divers/some-diver/rename",
+      "/admin/api/divers/some-diver/unhide",
+      "/admin/api/clubs/some-club/rename",
+      "/admin/api/merges/1/undo",
+    ]) {
+      const get = await worker.fetch(path, { headers: { "cf-access-jwt-assertion": owner } });
+      expect(get.status).toBe(405);
+      expect(get.headers.get("allow")).toBe("POST");
+      const text = await worker.fetch(path, {
+        method: "POST",
+        headers: {
+          "cf-access-jwt-assertion": owner,
+          "content-type": "text/plain",
+          origin: worker.url.origin,
+        },
+        body: "{}",
+      });
+      expect(text.status).toBe(415);
+      expect((await worker.fetch(path, { method: "POST", headers: json, body: "{}" })).status).toBe(
+        401,
+      );
+      const asViewer = await worker.fetch(path, {
+        method: "POST",
+        headers: { ...json, "cf-access-jwt-assertion": viewer },
+        body: "{}",
+      });
+      expect(asViewer.status).toBe(403);
+    }
+  });
 });
 
 describe("Worker results pages behind Cloudflare Access", () => {
@@ -5137,8 +5464,10 @@ describe("Worker re-read of stored booklets and one meet per set of results", ()
       ownerEmail: "owner@example.com",
       migrationsThrough: "0004_visitor_team_handstand.sql",
     });
-    // 0006 only adds tables, but the merge and the diver page below read diver_merge.
+    // 0006 and 0007 only add tables and a column, but the merge and the diver page below read
+    // diver_merge, the merge writes diver_merge_undo, and the re-read reads meet.edited.
     await applyMigration(worker.db, "0006_calendar_diver_merge.sql");
+    await applyMigration(worker.db, "0007_admin_edits.sql");
     const eventSql = async () =>
       (
         await worker.db
@@ -5474,6 +5803,69 @@ describe("Worker re-read of stored booklets and one meet per set of results", ()
         404,
       );
     }
+  });
+
+  const editMeet = (sha: string) =>
+    adminPost(`/admin/api/meets/${sha}/edit`, {
+      name: "Rencontre Démo 2026",
+      venue: "Piscine Exemple",
+      city: "Ville-Exemple",
+      startDate: "2026-03-07",
+      endDate: "2026-03-08",
+      level: "regional",
+    });
+  const EDITED = {
+    name: "Rencontre Démo 2026",
+    venue: "Piscine Exemple",
+    city: "Ville-Exemple",
+    start_date: "2026-03-07",
+    end_date: "2026-03-08",
+    level: "regional",
+    edited: 1,
+  };
+  const meetRows = async () =>
+    (
+      await worker.db
+        .prepare(
+          "SELECT id, name, venue, city, start_date, end_date, level, edited, source_file_id, results_fingerprint FROM meet ORDER BY id",
+        )
+        .all<Record<string, unknown>>()
+    ).results;
+
+  test("a re-read with new results keeps an edited meet's name, venue and dates", async () => {
+    expect((await post(SHA_A, legacy(), { version: "1.0.0" })).status).toBe(201);
+    expect((await editMeet(SHA_A)).status).toBe(200);
+    const [before] = await meetRows();
+
+    const reread = await post(SHA_A, fresh(), { version: "1.1.0", reread: true });
+    expect(reread.status).toBe(201);
+    expect(await reread.json()).toMatchObject({ operation: "reread" });
+
+    const rows = await meetRows();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ ...EDITED, source_file_id: SHA_A });
+    expect(rows[0].results_fingerprint).toMatch(/^[0-9a-f]{64}$/);
+    expect(rows[0].results_fingerprint).not.toBe(before.results_fingerprint);
+    expect(await count("source_file", "parser_version = '1.1.0'")).toBe(1);
+  });
+
+  test("when a re-read merges two meets, the kept meet takes the edited meet's fields", async () => {
+    await seedLegacyPair();
+    expect((await editMeet(SHA_B)).status).toBe(200);
+
+    expect((await post(SHA_A, fresh(), { version: "1.1.0", reread: true })).status).toBe(201);
+    expect((await meetRows()).find((row) => row.id === `${SHA_A}:meet`)).toMatchObject({
+      name: "Rencontre Test 2026",
+      venue: "Piscine Test",
+      edited: 0,
+    });
+
+    expect((await post(SHA_B, shifted(fresh()), { version: "1.1.0", reread: true })).status).toBe(
+      201,
+    );
+    const rows = await meetRows();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ ...EDITED, id: `${SHA_A}:meet`, source_file_id: SHA_B });
   });
 
   test("a failing replacement rolls back version, links, fingerprint, results and publication", async () => {

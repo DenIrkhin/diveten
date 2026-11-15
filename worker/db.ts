@@ -25,6 +25,7 @@ export interface MeetTable {
   source_file_id: string;
   published: Generated<number>; // 0 | 1
   results_fingerprint: Generated<string | null>;
+  edited: Generated<number>; // 0 | 1: set by an /admin edit
 }
 
 export interface MeetSourceTable {

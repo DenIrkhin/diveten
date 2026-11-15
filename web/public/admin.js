@@ -222,6 +222,284 @@ async function postJson(url, data = {}) {
   return res.json();
 }
 
+function showFormError(errorEl, message) {
+  errorEl.textContent = String(message);
+  errorEl.hidden = false;
+}
+
+function clearFormError(errorEl) {
+  errorEl.textContent = "";
+  errorEl.hidden = true;
+}
+
+function setFieldValue(id, value) {
+  const field = document.getElementById(id);
+  if (field) field.value = value;
+}
+
+function fieldValue(id) {
+  const field = document.getElementById(id);
+  return field ? field.value.trim() : "";
+}
+
+let meetEditSlug = null;
+
+function openMeetEditDialog(m) {
+  const dialog = document.getElementById("meet-edit-dialog");
+  const errorEl = document.getElementById("meet-edit-error");
+  if (!dialog || !errorEl) return;
+  meetEditSlug = m.slug;
+  setFieldValue("meet-edit-name", m.name ?? "");
+  setFieldValue("meet-edit-venue", m.venue ?? "");
+  setFieldValue("meet-edit-city", m.city ?? "");
+  setFieldValue("meet-edit-start", m.startDate ?? "");
+  setFieldValue("meet-edit-end", m.endDate ?? "");
+  setFieldValue("meet-edit-level", m.level ?? "");
+  clearFormError(errorEl);
+  dialog.showModal();
+}
+
+function initMeetEditDialog() {
+  const dialog = document.getElementById("meet-edit-dialog");
+  const form = document.getElementById("meet-edit-form");
+  const errorEl = document.getElementById("meet-edit-error");
+  const cancelBtn = document.getElementById("meet-edit-cancel");
+  const saveBtn = document.getElementById("meet-edit-save");
+  if (!dialog || !form || !errorEl || !cancelBtn || !saveBtn) return;
+
+  cancelBtn.addEventListener("click", () => dialog.close());
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const slug = meetEditSlug;
+    if (!slug) return;
+    const values = {
+      name: fieldValue("meet-edit-name"),
+      venue: fieldValue("meet-edit-venue"),
+      city: fieldValue("meet-edit-city"),
+      startDate: fieldValue("meet-edit-start"),
+      endDate: fieldValue("meet-edit-end"),
+      level: fieldValue("meet-edit-level"),
+    };
+    if (!values.name) {
+      showFormError(errorEl, T.nameRequired);
+      return;
+    }
+    if ((values.startDate === "") !== (values.endDate === "")) {
+      showFormError(errorEl, T.datesBothOrNone);
+      return;
+    }
+    if (values.startDate > values.endDate) {
+      showFormError(errorEl, T.datesOrder);
+      return;
+    }
+    saveBtn.disabled = true;
+    try {
+      await postJson(`/admin/api/meets/${slug}/edit`, values);
+      dialog.close();
+      showNotice(T.meetEdited);
+      await loadMeets();
+    } catch (err) {
+      showFormError(errorEl, err instanceof Error ? err.message : String(err));
+    } finally {
+      saveBtn.disabled = false;
+    }
+  });
+}
+
+let renameTarget = null;
+
+function openRenameDialog(target) {
+  const dialog = document.getElementById("rename-dialog");
+  const titleEl = document.getElementById("rename-dialog-title");
+  const input = document.getElementById("rename-input");
+  const errorEl = document.getElementById("rename-error");
+  if (!dialog || !titleEl || !input || !errorEl) return;
+  renameTarget = target;
+  titleEl.textContent = target.title;
+  input.value = target.current;
+  clearFormError(errorEl);
+  dialog.showModal();
+  input.select();
+}
+
+function initRenameDialog() {
+  const dialog = document.getElementById("rename-dialog");
+  const form = document.getElementById("rename-form");
+  const input = document.getElementById("rename-input");
+  const errorEl = document.getElementById("rename-error");
+  const cancelBtn = document.getElementById("rename-cancel");
+  const saveBtn = document.getElementById("rename-save");
+  if (!dialog || !form || !input || !errorEl || !cancelBtn || !saveBtn) return;
+
+  cancelBtn.addEventListener("click", () => dialog.close());
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const target = renameTarget;
+    if (!target) return;
+    const value = input.value.trim();
+    if (!value) {
+      showFormError(errorEl, T.nameRequired);
+      return;
+    }
+    saveBtn.disabled = true;
+    try {
+      await postJson(target.url, { [target.bodyKey]: value });
+      dialog.close();
+      showNotice(fmt(target.successText, { name: value }));
+      await target.onDone();
+    } catch (err) {
+      showFormError(errorEl, err instanceof Error ? err.message : String(err));
+    } finally {
+      saveBtn.disabled = false;
+    }
+  });
+}
+
+function renderClubsList(clubs) {
+  const listEl = document.getElementById("clubs-list");
+  if (!listEl) return;
+  listEl.textContent = "";
+  if (clubs.length === 0) {
+    const emptyMsg = document.createElement("p");
+    emptyMsg.className = "empty-state";
+    emptyMsg.textContent = T.noClubs;
+    listEl.appendChild(emptyMsg);
+    return;
+  }
+  const list = document.createElement("ul");
+  list.className = "item-list";
+  for (const club of clubs) {
+    const item = document.createElement("li");
+    item.className = "item-row";
+    item.setAttribute("data-club-id", club.id);
+
+    const text = document.createElement("div");
+    text.className = "item-text";
+    const nameEl = document.createElement("div");
+    nameEl.className = "item-name";
+    nameEl.textContent = club.name;
+    const codeEl = document.createElement("div");
+    codeEl.className = "item-meta";
+    codeEl.textContent = club.code;
+    text.appendChild(nameEl);
+    text.appendChild(codeEl);
+
+    const renameBtn = document.createElement("button");
+    renameBtn.type = "button";
+    renameBtn.className = "btn btn-secondary btn-sm";
+    renameBtn.textContent = T.rename;
+    renameBtn.addEventListener("click", () => {
+      openRenameDialog({
+        title: T.renameClubTitle,
+        current: club.name,
+        url: `/admin/api/clubs/${club.id}/rename`,
+        bodyKey: "name",
+        successText: T.clubRenamed,
+        onDone: () => loadState(),
+      });
+    });
+
+    item.appendChild(text);
+    item.appendChild(renameBtn);
+    list.appendChild(item);
+  }
+  listEl.appendChild(list);
+}
+
+const MERGE_TIME_FORMATTER = new Intl.DateTimeFormat(PAGE_LOCALE, {
+  dateStyle: "medium",
+  timeStyle: "short",
+});
+
+function renderMerges(merges) {
+  const listEl = document.getElementById("merges-list");
+  if (!listEl) return;
+  listEl.textContent = "";
+  if (merges.length === 0) {
+    const emptyMsg = document.createElement("p");
+    emptyMsg.className = "empty-state";
+    emptyMsg.textContent = T.noMerges;
+    listEl.appendChild(emptyMsg);
+    return;
+  }
+  const list = document.createElement("ul");
+  list.className = "item-list";
+  for (const merge of merges) {
+    const item = document.createElement("li");
+    item.className = "item-row";
+    item.setAttribute("data-merge-id", String(merge.id));
+
+    const text = document.createElement("div");
+    text.className = "item-text";
+    const line = document.createElement("div");
+    line.className = "item-name";
+    line.textContent = fmt(T.mergeLine, {
+      discarded: merge.discardedName,
+      kept: merge.keptName ?? T.diverGone,
+    });
+    const when = document.createElement("div");
+    when.className = "item-meta";
+    const mergedAt = new Date(merge.mergedAt);
+    when.textContent = Number.isNaN(mergedAt.getTime())
+      ? String(merge.mergedAt)
+      : MERGE_TIME_FORMATTER.format(mergedAt);
+    text.appendChild(line);
+    text.appendChild(when);
+
+    const actions = document.createElement("div");
+    actions.className = "row-actions";
+    const undoBtn = document.createElement("button");
+    undoBtn.type = "button";
+    undoBtn.className = "btn btn-secondary btn-sm";
+    undoBtn.textContent = T.undo;
+    undoBtn.addEventListener("click", () => {
+      undoBtn.remove();
+
+      const confirmSpan = document.createElement("span");
+      confirmSpan.className = "confirm-group";
+
+      const promptText = document.createElement("span");
+      promptText.textContent = `${T.confirm} `;
+
+      const yesBtn = document.createElement("button");
+      yesBtn.type = "button";
+      yesBtn.className = "btn btn-danger btn-sm";
+      yesBtn.textContent = T.yesUndo;
+      yesBtn.addEventListener("click", async () => {
+        yesBtn.disabled = true;
+        try {
+          await postJson(`/admin/api/merges/${merge.id}/undo`, {});
+          showNotice(T.mergeUndone);
+          await loadState();
+        } catch (err) {
+          showNotice(err instanceof Error ? err.message : String(err), true);
+          yesBtn.disabled = false;
+        }
+      });
+
+      const cancelBtn = document.createElement("button");
+      cancelBtn.type = "button";
+      cancelBtn.className = "btn btn-secondary btn-sm";
+      cancelBtn.textContent = T.cancel;
+      cancelBtn.addEventListener("click", () => {
+        confirmSpan.remove();
+        actions.appendChild(undoBtn);
+      });
+
+      confirmSpan.appendChild(promptText);
+      confirmSpan.appendChild(yesBtn);
+      confirmSpan.appendChild(cancelBtn);
+      actions.appendChild(confirmSpan);
+    });
+    actions.appendChild(undoBtn);
+
+    item.appendChild(text);
+    item.appendChild(actions);
+    list.appendChild(item);
+  }
+  listEl.appendChild(list);
+}
+
 async function loadState() {
   const countEl = document.getElementById("candidates-count");
   const listEl = document.getElementById("candidates-list");
@@ -371,6 +649,10 @@ async function loadState() {
         toSelect.appendChild(opt2);
       }
     }
+
+    // 3. Clubs to rename and recent merges to undo
+    renderClubsList(Array.isArray(state.clubs) ? state.clubs : []);
+    renderMerges(Array.isArray(state.merges) ? state.merges : []);
   } catch (err) {
     showNotice(err instanceof Error ? err.message : String(err), true);
   }
@@ -646,7 +928,7 @@ const meetsState = {
 };
 
 function meetSearchText(m, formattedDates) {
-  return [m.name, m.venue, m.source, m.startDate, m.endDate, formattedDates]
+  return [m.name, m.venue, m.city, m.source, m.startDate, m.endDate, formattedDates]
     .filter(Boolean)
     .map(foldSearchText)
     .join(" ");
@@ -664,11 +946,18 @@ function buildMeetRow(m, formattedDates) {
   const nameDiv = document.createElement("div");
   nameDiv.className = "meet-name";
   nameDiv.textContent = m.name;
+  if (m.edited) {
+    const editedBadge = document.createElement("span");
+    editedBadge.className = "badge badge-edited";
+    editedBadge.textContent = T.edited;
+    nameDiv.appendChild(editedBadge);
+  }
   tdMeet.appendChild(nameDiv);
-  if (m.venue) {
+  const place = [m.venue, m.city].filter(Boolean).join(", ");
+  if (place) {
     const venueDiv = document.createElement("div");
     venueDiv.className = "meet-venue";
-    venueDiv.textContent = m.venue;
+    venueDiv.textContent = place;
     tdMeet.appendChild(venueDiv);
   }
   tr.appendChild(tdMeet);
@@ -716,6 +1005,15 @@ function buildMeetRow(m, formattedDates) {
   tdAction.className = "cell-action";
   tdAction.setAttribute("role", "cell");
   tdAction.setAttribute("data-label", T.colAction);
+  const actions = document.createElement("div");
+  actions.className = "row-actions";
+
+  const editBtn = document.createElement("button");
+  editBtn.type = "button";
+  editBtn.className = "btn btn-secondary btn-sm";
+  editBtn.textContent = T.edit;
+  editBtn.addEventListener("click", () => openMeetEditDialog(m));
+
   const toggleBtn = document.createElement("button");
   toggleBtn.type = "button";
   toggleBtn.className = m.published ? "btn btn-secondary btn-sm" : "btn btn-primary btn-sm";
@@ -731,7 +1029,10 @@ function buildMeetRow(m, formattedDates) {
       toggleBtn.disabled = false;
     }
   });
-  tdAction.appendChild(toggleBtn);
+
+  actions.appendChild(editBtn);
+  actions.appendChild(toggleBtn);
+  tdAction.appendChild(actions);
   tr.appendChild(tdAction);
 
   return tr;
@@ -905,7 +1206,43 @@ function buildDiverRow(d) {
   tdAction.className = "cell-action";
   tdAction.setAttribute("role", "cell");
   tdAction.setAttribute("data-label", T.colAction);
-  if (!d.hidden) {
+  const actions = document.createElement("div");
+  actions.className = "row-actions";
+
+  const renameBtn = document.createElement("button");
+  renameBtn.type = "button";
+  renameBtn.className = "btn btn-secondary btn-sm";
+  renameBtn.textContent = T.rename;
+  renameBtn.addEventListener("click", () => {
+    openRenameDialog({
+      title: T.renameDiverTitle,
+      current: d.displayName,
+      url: `/admin/api/divers/${d.id}/rename`,
+      bodyKey: "displayName",
+      successText: T.diverRenamed,
+      onDone: () => searchDivers({ commitUrl: false }),
+    });
+  });
+  actions.appendChild(renameBtn);
+
+  if (d.hidden) {
+    const unhideBtn = document.createElement("button");
+    unhideBtn.type = "button";
+    unhideBtn.className = "btn btn-secondary btn-sm";
+    unhideBtn.textContent = T.unhide;
+    unhideBtn.addEventListener("click", async () => {
+      unhideBtn.disabled = true;
+      try {
+        await postJson(`/admin/api/divers/${d.id}/unhide`, {});
+        showNotice(fmt(T.diverUnhidden, { name: d.displayName }));
+        await searchDivers({ commitUrl: false });
+      } catch (err) {
+        showNotice(err instanceof Error ? err.message : String(err), true);
+        unhideBtn.disabled = false;
+      }
+    });
+    actions.appendChild(unhideBtn);
+  } else {
     const hideBtn = document.createElement("button");
     hideBtn.type = "button";
     hideBtn.className = "btn btn-secondary btn-sm";
@@ -942,17 +1279,18 @@ function buildDiverRow(d) {
       cancelBtn.textContent = T.cancel;
       cancelBtn.addEventListener("click", () => {
         confirmSpan.remove();
-        tdAction.appendChild(hideBtn);
+        actions.appendChild(hideBtn);
       });
 
       confirmSpan.appendChild(promptText);
       confirmSpan.appendChild(yesBtn);
       confirmSpan.appendChild(cancelBtn);
-      tdAction.appendChild(confirmSpan);
+      actions.appendChild(confirmSpan);
     });
 
-    tdAction.appendChild(hideBtn);
+    actions.appendChild(hideBtn);
   }
+  tdAction.appendChild(actions);
   tr.appendChild(tdAction);
 
   return tr;
@@ -1138,6 +1476,9 @@ document.addEventListener("DOMContentLoaded", () => {
       }
     });
   }
+
+  initMeetEditDialog();
+  initRenameDialog();
 
   if (document.getElementById("meets-list")) {
     meetsState.syncMobile = initMobileSortControls(
