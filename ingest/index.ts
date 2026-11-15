@@ -3,20 +3,22 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { BookletProblem, ParsedBooklet } from "../src/domain/types.ts";
 import { BOOKLET_PARSER_VERSION, compareParserVersions } from "../src/ingest/booklet.ts";
+import { problemKind } from "../src/ingest/problems.ts";
 import {
   DEFAULT_SOURCE_PAGES,
   FIRST_SEASON_START_YEAR,
   isBeforeFirstSeason,
   SEASON_INDEX_PAGE,
 } from "../src/ingest/source-pages.ts";
-import type {
-  CalendarRequestBody,
-  CalendarResponse,
-  CandidatesRequestBody,
-  CandidatesResponse,
-  IngestRequestBody,
-  IngestResponse,
-  IngestStateResponse,
+import {
+  type CalendarRequestBody,
+  type CalendarResponse,
+  type CandidatesRequestBody,
+  type CandidatesResponse,
+  INGEST_STEP_HEADER,
+  type IngestRequestBody,
+  type IngestResponse,
+  type IngestStateResponse,
 } from "../src/ingest/types.ts";
 import { generateCandidates } from "../src/match/names.ts";
 import { parseIssBooklet } from "../src/parsers/iss-booklet.ts";
@@ -416,14 +418,14 @@ function formatSafeError(err: unknown, token: string): string {
 }
 
 /**
- * The per-booklet parser diagnostics line: problem count, the lines, and a count per kind of
- * reason (the reason's text before any `: expected …` numbers). It never holds names.
+ * The per-booklet parser diagnostics line: problem count, the lines, and a count per kind of reason
+ * (`problemKind`). It never holds names.
  */
 export function problemsLogLine(sha256: string, problems: readonly BookletProblem[]): string {
   const lines = Array.from(new Set(problems.map((p) => p.line))).sort((a, b) => a - b);
   const reasons: Record<string, number> = {};
   for (const { reason } of problems) {
-    const kind = reason.split(":")[0].trim();
+    const kind = problemKind(reason);
     reasons[kind] = (reasons[kind] ?? 0) + 1;
   }
   return JSON.stringify({ sha256, problems: problems.length, lines, reasons });
@@ -826,7 +828,8 @@ export async function runIngest(
     }
 
     // 4. Reconciliation: fetch fresh observations and generate candidate pairs. A re-read that
-    // changed nothing sends nothing.
+    // changed nothing sends nothing. This second state read of the pass carries
+    // INGEST_STEP_HEADER, so the Worker's ingest log counts each pass once (/admin/status).
     let candidatesInserted = 0;
     if (!opts.reread || rereadPostAttempted) {
       const freshState = await requestWithRetry(
@@ -836,6 +839,7 @@ export async function runIngest(
           headers: {
             authorization: `Bearer ${opts.token}`,
             accept: "application/json",
+            [INGEST_STEP_HEADER]: "reconcile",
           },
         },
         async (res) => {

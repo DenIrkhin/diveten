@@ -150,7 +150,43 @@ export type AdminKey =
   | "diverGone"
   | "undo"
   | "yesUndo"
-  | "mergeUndone";
+  | "mergeUndone"
+  | "navStatus"
+  | "statusBudgetTitle"
+  | "statusBudgetDesc"
+  | "statusBudgetLine"
+  | "statusCalendarTitle"
+  | "statusNoCalendar"
+  | "statusSeason"
+  | "statusEntries"
+  | "statusChangedAt"
+  | "statusCheckedAt"
+  | "statusLastFailure"
+  | "statusNever"
+  | "statusRunsTitle"
+  | "statusRunsDesc"
+  | "colDay"
+  | "colTimes"
+  | "colPasses"
+  | "colBooklets"
+  | "colCalendar"
+  | "colErrors"
+  | "colRows"
+  | "statusNoRequest"
+  | "statusNotRecorded"
+  | "statusBookletCounts"
+  | "calendarReplaced"
+  | "calendarUnchanged"
+  | "calendarFailed"
+  | "statusProblemsTitle"
+  | "statusProblemsDesc"
+  | "statusProblemsSummary"
+  | "statusNoProblems"
+  | "statusProblemCount"
+  | "statusUnlinked"
+  | "statusOriginal"
+  | "statusParser"
+  | "statusKindLine";
 
 export const ADMIN_TEXT: Record<Lang, Record<AdminKey, string>> = {
   fr: {
@@ -276,6 +312,46 @@ export const ADMIN_TEXT: Record<Lang, Record<AdminKey, string>> = {
     undo: "Annuler la fusion",
     yesUndo: "Oui, annuler",
     mergeUndone: "Fusion annulée.",
+    navStatus: "État",
+    statusBudgetTitle: "Écritures D1 aujourd’hui",
+    statusBudgetDesc:
+      "Lignes écrites aujourd’hui (jour UTC) par les requêtes d’ingestion que le Worker a reçues. La nuit compte aussi un plafond pour chaque requête restée sans réponse, donc son propre total peut être plus haut. D1 permet 100 000 lignes par jour ; la nuit s’arrête à 90 000.",
+    statusBudgetLine: "{rows} lignes sur {ceiling} (jour UTC {date})",
+    statusCalendarTitle: "Calendrier",
+    statusNoCalendar: "Aucun calendrier stocké.",
+    statusSeason: "Saison",
+    statusEntries: "Compétitions listées",
+    statusChangedAt: "Dernier changement",
+    statusCheckedAt: "Dernière vérification",
+    statusLastFailure: "Dernier échec",
+    statusNever: "Aucune dans les 15 derniers jours",
+    statusRunsTitle: "Nuits d’ingestion",
+    statusRunsDesc:
+      "Une ligne par jour UTC, d’après les requêtes que le Worker a reçues. Un jour sans requête veut dire que la nuit n’a pas joint le Worker : son journal sur Formik et Healthchecks disent pourquoi.",
+    colDay: "Jour (UTC)",
+    colTimes: "Requêtes",
+    colPasses: "Passes",
+    colBooklets: "Livrets",
+    colCalendar: "Calendrier",
+    colErrors: "Erreurs",
+    colRows: "Lignes écrites",
+    statusNoRequest: "Aucune requête reçue",
+    statusNotRecorded: "Pas encore enregistré",
+    statusBookletCounts:
+      "{inserted} nouveaux · {reread} relus · {linked} liés · {skipped} ignorés · {uploads} PDF reçus",
+    calendarReplaced: "Remplacé",
+    calendarUnchanged: "Inchangé",
+    calendarFailed: "Échec",
+    statusProblemsTitle: "Problèmes de lecture",
+    statusProblemsDesc:
+      "Chaque livret où le lecteur a signalé des lignes, le plus touché d’abord. Les raisons restent telles que le lecteur les écrit, en anglais.",
+    statusProblemsSummary: "{withProblems} livrets sur {files} ont des problèmes.",
+    statusNoProblems: "Aucun problème de lecture.",
+    statusProblemCount: "{count} problèmes",
+    statusUnlinked: "(sans compétition)",
+    statusOriginal: "Livret original",
+    statusParser: "Lecteur {version} · lu le {date} · {sha}",
+    statusKindLine: "{count} fois · lignes {lines}",
   },
   en: {
     navMeets: "Meets",
@@ -399,6 +475,46 @@ export const ADMIN_TEXT: Record<Lang, Record<AdminKey, string>> = {
     undo: "Undo merge",
     yesUndo: "Yes, undo",
     mergeUndone: "Merge undone.",
+    navStatus: "Status",
+    statusBudgetTitle: "D1 writes today",
+    statusBudgetDesc:
+      "Rows written today (UTC day) by the ingest requests the Worker received. The nightly also charges a ceiling for each request left unanswered, so its own count can be higher. D1 allows 100,000 rows a day; the nightly stops at 90,000.",
+    statusBudgetLine: "{rows} of {ceiling} rows (UTC day {date})",
+    statusCalendarTitle: "Calendar",
+    statusNoCalendar: "No calendar stored.",
+    statusSeason: "Season",
+    statusEntries: "Listed meets",
+    statusChangedAt: "Last changed",
+    statusCheckedAt: "Last checked",
+    statusLastFailure: "Last failure",
+    statusNever: "None in the last 15 days",
+    statusRunsTitle: "Nightly runs",
+    statusRunsDesc:
+      "One row per UTC day, from the requests the Worker received. A day with no request means the nightly never reached the Worker: its log on Formik and Healthchecks say why.",
+    colDay: "Day (UTC)",
+    colTimes: "Requests",
+    colPasses: "Passes",
+    colBooklets: "Booklets",
+    colCalendar: "Calendar",
+    colErrors: "Errors",
+    colRows: "Rows written",
+    statusNoRequest: "No request received",
+    statusNotRecorded: "Not recorded yet",
+    statusBookletCounts:
+      "{inserted} new · {reread} re-read · {linked} linked · {skipped} skipped · {uploads} PDFs received",
+    calendarReplaced: "Replaced",
+    calendarUnchanged: "Unchanged",
+    calendarFailed: "Failed",
+    statusProblemsTitle: "Parse problems",
+    statusProblemsDesc:
+      "Each booklet whose parser flagged lines, most problems first. Reasons stay as the parser wrote them, in English.",
+    statusProblemsSummary: "{withProblems} of {files} booklets have problems.",
+    statusNoProblems: "No parse problems.",
+    statusProblemCount: "{count} problems",
+    statusUnlinked: "(no meet)",
+    statusOriginal: "Original booklet",
+    statusParser: "Parser {version} · read {date} · {sha}",
+    statusKindLine: "{count} times · lines {lines}",
   },
 };
 

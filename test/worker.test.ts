@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { generateKeyPair, SignJWT } from "jose";
+import { DAILY_ROW_BUDGET } from "../scripts/nightly.ts";
 import type { BookletDive, BookletEntry, ParsedBooklet } from "../src/domain/types.ts";
 import { DEFAULT_SOURCE_PAGES } from "../src/ingest/source-pages.ts";
 import type { DiverObservation } from "../src/ingest/types.ts";
@@ -2775,7 +2776,7 @@ describe("Worker admin API and security", () => {
     const viewerToken = await jwtIssuer.signToken({ email: "viewer@example.com" });
     const ownerToken = await jwtIssuer.signToken({ email: "owner@example.com" });
 
-    for (const path of ["/admin/matches", "/admin/clubs", "/admin/divers"]) {
+    for (const path of ["/admin/matches", "/admin/clubs", "/admin/divers", "/admin/status"]) {
       const noTokenRes = await worker.fetch(path);
       expect(noTokenRes.status).toBe(401);
 
@@ -5464,10 +5465,12 @@ describe("Worker re-read of stored booklets and one meet per set of results", ()
       ownerEmail: "owner@example.com",
       migrationsThrough: "0004_visitor_team_handstand.sql",
     });
-    // 0006 and 0007 only add tables and a column, but the merge and the diver page below read
-    // diver_merge, the merge writes diver_merge_undo, and the re-read reads meet.edited.
+    // 0006, 0007 and 0008 only add tables and a column, but the merge and the diver page below
+    // read diver_merge, the merge writes diver_merge_undo, the re-read reads meet.edited, and
+    // every ingest request writes ingest_log.
     await applyMigration(worker.db, "0006_calendar_diver_merge.sql");
     await applyMigration(worker.db, "0007_admin_edits.sql");
+    await applyMigration(worker.db, "0008_ingest_log.sql");
     const eventSql = async () =>
       (
         await worker.db
@@ -6127,5 +6130,264 @@ describe("Worker re-read of stored booklets and one meet per set of results", ()
     } finally {
       await unconfigured.dispose();
     }
+  });
+});
+
+describe("Worker ingest log and the admin status page", () => {
+  let jwtIssuer: TestJwtIssuer;
+  let worker: TestWorker;
+
+  const SHA = "d4".repeat(32);
+  const ingestHeaders = {
+    authorization: "Bearer status-ingest-token",
+    "content-type": "application/json",
+  };
+  const calendarBody = (title: string) =>
+    JSON.stringify({
+      season: "2026-2027",
+      sourceUrl: "https://www.plongeon.qc.ca/saison-20262027-copie",
+      entries: [
+        {
+          section: "provincial",
+          title,
+          dateText: "4 au 6 décembre 2026",
+          startDate: "2026-12-04",
+          endDate: "2026-12-06",
+          place: "Piscine Test",
+          sportityCode: null,
+          links: [{ label: "Invitation", url: "https://www.plongeon.qc.ca/s/invitation.pdf" }],
+        },
+      ],
+    });
+  const withProblems = (): ParsedBooklet => {
+    const booklet = parseIssBooklet(fixtureText);
+    booklet.problems = [
+      { line: 40, reason: "points mismatch: expected 1.0, printed 2.0" },
+      { line: 12, reason: "points mismatch: expected 3.0, printed 4.0" },
+      { line: 7, reason: "unrecognized line" },
+    ];
+    return booklet;
+  };
+  const postBooklet = async (booklet: ParsedBooklet) => {
+    await worker.raw.put(`iss_booklet/${SHA}.pdf`, `bytes ${SHA}`);
+    return worker.fetch("/api/ingest", {
+      method: "POST",
+      headers: ingestHeaders,
+      body: JSON.stringify({
+        source: {
+          url: `https://diving.ca/${SHA.slice(0, 8)}.pdf`,
+          sha256: SHA,
+          fetchedAt: "2026-03-02T16:00:00Z",
+          parserVersion: "1.1.0",
+        },
+        booklet,
+      }),
+    });
+  };
+  const putCalendar = (title: string) =>
+    worker.fetch("/api/ingest/calendar", {
+      method: "PUT",
+      headers: ingestHeaders,
+      body: calendarBody(title),
+    });
+  const getState = (headers: Record<string, string> = ingestHeaders) =>
+    worker.fetch("/api/ingest/state", { headers });
+  const getReconcileState = () =>
+    worker.fetch("/api/ingest/state", {
+      headers: { ...ingestHeaders, "x-diveten-ingest-step": "reconcile" },
+    });
+  const rowsOf = async (res: Response) =>
+    ((await res.json()) as { rowsWritten: number }).rowsWritten;
+  const logRows = async () =>
+    (
+      await worker.db
+        .prepare(
+          "SELECT kind, status, outcome, rows_written, ref FROM ingest_log WHERE kind <> 'start' ORDER BY id",
+        )
+        .all()
+    ).results;
+  const owner = async () => ({
+    "cf-access-jwt-assertion": await jwtIssuer.signToken({ email: "owner@example.com" }),
+  });
+  const utcDay = (daysAgo: number) =>
+    new Date(Date.now() - daysAgo * 86_400_000).toISOString().slice(0, 10);
+
+  beforeEach(async () => {
+    resetWorkerBundleCache();
+    jwtIssuer = await createTestJwtIssuer("status-test-aud");
+    worker = await createTestWorker({
+      ingestToken: "status-ingest-token",
+      accessIssuer: jwtIssuer.issuer,
+      accessAud: jwtIssuer.audience,
+      ownerEmail: "owner@example.com",
+    });
+  });
+
+  afterEach(async () => {
+    jwtIssuer.close();
+    await worker.dispose();
+  });
+
+  test("records each authenticated ingest request with its outcome, rows and reference", async () => {
+    expect((await getState()).status).toBe(200);
+    expect((await getReconcileState()).status).toBe(200);
+    const inserted = await postBooklet(withProblems());
+    expect(inserted.status).toBe(201);
+    const insertedRows = await rowsOf(inserted);
+    expect((await postBooklet(withProblems())).status).toBe(200);
+    const replaced = await putCalendar("Rencontre Démo");
+    expect(replaced.status).toBe(200);
+    const replacedRows = await rowsOf(replaced);
+    expect((await putCalendar("Rencontre Démo")).status).toBe(200);
+    // Neither a wrong token nor the public health probe writes a row.
+    expect((await getState({ authorization: "Bearer wrong-token" })).status).toBe(401);
+    await worker.fetch("/api/health");
+
+    expect(insertedRows).toBeGreaterThan(0);
+    expect(replacedRows).toBeGreaterThan(0);
+    expect(await logRows()).toEqual([
+      { kind: "state", status: 200, outcome: null, rows_written: 0, ref: null },
+      { kind: "state", status: 200, outcome: "reconcile", rows_written: 0, ref: null },
+      { kind: "booklet", status: 201, outcome: "inserted", rows_written: insertedRows, ref: SHA },
+      { kind: "booklet", status: 200, outcome: "skipped", rows_written: 0, ref: SHA },
+      {
+        kind: "calendar",
+        status: 200,
+        outcome: "replaced",
+        rows_written: replacedRows,
+        ref: "2026-2027",
+      },
+      { kind: "calendar", status: 200, outcome: "unchanged", rows_written: 0, ref: "2026-2027" },
+    ]);
+  });
+
+  test("prunes rows older than 15 days but keeps the start row, and a failed log write keeps the reply", async () => {
+    await worker.db
+      .prepare("UPDATE ingest_log SET at = '2000-01-01T00:00:00.000Z' WHERE kind = 'start'")
+      .run();
+    await worker.db
+      .prepare(
+        "INSERT INTO ingest_log (at, kind, status, rows_written) VALUES ('2000-01-02T00:00:00.000Z', 'state', 200, 0)",
+      )
+      .run();
+    expect((await getState()).status).toBe(200);
+    const old = await worker.db
+      .prepare("SELECT kind, at FROM ingest_log WHERE at < '2001' ORDER BY id")
+      .all();
+    expect(old.results).toEqual([{ kind: "start", at: "2000-01-01T00:00:00.000Z" }]);
+    expect((await logRows()).map((row) => row.kind)).toEqual(["state"]);
+
+    await worker.db.prepare("DROP TABLE ingest_log").run();
+    const state = await getState();
+    expect(state.status).toBe(200);
+    expect(Array.isArray(((await state.json()) as { files: unknown }).files)).toBe(true);
+    expect((await postBooklet(withProblems())).status).toBe(201);
+  });
+
+  test("GET /admin/api/status reports today's rows, 14 days, the calendar and each booklet's problems", async () => {
+    // Logging began five days ago; three days ago a pass re-read one booklet,
+    // read state again before candidates, and one request failed.
+    await worker.db
+      .prepare("UPDATE ingest_log SET at = ?1 WHERE kind = 'start'")
+      .bind(`${utcDay(5)}T00:00:00.000Z`)
+      .run();
+    const old = `${utcDay(3)}T05:`;
+    const seeded: Array<[string, string, number, string | null, number]> = [
+      [`${old}00:00.000Z`, "state", 200, null, 0],
+      [`${old}00:04.000Z`, "booklet", 201, "reread", 1200],
+      [`${old}00:06.000Z`, "state", 200, "reconcile", 0],
+      [`${old}10:00.000Z`, "booklet", 500, null, 0],
+    ];
+    for (const [at, kind, status, outcome, rows] of seeded) {
+      await worker.db
+        .prepare(
+          "INSERT INTO ingest_log (at, kind, status, outcome, rows_written) VALUES (?1, ?2, ?3, ?4, ?5)",
+        )
+        .bind(at, kind, status, outcome, rows)
+        .run();
+    }
+    expect((await getState()).status).toBe(200);
+    expect((await getReconcileState()).status).toBe(200);
+    const insertedRows = await rowsOf(await postBooklet(withProblems()));
+    const replacedRows = await rowsOf(await putCalendar("Rencontre Démo"));
+
+    const res = await worker.fetch("/admin/api/status", { headers: await owner() });
+    expect(res.status).toBe(200);
+    const status = (await res.json()) as {
+      budget: Record<string, unknown>;
+      days: Array<Record<string, unknown>>;
+      calendar: Record<string, unknown>;
+      booklets: { files: number; withProblems: number; list: Array<Record<string, unknown>> };
+    };
+    expect(status.budget).toEqual({
+      utcDate: utcDay(0),
+      rowsWritten: insertedRows + replacedRows,
+      nightlyCeiling: DAILY_ROW_BUDGET,
+      d1DailyLimit: 100_000,
+    });
+    expect(status.days.map((day) => day.date)).toEqual(
+      Array.from({ length: 14 }, (_, i) => utcDay(i)),
+    );
+    expect(status.days.map((day) => day.recorded)).toEqual(
+      Array.from({ length: 14 }, (_, i) => i <= 5),
+    );
+    expect(status.days[0]).toMatchObject({
+      requests: 4,
+      passes: 1,
+      booklets: { inserted: 1, reread: 0, linked: 0, skipped: 0 },
+      calendar: "replaced",
+      errors: 0,
+      rowsWritten: insertedRows + replacedRows,
+    });
+    expect(status.days[1]).toMatchObject({ requests: 0, firstAt: null, lastAt: null });
+    expect(status.days[3]).toMatchObject({
+      requests: 4,
+      firstAt: `${old}00:00.000Z`,
+      lastAt: `${old}10:00.000Z`,
+      passes: 1,
+      booklets: { inserted: 0, reread: 1, linked: 0, skipped: 0 },
+      calendar: null,
+      errors: 1,
+      rowsWritten: 1200,
+    });
+    expect(status.calendar).toMatchObject({
+      season: "2026-2027",
+      entries: 1,
+      checkedOutcome: "replaced",
+      lastFailureAt: null,
+      lastFailureStatus: null,
+    });
+    expect(status.booklets).toMatchObject({ files: 1, withProblems: 1 });
+    expect(status.booklets.list).toHaveLength(1);
+    expect(status.booklets.list[0]).toMatchObject({
+      sha256: SHA,
+      parserVersion: "1.1.0",
+      problems: 3,
+      kinds: [
+        { kind: "points mismatch", count: 2, lines: [12, 40] },
+        { kind: "unrecognized line", count: 1, lines: [7] },
+      ],
+    });
+  });
+
+  test("the status API is owner-only and GET-only", async () => {
+    expect((await worker.fetch("/admin/api/status")).status).toBe(401);
+    const viewer = await worker.fetch("/admin/api/status", {
+      headers: {
+        "cf-access-jwt-assertion": await jwtIssuer.signToken({ email: "viewer@example.com" }),
+      },
+    });
+    expect(viewer.status).toBe(403);
+    const post = await worker.fetch("/admin/api/status", {
+      method: "POST",
+      headers: {
+        ...(await owner()),
+        "content-type": "application/json",
+        origin: worker.url.origin,
+      },
+      body: "{}",
+    });
+    expect(post.status).toBe(405);
+    expect(post.headers.get("allow")).toBe("GET");
   });
 });

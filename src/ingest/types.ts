@@ -80,6 +80,13 @@ export interface IngestStateResponse {
   observations: DiverObservation[];
 }
 
+/**
+ * Request header the ingest CLI sets to `reconcile` on its second `GET /api/ingest/state` of a pass:
+ * the fresh read before it sends duplicate candidates. The Worker logs that read with outcome
+ * `reconcile`, so /admin/status counts each pass once, at its first state read.
+ */
+export const INGEST_STEP_HEADER = "x-diveten-ingest-step";
+
 export interface CandidatePairInput {
   aliasA: string;
   aliasB: string;

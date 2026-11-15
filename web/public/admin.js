@@ -500,6 +500,266 @@ function renderMerges(merges) {
   listEl.appendChild(list);
 }
 
+const NUMBER_FORMATTER = new Intl.NumberFormat(PAGE_LOCALE);
+const CLOCK_FORMATTER = new Intl.DateTimeFormat(PAGE_LOCALE, { timeStyle: "short" });
+const STATUS_DAY_FORMATTER = new Intl.DateTimeFormat(PAGE_LOCALE, {
+  weekday: "short",
+  day: "numeric",
+  month: "short",
+  timeZone: "UTC",
+});
+const STATUS_RUN_COLUMNS = [
+  "colDay",
+  "colTimes",
+  "colPasses",
+  "colBooklets",
+  "colCalendar",
+  "colErrors",
+  "colRows",
+];
+
+function formatInstant(iso) {
+  if (!iso) return "—";
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? String(iso) : MERGE_TIME_FORMATTER.format(date);
+}
+
+function formatClock(iso) {
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? String(iso) : CLOCK_FORMATTER.format(date);
+}
+
+function calendarOutcomeLabel(outcome) {
+  if (outcome === "replaced") return T.calendarReplaced;
+  if (outcome === "unchanged") return T.calendarUnchanged;
+  if (outcome === "failed") return T.calendarFailed;
+  return "—";
+}
+
+function appendParagraph(parent, className, text) {
+  const p = document.createElement("p");
+  if (className) p.className = className;
+  p.textContent = text;
+  parent.appendChild(p);
+  return p;
+}
+
+function appendFact(list, label, value) {
+  const dt = document.createElement("dt");
+  dt.textContent = label;
+  const dd = document.createElement("dd");
+  dd.textContent = value;
+  list.append(dt, dd);
+}
+
+function renderStatusBudget(budget) {
+  const el = document.getElementById("status-budget");
+  if (!el) return;
+  el.textContent = "";
+  appendParagraph(
+    el,
+    "status-figure",
+    fmt(T.statusBudgetLine, {
+      rows: NUMBER_FORMATTER.format(budget.rowsWritten),
+      ceiling: NUMBER_FORMATTER.format(budget.nightlyCeiling),
+      date: budget.utcDate,
+    }),
+  );
+  const meter = document.createElement("meter");
+  meter.className = "status-meter";
+  meter.min = 0;
+  meter.max = budget.nightlyCeiling;
+  meter.high = Math.round(budget.nightlyCeiling * 0.8);
+  meter.optimum = 0;
+  meter.value = Math.min(budget.rowsWritten, budget.nightlyCeiling);
+  meter.setAttribute("aria-label", T.statusBudgetTitle);
+  el.appendChild(meter);
+}
+
+function renderStatusCalendar(calendar) {
+  const el = document.getElementById("status-calendar");
+  if (!el) return;
+  el.textContent = "";
+  if (calendar.season === null) appendParagraph(el, "empty-state", T.statusNoCalendar);
+  const list = document.createElement("dl");
+  list.className = "status-facts";
+  if (calendar.season !== null) {
+    appendFact(list, T.statusSeason, calendar.season);
+    appendFact(list, T.statusEntries, NUMBER_FORMATTER.format(calendar.entries));
+    appendFact(list, T.statusChangedAt, formatInstant(calendar.changedAt));
+  }
+  appendFact(
+    list,
+    T.statusCheckedAt,
+    calendar.checkedAt
+      ? `${formatInstant(calendar.checkedAt)} · ${calendarOutcomeLabel(calendar.checkedOutcome)}`
+      : T.statusNever,
+  );
+  if (calendar.lastFailureAt) {
+    appendFact(
+      list,
+      T.statusLastFailure,
+      `${formatInstant(calendar.lastFailureAt)} · HTTP ${calendar.lastFailureStatus}`,
+    );
+  }
+  el.appendChild(list);
+}
+
+function statusCell(tr, label, text) {
+  const td = document.createElement("td");
+  td.setAttribute("data-label", label);
+  td.textContent = text;
+  tr.appendChild(td);
+  return td;
+}
+
+function renderStatusRuns(days) {
+  const el = document.getElementById("status-runs");
+  if (!el) return;
+  el.textContent = "";
+  const table = document.createElement("table");
+  table.className = "status-table";
+  const thead = document.createElement("thead");
+  const headRow = document.createElement("tr");
+  for (const key of STATUS_RUN_COLUMNS) {
+    const th = document.createElement("th");
+    th.scope = "col";
+    th.textContent = T[key];
+    headRow.appendChild(th);
+  }
+  thead.appendChild(headRow);
+  table.appendChild(thead);
+  const tbody = document.createElement("tbody");
+  for (const day of days) {
+    const tr = document.createElement("tr");
+    tr.setAttribute("data-day", day.date);
+    const dayCell = statusCell(
+      tr,
+      T.colDay,
+      STATUS_DAY_FORMATTER.format(new Date(`${day.date}T00:00:00Z`)),
+    );
+    dayCell.className = "cell-primary";
+    if (!day.recorded || day.requests === 0) {
+      tr.className = "status-day-empty";
+      const note = statusCell(
+        tr,
+        T.colTimes,
+        day.recorded ? T.statusNoRequest : T.statusNotRecorded,
+      );
+      note.className = "cell-note";
+      note.colSpan = STATUS_RUN_COLUMNS.length - 1;
+    } else {
+      statusCell(tr, T.colTimes, `${formatClock(day.firstAt)}–${formatClock(day.lastAt)}`);
+      statusCell(tr, T.colPasses, NUMBER_FORMATTER.format(day.passes));
+      statusCell(
+        tr,
+        T.colBooklets,
+        fmt(T.statusBookletCounts, { ...day.booklets, uploads: day.rawUploads }),
+      );
+      statusCell(tr, T.colCalendar, calendarOutcomeLabel(day.calendar));
+      statusCell(tr, T.colErrors, NUMBER_FORMATTER.format(day.errors));
+      statusCell(tr, T.colRows, NUMBER_FORMATTER.format(day.rowsWritten));
+    }
+    tbody.appendChild(tr);
+  }
+  table.appendChild(tbody);
+  el.appendChild(table);
+}
+
+function renderStatusProblems(booklets) {
+  const el = document.getElementById("status-problems");
+  if (!el) return;
+  el.textContent = "";
+  appendParagraph(
+    el,
+    "item-meta",
+    fmt(T.statusProblemsSummary, {
+      withProblems: NUMBER_FORMATTER.format(booklets.withProblems),
+      files: NUMBER_FORMATTER.format(booklets.files),
+    }),
+  );
+  if (booklets.list.length === 0) {
+    appendParagraph(el, "empty-state", T.statusNoProblems);
+    return;
+  }
+  for (const booklet of booklets.list) {
+    const details = document.createElement("details");
+    details.className = "status-booklet";
+    details.setAttribute("data-sha256", booklet.sha256);
+    const summary = document.createElement("summary");
+    const name = document.createElement("span");
+    name.className = "item-name";
+    name.textContent = booklet.meetName ?? T.statusUnlinked;
+    const count = document.createElement("span");
+    count.className = "badge badge-unpublished";
+    count.textContent = fmt(T.statusProblemCount, {
+      count: NUMBER_FORMATTER.format(booklet.problems),
+    });
+    summary.append(name, " ", count);
+    details.appendChild(summary);
+
+    appendParagraph(
+      details,
+      "item-meta",
+      fmt(T.statusParser, {
+        version: booklet.parserVersion,
+        date: formatInstant(booklet.fetchedAt),
+        sha: booklet.sha256.slice(0, 12),
+      }),
+    );
+    if (/^https?:\/\//.test(booklet.url)) {
+      const link = document.createElement("a");
+      link.className = "status-original";
+      link.href = booklet.url;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.textContent = T.statusOriginal;
+      details.appendChild(link);
+    }
+    const list = document.createElement("ul");
+    list.className = "item-list";
+    for (const kind of booklet.kinds) {
+      const item = document.createElement("li");
+      item.className = "item-row";
+      const text = document.createElement("div");
+      text.className = "item-text";
+      const reason = document.createElement("div");
+      reason.className = "item-name";
+      reason.lang = "en";
+      reason.textContent = kind.kind;
+      const lines = document.createElement("div");
+      lines.className = "item-meta";
+      lines.textContent = fmt(T.statusKindLine, {
+        count: NUMBER_FORMATTER.format(kind.count),
+        lines: kind.lines.join(", "),
+      });
+      text.append(reason, lines);
+      item.appendChild(text);
+      list.appendChild(item);
+    }
+    details.appendChild(list);
+    el.appendChild(details);
+  }
+}
+
+async function loadStatus() {
+  try {
+    const res = await fetch("/admin/api/status", { credentials: "same-origin" });
+    if (!res.ok) throw new Error(fmt(T.httpError, { status: res.status }));
+    const status = await res.json();
+    renderStatusBudget(status.budget);
+    renderStatusCalendar(status.calendar);
+    renderStatusRuns(status.days);
+    renderStatusProblems(status.booklets);
+  } catch (err) {
+    for (const id of ["status-budget", "status-calendar", "status-runs", "status-problems"]) {
+      const el = document.getElementById(id);
+      if (el) el.textContent = "";
+    }
+    showNotice(err instanceof Error ? err.message : String(err), true);
+  }
+}
+
 async function loadState() {
   const countEl = document.getElementById("candidates-count");
   const listEl = document.getElementById("candidates-list");
@@ -1503,6 +1763,10 @@ document.addEventListener("DOMContentLoaded", () => {
 
   if (document.getElementById("candidates-list") || document.getElementById("merge-clubs-form")) {
     loadState();
+  }
+
+  if (document.getElementById("status-runs")) {
+    loadStatus();
   }
 
   const adminMenu = document.getElementById("admin-menu");
