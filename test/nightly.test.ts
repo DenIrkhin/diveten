@@ -340,6 +340,7 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
     }> = [];
     const pings: string[] = [];
     server = Bun.serve({
+      hostname: "127.0.0.1",
       port: 0,
       fetch(req) {
         const url = new URL(req.url);
@@ -421,6 +422,7 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
     const reports: string[][] = [];
     const commands: string[] = [];
     server = Bun.serve({
+      hostname: "127.0.0.1",
       port: 0,
       fetch() {
         return new Response("ok", { status: 200 });
@@ -473,6 +475,7 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
     });
 
     server = Bun.serve({
+      hostname: "127.0.0.1",
       port: 0,
       fetch() {
         return new Response("ok", { status: 200 });
@@ -597,6 +600,7 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
 
   test("outcomes, six summary counts, booklet problem counts, and reporter failure rules", async () => {
     server = Bun.serve({
+      hostname: "127.0.0.1",
       port: 0,
       fetch() {
         return new Response("ok", { status: 200 });
@@ -779,6 +783,7 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
       process.env.TZ = "Asia/Tokyo";
       pings.length = 0;
       server = Bun.serve({
+        hostname: "127.0.0.1",
         port: 0,
         fetch(req) {
           const url = new URL(req.url);
@@ -1144,6 +1149,7 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
     const f3Home = join(tempRoot, "f3-home");
     const pings: string[] = [];
     server = Bun.serve({
+      hostname: "127.0.0.1",
       port: 0,
       fetch(req) {
         const url = new URL(req.url);
@@ -1315,6 +1321,7 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
   test("clock retry budget across hours, overlapping lock skips, and manual locked skip", async () => {
     const configDir = join(homeDir, ".config", "diveten-nightly");
     server = Bun.serve({
+      hostname: "127.0.0.1",
       port: 0,
       fetch() {
         return new Response("ok", { status: 200 });
@@ -1467,6 +1474,7 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
     const pings: string[] = [];
 
     server = Bun.serve({
+      hostname: "127.0.0.1",
       port: 0,
       fetch(req) {
         const url = new URL(req.url);
@@ -1707,6 +1715,7 @@ wait
 
       const pings: string[] = [];
       const testServer = Bun.serve({
+        hostname: "127.0.0.1",
         port: 0,
         fetch(req) {
           const url = new URL(req.url);
@@ -1924,6 +1933,7 @@ process.exit(code);
 
     const pings: string[] = [];
     const testServer = Bun.serve({
+      hostname: "127.0.0.1",
       port: 0,
       fetch(req) {
         const url = new URL(req.url);
@@ -2194,6 +2204,7 @@ appendFileSync(${JSON.stringify(reportOutPath)}, JSON.stringify(out) + "\\n");
     const pings: string[] = [];
     const sha = "a".repeat(64);
     server = Bun.serve({
+      hostname: "127.0.0.1",
       port: 0,
       async fetch(req) {
         const url = new URL(req.url);

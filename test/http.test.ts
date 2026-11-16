@@ -152,6 +152,7 @@ describe("requestWithRetry HTTP helper", () => {
     let streamController: ReadableStreamDefaultController<Uint8Array> | undefined;
 
     server = Bun.serve({
+      hostname: "127.0.0.1",
       port: 0,
       fetch() {
         hits++;
@@ -196,6 +197,7 @@ describe("requestWithRetry HTTP helper", () => {
     // All attempts timing out rejects with HttpTimeoutError
     let stallHits = 0;
     const stallServer = Bun.serve({
+      hostname: "127.0.0.1",
       port: 0,
       fetch() {
         stallHits++;
@@ -322,6 +324,7 @@ describe("requestWithRetry HTTP helper", () => {
 
     // Redirect policy error on real Bun fetch(redirect: "error")
     server = Bun.serve({
+      hostname: "127.0.0.1",
       port: 0,
       fetch() {
         return new Response(null, {
