@@ -420,10 +420,10 @@ export async function extractTextFromPdf(pdfPath: string): Promise<string> {
   return stdout;
 }
 
-// D1 rows one booklet can write, rounded up from the largest booklet seen (an archive booklet of
-// about 16,300 rows, 2022). The run keeps this much room before each attempt, so one more booklet
-// never takes it past `--max-rows`.
-export const BOOKLET_ROW_CEILING = 18_000;
+// D1 rows one booklet can write, rounded up from the largest booklet seen (18,400 rows, the 2023
+// Junior National Diving Festival). The run keeps this much room before each attempt, so one more
+// booklet never takes it past `--max-rows`.
+export const BOOKLET_ROW_CEILING = 19_000;
 // D1 rows the season calendar can write: up to 100 entries deleted and inserted, plus the season row.
 export const CALENDAR_ROW_CEILING = 500;
 // A run without `--max-rows` stays inside one Workers Free day: 100,000 D1 rows written per UTC
