@@ -152,6 +152,7 @@ describe("ingest sources discovery and download", () => {
 
   test("failed HTTP download propagates error", async () => {
     server = Bun.serve({
+      hostname: "127.0.0.1",
       port: 0,
       fetch(req) {
         const url = new URL(req.url);
@@ -170,6 +171,7 @@ describe("ingest sources discovery and download", () => {
 
   test("bounded redirects follow allowlist and reject disallowed redirect targets", async () => {
     server = Bun.serve({
+      hostname: "127.0.0.1",
       port: 0,
       fetch(req) {
         const url = new URL(req.url);
@@ -309,6 +311,7 @@ describe("ingest sources discovery and download", () => {
 
     let wrongRootHits = 0;
     server = Bun.serve({
+      hostname: "127.0.0.1",
       port: 0,
       fetch(req) {
         const url = new URL(req.url);
@@ -508,6 +511,7 @@ describe("ingest sources discovery and download", () => {
   test("season index expansion keeps seasons from the floor, newest first", async () => {
     const seen: string[] = [];
     server = Bun.serve({
+      hostname: "127.0.0.1",
       port: 0,
       fetch(req) {
         const url = new URL(req.url);
@@ -561,6 +565,7 @@ describe("ingest sources discovery and download", () => {
   test("season index failures stop the run", async () => {
     let mode: "error" | "old" = "error";
     server = Bun.serve({
+      hostname: "127.0.0.1",
       port: 0,
       fetch(req) {
         const url = new URL(req.url);
@@ -588,6 +593,7 @@ describe("ingest sources discovery and download", () => {
   test("discoverPdfs tries links newest season first", async () => {
     const html = (body: string) => new Response(body, { headers: { "content-type": "text/html" } });
     server = Bun.serve({
+      hostname: "127.0.0.1",
       port: 0,
       fetch(req) {
         switch (new URL(req.url).pathname) {
@@ -750,6 +756,7 @@ describe("ingest sources discovery and download", () => {
 
     let stateCallCount = 0;
     server = Bun.serve({
+      hostname: "127.0.0.1",
       port: 0,
       fetch(req) {
         const url = new URL(req.url);
@@ -813,6 +820,7 @@ describe("ingest sources discovery and download", () => {
     let stateCallCount = 0;
     const stateSteps: Array<string | null> = [];
     server = Bun.serve({
+      hostname: "127.0.0.1",
       port: 0,
       fetch(req) {
         const url = new URL(req.url);
@@ -901,6 +909,7 @@ describe("ingest sources discovery and download", () => {
   test("runIngest rejects when initial state GET redirects", async () => {
     let destHits = 0;
     server = Bun.serve({
+      hostname: "127.0.0.1",
       port: 0,
       fetch(req) {
         const url = new URL(req.url);
@@ -946,6 +955,7 @@ describe("ingest sources discovery and download", () => {
     let stateCallCount = 0;
     let destHits = 0;
     server = Bun.serve({
+      hostname: "127.0.0.1",
       port: 0,
       fetch(req) {
         const url = new URL(req.url);
@@ -1014,6 +1024,7 @@ describe("ingest sources discovery and download", () => {
     let stateCallCount = 0;
     let destHits = 0;
     server = Bun.serve({
+      hostname: "127.0.0.1",
       port: 0,
       fetch(req) {
         const url = new URL(req.url);
@@ -1135,6 +1146,7 @@ describe("ingest sources discovery and download", () => {
     expect(seedRes.status).toBe(201);
 
     server = Bun.serve({
+      hostname: "127.0.0.1",
       port: 0,
       async fetch(req) {
         const url = new URL(req.url);
@@ -1219,6 +1231,7 @@ describe("ingest sources discovery and download", () => {
     expect(seedRes.status).toBe(201);
 
     server = Bun.serve({
+      hostname: "127.0.0.1",
       port: 0,
       async fetch(req) {
         const url = new URL(req.url);
@@ -1407,6 +1420,7 @@ describe("ingest resilience, raw PUT upload, and failure isolation", () => {
 
     let pdfHits = 0;
     server = Bun.serve({
+      hostname: "127.0.0.1",
       port: 0,
       async fetch(req) {
         const url = new URL(req.url);
@@ -1496,6 +1510,7 @@ describe("ingest resilience, raw PUT upload, and failure isolation", () => {
 
     let brokenHits = 0;
     server = Bun.serve({
+      hostname: "127.0.0.1",
       port: 0,
       async fetch(req) {
         const url = new URL(req.url);
@@ -1577,6 +1592,7 @@ describe("ingest resilience, raw PUT upload, and failure isolation", () => {
     let timeoutHits = 0;
     let stallController: ReadableStreamDefaultController<Uint8Array> | undefined;
     server = Bun.serve({
+      hostname: "127.0.0.1",
       port: 0,
       fetch(req) {
         const url = new URL(req.url);
@@ -1642,6 +1658,7 @@ describe("ingest resilience, raw PUT upload, and failure isolation", () => {
     let stateHits = 0;
     let sourceHits = 0;
     server = Bun.serve({
+      hostname: "127.0.0.1",
       port: 0,
       fetch(req) {
         const url = new URL(req.url);
@@ -1678,6 +1695,7 @@ describe("ingest resilience, raw PUT upload, and failure isolation", () => {
       // Now make state succeed and exhaust source page
       server.stop(true);
       server = Bun.serve({
+        hostname: "127.0.0.1",
         port: 0,
         fetch(req) {
           const url = new URL(req.url);
