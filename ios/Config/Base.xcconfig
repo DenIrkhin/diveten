@@ -18,9 +18,11 @@ INFOPLIST_KEY_UILaunchScreen_Generation = YES
 // INFOPLIST_KEY_ setting, so it comes from this file; Xcode merges it into the generated Info.plist.
 INFOPLIST_FILE = Config/Info.plist
 
-// The App Store version and build number. CI's Release archive replaces the build number with the
-// ios workflow's run number (.github/workflows/ios.yml).
-MARKETING_VERSION = 1.0
+// The App Store version and build number. The version is MAJOR.MINOR.PATCH (three parts, as the
+// other apps use), and the App Store Connect version record must use the same string;
+// scripts/check-archive.sh reads it from here. CI's Release archive replaces the build number with
+// the ios workflow's run number (.github/workflows/ios.yml), so it keeps rising.
+MARKETING_VERSION = 1.0.0
 CURRENT_PROJECT_VERSION = 1
 
 // Export compliance: the app uses only exempt encryption (HTTPS through URLSession and Safari's
