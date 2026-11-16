@@ -63,13 +63,16 @@ final class DiveTenUITests: XCTestCase {
         XCTAssertTrue(row(app, "athletes.result", "EXEMPLE, Alice").waitForExistence(timeout: 10))
     }
 
-    /// A 401 on every request shows the sign-in sheet; after Cancel, the list offers Sign in.
+    /// A 401 on every request shows the sign-in sheet with Se connecter; after Cancel, the list
+    /// offers Sign in.
     @MainActor
     func testSignInNeededShowsSignInSheet() throws {
         let app = launch(["-ui-testing-signed-out"])
         let cancel = app.buttons["signin.cancel"]
         XCTAssertTrue(cancel.waitForExistence(timeout: 10))
         XCTAssertTrue(app.descendants(matching: .any)["signin.sheet"].firstMatch.exists)
+        XCTAssertEqual(app.buttons["signin.start"].label, "Se connecter")
+        XCTAssertFalse(app.staticTexts["signin.error"].exists)
         cancel.tap()
         XCTAssertTrue(app.buttons["load.signIn"].waitForExistence(timeout: 10))
     }

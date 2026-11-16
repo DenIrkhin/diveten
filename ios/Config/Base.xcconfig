@@ -14,6 +14,10 @@ PRODUCT_BUNDLE_IDENTIFIER = $(DIVETEN_BUNDLE_ID_PREFIX).diveten
 INFOPLIST_KEY_CFBundleDisplayName = DiveTen
 INFOPLIST_KEY_UILaunchScreen_Generation = YES
 
+// The URL scheme diveten, for Safari's login sheet (ios/README.md, Sign-in). CFBundleURLTypes has no
+// INFOPLIST_KEY_ setting, so it comes from this file; Xcode merges it into the generated Info.plist.
+INFOPLIST_FILE = Config/Info.plist
+
 // The App Store version and build number. CI's Release archive replaces the build number with the
 // ios workflow's run number (.github/workflows/ios.yml).
 MARKETING_VERSION = 1.0

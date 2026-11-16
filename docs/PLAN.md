@@ -286,8 +286,8 @@ Done when Den makes every data fix in `/admin`, on a phone or a desktop, without
 Done when a versioned, read-only JSON API under `/api/v1/` serves what the iOS app shows (meets,
 events, dives, divers, clubs, calendar; the live snapshot once M4 is built) with the web app's
 published and hidden rules, documented and covered by tests. Who may read it (Den, 2026-11-14): the
-same people who can open the site. The app signs in through Cloudflare Access in a web view and
-sends its Access token (the `CF_Authorization` cookie) as the `cf-access-token` header; there is no
+same people who can open the site. The app signs in through Cloudflare Access in Safari's login sheet
+and sends its Access token (from `/api/v1/app-sign-in`) as the `cf-access-token` header; there is no
 public path and no service token in the app. Any change to who can see the data is Den's decision,
 and a Cloudflare Access change is his step. The replies are fixed first as JSON fixtures in
 `api/v1/fixtures/`, described in `api/v1/README.md` (`diveten-ios-kit`); the Worker routes follow

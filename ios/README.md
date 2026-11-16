@@ -73,14 +73,20 @@ device, copy `Config/Local.example.xcconfig` to `Config/Local.xcconfig`, which g
 
 ## Sign-in
 
-At first launch the app shows the Cloudflare Access login page in a sheet. Type your email, then the
-code Access sends you; the passkey button may not work inside the app. The page then lands on
-`/api/v1/info`. The app reads the `CF_Authorization` cookie, keeps its value in the Keychain, and sends
-it as the `cf-access-token` header on every request. There is no service token in the app.
+At first launch the app shows a sign-in sheet. "Se connecter" opens the Cloudflare Access login in
+Safari's login sheet (`ASWebAuthenticationSession`, sharing Safari's cookies): iOS first asks to let
+DiveTen use the site to sign in, then Access offers a passkey or an emailed code. A passkey cannot
+work in a web view inside the app, because its relying party, the Access team domain on
+`cloudflareaccess.com`, cannot name the app. Once Access lets the sheet through, the Worker's
+`/api/v1/app-sign-in` sends the Access token back to `diveten://signed-in` with the `state` the app
+sent (`api/v1/README.md`, App sign-in). The app checks the state, keeps the token in the Keychain,
+and sends it as the `cf-access-token` header on every request. There is no service token in the app.
+`Config/Info.plist` registers the `diveten` scheme.
 
 When Access wants a new login (the session ended), the sheet comes back. Réglages shows the signed-in
-email. Sign out deletes the token, the web view's cookies and the kept replies. The followed divers
-stay on the device and show again after the next sign-in.
+email. Sign out deletes the token and the kept replies; Safari keeps its own Access session, so the
+next sign-in may need only the iOS prompt. The followed divers stay on the device and show again
+after the next sign-in.
 
 ## Test
 

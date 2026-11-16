@@ -38,10 +38,8 @@ struct SettingsTab: View {
                     Section(t(.signedInAs)) {
                         Text(model.info?.signedInAs ?? "—")
                             .accessibilityIdentifier("settings.email")
-                        Button(t(.signOut), role: .destructive) {
-                            Task { await model.signOut() }
-                        }
-                        .accessibilityIdentifier("settings.signOut")
+                        Button(t(.signOut), role: .destructive) { model.signOut() }
+                            .accessibilityIdentifier("settings.signOut")
                     }
                 }
                 Section(t(.followedDivers)) {

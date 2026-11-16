@@ -3,50 +3,55 @@ import Testing
 
 @testable import DiveTenKit
 
-private func cookie(
-    _ name: String = "CF_Authorization", value: String = "jwt-value", domain: String = "diveten.i-den.click",
-    expires: Date? = nil
-) -> HTTPCookie {
-    var properties: [HTTPCookiePropertyKey: Any] = [
-        .name: name, .value: value, .domain: domain, .path: "/",
-    ]
-    if let expires { properties[.expires] = expires }
-    return HTTPCookie(properties: properties)!
-}
-
 @Suite struct AccessTokenTests {
-    private let host = "diveten.i-den.click"
-    private let now = Date(timeIntervalSince1970: 1_790_000_000)
+    private let state = String(repeating: "0123456789abcdef", count: 4)
+
+    private func callback(_ query: String, scheme: String = "diveten", host: String = "signed-in") -> URL {
+        URL(string: "\(scheme)://\(host)?\(query)")!
+    }
 
     @Test func constants() {
-        #expect(AccessToken.cookieName == "CF_Authorization")
         #expect(AccessToken.header == "cf-access-token")
+        #expect(AccessToken.callbackScheme == "diveten")
     }
 
-    @Test func findsTheCookie() {
-        #expect(AccessToken.from(cookies: [cookie()], host: host, now: now) == "jwt-value")
+    @Test func newStateIs64LowerCaseHexDigits() {
+        let first = AccessToken.newState()
+        let second = AccessToken.newState()
+        for made in [first, second] {
+            #expect(made.count == 64)
+            #expect(made.allSatisfy { "0123456789abcdef".contains($0) })
+        }
+        #expect(first != second)
     }
 
-    @Test func leadingDotDomainMatches() {
-        let dotted = cookie(domain: ".i-den.click")
-        #expect(AccessToken.from(cookies: [dotted], host: host, now: now) == "jwt-value")
-        let exact = cookie(domain: ".diveten.i-den.click")
-        #expect(AccessToken.from(cookies: [exact], host: host, now: now) == "jwt-value")
+    @Test func signInURLCarriesTheState() {
+        let site = URL(string: "https://diveten.i-den.click")!
+        #expect(
+            AccessToken.signInURL(site: site, state: state).absoluteString
+                == "https://diveten.i-den.click/api/v1/app-sign-in?state=\(state)")
     }
 
-    @Test func otherCookiesGiveNil() {
-        let other = cookie(domain: "example.org")
-        let expired = cookie(expires: now.addingTimeInterval(-60))
-        let renamed = cookie("session")
-        #expect(AccessToken.from(cookies: [other], host: host, now: now) == nil)
-        #expect(AccessToken.from(cookies: [expired], host: host, now: now) == nil)
-        #expect(AccessToken.from(cookies: [renamed], host: host, now: now) == nil)
-        #expect(AccessToken.from(cookies: [], host: host, now: now) == nil)
+    @Test func callbackWithTheSentStateGivesTheToken() {
+        let url = callback("state=\(state)&token=jwt-value")
+        #expect(AccessToken.from(callback: url, state: state) == "jwt-value")
     }
 
-    @Test func skipsExpiredAndTakesTheNextValid() {
-        let expired = cookie(value: "old", expires: now.addingTimeInterval(-60))
-        let valid = cookie(value: "new", expires: now.addingTimeInterval(3600))
-        #expect(AccessToken.from(cookies: [expired, valid], host: host, now: now) == "new")
+    @Test func callbackWithAnotherOrNoStateGivesNil() {
+        let other = String(repeating: "f", count: 64)
+        #expect(AccessToken.from(callback: callback("state=\(other)&token=jwt-value"), state: state) == nil)
+        #expect(AccessToken.from(callback: callback("token=jwt-value"), state: state) == nil)
+    }
+
+    @Test func callbackWithoutATokenGivesNil() {
+        #expect(AccessToken.from(callback: callback("state=\(state)"), state: state) == nil)
+        #expect(AccessToken.from(callback: callback("state=\(state)&token="), state: state) == nil)
+    }
+
+    @Test func otherURLsGiveNil() {
+        let query = "state=\(state)&token=jwt-value"
+        let web = callback(query, scheme: "https", host: "diveten.i-den.click")
+        #expect(AccessToken.from(callback: web, state: state) == nil)
+        #expect(AccessToken.from(callback: callback(query, host: "elsewhere"), state: state) == nil)
     }
 }
