@@ -241,8 +241,8 @@ export const ADMIN_TEXT: Record<Lang, Record<AdminKey, string>> = {
     candidatesTitle: "Candidats à la fusion",
     candidatesLoading: "Chargement des candidats...",
     noCandidates: "Aucun candidat en attente de révision.",
-    similarity: "Score de similarité : {score}",
-    aliasLine: "{name} ({sex}, clubs : {clubs})",
+    similarity: "Score de similarité\u00A0: {score}",
+    aliasLine: "{name} ({sex}, clubs\u00A0: {clubs})",
     none: "Aucun",
     merge: "Fusionner",
     merged: "Candidat fusionné avec succès.",
@@ -251,8 +251,8 @@ export const ADMIN_TEXT: Record<Lang, Record<AdminKey, string>> = {
     clubsTitle: "Fusionner deux clubs",
     clubsDesc:
       "Transfère tous les alias et plongeurs du club source vers le club cible. Les nouvelles correspondances seront recalculées lors de la prochaine ingestion nocturne.",
-    fromClub: "Club source (à supprimer) :",
-    toClub: "Club cible (à conserver) :",
+    fromClub: "Club source (à supprimer)\u00A0:",
+    toClub: "Club cible (à conserver)\u00A0:",
     chooseSource: "-- Choisir le club source --",
     chooseTarget: "-- Choisir le club cible --",
     mergeClubs: "Fusionner les clubs",
@@ -263,7 +263,7 @@ export const ADMIN_TEXT: Record<Lang, Record<AdminKey, string>> = {
     diversTitle: "Recherche et masquage de plongeurs",
     diversDesc:
       "Rechercher un plongeur par nom ou identifiant exact. Un plongeur masqué est exclu de toute diffusion publique.",
-    searchLabel: "Rechercher un plongeur :",
+    searchLabel: "Rechercher un plongeur\u00A0:",
     searchPlaceholder: "Nom ou ID exact...",
     search: "Rechercher",
     searching: "Recherche en cours...",
@@ -311,8 +311,8 @@ export const ADMIN_TEXT: Record<Lang, Record<AdminKey, string>> = {
     newName: "Nouveau nom",
     renameDiverTitle: "Renommer le plongeur",
     renameClubTitle: "Renommer le club",
-    diverRenamed: "Plongeur renommé : {name}.",
-    clubRenamed: "Club renommé : {name}.",
+    diverRenamed: "Plongeur renommé\u00A0: {name}.",
+    clubRenamed: "Club renommé\u00A0: {name}.",
     unhide: "Réafficher",
     diverUnhidden: "Le plongeur {name} est de nouveau visible.",
     clubsListTitle: "Renommer un club",
@@ -343,7 +343,7 @@ export const ADMIN_TEXT: Record<Lang, Record<AdminKey, string>> = {
     statusNever: "Aucune dans les 15 derniers jours",
     statusRunsTitle: "Nuits d’ingestion",
     statusRunsDesc:
-      "Une ligne par jour UTC, d’après les requêtes que le Worker a reçues. Un jour sans requête veut dire que la nuit n’a pas joint le Worker : son journal sur Formik et Healthchecks disent pourquoi.",
+      "Une ligne par jour UTC, d’après les requêtes que le Worker a reçues. Un jour sans requête veut dire que la nuit n’a pas joint le Worker\u00A0: son journal sur Formik et Healthchecks disent pourquoi.",
     colDay: "Jour (UTC)",
     colTimes: "Requêtes",
     colPasses: "Passes",
@@ -623,7 +623,7 @@ export type AppKey =
   | "search"
   | "searchHint"
   | "tooMany"
-  | "clubs"
+  | "clubsLine"
   | "results"
   | "clubAthletes"
   | "clubMeets"
@@ -737,14 +737,14 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     colRunning: "Cumul",
     colRankAfter: "Rang",
     notPerformed: "Non exécuté",
-    carried: "Points reportés : {points}",
+    carried: "Points reportés\u00A0: {points}",
     droppedNote: "Les notes barrées ne comptent pas.",
-    finalRank: "Rang final : {rank}",
+    finalRank: "Rang final\u00A0: {rank}",
     searchLabel: "Nom de l'athlète",
     search: "Rechercher",
     searchHint: "Au moins 2 lettres.",
     tooMany: "Plus de 50 résultats; précisez la recherche.",
-    clubs: "Club(s)",
+    clubsLine: "Club(s)\u00A0: {clubs}",
     results: "Résultats",
     clubAthletes: "Athlètes",
     clubMeets: "Compétitions",
@@ -763,7 +763,7 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
       "Pour masquer un profil, écrivez à l'adresse donnée dans la politique de confidentialité.",
     privacyPolicyLink: "Politique de confidentialité",
     supportLink: "Aide",
-    metaDescription: "Résultats de plongeon : compétitions, épreuves, plongeons et athlètes.",
+    metaDescription: "Résultats de plongeon\u00A0: compétitions, épreuves, plongeons et athlètes.",
     following: "Suivis",
     follow: "Suivre",
     unfollow: "Ne plus suivre",
@@ -790,7 +790,7 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     calendarSectionProvincial: "Provincial",
     calendarSectionOther: "Autre",
     calendarSectionRegional: "Régional",
-    calendarSportity: "Code Sportity : {code}",
+    calendarSportity: "Code Sportity\u00A0: {code}",
     calendarLinkInvitation: "Invitation",
     calendarLinkRegistration: "Formulaire d'inscription",
     levelRegional: "Régional",
@@ -800,7 +800,7 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     filterLevel: "Filtrer par niveau",
     offlineSearchNote: "Recherche hors ligne, liste du {date}",
     offlineSearchMissing:
-      "Recherche hors ligne indisponible : ouvrez Athlètes une fois en ligne sur cet appareil.",
+      "Recherche hors ligne indisponible\u00A0: ouvrez Athlètes une fois en ligne sur cet appareil.",
     resultsView: "Affichage des résultats",
     viewByMeet: "Par compétition",
     viewByBoard: "Par tremplin",
@@ -869,7 +869,7 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     search: "Search",
     searchHint: "At least 2 letters.",
     tooMany: "More than 50 results; narrow the search.",
-    clubs: "Club(s)",
+    clubsLine: "Club(s): {clubs}",
     results: "Results",
     clubAthletes: "Athletes",
     clubMeets: "Meets",
