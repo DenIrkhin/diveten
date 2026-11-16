@@ -136,6 +136,7 @@ Check (logged out): `/`, `/meets`, and `/admin` each return `302` to Cloudflare 
 - Every app file (`/app.js`, `/sw.js`, `/manifest.webmanifest`, `/offline.html`, the icons) stays behind Access, with no bypass.
 - When the session expires, page loads reach the Access login. A service worker update fails until the next sign-in, and the old worker keeps serving.
 - Saved pages stay on the device until its site data is cleared. A page that now answers 404 (a hidden athlete, an unpublished meet) loses its saved copy the next time it is opened online.
+- Saved pages are all in one language. After a language switch, made on any page or in `/admin`, the first page that opens online in the new language clears them: the service worker compares each page's `Content-Language` with the language of the saved pages. Offline then shows only pages opened online since the switch.
 - Athlètes saves the diver index (Cache Storage `diveten-index-v1`) for offline search: downloaded the first time Athlètes opens online, then at most once a day.
 - Den's phone check, after the deploy (iOS home-screen apps keep their own cookies, so this can't be proved locally):
   1. Log in through Access on the phone.
@@ -333,8 +334,10 @@ On desktop screens (`1280 px` and wider), a sticky `240 px` left sidebar lists t
   - Give both dates or neither; the start comes on or before the end.
   - The level is regional, provincial, national, international, or not set.
 
-  The row then shows Modifiée / Edited. A re-read of the meet's booklet keeps these values and still
-  replaces its results. When a re-read merges two meets, the kept meet takes the edited one's values.
+  The row shows Modifiée / Edited once a save changes the name, the venue or a date; a save that
+  changes nothing, or only the level or city, leaves the row as it was. A re-read of an edited
+  meet's booklet keeps its name, venue and dates and still replaces its results. When a re-read
+  merges two meets, the kept meet takes the edited one's values.
 - **Rename**: a diver (`POST /admin/api/divers/<id>/rename`) or a club (`POST /admin/api/clubs/<id>/rename`), 1 to 120 characters. Ingest never rewrites these names, so a rename stays.
 - **Unhide diver**: sets `hidden = 0` (`POST /admin/api/divers/<id>/unhide`).
 - **Undo a merge**: Duplicates lists the 20 newest diver merges. Undo

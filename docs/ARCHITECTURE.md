@@ -67,7 +67,7 @@ with `PUT /api/ingest/calendar` and the app shows them in the Calendrier tab.
 | `worker/` cron | Every 5 min: read the ISS-Live schedule and wake the LiveMeet for an active meet | Cron Trigger (planned) |
 | `worker/app/` | Published meets, clubs, and athletes as Worker-rendered HTML in French and English, behind Cloudflare Access | Same Worker, `lang` cookie + `worker/i18n.ts` |
 | `worker/api/` | `/api/v1/*`: the iOS app's read-only JSON API (meets, events, dives, divers, clubs, calendar) with the same published and hidden rules as `worker/app/`; each reply has the shape of its fixture in `api/v1/fixtures/` (`api/v1/README.md`); `/api/v1/app-sign-in` hands the Access token to the app after Safari's login sheet | Same Worker, behind Cloudflare Access |
-| `ios/` | The iPhone and iPad app: Access sign-in in Safari's login sheet (a passkey or an emailed code), the web app's five tabs in French and English, follows and the newest 200 replies kept on the device (sign out deletes the replies), and `DiveTenKit`, its Swift package. Its privacy manifest declares the email address and no tracking | SwiftUI, Xcode 27; `.github/workflows/ios.yml` runs `swift test`, a Simulator build and an unsigned Release archive |
+| `ios/` | The iPhone and iPad app: Access sign-in in Safari's login sheet (a passkey or an emailed code), the web app's five tabs in French and English, follows and the newest 200 replies kept on the device (sign out deletes the replies), and `DiveTenKit`, its Swift package. Its privacy manifest declares the email address and no tracking | SwiftUI, Xcode 27; `.github/workflows/ios.yml` runs `swift test`, a Simulator build and an unsigned Release archive, then, on a push to `main` that changes `ios/`, `api/` or that workflow, or a run the owner starts by hand on `main`, its `testflight` job signs a build and uploads it to TestFlight (`ios/README.md`, "TestFlight") |
 | `/admin`, `/admin/matches`, `/admin/clubs`, `/admin/divers`, `/admin/status` | Owner-only admin pages: Compétitions / Meets (publish, edit), Doublons / Duplicates (merge, reject, undo a merge), Clubs (merge, rename), Plongeurs / Divers (rename, hide, unhide), État / Status (the nightly's last 14 days as the Worker received them, today's rows against the 90,000 budget, the calendar's last change and check, each booklet's parse problems) | Same Worker, behind Cloudflare Access + `OWNER_EMAIL` |
 | Alerts | The ingest job and the live poller ping Healthchecks.io; silence sends a Telegram message | Same pattern as `503infra/formik-cam` |
 
@@ -77,7 +77,7 @@ D1 (SQLite). Migrations in `db/migrations/*.sql`, applied with `wrangler d1 migr
 
 ```text
 source_file      id (sha256), url, sha256, fetched_at, kind, parser_version, status, raw_key, problems
-meet             id, slug (sha256), name, city, venue, start_date, end_date, level, source_file_id (the file whose result rows are shown), published (0|1), results_fingerprint (sha256 of the parsed results, NULL until a parse supplies it), edited (0|1, 1 after an /admin edit: a re-read then keeps name, venue and dates)
+meet             id, slug (sha256), name, city, venue, start_date, end_date, level, source_file_id (the file whose result rows are shown), published (0|1), results_fingerprint (sha256 of the parsed results, NULL until a parse supplies it), edited (0|1, 1 once an /admin edit changes name, venue, start_date or end_date: a re-read then keeps name, venue and dates; a save that changes nothing, or only level or city, leaves it as it was)
 meet_source      meet_id, source_file_id (every file that printed the meet's results; source_file_id is unique)
 event            id, meet_id, source_ordinal, source_line, title, sex, age_group, apparatus (1m | 3m | platform | synchro_3m | synchro_10m | team | handstand | high_diving | rip), round (prelim | semi | final | repechage), judges
 club             id, code, name
@@ -174,8 +174,10 @@ Parser rules taken from real booklets:
 - Language defaults to French, controlled by `?lang=fr|en` and stored in an `HttpOnly` `lang` cookie, with one French/English dictionary per surface (`APP_TEXT` and `ADMIN_TEXT` in `worker/i18n.ts`). Document titles end with the suffix `· DiveTen Admin` (after a space) in admin (`img-src 'self'` added to its strict CSP) and `· DiveTen` in the results app.
 - Admin mutations are restricted to same-origin JSON POST requests. HTML, JSON, and static asset responses are marked `no-store` with `X-Robots-Tag: noindex`.
 - Admin edits (migration `0007`):
-  - **Meets.** Edit opens a form (`POST /admin/api/meets/<slug>/edit`) and sets `meet.edited = 1`.
-    A re-read with new results then keeps the meet's name, venue and dates, and still replaces its
+  - **Meets.** Edit opens a form (`POST /admin/api/meets/<slug>/edit`, `worker/admin/index.ts`).
+    A save sets `meet.edited = 1` only when it changes the name, venue, start date or end date; a
+    save that changes nothing, or only the level or city, leaves `edited` as it was. On an edited
+    meet, a re-read with new results keeps the name, venue and dates, and still replaces its
     results; ingest never writes city or level. When a re-read merges two meets, the kept meet
     takes the edited one's fields.
   - **Renames and unhide.** `POST /admin/api/divers/<id>/rename`, `…/divers/<id>/unhide` and
