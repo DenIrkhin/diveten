@@ -66,10 +66,10 @@ launch when a word is missing in either language.
 
 Open `ios/DiveTen.xcodeproj` in Xcode 27 or later and run the `DiveTen` scheme on a simulator.
 `Config/Base.xcconfig` sets iOS 26 or later, iPhone and iPad, Swift 6, the bundle id
-`io.github.example.diveten`, no team, the version (`MARKETING_VERSION = 1.0`) and the build number
-(`CURRENT_PROJECT_VERSION = 1`). To run on your own device, copy `Config/Local.example.xcconfig` to
-`Config/Local.xcconfig`, which git ignores, and set `DEVELOPMENT_TEAM` and
-`DIVETEN_BUNDLE_ID_PREFIX`.
+`click.i-den.diveten` (the App Store app's, fixed since its first upload), no team, the version
+(`MARKETING_VERSION = 1.0`) and the build number (`CURRENT_PROJECT_VERSION = 1`). To run on your own
+device, copy `Config/Local.example.xcconfig` to `Config/Local.xcconfig`, which git ignores, and set
+`DEVELOPMENT_TEAM`.
 
 ## Sign-in
 
@@ -149,8 +149,41 @@ The replies are the JSON files in `api/v1/fixtures/`, described in `api/v1/READM
   - no tracking;
   - the email address, linked to the person, for the app's own use (sign-in, Réglages);
   - `UserDefaults` (reason `CA92.1`), and the kept replies' file dates (reason `C617.1`).
-- **Archive check.** `scripts/check-archive.sh` fails when the archived app has a wrong build or
-  version number, or lacks the export answer, the icon or the privacy manifest. It also fails when
-  the app holds UI-test code.
-- **Listing.** `AppStore/listing.md` is the draft. Signing, the TestFlight upload, the real bundle
-  id and the submission come in a later cycle, with Den's steps.
+- **Archive check.** `scripts/check-archive.sh` fails when the archived app has another bundle id
+  than `click.i-den.diveten`, a wrong build or version number, or lacks the export answer, the icon
+  or the privacy manifest. It also fails when the app holds UI-test code.
+- **Listing.** `AppStore/listing.md` is the draft. The submission comes in a later cycle, with Den's
+  steps.
+
+## TestFlight
+
+After the tests pass, the `testflight` job in `.github/workflows/ios.yml` uploads a build. It runs on
+every push to `main` that changes `ios/`, `api/` or that workflow.
+- It archives the app again, unsigned, and checks it with `scripts/check-archive.sh`.
+- `xcodebuild -exportArchive` with `Config/ExportOptions.plist` then signs the app and uploads it to
+  App Store Connect.
+- Signing is automatic. With the App Store Connect API key, Xcode uses an Apple-managed (cloud)
+  distribution certificate and makes the App Store profile itself, so no certificate or profile is
+  stored anywhere.
+- The build number is the `ios` run number. The version stays `1.0` until `MARKETING_VERSION`
+  changes in `Config/Base.xcconfig`.
+
+The job reads three repository secrets, which the owner sets:
+
+- `APP_STORE_CONNECT_KEY_ID`: the key's id;
+- `APP_STORE_CONNECT_ISSUER_ID`: the team's issuer id;
+- `APP_STORE_CONNECT_KEY_P8`: the contents of the key's `.p8` file.
+
+The key has the Admin role, because a lower role cannot get an Apple-managed certificate. The job
+writes the key to a file for the run only and deletes it at the end. When a secret is missing, the
+first step fails and names it.
+
+Only internal testers can install: people on the App Store Connect team, in the internal group with
+automatic distribution. A build shows in the TestFlight app on their iPhone or iPad once Apple has
+processed it, usually within half an hour. External testers would first need Apple's beta review.
+
+To upload again without a code change, the owner opens Actions, then `ios`, then Run workflow on
+`main`. Pull requests never upload.
+
+The app has no entitlements file. When a capability arrives (notifications, for example), the
+export must keep its entitlements: exporting an unsigned archive keeps only the profile's defaults.

@@ -13,10 +13,8 @@ on:
   push:
     branches: [main]
     paths: ["ios/**", "api/**", ".github/workflows/ios.yml"]
-
-concurrency:
-  group: ios-${{ github.ref }}
-  cancel-in-progress: true
+  # The owner can also start it by hand on main; that run uploads to TestFlight too.
+  workflow_dispatch:
 
 jobs:
   test:
@@ -26,6 +24,9 @@ jobs:
     runs-on: [self-hosted, formik]
     timeout-minutes: 15
     if: github.actor != 'dependabot[bot]'
+    concurrency:
+      group: ios-${{ github.ref }}
+      cancel-in-progress: true
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
@@ -41,3 +42,61 @@ jobs:
 
       - name: Check the archived app
         run: bash ios/scripts/check-archive.sh "$RUNNER_TEMP/DiveTen.xcarchive" "${{ github.run_number }}"
+
+  testflight:
+    name: Sign and upload to TestFlight
+    # After `test` passes, on a push to main or a run started by hand on main: archive the app
+    # again, then Xcode signs it with an Apple-managed (cloud) distribution certificate through the
+    # App Store Connect API key and uploads it to TestFlight (ios/README.md, TestFlight).
+    needs: test
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    # The self-hosted formik Mac, as for `test`: it has Xcode 27 and costs no Actions minutes.
+    runs-on: [self-hosted, formik]
+    timeout-minutes: 30
+    # A newer merge waits for this upload instead of cancelling it halfway.
+    concurrency:
+      group: testflight
+      cancel-in-progress: false
+    env:
+      APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+      APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Write the App Store Connect key
+        env:
+          APP_STORE_CONNECT_KEY_P8: ${{ secrets.APP_STORE_CONNECT_KEY_P8 }}
+        run: |
+          missing=""
+          [ -n "$APP_STORE_CONNECT_KEY_ID" ] || missing="$missing APP_STORE_CONNECT_KEY_ID"
+          [ -n "$APP_STORE_CONNECT_ISSUER_ID" ] || missing="$missing APP_STORE_CONNECT_ISSUER_ID"
+          [ -n "$APP_STORE_CONNECT_KEY_P8" ] || missing="$missing APP_STORE_CONNECT_KEY_P8"
+          if [ -n "$missing" ]; then
+            echo "::error::These repository secrets are missing or empty:$missing (ios/README.md, TestFlight)"
+            exit 1
+          fi
+          umask 077
+          printf '%s\n' "$APP_STORE_CONNECT_KEY_P8" > "$RUNNER_TEMP/AuthKey.p8"
+
+      - name: Archive the app (Release, unsigned)
+        run: xcodebuild archive -project ios/DiveTen.xcodeproj -scheme DiveTen -configuration Release -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/DiveTen.xcarchive" CODE_SIGNING_ALLOWED=NO DEVELOPMENT_TEAM=HXL56ACCD7 CURRENT_PROJECT_VERSION=${{ github.run_number }}
+
+      - name: Check the archived app
+        run: bash ios/scripts/check-archive.sh "$RUNNER_TEMP/DiveTen.xcarchive" "${{ github.run_number }}"
+
+      - name: Sign and upload to TestFlight
+        run: xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/DiveTen.xcarchive" -exportOptionsPlist ios/Config/ExportOptions.plist -exportPath "$RUNNER_TEMP/export" -allowProvisioningUpdates -authenticationKeyPath "$RUNNER_TEMP/AuthKey.p8" -authenticationKeyID "$APP_STORE_CONNECT_KEY_ID" -authenticationKeyIssuerID "$APP_STORE_CONNECT_ISSUER_ID"
+
+      - name: Show what was uploaded
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/export/DistributionSummary.plist" ]; then
+            plutil -p "$RUNNER_TEMP/export/DistributionSummary.plist"
+          else
+            ls -la "$RUNNER_TEMP/export" 2>/dev/null || echo "no export folder"
+          fi
+
+      - name: Delete the App Store Connect key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/AuthKey.p8"

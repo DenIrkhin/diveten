@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Checks an archived DiveTen app before it can go to App Store Connect: the build and version
-# numbers, the export answer, the icon, the privacy manifest, and no UI-test code in the binary.
+# Checks an archived DiveTen app before it can go to App Store Connect: the bundle id, the build and
+# version numbers, the export answer, the icon, the privacy manifest, and no UI-test code in the
+# binary.
 # Usage: bash ios/scripts/check-archive.sh <path/to/DiveTen.xcarchive> <build number>
 set -euo pipefail
 
@@ -25,6 +26,8 @@ if [ ! -f "$plist" ]; then
   exit 1
 fi
 
+[ "$(value CFBundleIdentifier)" = "click.i-den.diveten" ] ||
+  fail "CFBundleIdentifier is '$(value CFBundleIdentifier)', expected click.i-den.diveten"
 [ "$(value CFBundleVersion)" = "$build" ] ||
   fail "CFBundleVersion is '$(value CFBundleVersion)', expected the build number $build"
 [ "$(value CFBundleShortVersionString)" = "1.0" ] ||

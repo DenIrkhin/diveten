@@ -1,12 +1,14 @@
 // Build settings of the DiveTen app target, for Debug and Release.
-// Your own team and bundle id prefix go in Local.xcconfig: copy Local.example.xcconfig.
+// Your own team goes in Local.xcconfig: copy Local.example.xcconfig. CI's TestFlight job passes the
+// team on the command line (.github/workflows/ios.yml).
 
 IPHONEOS_DEPLOYMENT_TARGET = 26.0
 TARGETED_DEVICE_FAMILY = 1,2
 SWIFT_VERSION = 6.0
 GENERATE_INFOPLIST_FILE = YES
 
-DIVETEN_BUNDLE_ID_PREFIX = io.github.example
+// The App Store app's bundle id is click.i-den.diveten. It cannot change after the first upload.
+DIVETEN_BUNDLE_ID_PREFIX = click.i-den
 PRODUCT_BUNDLE_IDENTIFIER = $(DIVETEN_BUNDLE_ID_PREFIX).diveten
 
 INFOPLIST_KEY_CFBundleDisplayName = DiveTen
