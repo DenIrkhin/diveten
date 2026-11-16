@@ -1,0 +1,22 @@
+{
+  "meet": {
+    "slug": "b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2",
+    "name": "Invitation Fictive 2025",
+    "venue": "Centre Aquatique Modèle",
+    "city": "Bourg-Essai",
+    "startDate": "2025-11-21",
+    "endDate": "2025-11-23",
+    "sourceUrl": "https://example.org/resultats/invitation-fictive-2025.pdf"
+  },
+  "events": [
+    {
+      "ordinal": 4,
+      "title": "Filles 13-14 ans 3 m Préliminaire",
+      "sex": "F",
+      "ageGroup": "13-14",
+      "apparatus": "3m",
+      "round": "prelim",
+      "entryCount": 2
+    }
+  ]
+}

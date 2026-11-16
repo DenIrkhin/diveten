@@ -1,0 +1,22 @@
+{
+  "meet": {
+    "slug": "c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4",
+    "name": "Championnat Maquette",
+    "venue": null,
+    "city": null,
+    "startDate": null,
+    "endDate": null,
+    "sourceUrl": "https://example.org/resultats/championnat-maquette.pdf"
+  },
+  "events": [
+    {
+      "ordinal": 1,
+      "title": "Hommes Open 3 m Finale",
+      "sex": "M",
+      "ageGroup": "Open",
+      "apparatus": "3m",
+      "round": "final",
+      "entryCount": 1
+    }
+  ]
+}

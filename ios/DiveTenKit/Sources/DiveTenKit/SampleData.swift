@@ -1,8 +1,11 @@
 import Foundation
 
-/// The sample replies: one JSON file for each `/api/v1` route. The app's sample-data mode reads the
-/// copies bundled from `ios/DiveTen/SampleData/`; the UI tests read the repo's `api/v1/fixtures/`.
-/// Both folders hold the same files (`SampleDataTests`).
+/// The sample replies: one JSON file for each `/api/v1` route, plus files only the app's copies hold:
+/// one for each meet, athlete and club past the first, so each row opens its own page, and the
+/// latest result of every sample diver, so following any of them lists them. The app's sample-data
+/// mode reads the copies bundled from `ios/DiveTen/SampleData/`; the UI tests read the repo's
+/// `api/v1/fixtures/`, which holds only the route files. The route files are the same in both
+/// folders (`SampleDataTests`).
 public enum SampleData {
     /// The day sample-data mode takes as today: `calendar.json` then has an upcoming dated meet, an
     /// undated meet and a past meet, as in the UI tests.
@@ -35,6 +38,21 @@ public enum SampleData {
         }
     }
 
+    /// The file only the app's copies hold for a path, which the transport reads before the route's
+    /// file: a meet, athlete or club's own page (`meet-<slug>.json`, `athlete-<id>.json`,
+    /// `club-<id>.json`), or every sample diver's latest result for `athletes/latest`
+    /// (`athletes-latest-all.json`); `nil` for every other path.
+    static func appFileName(for path: String) -> String? {
+        let parts = path.split(separator: "/").map(String.init)
+        guard parts.count == 4, parts[0] == "api", parts[1] == "v1" else { return nil }
+        switch parts[2] {
+        case "meets": return "meet-\(parts[3]).json"
+        case "athletes": return parts[3] == "latest" ? "athletes-latest-all.json" : "athlete-\(parts[3]).json"
+        case "clubs": return "club-\(parts[3]).json"
+        default: return nil
+        }
+    }
+
     /// A JSON reply with this status.
     public static func reply(_ url: URL, status: Int, body: Data) throws -> (Data, HTTPURLResponse) {
         guard
@@ -45,13 +63,18 @@ public enum SampleData {
         return (body, response)
     }
 
-    /// Answers each request with its route's file, as `read` returns it; a path with no file gets a
-    /// 404 `{"error":"not_found"}`.
+    /// Answers each request with the app's own file for its path when `read` finds one
+    /// (`appFileName(for:)`), else its route's file, as `read` returns it; a path with no route file
+    /// gets a 404 `{"error":"not_found"}`.
     public static func transport(read: @escaping @Sendable (String) throws -> Data) -> StubTransport {
         StubTransport { request in
             guard let url = request.url else { throw URLError(.badURL) }
-            guard let name = fileName(for: url.path(percentEncoded: false)) else {
+            let path = url.path(percentEncoded: false)
+            guard let name = fileName(for: path) else {
                 return try reply(url, status: 404, body: Data(#"{"error":"not_found"}"#.utf8))
+            }
+            if let appName = appFileName(for: path), let body = try? read(appName) {
+                return try reply(url, status: 200, body: body)
             }
             return try reply(url, status: 200, body: try read(name))
         }
