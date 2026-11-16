@@ -4,7 +4,6 @@ import { type Lang, resolveLang } from "../i18n.ts";
 import type { Bindings } from "../index.ts";
 import {
   diverIndexJson,
-  diverSearchPattern,
   getEvent,
   getLatestCalendar,
   getPublishedMeet,
@@ -510,8 +509,7 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
         lang,
       );
     }
-    const pattern = diverSearchPattern(normalized);
-    const rows = await searchVisibleDivers(env.DB, pattern);
+    const rows = await searchVisibleDivers(env.DB, env.RAW, normalized);
     const hasMore = rows.length > 50;
     const athletes = rows.slice(0, 50);
     return htmlResponse(

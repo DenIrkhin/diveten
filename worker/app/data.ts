@@ -274,27 +274,6 @@ export async function listDives(db: D1Database, entryId: string): Promise<DiveRo
   return res.results;
 }
 
-/** The LIKE pattern for `searchVisibleDivers`: `normalized` anywhere in an alias, wildcards escaped. */
-export function diverSearchPattern(normalized: string): string {
-  return `%${normalized.replace(/[\\%_]/g, "\\$&")}%`;
-}
-
-export async function searchVisibleDivers(
-  db: D1Database,
-  pattern: string,
-): Promise<DiverSearchRow[]> {
-  const res = await db
-    .prepare(
-      `SELECT DISTINCT d.id, d.display_name, ${DIVER_CLUB} AS club FROM diver d
-       JOIN diver_alias da ON da.diver_id = d.id
-       WHERE da.normalized LIKE ?1 ESCAPE '\\' AND ${VISIBLE_DIVER}
-       ORDER BY d.display_name, d.id LIMIT 51`,
-    )
-    .bind(pattern)
-    .all<DiverSearchRow>();
-  return res.results;
-}
-
 const DIVER_INDEX_SQL = `SELECT d.id, d.display_name, ${DIVER_CLUB} AS club,
               (SELECT json_group_array(a.normalized) FROM diver_alias a WHERE a.diver_id = d.id) AS aliases
        FROM diver d
@@ -303,44 +282,94 @@ const DIVER_INDEX_SQL = `SELECT d.id, d.display_name, ${DIVER_CLUB} AS club,
 
 const DATA_VERSION_SQL = "SELECT version FROM data_version WHERE id = 1";
 
-// R2 key of the stored diver index. Its custom metadata `version` is the data version it was built from.
-const DIVER_INDEX_KEY = "derived/athletes-index.json";
-
 /**
- * The JSON body of `/athletes/index.json`: every diver `searchVisibleDivers` can find, in its
- * order, with each one's club and normalized aliases, for the index Athlètes saves on the device
- * for offline search. Built once per data version and stored in R2; a stored copy whose version
- * tag differs from the current data version (or no stored copy) is rebuilt and replaced.
+ * The body stored in R2 under `key` when its version tag equals the current data version.
+ * Otherwise (no stored copy, or one built from another version) runs `query` in one batch with
+ * the version read, so the tag always matches the rows it labels, stores `encode(rows)` tagged
+ * with that version, and returns it. A missing version row never matches a tag, so it rebuilds.
  */
-export async function diverIndexJson(db: D1Database, raw: R2Bucket): Promise<string> {
+async function storedForDataVersion<Row>(
+  db: D1Database,
+  raw: R2Bucket,
+  key: string,
+  query: string,
+  encode: (rows: Row[]) => string,
+): Promise<string> {
   const current = await db.prepare(DATA_VERSION_SQL).first<number>("version");
-  const stored = await raw.get(DIVER_INDEX_KEY);
+  const stored = await raw.get(key);
   if (stored !== null) {
     if (stored.customMetadata?.version === String(current)) return stored.text();
     await stored.body.cancel();
   }
 
-  // One batch is one snapshot, so the version tag always matches the rows it labels.
-  const [versionRes, indexRes] = await db.batch([
-    db.prepare(DATA_VERSION_SQL),
-    db.prepare(DIVER_INDEX_SQL),
-  ]);
+  const [versionRes, rowsRes] = await db.batch([db.prepare(DATA_VERSION_SQL), db.prepare(query)]);
   const version = (versionRes as D1Result<{ version: number }>).results[0]?.version;
-  const rows = (indexRes as D1Result<Omit<DiverIndexRow, "aliases"> & { aliases: string }>).results;
-  const body = JSON.stringify({
-    generatedAt: new Date().toISOString(),
-    divers: rows.map((d) => [
-      d.id,
-      d.display_name,
-      d.club,
-      (JSON.parse(d.aliases) as string[]).sort(),
-    ]),
-  });
-  await raw.put(DIVER_INDEX_KEY, body, {
+  const body = encode((rowsRes as D1Result<Row>).results);
+  await raw.put(key, body, {
     httpMetadata: { contentType: "application/json; charset=utf-8" },
     customMetadata: { version: String(version) },
   });
   return body;
+}
+
+// R2 key of the stored diver index. Its custom metadata `version` is the data version it was built from.
+const DIVER_INDEX_KEY = "derived/athletes-index.json";
+
+/**
+ * The JSON body of `/athletes/index.json`: every diver `VISIBLE_DIVER` admits, ordered by display
+ * name then id, with each one's club and normalized aliases, for the index Athlètes saves on the
+ * device for offline search; `searchVisibleDivers` reads it too. Built once per data version and
+ * stored in R2 (`storedForDataVersion`).
+ */
+export async function diverIndexJson(db: D1Database, raw: R2Bucket): Promise<string> {
+  return storedForDataVersion<Omit<DiverIndexRow, "aliases"> & { aliases: string }>(
+    db,
+    raw,
+    DIVER_INDEX_KEY,
+    DIVER_INDEX_SQL,
+    (rows) =>
+      JSON.stringify({
+        generatedAt: new Date().toISOString(),
+        divers: rows.map((d) => [
+          d.id,
+          d.display_name,
+          d.club,
+          (JSON.parse(d.aliases) as string[]).sort(),
+        ]),
+      }),
+  );
+}
+
+// One more than a page of search results shows (worker/app/index.ts:515, worker/api/v1.ts:42),
+// so callers can tell there are more.
+const DIVER_SEARCH_ROWS = 51;
+
+/** SQLite's LIKE ignores case for ASCII letters only; search keeps that match. */
+function foldAscii(text: string): string {
+  return text.replace(/[A-Z]/g, (c) => c.toLowerCase());
+}
+
+/**
+ * Up to `DIVER_SEARCH_ROWS` divers with an alias that contains `normalized` (ASCII letters in
+ * any case, every other character exactly), in the diver index's order, read from the stored
+ * diver index (`diverIndexJson`, rebuilt first when the data changed).
+ */
+export async function searchVisibleDivers(
+  db: D1Database,
+  raw: R2Bucket,
+  normalized: string,
+): Promise<DiverSearchRow[]> {
+  const { divers } = JSON.parse(await diverIndexJson(db, raw)) as {
+    divers: [string, string, string | null, string[]][];
+  };
+  const needle = foldAscii(normalized);
+  const rows: DiverSearchRow[] = [];
+  for (const [id, name, club, aliases] of divers) {
+    if (!aliases.some((alias) => foldAscii(alias).includes(needle))) continue;
+    rows.push({ id, display_name: name, club });
+    if (rows.length === DIVER_SEARCH_ROWS) break;
+  }
+  return rows;
 }
 
 export async function getVisibleDiver(db: D1Database, id: string): Promise<DiverSummaryRow | null> {
