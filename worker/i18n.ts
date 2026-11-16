@@ -154,7 +154,8 @@ export type AdminKey =
   | "navStatus"
   | "statusBudgetTitle"
   | "statusBudgetDesc"
-  | "statusBudgetLine"
+  | "statusBudgetLineSingle"
+  | "statusBudgetLinePlural"
   | "statusCalendarTitle"
   | "statusNoCalendar"
   | "statusSeason"
@@ -174,19 +175,33 @@ export type AdminKey =
   | "colRows"
   | "statusNoRequest"
   | "statusNotRecorded"
-  | "statusBookletCounts"
+  | "statusInsertedSingle"
+  | "statusInsertedPlural"
+  | "statusRereadSingle"
+  | "statusRereadPlural"
+  | "statusLinkedSingle"
+  | "statusLinkedPlural"
+  | "statusSkippedSingle"
+  | "statusSkippedPlural"
+  | "statusUploadsSingle"
+  | "statusUploadsPlural"
   | "calendarReplaced"
   | "calendarUnchanged"
   | "calendarFailed"
   | "statusProblemsTitle"
   | "statusProblemsDesc"
-  | "statusProblemsSummary"
+  | "statusProblemsSummarySingle"
+  | "statusProblemsSummaryPlural"
   | "statusNoProblems"
-  | "statusProblemCount"
+  | "statusProblemCountSingle"
+  | "statusProblemCountPlural"
   | "statusUnlinked"
   | "statusOriginal"
   | "statusParser"
-  | "statusKindLine";
+  | "statusKindTimesSingle"
+  | "statusKindTimesPlural"
+  | "statusKindLinesSingle"
+  | "statusKindLinesPlural";
 
 export const ADMIN_TEXT: Record<Lang, Record<AdminKey, string>> = {
   fr: {
@@ -316,7 +331,8 @@ export const ADMIN_TEXT: Record<Lang, Record<AdminKey, string>> = {
     statusBudgetTitle: "Écritures D1 aujourd’hui",
     statusBudgetDesc:
       "Lignes écrites aujourd’hui (jour UTC) par les requêtes d’ingestion que le Worker a reçues. La nuit compte aussi un plafond pour chaque requête restée sans réponse, donc son propre total peut être plus haut. D1 permet 100 000 lignes par jour ; la nuit s’arrête à 90 000.",
-    statusBudgetLine: "{rows} lignes sur {ceiling} (jour UTC {date})",
+    statusBudgetLineSingle: "{count} ligne sur {ceiling} (jour UTC {date})",
+    statusBudgetLinePlural: "{count} lignes sur {ceiling} (jour UTC {date})",
     statusCalendarTitle: "Calendrier",
     statusNoCalendar: "Aucun calendrier stocké.",
     statusSeason: "Saison",
@@ -337,21 +353,34 @@ export const ADMIN_TEXT: Record<Lang, Record<AdminKey, string>> = {
     colRows: "Lignes écrites",
     statusNoRequest: "Aucune requête reçue",
     statusNotRecorded: "Pas encore enregistré",
-    statusBookletCounts:
-      "{inserted} nouveaux · {reread} relus · {linked} liés · {skipped} ignorés · {uploads} PDF reçus",
+    statusInsertedSingle: "{count} nouveau",
+    statusInsertedPlural: "{count} nouveaux",
+    statusRereadSingle: "{count} relu",
+    statusRereadPlural: "{count} relus",
+    statusLinkedSingle: "{count} lié",
+    statusLinkedPlural: "{count} liés",
+    statusSkippedSingle: "{count} ignoré",
+    statusSkippedPlural: "{count} ignorés",
+    statusUploadsSingle: "{count} PDF reçu",
+    statusUploadsPlural: "{count} PDF reçus",
     calendarReplaced: "Remplacé",
     calendarUnchanged: "Inchangé",
     calendarFailed: "Échec",
     statusProblemsTitle: "Problèmes de lecture",
     statusProblemsDesc:
       "Chaque livret où le lecteur a signalé des lignes, le plus touché d’abord. Les raisons restent telles que le lecteur les écrit, en anglais.",
-    statusProblemsSummary: "{withProblems} livrets sur {files} ont des problèmes.",
+    statusProblemsSummarySingle: "{count} livret sur {files} a des problèmes.",
+    statusProblemsSummaryPlural: "{count} livrets sur {files} ont des problèmes.",
     statusNoProblems: "Aucun problème de lecture.",
-    statusProblemCount: "{count} problèmes",
+    statusProblemCountSingle: "{count} problème",
+    statusProblemCountPlural: "{count} problèmes",
     statusUnlinked: "(sans compétition)",
     statusOriginal: "Livret original",
     statusParser: "Lecteur {version} · lu le {date} · {sha}",
-    statusKindLine: "{count} fois · lignes {lines}",
+    statusKindTimesSingle: "{count} fois",
+    statusKindTimesPlural: "{count} fois",
+    statusKindLinesSingle: "ligne {lines}",
+    statusKindLinesPlural: "lignes {lines}",
   },
   en: {
     navMeets: "Meets",
@@ -479,7 +508,8 @@ export const ADMIN_TEXT: Record<Lang, Record<AdminKey, string>> = {
     statusBudgetTitle: "D1 writes today",
     statusBudgetDesc:
       "Rows written today (UTC day) by the ingest requests the Worker received. The nightly also charges a ceiling for each request left unanswered, so its own count can be higher. D1 allows 100,000 rows a day; the nightly stops at 90,000.",
-    statusBudgetLine: "{rows} of {ceiling} rows (UTC day {date})",
+    statusBudgetLineSingle: "{count} of {ceiling} rows (UTC day {date})",
+    statusBudgetLinePlural: "{count} of {ceiling} rows (UTC day {date})",
     statusCalendarTitle: "Calendar",
     statusNoCalendar: "No calendar stored.",
     statusSeason: "Season",
@@ -500,21 +530,34 @@ export const ADMIN_TEXT: Record<Lang, Record<AdminKey, string>> = {
     colRows: "Rows written",
     statusNoRequest: "No request received",
     statusNotRecorded: "Not recorded yet",
-    statusBookletCounts:
-      "{inserted} new · {reread} re-read · {linked} linked · {skipped} skipped · {uploads} PDFs received",
+    statusInsertedSingle: "{count} new",
+    statusInsertedPlural: "{count} new",
+    statusRereadSingle: "{count} re-read",
+    statusRereadPlural: "{count} re-read",
+    statusLinkedSingle: "{count} linked",
+    statusLinkedPlural: "{count} linked",
+    statusSkippedSingle: "{count} skipped",
+    statusSkippedPlural: "{count} skipped",
+    statusUploadsSingle: "{count} PDF received",
+    statusUploadsPlural: "{count} PDFs received",
     calendarReplaced: "Replaced",
     calendarUnchanged: "Unchanged",
     calendarFailed: "Failed",
     statusProblemsTitle: "Parse problems",
     statusProblemsDesc:
       "Each booklet whose parser flagged lines, most problems first. Reasons stay as the parser wrote them, in English.",
-    statusProblemsSummary: "{withProblems} of {files} booklets have problems.",
+    statusProblemsSummarySingle: "{count} of {files} booklets has problems.",
+    statusProblemsSummaryPlural: "{count} of {files} booklets have problems.",
     statusNoProblems: "No parse problems.",
-    statusProblemCount: "{count} problems",
+    statusProblemCountSingle: "{count} problem",
+    statusProblemCountPlural: "{count} problems",
     statusUnlinked: "(no meet)",
     statusOriginal: "Original booklet",
     statusParser: "Parser {version} · read {date} · {sha}",
-    statusKindLine: "{count} times · lines {lines}",
+    statusKindTimesSingle: "{count} time",
+    statusKindTimesPlural: "{count} times",
+    statusKindLinesSingle: "line {lines}",
+    statusKindLinesPlural: "lines {lines}",
   },
 };
 
