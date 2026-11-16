@@ -1,0 +1,95 @@
+name: Retry Checkout
+
+# GitHub's git servers now and then answer a job's token with "remote: Repository not found" for a
+# few minutes, on its own hosted runners and on the formik runner alike (2026-11-16, 03:39 to 03:44
+# UTC: the ci, biome and ios jobs of three runs failed at their checkout; re-running them passed).
+# actions/checkout already tries three times over 35 seconds, so a longer blip fails the job. When a
+# run of ci, biome, ios or the Worker deploy fails and every failed job in it failed on that message,
+# this workflow waits 2 minutes, then re-runs the failed jobs once; a second failure stays red. Any
+# other failure stays red for a person. A job that failed at its checkout had changed nothing yet
+# (the deploy's checkout is its first step, before any D1 migration), so a re-run repeats nothing.
+# The Claude reviewer is never re-run here (it would post twice).
+#
+# It runs on GitHub's own runner, not on formik: formik's runner takes one job at a time, and this
+# job mostly sleeps. No checkout of its own (it would meet the same blip) and no secret: `gh` and
+# the run's token. `actions: write` is the scope `gh run rerun` needs, `contents: read` the one that
+# reads a branch's head. A run is re-run only while it is still the latest attempt and its commit is
+# still the head of its branch.
+on:
+  workflow_run:
+    workflows: [ci, "biome · lint + format", ios, "deploy (diveten Worker)"]
+    types: [completed]
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: retry-checkout-${{ github.event.workflow_run.id }}
+  cancel-in-progress: false
+
+jobs:
+  retry:
+    name: Re-run jobs that lost their checkout
+    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Re-run the failed jobs when every one failed on "repository not found"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          set -euo pipefail
+          failed=$(gh api "repos/$REPO/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs?per_page=100" \
+            --jq '.jobs[] | select(.conclusion == "failure") | .id')
+          if [ -z "$failed" ]; then
+            echo "No failed job in attempt $ATTEMPT; nothing to re-run."
+            exit 0
+          fi
+          # A checkout that hit the blip and then passed on its own retry leaves the same text in
+          # its log, so the failed step must be a checkout too.
+          stray=$(gh api "repos/$REPO/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs?per_page=100" \
+            --jq '.jobs[] | select(.conclusion == "failure")
+              | select(any(.steps[]; .conclusion == "failure" and (.name | test("heckout"))) | not)
+              | .id')
+          if [ -n "$stray" ]; then
+            echo "Job(s) $stray failed outside a checkout; leaving the run red."
+            exit 0
+          fi
+          for id in $failed; do
+            lost=no
+            # curl and not `gh api`: gh refuses a log that holds colour codes. The log of a job
+            # that just ended can take a few seconds to be readable.
+            for try in 1 2 3; do
+              if log=$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN" \
+                "https://api.github.com/repos/$REPO/actions/jobs/$id/logs" 2>&1); then
+                if grep -Eq "fatal: repository '[^']*' not found" <<<"$log"; then lost=yes; fi
+                break
+              fi
+              echo "Log of job $id not readable (try $try): ${log:0:200}"
+              [ "$try" = 3 ] || sleep 10
+            done
+            if [ "$lost" != yes ]; then
+              echo "Job $id failed for another reason, or its log could not be read; leaving the run red."
+              exit 0
+            fi
+          done
+          echo "Every failed job lost its checkout to \"repository not found\"; waiting 120 s."
+          sleep 120
+          latest=$(gh api "repos/$REPO/actions/runs/$RUN_ID" --jq '.run_attempt')
+          if [ "$latest" != "$ATTEMPT" ]; then
+            echo "Attempt $latest exists already; not re-running attempt $ATTEMPT."
+            exit 0
+          fi
+          head=$(gh api "repos/$REPO/commits/$HEAD_BRANCH" --jq '.sha' 2>&1 || true)
+          if [ "$head" != "$HEAD_SHA" ]; then
+            echo "$HEAD_BRANCH is at '$head', not $HEAD_SHA; not re-running a superseded run."
+            exit 0
+          fi
+          gh run rerun "$RUN_ID" --repo "$REPO" --failed
+          echo "Re-ran the failed jobs of run $RUN_ID (attempt $((ATTEMPT + 1)))."
