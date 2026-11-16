@@ -50,8 +50,19 @@ jobs:
             exit 0
           fi
           for id in $failed; do
-            log=$(gh api "repos/$REPO/actions/jobs/$id/logs" 2>/dev/null || true)
-            if ! grep -Eq "fatal: repository '[^']*' not found" <<<"$log"; then
+            lost=no
+            # curl and not `gh api`: gh refuses a log that holds colour codes. The log of a job
+            # that just ended can take a few seconds to be readable.
+            for try in 1 2 3; do
+              if log=$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN" \
+                "https://api.github.com/repos/$REPO/actions/jobs/$id/logs" 2>&1); then
+                if grep -Eq "fatal: repository '[^']*' not found" <<<"$log"; then lost=yes; fi
+                break
+              fi
+              echo "Log of job $id not readable (try $try): ${log:0:200}"
+              sleep 10
+            done
+            if [ "$lost" != yes ]; then
               echo "Job $id failed for another reason; leaving the run red."
               exit 0
             fi
