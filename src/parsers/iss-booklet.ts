@@ -91,8 +91,10 @@ const ENTRY =
 // stands between gaps of 2+ spaces, so a name's middle initial (`LAST, First A   CLUB`) is not
 // taken for it. Some print the sex before the letter and a number in the club column
 // (`4.   LAST, First   MB   7   153.65`): the group is kept as printed, the number read as no club.
+// Two such letters with no number after them are a club (`1. LAST, First   MA   300.00`), read
+// by ENTRY_NO_GROUP below.
 const ENTRY_LETTER_GROUP =
-  /^\s*(\[EX\]|\[V\])?\s*(\d+)\.\s+(\S.*?)\s{2,}([MF]?[A-F])(?:\s{2,}(?:\d+|(\S.*?)))?\s{2,}(\d{1,4}\.\d{2})$/;
+  /^\s*(\[EX\]|\[V\])?\s*(\d+)\.\s+(\S.*?)\s{2,}([A-F]|[MF][A-F](?=\s{2,}\d+\s{2,}\d{1,4}\.\d{2}$))(?:\s{2,}(?:\d+|(\S.*?)))?\s{2,}(\d{1,4}\.\d{2})$/;
 // An entry printed without a group (synchro pairs, Canada Games, an Edmonton final):
 // `[mark]rank. LAST, First  CLUB  total`. The name holds `, `; a club written with commas has no
 // space after them (`CAMO,ARO`). Name and club split at the first run of 2+ spaces, and a name of

@@ -761,6 +761,29 @@ describe("parseIssBooklet on entries printed without a group", () => {
       { line: at + 2, reason: "dive line without an entry" },
     ]);
   });
+
+  test("reads two letters that look like a sex and a group (`MA`, `FC`) as the club", async () => {
+    const text = (await fixtureText("iss-booklet-no-group.txt"))
+      .replace("ROY, Félix                    TEAM EXAMPLE", "ROY, Félix                    MA")
+      .replace(
+        "ESSAI, Zoé                           CLUBX",
+        "ESSAI, Zoé                           FC",
+      );
+    const { events, problems } = parseIssBooklet(text);
+    expect(problems).toEqual([]);
+    expect(
+      events.map((event) => event.entries.map((entry) => [entry.divers, entry.group, entry.club])),
+    ).toEqual([
+      [
+        [["ROY, Félix"], "", "MA"],
+        [["LONGUENOM-DOUBLEBARIL, MAXIM"], "", "TEAM EXAMPLE"],
+      ],
+      [
+        [["ESSAI, Zoé"], "", "FC"],
+        [["FICTIVENOM-EXEMPLE, JEAN-LUC"], "", "CLUBA,CLUBB,THE TEAM ON"],
+      ],
+    ]);
+  });
 });
 
 describe("parseIssBooklet on a high diving event", () => {
