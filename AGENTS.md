@@ -31,14 +31,22 @@ checkouts under `temp/` are not part of that suite (`.gitignore:20`).
 `swift test` and the app need Xcode 27 (Swift 6.2 or later, macOS 26 or later). CI runs `swift test`,
 the app build, and the unsigned Release archive with `ios/scripts/check-archive.sh`, in
 `.github/workflows/ios.yml`, only when `ios/`, `api/` or that workflow changes.
+After those pass, on a push to `main` that changes those paths or a run the owner starts by hand on
+`main`, its `testflight` job signs the archive and uploads a build to TestFlight. Pull requests
+never upload; `ios/README.md` "TestFlight" has the details.
 The UI tests run only on a Mac, on the simulators `diveten-iPhone` and `diveten-iPad`; `ios/README.md`
 says how to make them.
 
 DiveTen deploys from GitHub Actions only (`.github/workflows/deploy.yml`). Never deploy it with
-`wrangler` locally. The Formik nightly runner (`scripts/nightly.ts`) is the only process on this
-machine that writes production, and only through the Worker's ingest API; cycle agents never start
-it, touch `/Users/Shared/01dev/724diveten-nightly`, or read its Keychain items. Local proof with
-loopback URLs, isolated state, and fake credentials remains allowed.
+`wrangler` locally. Two things on this machine write production. The Formik nightly runner
+(`scripts/nightly.ts`) writes only through the Worker's ingest API. The GitHub Actions `deploy` job
+runs on the self-hosted formik runner on every push to `main` (or a run the owner starts by hand),
+applies the remote D1 migrations and deploys the Worker. That runner also runs `ci`, `biome`, `ios`
+and the Claude review; only the scheduled Renovate job runs on GitHub's Ubuntu. It takes one job at
+a time, so a slow check is usually waiting in the queue. Cycle agents never start the nightly,
+touch `/Users/Shared/01dev/724diveten-nightly`, or read its Keychain items, and never dispatch or
+re-run a workflow. Local proof with loopback URLs, isolated state, and fake credentials remains
+allowed.
 
 ## Check the rendered result
 
