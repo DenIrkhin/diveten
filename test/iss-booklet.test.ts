@@ -1125,3 +1125,74 @@ describe("parseIssBooklet on older ISS layouts", () => {
     expect(problems.filter((problem) => problem.reason === "unrecognized event title")).toEqual([]);
   });
 });
+
+describe("parseIssBooklet on ISS shapes fixed in 1.7.0", () => {
+  // Pages 4 to 6 print the meet line and venue: read alone, they need no venue swap.
+  const fromPage = (text: string, page: number) =>
+    text
+      .split("\f")
+      .slice(page - 1)
+      .join("\f");
+
+  test("takes the meet from the first page that prints it under the venue the first page printed alone", async () => {
+    const text = await fixtureText("iss-booklet-shapes.txt");
+    const { meet, events, problems } = parseIssBooklet(text);
+    expect(meet).toMatchObject({ name: "Championnat Régionale Zibou", venue: "Valmonde" });
+    const prelim = eventTitled(events, "Femmes A - Groupe 3 M Prélims");
+    expect(prelim.entries.map((entry) => [entry.divers, entry.total, entry.dives.length])).toEqual([
+      [["QUIRBEL, NAOMI"], 224.1, 6],
+    ]);
+    // The venue-only page after it is the booklet's meet too.
+    expect(problems.filter((problem) => problem.reason === "page of another meet")).toEqual([]);
+  });
+
+  test("reads a DD glued to the code (`1.6401C`) as the DD and the code", async () => {
+    const text = fromPage(await fixtureText("iss-booklet-shapes.txt"), 4);
+    const { events, problems } = parseIssBooklet(text);
+    const espoir = eventTitled(events, "Femmes D - Groupe Espoir 3 M Prélims");
+    const glued = espoir.entries.find((entry) => entry.rank === 17);
+    expect(glued?.dives.map((dive) => dive.code)).toEqual(["101C", "201C", "301C", "401C", "103C"]);
+    expect(glued?.dives[3]).toMatchObject({
+      line: lineOf(text, "1.6401C"),
+      dd: 1.6,
+      scores: [5, 4.5, 4.5, 5, 5],
+      points: 23.2,
+      check: "ok",
+    });
+    expect(glued?.dives.at(-1)?.runningTotal).toBe(106.4);
+    const lines = new Set([
+      lineOf(text, "17. BOUVRANT"),
+      lineOf(text, "1.6401C"),
+      lineOf(text, "1.6103C"),
+    ]);
+    expect(problems.filter((problem) => lines.has(problem.line))).toEqual([]);
+  });
+
+  test("reads the group `MB` as printed and a number in the club column as no club", async () => {
+    const text = fromPage(await fixtureText("iss-booklet-shapes.txt"), 4);
+    const { events, problems } = parseIssBooklet(text);
+    const final = eventTitled(events, "Hommes B - Group 1 M Finals");
+    expect(
+      final.entries.map((entry) => [entry.rank, entry.group, entry.club, entry.dives.length]),
+    ).toEqual([
+      [3, "B", "XAVRIL", 7],
+      [4, "MB", "", 7],
+    ]);
+    expect(final.entries[1].dives.at(-1)?.runningTotal).toBe(153.65);
+    expect(problems.filter((problem) => problem.reason === "dive line without an entry")).toEqual(
+      [],
+    );
+    expect(problems.filter((problem) => problem.line === lineOf(text, "VEXO, MATHIS"))).toEqual([]);
+  });
+
+  test("reads the group `FA` with the club number `10` the same way", async () => {
+    const text = fromPage(await fixtureText("iss-booklet-shapes.txt"), 4);
+    const { events, problems } = parseIssBooklet(text);
+    const final = eventTitled(events, "Femmes B - Group 3 M Finals");
+    expect(
+      final.entries.map((entry) => [entry.divers, entry.group, entry.club, entry.total]),
+    ).toEqual([[["DUVOLT, ANNE"], "FA", "", 206.65]]);
+    expect(final.entries[0].dives.at(-1)?.runningTotal).toBe(206.65);
+    expect(problems).toEqual([]);
+  });
+});
