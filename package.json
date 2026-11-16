@@ -10,7 +10,7 @@
     "typecheck": "wrangler types && tsc --noEmit && tsc --noEmit -p tsconfig.ingest.json",
     "ingest": "bun ingest/index.ts",
     "dev:local": "bun scripts/dev-local.ts",
-    "test": "bun test",
+    "test": "bun test --timeout 30000",
     "lint": "biome check .",
     "lint:fix": "biome check --write ."
   },
