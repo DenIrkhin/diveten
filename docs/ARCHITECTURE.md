@@ -91,7 +91,7 @@ merge_candidate  id, alias_a, alias_b, score, status (open | merged | rejected),
 diver_merge      discarded_id, kept_id (a diver merged away in /admin: follows and old links reach the kept diver)
 diver_merge_undo id, candidate_id, resolution_key, merged_at, kept_id, discarded_id, discarded_name, discarded_sex, discarded_hidden, kept_sex, kept_hidden, alias_ids (JSON), redirected_ids (JSON): what an /admin diver merge removed, so it can be undone
 ingest_log       id, at, kind (start | state | raw_get | raw_put | booklet | candidates | calendar | other), status, outcome, rows_written, ref: one row per ingest request that passed the token check, kept 15 days; the start row marks when logging began; outcome reconcile marks the ingest CLI's second state read of a pass
-data_version     id (always 1), version: counts the writes that can change any stored copy (diver index, diver search, meets list); each adds 1 in the same D1 batch as the write (migration 0009)
+data_version     id (always 1), version: counts the writes that can change any stored copy (the diver index, which search also keeps in memory, and the meets list); each adds 1 in the same D1 batch as the write (migration 0009)
 ```
 
 `event.apparatus` and `event.round` have no value list in the database since migration `0005`. The
