@@ -227,6 +227,27 @@ describe("Public page text", () => {
     const different = await page(`/clubs/${API_V1_IDS.clubX}`);
     expect(different.body).toContain('<span class="club-code-badge">CLUBX</span> · <span>');
   });
+
+  test("app pages name their language in Content-Language", async () => {
+    const viewer = {
+      "cf-access-jwt-assertion": await jwtIssuer.signToken({ email: "viewer@example.com" }),
+    };
+    const fr = await worker.fetch("/meets?lang=fr", { headers: viewer });
+    expect(fr.status).toBe(200);
+    expect(fr.headers.get("content-language")).toBe("fr");
+    await fr.text();
+    // The cookie alone, as after a switch made in /admin.
+    const en = await worker.fetch(`/clubs/${API_V1_IDS.clubX}`, {
+      headers: { ...viewer, cookie: "lang=en" },
+    });
+    expect(en.status).toBe(200);
+    expect(en.headers.get("content-language")).toBe("en");
+    expect(await en.text()).toContain('<html lang="en">');
+    const missing = await worker.fetch("/nope?lang=en", { headers: viewer });
+    expect(missing.status).toBe(404);
+    expect(missing.headers.get("content-language")).toBe("en");
+    await missing.text();
+  });
 });
 
 describe("Duplicate cards in /admin/matches", () => {
