@@ -35,6 +35,7 @@ struct SettingsTab: View {
                 if model.isSampleMode {
                     Section {
                         Button(t(.sampleLeave)) { model.leaveSampleMode() }
+                            .foregroundStyle(Theme.Palette.brand)
                             .accessibilityIdentifier("settings.leaveSample")
                     } header: {
                         SectionTitle(text: t(.sampleData))
@@ -82,6 +83,7 @@ struct SettingsTab: View {
                     ForEach(AppText.sourcePages, id: \.self) { page in
                         if let url = URL(string: page) {
                             Link(Self.label(url), destination: url)
+                                .foregroundStyle(Theme.Palette.brand)
                         }
                     }
                 } header: {
@@ -91,6 +93,7 @@ struct SettingsTab: View {
                 Section {
                     Text(t(.privacyNotice))
                     Link(t(.privacyPolicy), destination: AppModel.siteURL.appending(path: "privacy"))
+                        .foregroundStyle(Theme.Palette.brand)
                         .accessibilityIdentifier("settings.privacyPolicy")
                 } header: {
                     SectionTitle(text: t(.privacy))
@@ -98,6 +101,7 @@ struct SettingsTab: View {
                 .surfaceRow()
                 Section {
                     Link(t(.support), destination: AppModel.siteURL.appending(path: "support"))
+                        .foregroundStyle(Theme.Palette.brand)
                         .accessibilityIdentifier("settings.support")
                 }
                 .surfaceRow()
@@ -137,6 +141,7 @@ private struct FollowedDiverRow: View {
                 .buttonStyle(.borderless)
                 .frame(minHeight: 44)
                 .accessibilityLabel(Text(verbatim: "\(t(.unfollow)) \(athlete.name)"))
+                .foregroundStyle(Theme.Palette.brand)
                 .accessibilityIdentifier("settings.unfollow")
         }
     }

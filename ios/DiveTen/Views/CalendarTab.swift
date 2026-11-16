@@ -36,6 +36,7 @@ private struct CalendarList: View {
                     Text(t(.calendarSeason, ["season": season.season]))
                     if let url = URL(string: season.sourceUrl) {
                         Link(t(.calendarSourceLink), destination: url)
+                            .foregroundStyle(Theme.Palette.brand)
                             .accessibilityIdentifier("calendar.source")
                     }
                 }
@@ -103,6 +104,7 @@ private struct CalendarRow: View {
                         .frame(minHeight: 44)
                 }
                 .buttonStyle(.borderless)
+                .foregroundStyle(Theme.Palette.brand)
                 .accessibilityIdentifier("calendar.link")
             }
         }

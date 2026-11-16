@@ -225,10 +225,12 @@ struct FetchRows<Value: Sendable, Content: View>: View {
             if error == .signInNeeded {
                 Button(t(.signIn)) { model.isSignInShown = true }
                     .frame(minHeight: 44)
+                    .foregroundStyle(Theme.Palette.brand)
                     .accessibilityIdentifier("load.signIn")
             } else {
                 Button(t(.retry), action: retry)
                     .frame(minHeight: 44)
+                    .foregroundStyle(Theme.Palette.brand)
                     .accessibilityIdentifier("load.retry")
             }
         }

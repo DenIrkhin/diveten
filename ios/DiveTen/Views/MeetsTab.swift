@@ -144,6 +144,7 @@ private struct MeetEvents: View {
                 .heroRow()
                 if let url = Self.bookletURL(meet.sourceUrl) {
                     Link(t(.originalPdf), destination: url)
+                        .foregroundStyle(Theme.Palette.brand)
                         .accessibilityIdentifier("meet.pdf")
                         .surfaceRow()
                 }
