@@ -3,6 +3,7 @@ import { ADMIN_HEADERS, verifyAccessAssertion } from "../admin/auth.ts";
 import { type Lang, resolveLang } from "../i18n.ts";
 import type { Bindings } from "../index.ts";
 import {
+  diverIndexJson,
   diverSearchPattern,
   getEvent,
   getLatestCalendar,
@@ -12,7 +13,6 @@ import {
   getVisibleEntry,
   listClubAthletes,
   listClubMeets,
-  listDiverIndex,
   listDiverMerges,
   listDiverResults,
   listDives,
@@ -181,14 +181,10 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
   }
 
   // The diver index Athlètes saves for offline search (web/public/app.js): every diver search
-  // can find, with their club and normalized aliases. Same Access check and headers as the
-  // pages; no D1 write.
+  // can find, with their club and normalized aliases. Built once per data change and stored in
+  // R2 (`diverIndexJson`); same Access check and headers as the pages.
   if (pathname === "/athletes/index.json") {
-    const divers = await listDiverIndex(env.DB);
-    const body = JSON.stringify({
-      generatedAt: new Date().toISOString(),
-      divers: divers.map((d) => [d.id, d.display_name, d.club, d.aliases]),
-    });
+    const body = await diverIndexJson(env.DB, env.RAW);
     return new Response(request.method === "HEAD" ? null : body, {
       status: 200,
       headers: {
