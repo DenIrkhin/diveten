@@ -29,6 +29,16 @@ value>` with `cache-control: no-store`. The sheet hands that URL to the app, whi
 only when `state` is the one it sent. A missing or malformed `state` gets `400`
 `{ "error": "bad_state" }`; a request without a valid assertion gets the `401` or `503` above.
 
+Known risk: only the app checks `state`. The Worker hands the token to any request that Access lets
+through with a well-formed `state`, so a page or a link that sends a signed-in person here makes the
+browser offer the token to whichever app claims `diveten://`. A hostile app that claims the scheme
+gets that person's Access token if they accept the "Open in …?" prompt, and the owner's token also
+opens `/admin`. Signing in from the app leaves an Access session in Safari, so this works in Safari
+afterwards too. An `https` callback that only this app can claim would close the gap. It needs an
+associated-domains entitlement, an `apple-app-site-association` file, and an Access bypass for that
+file. This change keeps the custom scheme and adds no entitlement, so the risk stays until the owner
+decides on that.
+
 ## Conventions
 
 - GET and HEAD only (another method gets `405`); camelCase keys; every key always present, `null` when empty.

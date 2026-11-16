@@ -230,6 +230,7 @@ export async function handleApiV1(request: Request, env: Bindings): Promise<Resp
 
   // Safari's login sheet in the app opens this page once Access has let the person in: hand the
   // verified Access token back on the app's URL scheme, with the state the app sent and checks.
+  // Only the app checks the state: see api/v1/README.md, App sign-in, for the known risk.
   if (pathname === "/api/v1/app-sign-in") {
     const state = url.searchParams.get("state");
     if (state === null || !APP_SIGN_IN_STATE.test(state)) {
