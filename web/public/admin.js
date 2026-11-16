@@ -529,6 +529,18 @@ function formatClock(iso) {
   return Number.isNaN(date.getTime()) ? String(iso) : CLOCK_FORMATTER.format(date);
 }
 
+/**
+ * The `<key>Single` or `<key>Plural` text for `n`, with `{count}` set to `n`: French takes the
+ * singular for 0 and 1, English for 1 only.
+ */
+function countText(key, n, vars = {}) {
+  const singular = PAGE_LANG === "fr" ? n <= 1 : n === 1;
+  return fmt(T[`${key}${singular ? "Single" : "Plural"}`], {
+    ...vars,
+    count: NUMBER_FORMATTER.format(n),
+  });
+}
+
 function calendarOutcomeLabel(outcome) {
   if (outcome === "replaced") return T.calendarReplaced;
   if (outcome === "unchanged") return T.calendarUnchanged;
@@ -559,8 +571,7 @@ function renderStatusBudget(budget) {
   appendParagraph(
     el,
     "status-figure",
-    fmt(T.statusBudgetLine, {
-      rows: NUMBER_FORMATTER.format(budget.rowsWritten),
+    countText("statusBudgetLine", budget.rowsWritten, {
       ceiling: NUMBER_FORMATTER.format(budget.nightlyCeiling),
       date: budget.utcDate,
     }),
@@ -654,7 +665,13 @@ function renderStatusRuns(days) {
       statusCell(
         tr,
         T.colBooklets,
-        fmt(T.statusBookletCounts, { ...day.booklets, uploads: day.rawUploads }),
+        [
+          countText("statusInserted", day.booklets.inserted),
+          countText("statusReread", day.booklets.reread),
+          countText("statusLinked", day.booklets.linked),
+          countText("statusSkipped", day.booklets.skipped),
+          countText("statusUploads", day.rawUploads),
+        ].join(" · "),
       );
       statusCell(tr, T.colCalendar, calendarOutcomeLabel(day.calendar));
       statusCell(tr, T.colErrors, NUMBER_FORMATTER.format(day.errors));
@@ -673,8 +690,7 @@ function renderStatusProblems(booklets) {
   appendParagraph(
     el,
     "item-meta",
-    fmt(T.statusProblemsSummary, {
-      withProblems: NUMBER_FORMATTER.format(booklets.withProblems),
+    countText("statusProblemsSummary", booklets.withProblems, {
       files: NUMBER_FORMATTER.format(booklets.files),
     }),
   );
@@ -692,9 +708,7 @@ function renderStatusProblems(booklets) {
     name.textContent = booklet.meetName ?? T.statusUnlinked;
     const count = document.createElement("span");
     count.className = "badge badge-unpublished";
-    count.textContent = fmt(T.statusProblemCount, {
-      count: NUMBER_FORMATTER.format(booklet.problems),
-    });
+    count.textContent = countText("statusProblemCount", booklet.problems);
     summary.append(name, " ", count);
     details.appendChild(summary);
 
@@ -729,10 +743,13 @@ function renderStatusProblems(booklets) {
       reason.textContent = kind.kind;
       const lines = document.createElement("div");
       lines.className = "item-meta";
-      lines.textContent = fmt(T.statusKindLine, {
-        count: NUMBER_FORMATTER.format(kind.count),
-        lines: kind.lines.join(", "),
-      });
+      const parts = [countText("statusKindTimes", kind.count)];
+      if (kind.lines.length > 0) {
+        parts.push(
+          countText("statusKindLines", kind.lines.length, { lines: kind.lines.join(", ") }),
+        );
+      }
+      lines.textContent = parts.join(" · ");
       text.append(reason, lines);
       item.appendChild(text);
       list.appendChild(item);
