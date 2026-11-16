@@ -3372,6 +3372,10 @@ describe("Worker results pages behind Cloudflare Access", () => {
     const aliceRes = await worker.fetch(`/athletes/${aliceId}`, { headers });
     expect(aliceRes.status).toBe(200);
     expect(await aliceRes.text()).toContain("Rencontre Exemple 2026");
+    const aliceFr = await (await worker.fetch(`/athletes/${aliceId}?lang=fr`, { headers })).text();
+    expect(aliceFr).toContain('<span class="athlete-clubs">Club(s)\u00A0: <a href="/clubs/');
+    const aliceEn = await (await worker.fetch(`/athletes/${aliceId}?lang=en`, { headers })).text();
+    expect(aliceEn).toContain('<span class="athlete-clubs">Club(s): <a href="/clubs/');
 
     const ownerToken = await jwtIssuer.signToken({ email: "owner@example.com" });
     const hideRes = await worker.fetch(`/admin/api/divers/${aliceId}/hide`, {

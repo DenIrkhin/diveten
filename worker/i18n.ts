@@ -623,7 +623,7 @@ export type AppKey =
   | "search"
   | "searchHint"
   | "tooMany"
-  | "clubs"
+  | "clubsLine"
   | "results"
   | "clubAthletes"
   | "clubMeets"
@@ -744,7 +744,7 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     search: "Rechercher",
     searchHint: "Au moins 2 lettres.",
     tooMany: "Plus de 50 résultats; précisez la recherche.",
-    clubs: "Club(s)",
+    clubsLine: "Club(s)\u00A0: {clubs}",
     results: "Résultats",
     clubAthletes: "Athlètes",
     clubMeets: "Compétitions",
@@ -869,7 +869,7 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     search: "Search",
     searchHint: "At least 2 letters.",
     tooMany: "More than 50 results; narrow the search.",
-    clubs: "Club(s)",
+    clubsLine: "Club(s): {clubs}",
     results: "Results",
     clubAthletes: "Athletes",
     clubMeets: "Meets",

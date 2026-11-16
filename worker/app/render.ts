@@ -1048,7 +1048,7 @@ export function renderAthletePage(
 
   const clubsHtml =
     clubLinks.length > 0
-      ? `<span class="athlete-clubs">${escapeHtml(t.clubs)} : ${clubLinks.join(", ")}</span>`
+      ? `<span class="athlete-clubs">${fmt(escapeHtml(t.clubsLine), { clubs: clubLinks.join(", ") })}</span>`
       : "";
 
   const meetGroups = new Map<
