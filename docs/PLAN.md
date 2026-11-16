@@ -267,6 +267,12 @@ stand alone: 4 events, 16 entries and 80 dives in the two Vaudreuil-Dorion regio
 and 2018-19, which the table counts. Its re-read of the 286 stored booklets wrote 10,656 rows in 1 night
 on the local copy: the two Vaudreuil-Dorion booklets rewrote their results and the rest only their parse
 record.
+Parser 1.7.0 reads three more ISS layouts (Edge cases learned, below): over the 550 distinct PDFs, events
+go from 10,658 to 10,673, entries from 66,680 to 66,778, dives from 431,151 to 431,535 and problems from
+1,359 to 1,290, in 7 booklets, with no entry or dive lost. Its re-read of the 286 stored booklets wrote
+53,862 rows in 1 night on the local copy: 5 booklets rewrote their results and the rest only their parse
+record. The Agami regional booklet of 2023, read for the first time, adds 1,942 rows. The table counts
+parser 1.6.0.
 
 | Season | Booklets read | Entries | Dives | Rows written | Problems left |
 |---|---|---|---|---|---|
@@ -300,13 +306,12 @@ Stay unread:
 - `page of another meet` (5 booklets, 277 problems): compiled PDFs or a stale meet line, by design.
 - A synchro event scored with the individual rule (3 booklets, 7 problems) and entries without names
   (2 booklets, 3 problems): by design.
-- Zero events: 15 booklets with dive-by-dive results from other software (FINA/Omega, DiveRecorder, Dive
-  Live, the 2023 CANAMEX high diving, one misprinted meet line), 15 with totals only, 10 scanned with no
-  text layer.
-- The rest, each a misprint or a one-booklet word: `unrecognized line` (21 booklets, 67 problems), `entry
-  total` (12, 50; 39 of them are the high-diving carry above) and `dive line without an entry` (3, 38).
+- Zero events: 14 booklets with dive-by-dive results from other software (FINA/Omega, DiveRecorder, Dive
+  Live, the 2023 CANAMEX high diving), 15 with totals only, 10 scanned with no text layer.
+- The rest, each a misprint or a one-booklet word: `unrecognized line` (16 booklets, 53 problems), `entry
+  total` (8, 45; 39 of them are the high-diving carry above) and `dive line without an entry` (2, 24).
 
-Edge cases learned (parsers 1.5.0 and 1.6.0):
+Edge cases learned (parsers 1.5.0 to 1.7.0):
 
 - An entry group printed as a bare letter (`1. LAST, First   B   CLUB   424.40`) or `Autre`: read as the
   entry's group; a middle initial stays in the name (14 booklets).
@@ -324,9 +329,20 @@ Edge cases learned (parsers 1.5.0 and 1.6.0):
 - A `Combiné` ranking (1.6.0): read as a mixed event when the booklet prints no women's or men's
   event of its age group and apparatus (2 booklets, 4 events, 16 entries). A ranking that repeats
   those events or copies them with all-zero totals is dropped with no problem (2 booklets).
+- A first results page that prints the venue where the meet line goes (1.7.0): the meet name and
+  venue come from the first page that prints both, and a page printing the venue alone reads as the
+  same meet (1 booklet, the Agami regional of 2023: 15 events, 96 entries, 360 dives; 35 problems
+  gone).
+- A DD glued to the dive code by the text extraction (`1.6401C`, 1.7.0): read as DD 1.6 and dive 401C
+  (4 booklets, 10 dives; 15 problems gone).
+- An entry group printed `MB` or `FA` with a number in the club column (1.7.0): read as that group,
+  with no club (2 booklets; 2 entries and 14 dives in SFEA 2011; 19 problems gone).
+- A synchro dive line printed with no dive code (2 booklets, 19 lines): left as problems; the pair's
+  entry is not stored, since none of its dives can be.
 - High-diving totals over several days, semifinal-to-final carries and the Western Canada Summer Games
   export: left as problems or unsupported (a dialect each).
-- pdftotext collisions, void dives, cut codes and one-booklet group words: left as problems.
+- Other pdftotext collisions (a DD glued to a judge's score), void dives, cut codes and one-booklet
+  group words: left as problems.
 
 Backfilled meets stay unpublished until Den publishes them in `/admin`.
 
