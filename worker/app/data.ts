@@ -295,24 +295,52 @@ export async function searchVisibleDivers(
   return res.results;
 }
 
-/**
- * Every diver `searchVisibleDivers` can find, in its order, with each one's club and normalized
- * aliases: the index Athlètes saves on the device for offline search (`/athletes/index.json`).
- */
-export async function listDiverIndex(db: D1Database): Promise<DiverIndexRow[]> {
-  const res = await db
-    .prepare(
-      `SELECT d.id, d.display_name, ${DIVER_CLUB} AS club,
+const DIVER_INDEX_SQL = `SELECT d.id, d.display_name, ${DIVER_CLUB} AS club,
               (SELECT json_group_array(a.normalized) FROM diver_alias a WHERE a.diver_id = d.id) AS aliases
        FROM diver d
        WHERE ${VISIBLE_DIVER}
-       ORDER BY d.display_name, d.id`,
-    )
-    .all<Omit<DiverIndexRow, "aliases"> & { aliases: string }>();
-  return res.results.map((row) => ({
-    ...row,
-    aliases: (JSON.parse(row.aliases) as string[]).sort(),
-  }));
+       ORDER BY d.display_name, d.id`;
+
+const DATA_VERSION_SQL = "SELECT version FROM data_version WHERE id = 1";
+
+// R2 key of the stored diver index. Its custom metadata `version` is the data version it was built from.
+const DIVER_INDEX_KEY = "derived/athletes-index.json";
+
+/**
+ * The JSON body of `/athletes/index.json`: every diver `searchVisibleDivers` can find, in its
+ * order, with each one's club and normalized aliases, for the index Athlètes saves on the device
+ * for offline search. Built once per data version and stored in R2; a stored copy whose version
+ * tag differs from the current data version (or no stored copy) is rebuilt and replaced.
+ */
+export async function diverIndexJson(db: D1Database, raw: R2Bucket): Promise<string> {
+  const current = await db.prepare(DATA_VERSION_SQL).first<number>("version");
+  const stored = await raw.get(DIVER_INDEX_KEY);
+  if (stored !== null) {
+    if (stored.customMetadata?.version === String(current)) return stored.text();
+    await stored.body.cancel();
+  }
+
+  // One batch is one snapshot, so the version tag always matches the rows it labels.
+  const [versionRes, indexRes] = await db.batch([
+    db.prepare(DATA_VERSION_SQL),
+    db.prepare(DIVER_INDEX_SQL),
+  ]);
+  const version = (versionRes as D1Result<{ version: number }>).results[0]?.version;
+  const rows = (indexRes as D1Result<Omit<DiverIndexRow, "aliases"> & { aliases: string }>).results;
+  const body = JSON.stringify({
+    generatedAt: new Date().toISOString(),
+    divers: rows.map((d) => [
+      d.id,
+      d.display_name,
+      d.club,
+      (JSON.parse(d.aliases) as string[]).sort(),
+    ]),
+  });
+  await raw.put(DIVER_INDEX_KEY, body, {
+    httpMetadata: { contentType: "application/json; charset=utf-8" },
+    customMetadata: { version: String(version) },
+  });
+  return body;
 }
 
 export async function getVisibleDiver(db: D1Database, id: string): Promise<DiverSummaryRow | null> {

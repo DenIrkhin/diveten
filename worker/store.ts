@@ -6,6 +6,7 @@ import { isCategoryCountClub, normalizeClub } from "../src/match/clubs.ts";
 import { normalizeName } from "../src/match/names.ts";
 import {
   buildSexRefreshQuery,
+  bumpDataVersion,
   createDb,
   type Database,
   executeBatch,
@@ -664,7 +665,7 @@ export async function storeBookletAtomic(
 
   let batch: D1Result[];
   try {
-    batch = await executeBatch(d1, queries);
+    batch = await executeBatch(d1, [...queries, bumpDataVersion(db)]);
   } catch (error) {
     const fresh = await db
       .selectFrom("source_file as sf")
@@ -695,6 +696,7 @@ export async function storeBookletAtomic(
       booklet.events.reduce((n, e) => n + e.entries.reduce((m, en) => m + en.dives.length, 0), 0),
     problems: booklet.problems.length,
     operation,
-    rowsWritten: sumRowsWritten(batch),
+    // The last result is the data-version bump, not the booklet's own rows.
+    rowsWritten: sumRowsWritten(batch.slice(0, -1)),
   };
 }
