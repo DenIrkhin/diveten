@@ -90,11 +90,11 @@ Check: `/schedule run diveten-nightly` in the pinned chat reports `ok` or `updat
 
 ## 7. Cloudflare Access for the whole site
 
-The whole prototype site sits behind Cloudflare Access, while `/api/health` and `/api/ingest*` remain reachable to Formik nightly ingestion via a dedicated Bypass application. The Worker verifies the Access JWT (`Cf-Access-Jwt-Assertion`, RS256) on every page and asset, and restricts `/admin*` to `OWNER_EMAIL` (returning `403` to other signed-in viewers).
+The whole prototype site sits behind Cloudflare Access. A dedicated Bypass application keeps `/api/health` and `/api/ingest*` reachable to Formik nightly ingestion, and keeps the public privacy policy and support pages, `/privacy` and `/support`, open for the App Store listing and App Review. The Worker verifies the Access JWT (`Cf-Access-Jwt-Assertion`, RS256) on every other page and asset, and restricts `/admin*` to `OWNER_EMAIL` (returning `403` to other signed-in viewers). It answers `/privacy` and `/support` (exact paths, `GET` and `HEAD`) before any Access check, so a neighbour such as `/privacyx` still needs Access.
 
 1. **Add the bypass application first** (Zero Trust → Access controls → Applications → Add an application → Self-hosted):
    - Application name: `DiveTen API bypass`
-   - Destinations: `diveten.i-den.click` path `api/health`, and `diveten.i-den.click` path `api/ingest*`
+   - Destinations: `diveten.i-den.click` path `api/health`, `diveten.i-den.click` path `api/ingest*`, `diveten.i-den.click` path `privacy`, and `diveten.i-den.click` path `support`
    - Policy: Action `Bypass`, include `Everyone`.
 2. **Widen the main application** (do not delete and recreate it, so its Audience tag stays unchanged):
    - Rename `DiveTen Admin` to `DiveTen`.
@@ -111,7 +111,7 @@ The whole prototype site sits behind Cloudflare Access, while `/api/health` and 
    gh secret set DIVETEN_OWNER_EMAIL -R DenIrkhin/diveten
    ```
 
-Check (logged out): `/`, `/meets`, and `/admin` each return `302` to Cloudflare Access login with `kid=<DIVETEN_ACCESS_AUD>`, `/api/health` returns `200` JSON, and `GET /api/ingest/state` without a token returns `401` JSON from the Worker.
+Check (logged out): `/`, `/meets`, and `/admin` each return `302` to Cloudflare Access login with `kid=<DIVETEN_ACCESS_AUD>`, `/api/health` returns `200` JSON, `/privacy` and `/support` return `200` HTML, and `GET /api/ingest/state` without a token returns `401` JSON from the Worker.
 
 ### Installable app behind Access
 

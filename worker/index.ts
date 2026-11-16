@@ -1,12 +1,13 @@
 // DiveTen Worker. Runs first for every path: GET /api/health and /api/ingest* sit behind the
-// Access bypass app, /admin* requires the owner's Access token, /api/v1/* is the iOS app's
-// read-only JSON API behind Access, and every other path checks Access and serves published
-// results or static assets through handleApp.
+// Access bypass app, as do the public /privacy and /support pages; /admin* requires the owner's
+// Access token, /api/v1/* is the iOS app's read-only JSON API behind Access, and every other path
+// checks Access and serves published results or static assets through handleApp.
 
 import { handleAdmin } from "./admin/index.ts";
 import { handleApiV1 } from "./api/v1.ts";
 import { handleApp } from "./app/index.ts";
 import { handleIngest } from "./ingest.ts";
+import { handlePublicPage } from "./public-pages.ts";
 export interface Bindings extends Env {
   INGEST_TOKEN?: string;
   ACCESS_ISSUER?: string;
@@ -66,6 +67,10 @@ export default {
         return new Response("Method Not Allowed", { status: 405, headers: { allow: "GET" } });
       }
       return health(env);
+    }
+
+    if (pathname === "/privacy" || pathname === "/support") {
+      return handlePublicPage(request, pathname);
     }
 
     if (pathname.startsWith("/admin")) {
