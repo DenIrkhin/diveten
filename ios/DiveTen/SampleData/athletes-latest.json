@@ -3,12 +3,12 @@
     {
       "athlete": {
         "id": "00000000-0000-4000-8000-000000000001",
-        "name": "EXEMPLE, Alice"
+        "name": "COURVILLE, Alice"
       },
       "result": {
         "meet": {
           "slug": "5ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad1",
-          "name": "Rencontre Test 2026",
+          "name": "Omnium de Sainte-Ondine 2026",
           "startDate": "2026-02-12",
           "endDate": "2026-02-15"
         },
@@ -25,7 +25,7 @@
           "rank": 1,
           "total": 78.2,
           "status": "ranked",
-          "club": "CLUBX",
+          "club": "CAVH",
           "clubId": "00000000-0000-4000-8000-0000000000c1"
         }
       }
@@ -33,12 +33,12 @@
     {
       "athlete": {
         "id": "00000000-0000-4000-8000-000000000002",
-        "name": "FICTIF, Hugo"
+        "name": "LANCTÔT, Hugo"
       },
       "result": {
         "meet": {
           "slug": "5ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad1",
-          "name": "Rencontre Test 2026",
+          "name": "Omnium de Sainte-Ondine 2026",
           "startDate": "2026-02-12",
           "endDate": "2026-02-15"
         },

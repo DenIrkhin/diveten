@@ -2,11 +2,11 @@
   "athletes": [
     {
       "id": "00000000-0000-4000-8000-000000000001",
-      "name": "EXEMPLE, Alice"
+      "name": "COURVILLE, Alice"
     },
     {
       "id": "00000000-0000-4000-8000-000000000003",
-      "name": "MODÈLE, Chloé"
+      "name": "VERVILLE, Chloé"
     }
   ],
   "hasMore": false

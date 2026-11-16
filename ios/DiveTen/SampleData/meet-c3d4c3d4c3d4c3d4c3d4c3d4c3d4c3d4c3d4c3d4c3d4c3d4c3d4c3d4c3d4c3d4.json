@@ -1,12 +1,12 @@
 {
   "meet": {
     "slug": "c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4",
-    "name": "Championnat Maquette",
+    "name": "Championnat régional d'hiver",
     "venue": null,
     "city": null,
     "startDate": null,
     "endDate": null,
-    "sourceUrl": "https://example.org/resultats/championnat-maquette.pdf"
+    "sourceUrl": "https://example.org/resultats/championnat-regional-hiver.pdf"
   },
   "events": [
     {

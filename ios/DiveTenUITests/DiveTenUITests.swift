@@ -41,9 +41,9 @@ final class DiveTenUITests: XCTestCase {
         }
 
         let lists = [
-            ("tab.meets", "meets.row", "Rencontre Test 2026"),
-            ("tab.calendar", "calendar.row", "Invitation Exemple"),
-            ("tab.clubs", "clubs.row", "Club Exemple"),
+            ("tab.meets", "meets.row", "Omnium de Sainte-Ondine 2026"),
+            ("tab.calendar", "calendar.row", "Invitation de Noël de Sainte-Ondine"),
+            ("tab.clubs", "clubs.row", "Club aquatique de Val-des-Hérons"),
         ]
         for (tabId, rowId, label) in lists {
             openTab(app, tabId)
@@ -60,7 +60,7 @@ final class DiveTenUITests: XCTestCase {
         XCTAssertTrue(search.waitForExistence(timeout: 10))
         search.tap()
         search.typeText("le\n")
-        XCTAssertTrue(row(app, "athletes.result", "EXEMPLE, Alice").waitForExistence(timeout: 10))
+        XCTAssertTrue(row(app, "athletes.result", "COURVILLE, Alice").waitForExistence(timeout: 10))
     }
 
     /// A 401 on every request shows the sign-in sheet with Se connecter; after Cancel, the list
@@ -92,7 +92,7 @@ final class DiveTenUITests: XCTestCase {
     @MainActor
     func testSignOutForgetsSavedReplies() throws {
         let online = launch()
-        XCTAssertTrue(row(online, "meets.row", "Rencontre Test 2026").waitForExistence(timeout: 10))
+        XCTAssertTrue(row(online, "meets.row", "Omnium de Sainte-Ondine 2026").waitForExistence(timeout: 10))
         openTab(online, "tab.settings")
         let signOut = online.buttons["settings.signOut"]
         XCTAssertTrue(signOut.waitForExistence(timeout: 10))
@@ -105,7 +105,7 @@ final class DiveTenUITests: XCTestCase {
         XCTAssertTrue(element(app, "load.error").waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["Pas de connexion Internet."].exists)
         XCTAssertFalse(element(app, "offline.banner").exists)
-        XCTAssertFalse(row(app, "meets.row", "Rencontre Test 2026").exists)
+        XCTAssertFalse(row(app, "meets.row", "Omnium de Sainte-Ondine 2026").exists)
     }
 
     /// Signed out (every fixture request gets a 401), "Explorer avec des données d'exemple" opens the
@@ -121,13 +121,13 @@ final class DiveTenUITests: XCTestCase {
         shot(app, "fr", "sample-01-signin")
         sample.tap()
 
-        XCTAssertTrue(row(app, "meets.row", "Rencontre Test 2026").waitForExistence(timeout: 10))
+        XCTAssertTrue(row(app, "meets.row", "Omnium de Sainte-Ondine 2026").waitForExistence(timeout: 10))
         XCTAssertTrue(row(app, "sample.label", "Données d'exemple").waitForExistence(timeout: 10))
         XCTAssertTrue(eventually { !app.buttons["signin.cancel"].exists }, "sign-in sheet closed")
         shot(app, "fr", "sample-02-meets")
 
         openTab(app, "tab.calendar")
-        XCTAssertTrue(row(app, "calendar.row", "Invitation Exemple").waitForExistence(timeout: 10))
+        XCTAssertTrue(row(app, "calendar.row", "Invitation de Noël de Sainte-Ondine").waitForExistence(timeout: 10))
         XCTAssertTrue(row(app, "sample.label", "Données d'exemple").waitForExistence(timeout: 10))
 
         openTab(app, "tab.settings")
@@ -171,9 +171,9 @@ final class DiveTenUITests: XCTestCase {
     func testThreeTapsReachTheNewestResult() throws {
         let app = launch(follows: [UITestData.mergedAlice, UITestData.hugo])
         openTab(app, "tab.athletes")
-        let alice = row(app, "athletes.followed", "EXEMPLE, Alice")
+        let alice = row(app, "athletes.followed", "COURVILLE, Alice")
         XCTAssertTrue(alice.waitForExistence(timeout: 10))
-        XCTAssertTrue(row(app, "athletes.followed", "FICTIF, Hugo").exists)
+        XCTAssertTrue(row(app, "athletes.followed", "LANCTÔT, Hugo").exists)
         alice.tap()
         let newest = element(app, "athlete.result")
         XCTAssertTrue(newest.waitForExistence(timeout: 10))
@@ -199,7 +199,7 @@ final class DiveTenUITests: XCTestCase {
     @MainActor
     func testMeetEventAndDives() throws {
         let app = launch()
-        let meet = row(app, "meets.row", "Rencontre Test 2026")
+        let meet = row(app, "meets.row", "Omnium de Sainte-Ondine 2026")
         XCTAssertTrue(meet.waitForExistence(timeout: 10))
         meet.tap()
         let girls = row(app, "meet.event", "Filles 13-14 1 m Finale")
@@ -211,7 +211,7 @@ final class DiveTenUITests: XCTestCase {
         app.buttons["Toutes"].tap()
         XCTAssertTrue(girls.waitForExistence(timeout: 10))
         girls.tap()
-        let first = row(app, "event.row", "EXEMPLE, Alice")
+        let first = row(app, "event.row", "COURVILLE, Alice")
         XCTAssertTrue(first.waitForExistence(timeout: 10))
         XCTAssertTrue(first.label.contains("78.20"), first.label)
         XCTAssertTrue(row(app, "event.row", "Visiteur").exists)
@@ -231,9 +231,9 @@ final class DiveTenUITests: XCTestCase {
     func testCalendarOrder() throws {
         let app = launch()
         openTab(app, "tab.calendar")
-        let upcoming = row(app, "calendar.row", "Invitation Exemple")
-        let undated = row(app, "calendar.row", "Régionale Fictive")
-        let past = row(app, "calendar.row", "Coupe Modèle")
+        let upcoming = row(app, "calendar.row", "Invitation de Noël de Sainte-Ondine")
+        let undated = row(app, "calendar.row", "Régionale de printemps")
+        let past = row(app, "calendar.row", "Coupe d'automne de Val-des-Hérons")
         XCTAssertTrue(upcoming.waitForExistence(timeout: 10))
         XCTAssertTrue(undated.exists)
         XCTAssertTrue(past.exists)
@@ -255,7 +255,7 @@ final class DiveTenUITests: XCTestCase {
         XCTAssertTrue(search.waitForExistence(timeout: 10))
         search.tap()
         search.typeText("le\n")
-        let result = row(app, "athletes.result", "EXEMPLE, Alice")
+        let result = row(app, "athletes.result", "COURVILLE, Alice")
         XCTAssertTrue(result.waitForExistence(timeout: 10))
         result.tap()
         let follow = app.buttons["athlete.follow"]
@@ -266,7 +266,7 @@ final class DiveTenUITests: XCTestCase {
         openTab(app, "tab.settings")
         let unfollow = app.buttons["settings.unfollow"]
         XCTAssertTrue(unfollow.waitForExistence(timeout: 10))
-        XCTAssertTrue(unfollow.label.contains("EXEMPLE, Alice"), unfollow.label)
+        XCTAssertTrue(unfollow.label.contains("COURVILLE, Alice"), unfollow.label)
         XCTAssertEqual(app.buttons.matching(identifier: "settings.unfollow").count, 1)
         unfollow.tap()
         XCTAssertTrue(app.staticTexts["settings.noFollowed"].waitForExistence(timeout: 10))
@@ -279,10 +279,10 @@ final class DiveTenUITests: XCTestCase {
     @MainActor
     func testOfflineShowsTheSavedReply() throws {
         let online = launch()
-        XCTAssertTrue(row(online, "meets.row", "Rencontre Test 2026").waitForExistence(timeout: 10))
+        XCTAssertTrue(row(online, "meets.row", "Omnium de Sainte-Ondine 2026").waitForExistence(timeout: 10))
         online.terminate()
         let app = launch(["-ui-testing-offline"])
-        let meet = row(app, "meets.row", "Rencontre Test 2026")
+        let meet = row(app, "meets.row", "Omnium de Sainte-Ondine 2026")
         XCTAssertTrue(meet.waitForExistence(timeout: 10))
         let banner = element(app, "offline.banner")
         XCTAssertTrue(banner.waitForExistence(timeout: 10))
@@ -302,7 +302,7 @@ final class DiveTenUITests: XCTestCase {
     func testEnglishScreens() throws {
         let app = launch(language: "en")
         XCTAssertTrue(eventually { meetsLabel(app) == "Meets" }, "meets tab in English")
-        let meet = row(app, "meets.row", "Rencontre Test 2026")
+        let meet = row(app, "meets.row", "Omnium de Sainte-Ondine 2026")
         XCTAssertTrue(meet.waitForExistence(timeout: 10))
         meet.tap()
         XCTAssertTrue(row(app, "meet.event", "Girls 13-14 1 m Final").waitForExistence(timeout: 10))

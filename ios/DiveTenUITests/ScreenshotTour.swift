@@ -23,7 +23,7 @@ final class ScreenshotTour: XCTestCase {
     @MainActor
     private func tour(_ language: String) {
         let app = launch(language: language, follows: [UITestData.alice])
-        let meet = row(app, "meets.row", "Rencontre Test 2026")
+        let meet = row(app, "meets.row", "Omnium de Sainte-Ondine 2026")
         XCTAssertTrue(meet.waitForExistence(timeout: 10))
         shot(app, language, "01-meets")
         meet.tap()
@@ -59,12 +59,12 @@ final class ScreenshotTour: XCTestCase {
         shot(app, language, "10-settings")
 
         let offline = launch(["-ui-testing-offline"], language: language)
-        let savedMeet = row(offline, "meets.row", "Rencontre Test 2026")
+        let savedMeet = row(offline, "meets.row", "Omnium de Sainte-Ondine 2026")
         XCTAssertTrue(savedMeet.waitForExistence(timeout: 10))
         XCTAssertTrue(element(offline, "offline.banner").waitForExistence(timeout: 10))
         shot(offline, language, "11-offline")
         // The tour never opens this meet online, so the device has no copy of it: the offline error.
-        let unopenedMeet = row(offline, "meets.row", "Championnat Maquette")
+        let unopenedMeet = row(offline, "meets.row", "Championnat régional d'hiver")
         XCTAssertTrue(unopenedMeet.waitForExistence(timeout: 10))
         unopenedMeet.tap()
         XCTAssertTrue(element(offline, "load.error").waitForExistence(timeout: 10))

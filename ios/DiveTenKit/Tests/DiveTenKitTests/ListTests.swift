@@ -33,8 +33,8 @@ private func fixtureMeets() throws -> [MeetListItem] {
 
     @Test func meetFilter() throws {
         let meets = try fixtureMeets()
-        #expect(MeetList.filter(meets, query: "piscine exemple").map(\.slug) == [s1])
-        #expect(MeetList.filter(meets, query: "modele").map(\.slug) == [s2])
+        #expect(MeetList.filter(meets, query: "centre aquatique").map(\.slug) == [s1])
+        #expect(MeetList.filter(meets, query: "regionale").map(\.slug) == [s2])
         #expect(MeetList.filter(meets, query: "  ").count == 3)
     }
 
@@ -47,12 +47,12 @@ private func fixtureMeets() throws -> [MeetListItem] {
     @Test func meetSortByNameAndCounts() throws {
         let meets = try fixtureMeets()
         let names = { (list: [MeetListItem]) in list.map(\.name) }
-        let asc = ["Championnat Maquette", "Invitation Fictive 2025", "Rencontre Test 2026"]
+        let asc = ["Championnat régional d'hiver", "Invitation d'automne de Val-des-Hérons 2025", "Omnium de Sainte-Ondine 2026"]
         #expect(names(MeetList.sort(meets, by: .name, direction: .asc, lang: .fr)) == asc)
         #expect(names(MeetList.sort(meets, by: .name, direction: .desc, lang: .fr)) == asc.reversed())
         let byEvents = MeetList.sort(meets, by: .events, direction: .desc, lang: .fr)
         #expect(byEvents.first?.slug == s1)
-        #expect(byEvents.dropFirst().map(\.name) == ["Championnat Maquette", "Invitation Fictive 2025"])
+        #expect(byEvents.dropFirst().map(\.name) == ["Championnat régional d'hiver", "Invitation d'automne de Val-des-Hérons 2025"])
         #expect(MeetList.sort(meets, by: .athletes, direction: .asc, lang: .fr).first?.slug == s3)
     }
 
@@ -81,10 +81,10 @@ private func fixtureMeets() throws -> [MeetListItem] {
 
     @Test func clubFilterAndSort() throws {
         let clubs = try Fixture.decode(ClubsReply.self, "clubs.json").clubs
-        #expect(ClubList.filter(clubs, query: "fictif").map(\.code) == ["CLUBY"])
-        #expect(ClubList.filter(clubs, query: "clubx").map(\.code) == ["CLUBX"])
-        #expect(ClubList.sort(clubs, by: .code, direction: .asc, lang: .fr).map(\.code) == ["CLUBX", "CLUBY"])
-        #expect(ClubList.sort(clubs, by: .athletes, direction: .desc, lang: .fr).first?.code == "CLUBX")
+        #expect(ClubList.filter(clubs, query: "ondine").map(\.code) == ["CPSO"])
+        #expect(ClubList.filter(clubs, query: "cavh").map(\.code) == ["CAVH"])
+        #expect(ClubList.sort(clubs, by: .code, direction: .asc, lang: .fr).map(\.code) == ["CAVH", "CPSO"])
+        #expect(ClubList.sort(clubs, by: .athletes, direction: .desc, lang: .fr).first?.code == "CAVH")
         #expect(ClubSort.meets.defaultDirection == .asc)
     }
 
