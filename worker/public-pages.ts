@@ -49,7 +49,7 @@ const PRIVACY_FR = `<h1>Politique de confidentialité</h1>
 <ul>
 <li><strong>Votre courriel.</strong> Vous l'entrez sur la page de connexion de Cloudflare Access, qui vous envoie un code et vérifie que vous êtes invité. DiveTen lit ensuite ce courriel dans votre jeton de connexion pour savoir qui est connecté. Il ne l'enregistre pas dans sa base de données.</li>
 <li><strong>Votre jeton de connexion.</strong> Sur le web, Cloudflare Access le garde dans un témoin (cookie) de votre navigateur. Sur iPhone, l'application le garde dans le trousseau de l'appareil et l'efface quand vous vous déconnectez.</li>
-<li><strong>Les plongeurs que vous suivez et les copies hors ligne.</strong> Ils restent sur votre appareil, et DiveTen ne les garde pas sur ses serveurs. Sur le web, la liste suivie est dans un témoin de votre navigateur, et le navigateur garde les pages déjà ouvertes pour la consultation hors ligne. Sur iPhone, la liste suivie est dans les réglages de l'application, et les copies hors ligne dans son cache. Le site garde aussi votre langue et l'état du menu dans des témoins.</li>
+<li><strong>Les plongeurs que vous suivez et les copies hors ligne.</strong> Ils restent sur votre appareil, et DiveTen ne les garde pas sur ses serveurs. Sur le web, la liste suivie est dans un témoin de votre navigateur, et le navigateur garde les pages déjà ouvertes pour la consultation hors ligne, ainsi que la liste des noms et des clubs des plongeurs pour la recherche hors ligne. Sur iPhone, la liste suivie est dans les réglages de l'application, et les copies hors ligne dans son cache. Le site garde aussi votre langue et l'état du menu dans des témoins.</li>
 <li><strong>Les résultats.</strong> Les noms des athlètes, leurs clubs, leurs catégories et leurs notes, tels qu'imprimés dans les livrets de résultats publiés en ligne après les compétitions, par exemple sur les sites de Plongeon Québec et de Diving Plongeon Canada. DiveTen lit ces livrets chaque nuit et ne montre les résultats qu'aux personnes invitées.</li>
 </ul>
 <h2>Ce que DiveTen n'utilise pas</h2>
@@ -59,7 +59,8 @@ const PRIVACY_FR = `<h1>Politique de confidentialité</h1>
 <h2>Combien de temps</h2>
 <p>Les témoins de DiveTen expirent après un an. Sur iPhone, la déconnexion efface le jeton et les copies hors ligne&nbsp;; la liste suivie reste jusqu'à ce que vous supprimiez l'application.</p>
 <h2>Corriger ou retirer des données</h2>
-<p>Le propriétaire de DiveTen peut corriger le nom d'un athlète ou d'un club, et masquer un athlète&nbsp;: un athlète masqué n'apparaît plus nulle part, ni sur le site ni dans l'application. Pour le demander, écrivez à ${CONTACT} en indiquant la compétition et le nom concerné.</p>
+<p>Le propriétaire de DiveTen peut corriger le nom d'un athlète ou d'un club, et masquer un athlète. Pour le demander, écrivez à ${CONTACT} en indiquant la compétition et le nom concerné.</p>
+<p>Un athlète masqué disparaît aussitôt du site et de l'application. Les copies gardées sur un appareil pour la consultation hors ligne le montrent encore jusqu'à ce que cet appareil les mette à jour en ligne. Le livret original de l'organisateur, lié depuis la page de la compétition, ne change pas&nbsp;: le nom y reste.</p>
 <p>Pour ne plus avoir accès à DiveTen, demandez que votre courriel soit retiré de la liste des invités.</p>
 <h2>Contact</h2>
 <p>Écrivez à ${CONTACT}.</p>`;
@@ -71,7 +72,7 @@ const PRIVACY_EN = `<h2 class="lang-title">Privacy policy</h2>
 <ul>
 <li><strong>Your email.</strong> You enter it on the Cloudflare Access sign-in page, which sends you a code and checks that you are invited. DiveTen then reads this email from your sign-in token to know who is signed in. It does not store it in its database.</li>
 <li><strong>Your sign-in token.</strong> On the web, Cloudflare Access keeps it in a cookie in your browser. On iPhone, the app keeps it in the device's keychain and erases it when you sign out.</li>
-<li><strong>The divers you follow and offline copies.</strong> They stay on your device, and DiveTen does not keep them on its servers. On the web, the follow list is in a browser cookie, and the browser keeps pages you have opened for offline reading. On iPhone, the follow list is in the app's settings, and offline copies are in its cache. The site also keeps your language and the menu state in cookies.</li>
+<li><strong>The divers you follow and offline copies.</strong> They stay on your device, and DiveTen does not keep them on its servers. On the web, the follow list is in a browser cookie, and the browser keeps pages you have opened for offline reading, along with the list of divers' names and clubs for offline search. On iPhone, the follow list is in the app's settings, and offline copies are in its cache. The site also keeps your language and the menu state in cookies.</li>
 <li><strong>Results.</strong> Athletes' names, clubs, categories and scores, as printed in the results booklets published online after competitions, for example on the Plongeon Québec and Diving Plongeon Canada websites. DiveTen reads these booklets every night and shows the results only to invited people.</li>
 </ul>
 <h3>What DiveTen does not use</h3>
@@ -81,7 +82,8 @@ const PRIVACY_EN = `<h2 class="lang-title">Privacy policy</h2>
 <h3>How long</h3>
 <p>DiveTen's cookies expire after one year. On iPhone, signing out erases the token and the offline copies; the follow list stays until you delete the app.</p>
 <h3>Correct or remove data</h3>
-<p>DiveTen's owner can correct an athlete's or a club's name, and can hide an athlete: a hidden athlete no longer appears anywhere, on the site or in the app. To ask, write to ${CONTACT} and name the competition and the person.</p>
+<p>DiveTen's owner can correct an athlete's or a club's name, and can hide an athlete. To ask, write to ${CONTACT} and name the competition and the person.</p>
+<p>A hidden athlete disappears at once from the site and the app. Copies saved on a device for offline reading still show the athlete until that device next updates them online. The organizer's original booklet, linked from the meet page, does not change: the name stays in it.</p>
 <p>To stop having access to DiveTen, ask for your email to be removed from the invitation list.</p>
 <h3>Contact</h3>
 <p>Write to ${CONTACT}.</p>`;
@@ -113,7 +115,7 @@ const SUPPORT_FR = `<h1>Aide</h1>
 <dt>Un résultat semble faux</dt>
 <dd>DiveTen montre les résultats tels qu'imprimés dans le livret. Si l'erreur est dans le livret lui-même, signalez-la à l'organisateur de la compétition. Si DiveTen a mal lu le livret, écrivez à ${CONTACT} avec la compétition, l'épreuve et le nom de l'athlète.</dd>
 <dt>Retirer un profil</dt>
-<dd>Le propriétaire de DiveTen peut masquer un athlète&nbsp;: il n'apparaît plus nulle part, ni sur le site ni dans l'application. Écrivez à ${CONTACT} pour le demander.</dd>
+<dd>Le propriétaire de DiveTen peut masquer un athlète&nbsp;: il disparaît aussitôt du site et de l'application. Les copies gardées sur un appareil pour la consultation hors ligne le montrent encore jusqu'à ce que cet appareil les mette à jour en ligne, et le livret original de l'organisateur, lié depuis la page de la compétition, ne change pas. Écrivez à ${CONTACT} pour le demander.</dd>
 </dl>
 <h2>Contact</h2>
 <p>Écrivez à ${CONTACT}.</p>`;
@@ -144,7 +146,7 @@ const SUPPORT_EN = `<h2 class="lang-title">Support</h2>
 <dt>A result looks wrong</dt>
 <dd>DiveTen shows results as printed in the booklet. If the mistake is in the booklet itself, tell the meet's organizer. If DiveTen misread the booklet, write to ${CONTACT} with the meet, the event and the athlete's name.</dd>
 <dt>Removing a profile</dt>
-<dd>DiveTen's owner can hide an athlete: a hidden athlete no longer appears anywhere, on the site or in the app. Write to ${CONTACT} to ask.</dd>
+<dd>DiveTen's owner can hide an athlete: a hidden athlete disappears at once from the site and the app. Copies saved on a device for offline reading still show the athlete until that device next updates them online, and the organizer's original booklet, linked from the meet page, does not change. Write to ${CONTACT} to ask.</dd>
 </dl>
 <h3>Contact</h3>
 <p>Write to ${CONTACT}.</p>`;
