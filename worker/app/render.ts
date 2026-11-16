@@ -592,11 +592,16 @@ export function renderClubPage(
     })
     .join("");
 
+  // A club whose code is its name is named once: no code badge, and the title as in `layout`.
+  const showCode = club.code !== club.name;
+  const codeBadge = showCode
+    ? `<span class="club-code-badge">${escapeHtml(club.code)}</span> · `
+    : "";
+
   const body = `<div class="header-card">
   <h1>${escapeHtml(club.name)}</h1>
   <div class="meta meta-counts">
-    <span class="club-code-badge">${escapeHtml(club.code)}</span> · 
-    <span>${club.athlete_count} ${escapeHtml(t.colAthletes.toLowerCase())}</span> · 
+    ${codeBadge}<span>${club.athlete_count} ${escapeHtml(t.colAthletes.toLowerCase())}</span> · 
     <span>${club.meet_count} ${escapeHtml(t.colMeets.toLowerCase())}</span>
   </div>
 </div>
@@ -624,7 +629,7 @@ export function renderClubPage(
 </section>`;
 
   return layout(ctx, {
-    title: club.name === club.code ? club.name : `${club.code} — ${club.name}`,
+    title: showCode ? `${club.code} — ${club.name}` : club.name,
     activeNav: "clubs",
     breadcrumbs: [{ label: t.navClubs, href: "/clubs" }, { label: club.name }],
     body,

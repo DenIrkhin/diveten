@@ -217,6 +217,16 @@ describe("Public page text", () => {
     const different = await page(`/clubs/${API_V1_IDS.clubX}`);
     expect(different.body).toContain("<title>CLUBX — Club Exemple · DiveTen</title>");
   });
+
+  test("a club whose code is its name shows no code badge", async () => {
+    const same = await page(`/clubs/${API_V1_IDS.clubY}`);
+    expect(same.status).toBe(200);
+    expect(same.body).toContain("<h1>CLUBY</h1>");
+    expect(same.body).not.toContain('class="club-code-badge"');
+    expect(same.body).toMatch(/<div class="meta meta-counts">\s*<span>\d+ athlètes<\/span> · /);
+    const different = await page(`/clubs/${API_V1_IDS.clubX}`);
+    expect(different.body).toContain('<span class="club-code-badge">CLUBX</span> · <span>');
+  });
 });
 
 describe("Duplicate cards in /admin/matches", () => {
