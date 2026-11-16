@@ -6,6 +6,7 @@ import { parseIssBooklet } from "../src/parsers/iss-booklet.ts";
 import {
   DIVER_INDEX_FORMAT,
   diverIndexJson,
+  formatTag,
   listPublishedMeets,
   MEETS_LIST_FORMAT,
   searchVisibleDivers,
@@ -436,4 +437,14 @@ describe("Pages read from stored copies", () => {
     expect((await postIngest(reread, SHA_A, { version: "1.1.0", reread: true })).status).toBe(201);
     expect((await meetOf(SHA_A))?.eventCount).toBe(base.eventCount - 1);
   });
+});
+
+test("a stored copy's format follows its SQL text", () => {
+  const sql = "SELECT slug FROM meet WHERE published = 1";
+  expect(formatTag("1", sql)).toBe(formatTag("1", sql));
+  expect(formatTag("1", `${sql} AND level = 'A'`)).not.toBe(formatTag("1", sql));
+  expect(formatTag("2", sql)).not.toBe(formatTag("1", sql));
+  // Copies stored before this change are tagged "1"; they must be rebuilt.
+  expect(MEETS_LIST_FORMAT).not.toBe("1");
+  expect(DIVER_INDEX_FORMAT).not.toBe("1");
 });

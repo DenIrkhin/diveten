@@ -157,9 +157,26 @@ const PUBLISHED_MEETS_SQL = `SELECT m.slug, m.name, m.venue, m.city, m.start_dat
        GROUP BY m.id
        ORDER BY date(m.start_date) IS NULL, date(m.start_date) DESC, m.name, m.slug`;
 
-// Raise whenever PUBLISHED_MEETS_SQL or the meets list's encoding changes, so the first read
-// after the deploy rebuilds the copy the old code stored.
-export const MEETS_LIST_FORMAT = "1";
+/**
+ * The format a stored copy is tagged with: `encoding`, then a 32-bit FNV-1a hash of `sql` as 8 hex
+ * digits. A change to the copy's SQL text, including any piece interpolated into it, changes the
+ * tag, so the first read after that deploy rebuilds the copy the old code stored.
+ */
+export function formatTag(encoding: string, sql: string): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < sql.length; i++) {
+    hash ^= sql.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return `${encoding}-${(hash >>> 0).toString(16).padStart(8, "0")}`;
+}
+
+// Raise only when the meets list's encoding (`MEETS_LIST.encode`) changes. A change to
+// PUBLISHED_MEETS_SQL, or to any SQL piece it uses, changes MEETS_LIST_FORMAT by itself.
+const MEETS_LIST_ENCODING = "1";
+
+// The meets list's format: its encoding and the hash of its SQL (`formatTag`).
+export const MEETS_LIST_FORMAT = formatTag(MEETS_LIST_ENCODING, PUBLISHED_MEETS_SQL);
 
 // The stored meets list. Its custom metadata carries `version`, the data version it was built
 // from, and `format`.
@@ -360,9 +377,14 @@ async function storedForDataVersion<Row>(
   return { body, version };
 }
 
-// Raise whenever DIVER_INDEX_SQL or the diver index's encoding changes, so the first read after
-// the deploy rebuilds the copy the old code stored (and each isolate's search copy with it).
-export const DIVER_INDEX_FORMAT = "1";
+// Raise only when the diver index's encoding (`DIVER_INDEX.encode`) changes. A change to
+// DIVER_INDEX_SQL, or to any SQL piece it uses, changes DIVER_INDEX_FORMAT by itself; either
+// way the first read after the deploy rebuilds the stored copy (and each isolate's search copy
+// with it).
+const DIVER_INDEX_ENCODING = "1";
+
+// The diver index's format: its encoding and the hash of its SQL (`formatTag`).
+export const DIVER_INDEX_FORMAT = formatTag(DIVER_INDEX_ENCODING, DIVER_INDEX_SQL);
 
 // The stored diver index. Its custom metadata carries `version`, the data version it was built
 // from, and `format`.
