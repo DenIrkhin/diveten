@@ -92,15 +92,21 @@ Check: `/schedule run diveten-nightly` in the pinned chat reports `ok` or `updat
 
 The whole prototype site sits behind Cloudflare Access. A dedicated Bypass application keeps `/api/health` and `/api/ingest*` reachable to Formik nightly ingestion, and keeps the public privacy policy and support pages, `/privacy` and `/support`, open for the App Store listing and App Review. The Worker verifies the Access JWT (`Cf-Access-Jwt-Assertion`, RS256) on every other page and asset, and restricts `/admin*` to `OWNER_EMAIL` (returning `403` to other signed-in viewers). It answers `/privacy` and `/support` (exact paths, `GET` and `HEAD`) before any Access check, so a neighbour such as `/privacyx` still needs Access.
 
-1. **Add the bypass application first** (Zero Trust → Access controls → Applications → Add an application → Self-hosted):
+1. **Route the support address** (Cloudflare dashboard → `i-den.click` → Email → Email Routing). Both public pages give `support@i-den.click` as their only contact; until routing is on, mail to it bounces.
+   - Enable Email Routing. It adds its MX and SPF records to `i-den.click`.
+   - Add the owner's inbox as a destination address and verify it from the message Cloudflare sends.
+   - Create the custom address `support@i-den.click`, action "Send to an email", destination the owner's inbox.
+
+   Check: `dig +short MX i-den.click` prints three lines for `route1.mx.cloudflare.net`, `route2.mx.cloudflare.net` and `route3.mx.cloudflare.net`, and a test message sent to `support@i-den.click` from another mailbox reaches the owner's inbox.
+2. **Add the bypass application before you widen the main one** (Zero Trust → Access controls → Applications → Add an application → Self-hosted):
    - Application name: `DiveTen API bypass`
    - Destinations: `diveten.i-den.click` path `api/health`, `diveten.i-den.click` path `api/ingest*`, `diveten.i-den.click` path `privacy`, and `diveten.i-den.click` path `support`
    - Policy: Action `Bypass`, include `Everyone`.
-2. **Widen the main application** (do not delete and recreate it, so its Audience tag stays unchanged):
+3. **Widen the main application** (do not delete and recreate it, so its Audience tag stays unchanged):
    - Rename `DiveTen Admin` to `DiveTen`.
    - Clear the `admin*` destination path so it covers the whole hostname `diveten.i-den.click`.
    - Keep its `Allow` policy restricted to the owner's email until the Worker deploy with `OWNER_EMAIL` is live, then add viewer emails to the `DiveTen` Allow policy.
-3. **Configure GitHub variables and owner secret**:
+4. **Configure GitHub variables and owner secret**:
    - `DIVETEN_ACCESS_ISSUER`: `https://<team>.cloudflareaccess.com` (no trailing slash)
    - `DIVETEN_ACCESS_AUD`: the Application Audience (AUD) tag from the `DiveTen` application
    - `DIVETEN_OWNER_EMAIL`: repository secret holding the owner's Access login email

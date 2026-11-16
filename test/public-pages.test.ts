@@ -52,6 +52,34 @@ describe("public /privacy and /support pages", () => {
     expect(await res.text()).toBe("");
   });
 
+  test.each([
+    "/privacy",
+    "/support",
+  ])("%s says what hiding an athlete does, in French and English", async (path) => {
+    const body = await (await worker.fetch(path)).text();
+    const split = body.indexOf('<section id="en"');
+    expect(split).toBeGreaterThan(0);
+    const fr = body.slice(0, split);
+    const en = body.slice(split);
+    expect(fr).toContain("disparaît aussitôt du site et de l'application");
+    expect(fr).toContain("jusqu'à ce que cet appareil les mette à jour en ligne");
+    expect(fr).toContain("livret original de l'organisateur");
+    expect(en).toContain("disappears at once from the site and the app");
+    expect(en).toContain("until that device next updates them online");
+    expect(en).toContain("organizer's original booklet");
+    expect(body).not.toContain("nulle part");
+    expect(body).not.toContain("anywhere");
+  });
+
+  test("/privacy lists the diver index saved for offline search", async () => {
+    const body = await (await worker.fetch("/privacy")).text();
+    const split = body.indexOf('<section id="en"');
+    expect(body.slice(0, split)).toContain(
+      "la liste des noms et des clubs des plongeurs pour la recherche hors ligne",
+    );
+    expect(body.slice(split)).toContain("the list of divers' names and clubs for offline search");
+  });
+
   describe.each(["/privacy", "/support"])("%s", (path) => {
     test.each(["POST", "PUT", "DELETE"])("%s gets 405", async (method) => {
       const res = await worker.fetch(path, { method });
