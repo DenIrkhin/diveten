@@ -252,15 +252,17 @@ entries and 135,498 to 135,574 dives. Problems before → after, by booklet file
 
 ### Archive seasons (2010-11 to 2022-23)
 
-Census of 2026-11-16 at parser 1.5.0: 367 PDF links (356 distinct files). 171 booklets are read, 27 print
-results the parser cannot read, 152 are invitations, rules and schedules, and 17 are not discovered
-(direct links to Squarespace's file host, refused by design). The backfill wrote 1,005,004 rows for 176
-new booklets in 14 nights at 90,000 rows a night on a local copy, plus 91 rows to re-read the 91 stored
-booklets at 1.5.0 (night 1; a 15th night wrote 0 rows in both passes). The largest booklet wrote 18,400
-rows (the 2023 Junior National Diving Festival, so `BOOKLET_ROW_CEILING` is 19,000). The database grew
-from 61.8 MB to 182.4 MB (Workers Free allows 500 MB); 87 unpublished meets became 263, and the 3
-published ones are unchanged. Each night downloads 552 PDFs (652.0 MB) instead of 202 (291.4 MB), about
-113 s more at the sites' rate.
+Census of 2026-11-16 at parser 1.5.0. Links, on the archive season pages: 367 PDF links (356 distinct
+files). 185 lead to booklets the parser reads, 14 of them linked straight at Squarespace's file host
+under Plongeon Québec's own site id. 28 lead to results it cannot read and 154 to invitations, rules,
+schedules and other non-results files. Booklets stored: the backfill wrote 1,005,004 rows for 176 new
+booklets in 14 nights at 90,000 rows a night on a local copy, plus 91 rows to re-read the 91 stored
+booklets at 1.5.0 (night 1; a 15th night wrote 0 rows in both passes). The 14 booklets of 2014-15 then
+wrote 72,566 rows in 1 more night. The largest booklet wrote 18,400 rows (the 2023 Junior National
+Diving Festival, so `BOOKLET_ROW_CEILING` is 19,000). Size and meets: the database grew from 61.8 MB to
+182.4 MB (Workers Free allows 500 MB), then to 191.2 MB. 87 unpublished meets became 263, then 277; the
+3 published meets are unchanged. Downloads: each night fetches 569 PDFs (674.6 MB) instead of 202
+(291.4 MB), about 120 s more at the sites' rate.
 
 | Season | Booklets read | Entries | Dives | Rows written | Problems left |
 |---|---|---|---|---|---|
@@ -273,20 +275,20 @@ published ones are unchanged. Each night downloads 552 PDFs (652.0 MB) instead o
 | 2017-18 | 10 | 2,598 | 14,259 | 59,536 | 17 |
 | 2016-17 | 14 | 2,871 | 16,941 | 67,177 | 16 |
 | 2015-16 | 14 | 3,322 | 18,752 | 75,607 | 2 |
+| 2014-15 | 14 | 3,048 | 18,960 | 72,566 | 5 |
 | 2013-14 | 9 | 2,357 | 14,938 | 56,960 | 15 |
 | 2012-13 | 9 | 2,443 | 15,962 | 59,906 | 2 |
 | 2010-11 | 5 | 1,201 | 7,899 | 29,917 | 18 |
-| **Total** | 176 | 36,500 | 234,349 | 1,005,004 | 278 |
+| **Total** | 190 | 39,548 | 253,309 | 1,077,570 | 283 |
 
 A booklet takes the start year of the season page that links it; a diving.ca link takes the newest year
 its path or text names, so the rows are sort keys, not the meets' own seasons. The 2023-24 row holds the
-22 spring and summer 2023 meets that the 2023 floor skipped. 2011-12 has no page and 2014-15 has no
-readable link, so neither has a row.
+22 spring and summer 2023 meets that the 2023 floor skipped. 2011-12 has no page, so it has no row. The
+2014-15 page links 14 of its booklets straight at Squarespace's file host; they are read under the
+Plongeon Québec file rule (`docs/SETUP.md`, acquisition modes).
 
 Stay unread:
 
-- 2014-15's 17 direct Squarespace links (14 booklets, about 72,000 rows): the host rule refuses them; a
-  later decision.
 - `Combiné` rankings (4 booklets, 7 problems): a mixed ranking that repeats per-sex events, copies them
   with all-zero totals, or stands alone in two booklets (16 entries); reading it would store duplicates.
 - High-diving totals carried over several days (3 booklets, 39 problems): a dialect of its own.
