@@ -12,8 +12,9 @@ name: Retry Checkout
 #
 # It runs on GitHub's own runner, not on formik: formik's runner takes one job at a time, and this
 # job mostly sleeps. No checkout of its own (it would meet the same blip) and no secret: `gh` and
-# the run's token. `actions: write` is the scope `gh run rerun` needs. A run is re-run only while it
-# is still the latest attempt and its commit is still the head of its branch.
+# the run's token. `actions: write` is the scope `gh run rerun` needs, `contents: read` the one that
+# reads a branch's head. A run is re-run only while it is still the latest attempt and its commit is
+# still the head of its branch.
 on:
   workflow_run:
     workflows: [ci, "biome · lint + format", ios]
