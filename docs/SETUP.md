@@ -137,7 +137,7 @@ Check (logged out): `/`, `/meets`, and `/admin` each return `302` to Cloudflare 
 - When the session expires, page loads reach the Access login. A service worker update fails until the next sign-in, and the old worker keeps serving.
 - Saved pages stay on the device until its site data is cleared. A page that now answers 404 (a hidden athlete, an unpublished meet) loses its saved copy the next time it is opened online.
 - Saved pages are all in one language. After a language switch, made on any page or in `/admin`, the first page that opens online in the new language clears them: the service worker compares each page's `Content-Language` with the language of the saved pages. Offline then shows only pages opened online since the switch.
-- Athlètes saves the diver index (Cache Storage `diveten-index-v1`) for offline search: downloaded the first time Athlètes opens online, then at most once a day.
+- Athlètes saves the diver index (Cache Storage `diveten-index-v1`) for offline search: downloaded the first time Athlètes opens online, then at most once a day. The Worker builds that index once per data change and keeps it in R2 (`derived/athletes-index.json`), so a download between two changes reads the stored copy and one D1 row, the data version.
 - Den's phone check, after the deploy (iOS home-screen apps keep their own cookies, so this can't be proved locally):
   1. Log in through Access on the phone.
   2. Open a published meet that shows events.
@@ -178,12 +178,14 @@ Migrations live in `db/migrations/*.sql` and are applied before running code:
   `deploy.yml` applies remote migrations (`--remote`) before running
   `wrangler deploy`. If a migration fails, deployment halts. Deployments do not cancel in-progress runs.
 - **Order**: `0001_booklet_store`, `0002_meet_published`, `0003_results_fingerprint`,
-  `0004_visitor_team_handstand`, then `0005_reload_results`. `0003` adds
+  `0004_visitor_team_handstand`, `0005_reload_results`, `0006_calendar_diver_merge`,
+  `0007_admin_edits`, `0008_ingest_log`, then `0009_data_version`. `0003` adds
   `meet.results_fingerprint` (NULL until a real parse supplies it) and the `meet_source` table, and
   links every existing meet to its file. `0004` rebuilds `event`, `entry`, `entry_diver` and `dive` to
   allow the `handstand` event kind, the `visitor` entry status and team members past position 1, and
-  adds `dive.diver_positions` (NULL for existing rows). `0001`–`0004` neither reparse nor delete any data. Applying
-  the migrations twice leaves the second run with nothing to apply.
+  adds `dive.diver_positions` (NULL for existing rows). `0001`–`0004` neither reparse nor delete any
+  data. `0009` only adds the one-row `data_version` table (version 0) that the stored diver index is
+  checked against. Applying the migrations twice leaves the second run with nothing to apply.
 - **`0005` empties the results and the nightly reloads them.** `0005` creates `event`, `entry`,
   `entry_diver` and `dive` again with no value list on `event.apparatus` and `event.round` (for
   `high_diving`, `rip` and `repechage`); from then on the Worker checks both, and a new kind needs no
