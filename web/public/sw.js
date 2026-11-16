@@ -88,7 +88,12 @@ async function networkFirst(event, request, url) {
     return Response.error();
   }
   if (response.status === 200 && response.type === "basic") {
-    event.waitUntil(store(cacheName, request, response.clone()));
+    const copy = response.clone();
+    // Pages are saved by URL, but the language is a cookie: a `?lang=` switch drops the pages
+    // saved in the other language, so offline never shows the old one.
+    const lang = request.mode === "navigate" ? url.searchParams.get("lang") : null;
+    const cleared = lang === "fr" || lang === "en" ? caches.delete(PAGE_CACHE) : Promise.resolve();
+    event.waitUntil(cleared.then(() => store(cacheName, request, copy)));
   } else if (response.status === 404 || response.status === 410) {
     // A hidden athlete or an unpublished meet now answers 404: forget the copy saved earlier.
     event.waitUntil(caches.open(PAGE_CACHE).then((cache) => cache.delete(request)));
