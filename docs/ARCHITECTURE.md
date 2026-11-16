@@ -16,8 +16,8 @@ Aquatics.
 
 | Source | Covers | Format | Fetched by | Rules found |
 |---|---|---|---|---|
-| plongeon.qc.ca season pages from 2023-24 on, found from the results index (`/s/*.pdf`, each redirecting to Squarespace's file host `static1.squarespace.com`) | Quebec provincial and regional meets | ISS MMS results booklet (PDF), dive by dive | Nightly ingest job | No terms page. `robots.txt` allows `/s/`; `static1.squarespace.com` has no `robots.txt` (404). |
-| diving.ca results page | National and international meets since 2017; links naming 2023 or later are read | PDF links, mostly ISS booklets | Nightly ingest job | No terms page. `robots.txt` allows everything. |
+| plongeon.qc.ca season pages from 2010-11 on, found from the results index and a list of older season pages it no longer links (`/s/*.pdf`, each redirecting to Squarespace's file host `static1.squarespace.com`) | Quebec provincial and regional meets | ISS MMS results booklet (PDF), dive by dive | Nightly ingest job | No terms page. `robots.txt` allows `/s/`; `static1.squarespace.com` has no `robots.txt` (404). |
+| diving.ca results page | National and international meets since 2017; links naming 2010 or later are read | PDF links, mostly ISS booklets | Nightly ingest job | No terms page. `robots.txt` allows everything. |
 | ISS RezMan archive (`integratedsports.net/diving/results.asp`) | International meets 2014–2025 | Framed HTML, one page per event (rank, name, nation, round scores, total) | Backfill once, then nightly | No terms page. `robots.txt` blocks only `/oca/`. |
 | ISS-Live (`integratedsports.net/diving/live/`) | National meets in progress | One PDF per event (start list, dive list, results), plus an HTML fragment that its own page re-fetches every 10 s | Live poller | Same as above. Poll no faster than every 10 s. |
 | World Aquatics | International senior and junior | JSON (`api.worldaquatics.com`) | **Not used** | Terms §3 forbid robots and data mining. Link out instead. |
@@ -60,7 +60,7 @@ with `PUT /api/ingest/calendar` and the app shows them in the Calendrier tab.
 |---|---|---|
 | `src/parsers/` | Turn one source file into typed records. No network or disk access. | TypeScript |
 | `src/match/` | Normalize diver and club names, score candidate duplicates | TypeScript |
-| `ingest/` | Discover results PDFs from the 2023–24 season on, newest season first, skip booklets whose meet starts before 1 September 2023, skip known SHA-256 hashes, upload originals via `PUT /api/ingest/raw/<sha256>`, parse, POST to `/api/ingest`, isolate failures, run matching. With `--reread` (the nightly's first pass): re-read stored originals with an older parser version from the Worker | Bun CLI via `scripts/nightly.ts` on Formik, `pdftotext -layout` (pinned poppler) |
+| `ingest/` | Discover results PDFs from the 2010–11 season on, newest season first, skip booklets whose meet starts before 1 September 2010, skip known SHA-256 hashes, upload originals via `PUT /api/ingest/raw/<sha256>`, parse, POST to `/api/ingest`, isolate failures, run matching. With `--reread` (the nightly's first pass): re-read stored originals with an older parser version from the Worker | Bun CLI via `scripts/nightly.ts` on Formik, `pdftotext -layout` (pinned poppler) |
 | `scripts/dev-local.ts` | Local check before anything reaches Cloudflare: serve the real Worker with local D1 and R2, load every booklet on the source pages with the real ingest, and open the app and `/admin` as the owner (`bun run dev:local`) | `wrangler dev` (workerd, state in `.wrangler/state`), a loopback stand-in for Cloudflare Access, Bun |
 | `worker/` API | Token-checked `/api/ingest/raw/<sha256>` (`PUT` upload, `GET` stored original), `/api/ingest`, `/api/ingest/state` (files with their `parser_version`), `/api/ingest/candidates`, health probe; every request that passes the token check is recorded in ingest_log (kept 15 days) for /admin/status | Cloudflare Worker, Kysely on D1, R2 |
 | `worker/` LiveMeet | One per live meet: fetch ISS-Live every 10 s, parse, write changes to D1, keep a snapshot for phones. Stops when the meet ends. | Durable Object with an alarm (planned) |
@@ -231,7 +231,12 @@ Parser rules taken from real booklets:
   dropped), the `Mixed`/`Mixe` entry group and the `E` position letter, and checks a synchro event
   scored with the individual rule by that rule (one problem). It skips, with one problem each, a relay
   of teams printed as entries under the group `Mixed`/`Mixe` and slots printed `Nom` or `Name`, and
-  drops an all-zero copy of an entry. The version is
+  drops an all-zero copy of an entry. Version `1.5.0` reads the older ISS
+  layouts of the archive seasons: an entry group printed as a bare letter or `Autre`, a balk
+  printed as `Balk` (a penalty of 2), a print stamp or `PANEL A` alone on its line, the DV Scoring
+  Manager credit, a platform height alone on its line, a synchro pair on one line (`A / B`), a
+  final's carried points from a prelim titled with no round word, and the title words `Semis`,
+  `Semi-A`, `Tier I`, `Senior Espoir` and a roundless `Mixed`. The version is
   `BOOKLET_PARSER_VERSION` in `src/ingest/booklet.ts`; the CLI stamps it on every parse. Unknown lines
   stay in `problems`.
 - The nightly run re-reads stored booklets first, then stores new booklets with the rows left, so after
@@ -242,7 +247,7 @@ Parser rules taken from real booklets:
   `parser_version` is older than the current one from the authenticated
   `GET /api/ingest/raw/<sha256>` route, checks its SHA-256, parses it and POSTs it with `reread: true`.
   It never visits a source site and never uploads a stored file again. An equal or newer stored version
-  is a skip that writes nothing. Both passes attempt a booklet only while 13,000 rows
+  is a skip that writes nothing. Both passes attempt a booklet only while 19,000 rows
   (`BOOKLET_ROW_CEILING`) still fit in `--max-rows`.
 - A meet is identified by its results. `meet.results_fingerprint` is the SHA-256 of the parsed meet and
   events with every printed field in order, without source line numbers and without the problem list.

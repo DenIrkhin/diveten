@@ -6,6 +6,7 @@ import { join, resolve } from "node:path";
 import { parseFrenchDateRange, parseSeasonCalendar } from "../ingest/calendar.ts";
 import {
   BOOKLET_ROW_CEILING,
+  CALENDAR_ROW_CEILING,
   DEFAULT_MAX_ROWS,
   discoverPdfs,
   downloadPdf,
@@ -97,7 +98,7 @@ describe("ingest sources discovery and download", () => {
     expect(links).toContain("http://127.0.0.1:8791/explicit.pdf");
   });
 
-  test("archive year selection on diving.ca keeps links from 2023 on", async () => {
+  test("archive year selection on diving.ca keeps links from 2010 on", async () => {
     const html = `
       <html>
         <body>
@@ -107,8 +108,12 @@ describe("ingest sources discovery and download", () => {
           <a href="/files/championship.pdf">Championnat 2025</a>
           <!-- 2024: kept from the 2023-24 season on -->
           <a href="/wp-content/uploads/2024/03/old.pdf">Old 2024 Meet</a>
-          <!-- 2022: skipped -->
+          <!-- 2022: kept from the 2010-11 season on -->
           <a href="/wp-content/uploads/2022/05/older.pdf">Old 2022 Meet</a>
+          <!-- 2010: kept -->
+          <a href="/wp-content/uploads/2010/11/first.pdf">First 2010 Meet</a>
+          <!-- 2009: skipped -->
+          <a href="/wp-content/uploads/2009/06/oldest.pdf">Old 2009 Meet</a>
           <!-- No year: skipped -->
           <a href="/files/rules.pdf">Rules</a>
         </body>
@@ -120,10 +125,12 @@ describe("ingest sources discovery and download", () => {
       { url: "https://diving.ca/wp-content/uploads/2026/02/provincial.pdf", newestYear: 2026 },
       { url: "https://diving.ca/files/championship.pdf", newestYear: 2025 },
       { url: "https://diving.ca/wp-content/uploads/2024/03/old.pdf", newestYear: 2024 },
+      { url: "https://diving.ca/wp-content/uploads/2022/05/older.pdf", newestYear: 2022 },
+      { url: "https://diving.ca/wp-content/uploads/2010/11/first.pdf", newestYear: 2010 },
     ]);
 
     const later = await extractPdfLinksFromHtml(
-      `<a href="/files/worlds.pdf">Mondiaux 2027</a><a href="/uploads/2022/old.pdf">Old</a>`,
+      `<a href="/files/worlds.pdf">Mondiaux 2027</a><a href="/uploads/2009/old.pdf">Old</a>`,
       "https://diving.ca/archive",
       false,
     );
@@ -562,6 +569,74 @@ describe("ingest sources discovery and download", () => {
     expect(plain).toEqual({ pages: [other], seasons: [] });
   });
 
+  test("archive season pages join the index's seasons, newest first, and a gone one is skipped", async () => {
+    const seen: string[] = [];
+    const html = (body: string) => new Response(body, { headers: { "content-type": "text/html" } });
+    server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch(req) {
+        const url = new URL(req.url);
+        seen.push(url.pathname);
+        if (url.pathname === "/index") {
+          return html(
+            `<a href="/saison-20262027-copie">SAISON 2026-2027</a><a href="/saison-2025-2026">SAISON 2025-2026</a>`,
+          );
+        }
+        if (url.pathname === "/saison-20262027-copie") {
+          return html(`<a href="/s/courant.pdf">Résultats</a>`);
+        }
+        if (url.pathname === "/saison-2025-2026")
+          return html(`<a href="/s/passe.pdf">Résultats</a>`);
+        if (url.pathname === "/saison-20212022")
+          return html(`<a href="/s/ancien.pdf">Résultats</a>`);
+        return new Response("Not Found", { status: 404 });
+      },
+    });
+    const base = `http://127.0.0.1:${server.port}`;
+    const archive = [
+      { path: "/saison-20212022", startYear: 2021 },
+      { path: "/saison-2025-ancienne", startYear: 2025 },
+      { path: "/saison-20102011", startYear: 2010 },
+      { path: "/saison-20092010", startYear: 2009 },
+    ];
+    const { pages, seasons } = await expandSeasonIndex(
+      [`${base}/index`],
+      `${base}/index`,
+      true,
+      undefined,
+      2010,
+      archive,
+    );
+    expect(seasons).toEqual([
+      { url: `${base}/saison-20262027-copie`, startYear: 2026, season: "2026-2027" },
+      { url: `${base}/saison-2025-2026`, startYear: 2025, season: "2025-2026" },
+      { url: `${base}/saison-20212022`, startYear: 2021, season: "2021-2022", archive: true },
+      { url: `${base}/saison-20102011`, startYear: 2010, season: "2010-2011", archive: true },
+    ]);
+    expect(pages).toEqual(seasons.map((s) => s.url));
+    expect(seen).toEqual(["/index"]);
+
+    const errSpy = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const urls = await discoverPdfs(pages, true, undefined, seasons);
+      expect(urls.map((u) => new URL(u).pathname)).toEqual([
+        "/s/courant.pdf",
+        "/s/passe.pdf",
+        "/s/ancien.pdf",
+      ]);
+      expect(errSpy).toHaveBeenCalledTimes(1);
+      expect(errSpy).toHaveBeenCalledWith(
+        `Archive season page gone: HTTP 404 from ${base}/saison-20102011`,
+      );
+    } finally {
+      errSpy.mockRestore();
+    }
+
+    // The same page as a plain source page still stops the run.
+    await expect(discoverPdfs([`${base}/saison-20102011`], true)).rejects.toThrow("HTTP 404");
+  });
+
   test("season index failures stop the run", async () => {
     let mode: "error" | "old" = "error";
     server = Bun.serve({
@@ -585,7 +660,7 @@ describe("ingest sources discovery and download", () => {
       "HTTP 500 from",
     );
     mode = "old";
-    await expect(expandSeasonIndex([index], index, true)).rejects.toThrow(
+    await expect(expandSeasonIndex([index], index, true, undefined, 2023)).rejects.toThrow(
       "No season page from 2023-2024",
     );
   });
@@ -2352,12 +2427,57 @@ describe("ingest --reread of stored booklets", () => {
       );
     });
 
-    test("booklets dated before 1 September 2023 are read but never stored", async () => {
-      const printemps = booklet("Printemps", "2023-08-15", "2023-08-16");
-      const rentree = booklet("Rentree", "2023-09-01", "2023-09-02");
-      const automne = booklet("Automne", "2023-09-02", "2023-09-03");
+    test("an archive season booklet never goes ahead of the current season's under a budget that fits one", async () => {
+      const courant = booklet("Courant", "2026-03-01", "2026-03-02");
+      const ancien = booklet("Ancien", "2010-11-20", "2010-11-21");
+      sitePages.set(
+        "/competitions-resultats",
+        `<a href="/saison-20262027-copie">SAISON 2026-2027</a>`,
+      );
+      sitePages.set(
+        "/saison-20262027-copie",
+        `<html><body><div><h1>SAISON 2026-2027</h1><p data-rte-preserve-empty="true"></p><h2><strong>Compétitions provinciales (par ordre chronologique)</strong></h2>
+      <p><strong>Championnat provincial Test 1</strong></p>
+      <ul><li><p><strong>Dates: </strong>4 au 6 décembre 2026</p></li></ul>
+      <ul><li><p><strong>Lieu : </strong>Piscine Test</p></li>
+      <li><p><strong>Code Sportity :</strong> 2026TEST</p></li></ul>
+      <p><a href="/s/courant-2026.pdf">Résultats</a></p></div></body></html>`,
+      );
+      sitePages.set("/saison-20102011", `<a href="/s/ancien-2010.pdf">Résultats</a>`);
+      sitePages.set("/s/courant-2026.pdf", courant.bytes);
+      sitePages.set("/s/ancien-2010.pdf", ancien.bytes);
+      const index = ["--season-index", `http://127.0.0.1:${server?.port}/competitions-resultats`];
+      const errSpy = spyOn(console, "error").mockImplementation(() => {});
+      try {
+        const first = await ingest([], [...index, "--max-rows", String(CALENDAR_ROW_CEILING)]);
+        expect(first).toMatchObject({ ingested: 0, deferred: 2, failed: 0 });
+
+        const second = await ingest([], [...index, "--max-rows", String(BOOKLET_ROW_CEILING)]);
+        expect(second).toMatchObject({ ingested: 1, deferred: 1, failed: 0, outOfSeason: 0 });
+        expect(Object.keys(await versions())).toEqual([courant.sha256]);
+
+        const third = await ingest([], index);
+        expect(third).toMatchObject({
+          ingested: 1,
+          skipped: 1,
+          deferred: 0,
+          failed: 0,
+          outOfSeason: 0,
+        });
+        expect(Object.keys(await versions()).sort()).toEqual(
+          [courant.sha256, ancien.sha256].sort(),
+        );
+      } finally {
+        errSpy.mockRestore();
+      }
+    });
+
+    test("booklets dated before 1 September 2010 are read but never stored", async () => {
+      const printemps = booklet("Printemps", "2010-08-15", "2010-08-16");
+      const rentree = booklet("Rentree", "2010-09-01", "2010-09-02");
+      const automne = booklet("Automne", "2010-09-02", "2010-09-03");
       const sansDate = booklet("Sans date", "", "");
-      expect(parseIssBooklet(printemps.text).meet.startDate).toBe("2023-08-15");
+      expect(parseIssBooklet(printemps.text).meet.startDate).toBe("2010-08-15");
       expect(parseIssBooklet(sansDate.text).meet.startDate).toBeNull();
       sitePages.set("/s/hors-saison.pdf", printemps.bytes);
       sitePages.set("/s/premier-jour.pdf", rentree.bytes);
