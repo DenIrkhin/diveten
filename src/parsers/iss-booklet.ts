@@ -30,6 +30,8 @@ import { normalizeName } from "../match/names.ts";
 // another meet is skipped (`page of another meet`; that meet's own booklet reads it); a relay of
 // teams printed as entries under the group `Mixed`/`Mixe` is skipped (`team event skipped`); slots
 // printed `Nom` or `Name` with a total are skipped (`<n> entries without names skipped`).
+// A booklet whose first results page prints no meet line, only the venue, takes its meet line
+// from the first page that prints that venue under one.
 // A `Combiné` ranking is read as a mixed event only when no girls' or boys' event of its age group
 // and apparatus is printed; otherwise it is dropped with no problem.
 
@@ -66,6 +68,8 @@ const DIVE =
   /^\s*(?:(\d+(?:\.\d)?M)\s+)?[.`]?(H?[\dO]{3,4}[A-F](?:\s+[\dO]{3,4}[A-F])?)\s+(\d\.\d?)\s+((?:\d{1,2}\.\d\s*)+?)\s+(\d{1,3}\.\d{2})(?:\s+(-\d+(?:\.\d+)?|Balk))?(?:\s+(\d{1,4}\.\d{2})\s+\((\d+)\))?$/;
 // A balk takes 2 points off each counted score; the printed points already have it off.
 const BALK_PENALTY = 2;
+// pdftotext can glue the DD to the code after it: `1.6401C   5.0 4.5 …` is DD 1.6, code 401C.
+const GLUED_DD_CODE = /^(\s*)(\d\.\d)(H?[\dO]{3,4}[A-F])(\s.*)$/;
 // A dive code alone on its line: the rest of the dive is wrapped onto the next line.
 const LONE_CODE = /^\s*(?:\d+(?:\.\d)?M\s+)?[.`]?H?[\dO]{3,4}[A-F]$/;
 // A platform height alone on its line (`10M`), the dive wrapped onto the next line.
@@ -85,9 +89,10 @@ const ENTRY =
   /^\s*(\[EX\]|\[V\])?\s*(\d+)\.\s+(\S.*?)\s+((?:[A-F]\d? - Groupe?(?: T2| ES)?|(?:Senior|Junior|Open|Other|Autre|Mixed?)(?: T2| ESP)?|\d{1,2}-\d{1,2} (?:ESP|PROV)))(?:\s+(\S.*?))?\s+(\d{1,4}\.\d{2})$/;
 // Older booklets print the group as a bare letter: `1. LAST, First   B   CLUB   424.40`. The letter
 // stands between gaps of 2+ spaces, so a name's middle initial (`LAST, First A   CLUB`) is not
-// taken for it.
+// taken for it. Some print the sex before the letter and a number in the club column
+// (`4.   LAST, First   MB   7   153.65`): the group is kept as printed, the number read as no club.
 const ENTRY_LETTER_GROUP =
-  /^\s*(\[EX\]|\[V\])?\s*(\d+)\.\s+(\S.*?)\s{2,}([A-F])(?:\s{2,}(\S.*?))?\s{2,}(\d{1,4}\.\d{2})$/;
+  /^\s*(\[EX\]|\[V\])?\s*(\d+)\.\s+(\S.*?)\s{2,}([MF]?[A-F])(?:\s{2,}(?:\d+|(\S.*?)))?\s{2,}(\d{1,4}\.\d{2})$/;
 // An entry printed without a group (synchro pairs, Canada Games, an Edmonton final):
 // `[mark]rank. LAST, First  CLUB  total`. The name holds `, `; a club written with commas has no
 // space after them (`CAMO,ARO`). Name and club split at the first run of 2+ spaces, and a name of
@@ -638,10 +643,22 @@ export function parseIssBooklet(text: string): ParsedBooklet {
       continue;
     }
     const [titleLine, meetLine, venueLine, ...extra] = top;
+    const meetText = meetLine.text.trim().replace(/\s+/g, " ");
     if (meet.name === "") {
       meet.name = meetLine.text.trim();
       meet.venue = venueLine?.text.trim() ?? "";
-    } else if (!sameMeet(meet.name, meetLine.text)) {
+    } else if (
+      meet.venue === "" &&
+      venueLine?.text.trim().replace(/\s+/g, " ") === meet.name.replace(/\s+/g, " ")
+    ) {
+      // The first results page printed no meet line, so its venue was read as the meet: this
+      // page's meet line is the meet, and pages that print the venue alone stay the booklet's.
+      meet.venue = meet.name;
+      meet.name = meetLine.text.trim();
+    } else if (
+      !sameMeet(meet.name, meetLine.text) &&
+      !(venueLine === undefined && meetText === meet.venue.replace(/\s+/g, " "))
+    ) {
       problems.push({ line: meetLine.no, reason: "page of another meet" });
       previousTitle = null;
       entry = null;
@@ -748,7 +765,10 @@ export function parseIssBooklet(text: string): ParsedBooklet {
           continue;
         }
         emptySlot = false;
-        const dive = DIVE.exec(line.text);
+        const glued = GLUED_DD_CODE.exec(line.text);
+        const dive =
+          DIVE.exec(line.text) ??
+          (glued === null ? null : DIVE.exec(`${glued[1]}${glued[3]} ${glued[2]}${glued[4]}`));
         if (dive !== null) {
           if (entry === null)
             problems.push({ line: line.no, reason: "dive line without an entry" });
