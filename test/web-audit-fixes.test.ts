@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { runInNewContext } from "node:vm";
 import type { ParsedBooklet } from "../src/domain/types.ts";
 import { parseIssBooklet } from "../src/parsers/iss-booklet.ts";
-import { ADMIN_TEXT } from "../worker/i18n.ts";
+import { ADMIN_TEXT, APP_TEXT } from "../worker/i18n.ts";
 import { API_V1_IDS, API_V1_SEED } from "./helpers/api-v1-seed.ts";
 import {
   createTestJwtIssuer,
@@ -99,6 +99,17 @@ describe("Meet edits in /admin", () => {
       200,
     );
     expect(await meetRow("meet-a")).toMatchObject({ edited: 1 });
+
+    // Saving an already edited meet unchanged, or with only a new level, keeps the flag.
+    const savedAsIs = { ...levelAndCity, venue: "Piscine Exemple" };
+    expect(await editMeet(API_V1_IDS.meetA, savedAsIs)).toBe(200);
+    expect(await meetRow("meet-a")).toMatchObject({ edited: 1 });
+    expect(await editMeet(API_V1_IDS.meetA, { ...savedAsIs, level: "national" })).toBe(200);
+    expect(await meetRow("meet-a")).toEqual({
+      edited: 1,
+      city: "Bourg-Essai",
+      level: "national",
+    });
   });
 
   test("a meet saved as is with no venue or dates stays unedited", async () => {
@@ -221,11 +232,22 @@ describe("Duplicate cards in /admin/matches", () => {
       "({ similarityText, aliasLabel })",
     );
     expect(similarityText(0.955).replace(/\s/g, " ")).toBe("Score de similarité : 95,5 %");
-    expect(aliasLabel(alias)).toBe("ESSAI, Zoé (F, clubs : CLUBX, CLUBY)");
+    expect(aliasLabel(alias)).toBe("ESSAI, Zoé (F, clubs\u00A0: CLUBX, CLUBY)");
 
     const en = runAdminScript<CardText>("en", "({ similarityText, aliasLabel })");
     expect(en.similarityText(0.955)).toBe("Similarity score: 95.5%");
     expect(en.aliasLabel(alias)).toBe("ESSAI, Zoé (F, clubs: CLUBX, CLUBY)");
+  });
+});
+
+describe("French colons", () => {
+  test("no French text breaks a line before a colon", () => {
+    const plain = [...Object.entries(ADMIN_TEXT.fr), ...Object.entries(APP_TEXT.fr)]
+      .filter(([, text]) => / :/.test(text))
+      .map(([key]) => key);
+    expect(plain).toEqual([]);
+    expect(ADMIN_TEXT.fr.aliasLine).toContain("clubs\u00A0:");
+    expect(APP_TEXT.fr.finalRank).toBe("Rang final\u00A0: {rank}");
   });
 });
 

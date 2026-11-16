@@ -3431,7 +3431,7 @@ describe("Worker results pages behind Cloudflare Access", () => {
     );
     expect(order.every((at, i) => at > 0 && (i === 0 || at > order[i - 1]))).toBe(true);
     const visitorEntryHtml = await (await worker.fetch(`/meets/${shaV}/0/0`, { headers })).text();
-    expect(visitorEntryHtml).toContain(`Rang final : 1 ${tag}`);
+    expect(visitorEntryHtml).toContain(`Rang final\u00A0: 1 ${tag}`);
 
     // A team stores its four members, who did each dive, and no club named after the team.
     const links = await worker.db
@@ -4789,7 +4789,7 @@ describe("Worker results pages behind Cloudflare Access", () => {
     expect(fr).toContain('<span class="calendar-tag">Provincial</span>');
     expect(fr).toContain('<span class="calendar-tag">Autre</span>');
     expect(fr).toContain('<span class="calendar-tag">Régional</span>');
-    expect(fr).toContain("Code Sportity : 2026PAST");
+    expect(fr).toContain("Code Sportity\u00A0: 2026PAST");
     expect(fr).toContain(">Formulaire d&#39;inscription</a>");
     expect(fr).toContain(">Invitation</a>");
 
