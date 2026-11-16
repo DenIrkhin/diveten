@@ -1,7 +1,9 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { runInNewContext } from "node:vm";
+import type { ParsedBooklet } from "../src/domain/types.ts";
+import { parseIssBooklet } from "../src/parsers/iss-booklet.ts";
 import { ADMIN_TEXT } from "../worker/i18n.ts";
 import { API_V1_IDS, API_V1_SEED } from "./helpers/api-v1-seed.ts";
 import {
@@ -12,6 +14,10 @@ import {
   type TestWorker,
 } from "./helpers/worker.ts";
 
+const ingestFixtureText = readFileSync(
+  resolve(__dirname, "fixtures/iss-booklet-ingest.txt"),
+  "utf-8",
+);
 const adminScript = readFileSync(resolve(__dirname, "../web/public/admin.js"), "utf-8");
 
 /** Runs web/public/admin.js on a stub page in `lang` and returns the value of `last`. */
@@ -220,5 +226,187 @@ describe("Duplicate cards in /admin/matches", () => {
     const en = runAdminScript<CardText>("en", "({ similarityText, aliasLabel })");
     expect(en.similarityText(0.955)).toBe("Similarity score: 95.5%");
     expect(en.aliasLabel(alias)).toBe("ESSAI, Zoé (F, clubs: CLUBX, CLUBY)");
+  });
+});
+
+describe("Re-read merges keep /admin level and city", () => {
+  let jwtIssuer: TestJwtIssuer;
+  let worker: TestWorker;
+
+  const SHA_A = "a1".repeat(32);
+  const SHA_B = "b2".repeat(32);
+
+  beforeEach(async () => {
+    resetWorkerBundleCache();
+    jwtIssuer = await createTestJwtIssuer("web-audit-fixes-merge-aud");
+    worker = await createTestWorker({
+      ingestToken: "merge-ingest-token",
+      accessIssuer: jwtIssuer.issuer,
+      accessAud: jwtIssuer.audience,
+      ownerEmail: "owner@example.com",
+    });
+  });
+
+  afterEach(async () => {
+    jwtIssuer.close();
+    await worker.dispose();
+  });
+
+  const fresh = (): ParsedBooklet => parseIssBooklet(ingestFixtureText);
+  // What the 1.0.0 parser stored: the first event had no sex.
+  const legacy = (): ParsedBooklet => {
+    const booklet = fresh();
+    booklet.events[0].sex = null;
+    return booklet;
+  };
+  // The same printed results in a differently laid-out file.
+  const shifted = (booklet: ParsedBooklet): ParsedBooklet => {
+    const copy = structuredClone(booklet);
+    for (const event of copy.events) {
+      event.line += 40;
+      for (const entry of event.entries) {
+        entry.line += 40;
+        for (const dive of entry.dives) dive.line += 40;
+      }
+    }
+    copy.problems = [{ line: 3, reason: "unrecognized line" }];
+    return copy;
+  };
+
+  const post = async (
+    sha: string,
+    booklet: ParsedBooklet,
+    options: { version?: string; reread?: unknown; fetchedAt?: string; url?: string } = {},
+  ) => {
+    await worker.raw.put(`iss_booklet/${sha}.pdf`, `bytes ${sha}`);
+    return worker.fetch("/api/ingest", {
+      method: "POST",
+      headers: {
+        authorization: "Bearer merge-ingest-token",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        source: {
+          url: options.url ?? `https://diving.ca/${sha.slice(0, 8)}.pdf`,
+          sha256: sha,
+          fetchedAt: options.fetchedAt ?? "2026-03-02T16:00:00Z",
+          parserVersion: options.version ?? "1.1.0",
+        },
+        booklet,
+        ...(options.reread === undefined ? {} : { reread: options.reread }),
+      }),
+    });
+  };
+
+  const adminPost = async (path: string, body: unknown) => {
+    const token = await jwtIssuer.signToken({ email: "owner@example.com" });
+    return worker.fetch(path, {
+      method: "POST",
+      headers: {
+        "cf-access-jwt-assertion": token,
+        "content-type": "application/json",
+        origin: worker.url.origin,
+      },
+      body: JSON.stringify(body),
+    });
+  };
+
+  const seedLegacyPair = async () => {
+    expect(
+      (
+        await post(SHA_A, legacy(), {
+          version: "1.0.0",
+          fetchedAt: "2026-03-01T00:00:00Z",
+          url: "https://diving.ca/a.pdf",
+        })
+      ).status,
+    ).toBe(201);
+    const other = legacy();
+    other.events[0].entries[0].total += 1;
+    expect(
+      (
+        await post(SHA_B, other, {
+          version: "1.0.0",
+          fetchedAt: "2026-03-05T00:00:00Z",
+          url: "https://www.plongeon.qc.ca/s/b.pdf",
+        })
+      ).status,
+    ).toBe(201);
+    // Legacy meets have no fingerprint yet.
+    await worker.db.prepare("UPDATE meet SET results_fingerprint = NULL").run();
+  };
+
+  // The fixture's stored values, overridden by `changes`.
+  const editMeet = async (sha: string, changes: Record<string, string>) => {
+    const res = await adminPost(`/admin/api/meets/${sha}/edit`, {
+      name: "Rencontre Test 2026",
+      venue: "Piscine Test",
+      city: "",
+      startDate: "2026-03-01",
+      endDate: "2026-03-02",
+      level: "",
+      ...changes,
+    });
+    expect(res.status).toBe(200);
+  };
+
+  // Meet A survives: its file was fetched first.
+  const mergeByReread = async () => {
+    expect((await post(SHA_A, fresh(), { version: "1.1.0", reread: true })).status).toBe(201);
+    expect((await post(SHA_B, shifted(fresh()), { version: "1.1.0", reread: true })).status).toBe(
+      201,
+    );
+  };
+
+  const merged = async () => {
+    const rows = (
+      await worker.db
+        .prepare("SELECT id, name, venue, city, start_date, end_date, level, edited FROM meet")
+        .all<Record<string, unknown>>()
+    ).results;
+    expect(rows).toHaveLength(1);
+    return rows[0];
+  };
+
+  test("a level and city set on the merged-away meet survive the merge", async () => {
+    await seedLegacyPair();
+    await editMeet(SHA_B, { city: "Ville-Exemple", level: "provincial" });
+    const before = await worker.db
+      .prepare("SELECT edited FROM meet WHERE id = ?")
+      .bind(`${SHA_B}:meet`)
+      .first<{ edited: number }>();
+    expect(before?.edited).toBe(0);
+
+    await mergeByReread();
+    expect(await merged()).toMatchObject({
+      id: `${SHA_A}:meet`,
+      name: "Rencontre Test 2026",
+      city: "Ville-Exemple",
+      level: "provincial",
+      edited: 0,
+    });
+  });
+
+  test("the edited meet's name wins and the other meet's level stays", async () => {
+    await seedLegacyPair();
+    await editMeet(SHA_A, { level: "regional" });
+    await editMeet(SHA_B, {
+      name: "Rencontre Démo 2026",
+      venue: "Piscine Exemple",
+      startDate: "2026-03-07",
+      endDate: "2026-03-08",
+    });
+
+    await mergeByReread();
+    expect(await merged()).toMatchObject({
+      id: `${SHA_A}:meet`,
+      name: "Rencontre Démo 2026",
+      venue: "Piscine Exemple",
+      start_date: "2026-03-07",
+      end_date: "2026-03-08",
+      level: "regional",
+      city: null,
+      edited: 1,
+    });
   });
 });

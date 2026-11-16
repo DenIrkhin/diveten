@@ -602,13 +602,24 @@ export async function storeBookletAtomic(
       if (loser !== undefined) {
         queries.push(
           // Publication and an /admin edit are read here, inside the batch, so a concurrent admin
-          // change is not lost. The edited meet's fields win; when both or neither were edited, the
-          // survivor keeps its own.
+          // change is not lost. The edited meet's name, venue and dates win; when both or neither
+          // were edited, the survivor keeps its own. City and level are set only in /admin (ingest
+          // writes neither), so a value on either meet survives, the edited meet's first.
           sql`UPDATE meet
               SET published = (SELECT MAX(published) FROM meet WHERE id IN (${survivor.id}, ${loser.id})),
-                  (name, venue, city, start_date, end_date, level, edited) = (
-                    SELECT name, venue, city, start_date, end_date, level, edited FROM meet
+                  (name, venue, start_date, end_date, edited) = (
+                    SELECT name, venue, start_date, end_date, edited FROM meet
                     WHERE id IN (${survivor.id}, ${loser.id})
+                    ORDER BY edited DESC, id = ${survivor.id} DESC
+                    LIMIT 1),
+                  city = (
+                    SELECT city FROM meet
+                    WHERE id IN (${survivor.id}, ${loser.id}) AND city IS NOT NULL
+                    ORDER BY edited DESC, id = ${survivor.id} DESC
+                    LIMIT 1),
+                  level = (
+                    SELECT level FROM meet
+                    WHERE id IN (${survivor.id}, ${loser.id}) AND level IS NOT NULL
                     ORDER BY edited DESC, id = ${survivor.id} DESC
                     LIMIT 1)
               WHERE id = ${survivor.id}`.compile(db),
