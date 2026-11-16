@@ -425,20 +425,23 @@ function foldAscii(text: string): string {
 
 /** The diver index as search reads it, each alias ASCII-folded once. */
 interface SearchIndex {
+  /** The D1 binding the index was built from; another database never reuses it. */
+  db: D1Database;
   /** `<DIVER_INDEX_FORMAT>:<data version the body is tagged with>`. */
   tag: string;
   divers: { id: string; name: string; club: string | null; folded: string[] }[];
 }
 
-// The parsed diver index this isolate searches, kept between requests until the data version or
-// the format changes. A cold isolate builds it on its first search.
+// The parsed diver index this isolate searches, kept between requests until the database, the
+// data version or the format changes. A cold isolate builds it on its first search.
 let searchIndex: SearchIndex | null = null;
 
 /**
  * Up to `DIVER_SEARCH_ROWS` divers with an alias that contains `normalized` (ASCII letters in
  * any case, every other character exactly), in the diver index's order. Searches the copy of the
  * stored diver index this isolate keeps parsed for the current data version; loads it (or
- * rebuilds the stored copy, `storedForDataVersion`) only when the version or format changed.
+ * rebuilds the stored copy, `storedForDataVersion`) only when the database, version or format
+ * changed.
  */
 export async function searchVisibleDivers(
   db: D1Database,
@@ -447,12 +450,13 @@ export async function searchVisibleDivers(
 ): Promise<DiverSearchRow[]> {
   const current = await readDataVersion(db);
   let index = searchIndex;
-  if (index === null || index.tag !== `${DIVER_INDEX_FORMAT}:${current}`) {
+  if (index === null || index.db !== db || index.tag !== `${DIVER_INDEX_FORMAT}:${current}`) {
     const { body, version } = await storedForDataVersion(db, raw, DIVER_INDEX, current);
     const { divers } = JSON.parse(body) as {
       divers: [string, string, string | null, string[]][];
     };
     index = {
+      db,
       tag: `${DIVER_INDEX_FORMAT}:${version}`,
       divers: divers.map(([id, name, club, aliases]) => ({
         id,

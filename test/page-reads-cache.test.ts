@@ -354,6 +354,33 @@ describe("Pages read from stored copies", () => {
     }
   });
 
+  test("search keeps one index per database", async () => {
+    const other = await createTestWorker({ ingestToken: INGEST_TOKEN });
+    try {
+      const v = String(await dataVersion());
+      const otherV = (
+        await other.db.prepare("SELECT version FROM data_version").first<{ version: number }>()
+      )?.version;
+      expect(String(otherV)).toBe(v);
+      await putIndex([[id(1), "O_BRIEN, Una", "CLUBQ", ["O_BRIEN, UNA"]]], v);
+      await other.raw.put(
+        INDEX_KEY,
+        JSON.stringify({
+          generatedAt: "2000-01-01T00:00:00.000Z",
+          divers: [[id(2), "OXBRIEN, Vera", null, ["OXBRIEN, VERA"]]],
+        }),
+        { customMetadata: { version: v, format: DIVER_INDEX_FORMAT } },
+      );
+      const ids = async (db: D1Database, raw: R2Bucket) =>
+        (await searchVisibleDivers(db, raw, "BRIEN")).map((r) => r.id);
+      expect(await ids(worker.db, worker.raw)).toEqual([id(1)]);
+      expect(await ids(other.db, other.raw)).toEqual([id(2)]);
+      expect(await ids(worker.db, worker.raw)).toEqual([id(1)]);
+    } finally {
+      await other.dispose();
+    }
+  });
+
   test("each write the meets list reads refreshes it", async () => {
     await ingestBooklet(parseIssBooklet(meetFixtureText), SHA_A);
     await ingestBooklet(parseIssBooklet(fixtureText), SHA_B);
