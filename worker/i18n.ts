@@ -652,6 +652,8 @@ export type AppKey =
   | "dataSources"
   | "privacy"
   | "notFound"
+  | "notFoundDetail"
+  | "notFoundMeetsLink"
   | "navCalendar"
   | "calendarSeason"
   | "calendarSourceLink"
@@ -774,7 +776,9 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
       "Les pages que vous ouvrez sont gardées sur cet appareil pour les consulter hors ligne. La recherche d'athlètes marche aussi hors ligne une fois Athlètes ouvert en ligne.",
     dataSources: "Sources des données",
     privacy: "Confidentialité",
-    notFound: "Page introuvable.",
+    notFound: "Page introuvable",
+    notFoundDetail: "Cette page n'existe pas ou n'est pas publiée.",
+    notFoundMeetsLink: "Voir les compétitions",
     navCalendar: "Calendrier",
     calendarSeason: "Saison {season}",
     calendarSourceLink: "Page de Plongeon Québec",
@@ -894,7 +898,9 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
       "Pages you open are kept on this device so you can read them offline. Athlete search also works offline once you have opened Athletes online.",
     dataSources: "Data sources",
     privacy: "Privacy",
-    notFound: "Page not found.",
+    notFound: "Page not found",
+    notFoundDetail: "This page does not exist or is not published.",
+    notFoundMeetsLink: "See meets",
     navCalendar: "Calendar",
     calendarSeason: "{season} season",
     calendarSourceLink: "Plongeon Québec page",

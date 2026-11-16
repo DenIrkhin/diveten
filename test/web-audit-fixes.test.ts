@@ -135,6 +135,73 @@ describe("The meet edit dialog", () => {
   });
 });
 
+describe("Public page text", () => {
+  let jwtIssuer: TestJwtIssuer;
+  let worker: TestWorker;
+
+  beforeAll(async () => {
+    resetWorkerBundleCache();
+    jwtIssuer = await createTestJwtIssuer("web-audit-fixes-pages-aud");
+    worker = await createTestWorker({
+      accessIssuer: jwtIssuer.issuer,
+      accessAud: jwtIssuer.audience,
+      ownerEmail: "owner@example.com",
+    });
+    for (const statement of API_V1_SEED) await worker.db.prepare(statement).run();
+    await worker.db.prepare("UPDATE dive SET rank_after = NULL WHERE entry_id = 'en-a2-1'").run();
+    await worker.db
+      .prepare("UPDATE club SET name = code WHERE id = ?")
+      .bind(API_V1_IDS.clubY)
+      .run();
+  });
+
+  afterAll(async () => {
+    jwtIssuer.close();
+    await worker.dispose();
+  });
+
+  const page = async (path: string) => {
+    const res = await worker.fetch(path, {
+      headers: {
+        "cf-access-jwt-assertion": await jwtIssuer.signToken({ email: "viewer@example.com" }),
+      },
+    });
+    return { status: res.status, body: await res.text() };
+  };
+
+  test("a dive with no rank after the round shows a dash", async () => {
+    const fr = await page(`/meets/${API_V1_IDS.meetA}/2/1?lang=fr`);
+    expect(fr.status).toBe(200);
+    expect(fr.body).toContain('<span class="dive-cell-label">Rang </span>-</td>');
+    const en = await page(`/meets/${API_V1_IDS.meetA}/2/1?lang=en`);
+    expect(en.status).toBe(200);
+    expect(en.body).toContain('<span class="dive-cell-label">Rank </span>-</td>');
+  });
+
+  test("the 404 page explains and links to the meets", async () => {
+    const fr = await page("/nope?lang=fr");
+    expect(fr.status).toBe(404);
+    expect(fr.body).toContain("<title>Page introuvable · DiveTen</title>");
+    expect(fr.body).toContain("<h1>Page introuvable</h1>");
+    expect(fr.body).toContain("<p>Cette page n&#39;existe pas ou n&#39;est pas publiée.</p>");
+    expect(fr.body).toContain('<a href="/meets">Voir les compétitions</a>');
+    const en = await page("/nope?lang=en");
+    expect(en.status).toBe(404);
+    expect(en.body).toContain("<title>Page not found · DiveTen</title>");
+    expect(en.body).toContain("<h1>Page not found</h1>");
+    expect(en.body).toContain("<p>This page does not exist or is not published.</p>");
+    expect(en.body).toContain('<a href="/meets">See meets</a>');
+  });
+
+  test("a club whose code is its name is named once in the title", async () => {
+    const same = await page(`/clubs/${API_V1_IDS.clubY}`);
+    expect(same.status).toBe(200);
+    expect(same.body).toContain("<title>CLUBY · DiveTen</title>");
+    const different = await page(`/clubs/${API_V1_IDS.clubX}`);
+    expect(different.body).toContain("<title>CLUBX — Club Exemple · DiveTen</title>");
+  });
+});
+
 describe("Duplicate cards in /admin/matches", () => {
   type CardText = {
     similarityText: (score: number) => string;
