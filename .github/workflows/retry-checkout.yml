@@ -21,6 +21,7 @@ on:
 
 permissions:
   actions: write
+  contents: read
 
 concurrency:
   group: retry-checkout-${{ github.event.workflow_run.id }}
@@ -74,9 +75,9 @@ jobs:
             echo "Attempt $latest exists already; not re-running attempt $ATTEMPT."
             exit 0
           fi
-          head=$(gh api "repos/$REPO/commits/$HEAD_BRANCH" --jq '.sha' || true)
+          head=$(gh api "repos/$REPO/commits/$HEAD_BRANCH" --jq '.sha' 2>&1 || true)
           if [ "$head" != "$HEAD_SHA" ]; then
-            echo "$HEAD_BRANCH no longer points at $HEAD_SHA; not re-running a superseded run."
+            echo "$HEAD_BRANCH is at '$head', not $HEAD_SHA; not re-running a superseded run."
             exit 0
           fi
           gh run rerun "$RUN_ID" --repo "$REPO" --failed
