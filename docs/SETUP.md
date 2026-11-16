@@ -44,6 +44,17 @@ Alternate URLs `workers_dev` and `preview_urls` are disabled to avoid admin auth
 
 Check: `curl -s https://diveten.i-den.click/api/health` prints `"ok":true`.
 
+The TestFlight upload (the `testflight` job in `.github/workflows/ios.yml`) reads three more
+repository secrets, from an App Store Connect API key. `ios/README.md` "TestFlight" says what each
+value is and why the key needs the Admin role. The `.p8` key goes in from its file, because the
+interactive prompt takes a single line:
+
+```bash
+gh secret set APP_STORE_CONNECT_KEY_ID -R DenIrkhin/diveten
+gh secret set APP_STORE_CONNECT_ISSUER_ID -R DenIrkhin/diveten
+gh secret set APP_STORE_CONNECT_KEY_P8 -R DenIrkhin/diveten < "<key file>.p8"
+```
+
 ## 5. Custom domain
 
 A Worker custom domain needs the hostname's zone on Cloudflare. `i-den.click` already uses
@@ -159,7 +170,9 @@ Migrations live in `db/migrations/*.sql` and are applied before running code:
 - **Local development / CI**:
   `bunx wrangler d1 migrations apply diveten --local`
   Applies migrations to local D1 SQLite before `bun test` runs.
-  The Ubuntu continuous-integration job installs `poppler-utils` before `bun test`, so booklet-import regression tests use the real `pdftotext` extractor.
+  The `ci` workflow runs on the self-hosted formik Mac and, before `bun test`, checks that `pdftotext`
+  from Homebrew's poppler is installed, so booklet-import regression tests use the real extractor.
+  On a runner without it, that step fails with a `brew install poppler` hint.
 - **Production deploy**:
   `deploy.yml` applies remote migrations (`--remote`) before running
   `wrangler deploy`. If a migration fails, deployment halts. Deployments do not cancel in-progress runs.
