@@ -5,6 +5,8 @@ import type { BookletProblem, ParsedBooklet } from "../src/domain/types.ts";
 import { BOOKLET_PARSER_VERSION, compareParserVersions } from "../src/ingest/booklet.ts";
 import { problemKind } from "../src/ingest/problems.ts";
 import {
+  ARCHIVE_SEASON_PAGES,
+  type ArchiveSeasonPage,
   DEFAULT_SOURCE_PAGES,
   FIRST_SEASON_START_YEAR,
   isBeforeFirstSeason,
@@ -25,6 +27,7 @@ import { parseIssBooklet } from "../src/parsers/iss-booklet.ts";
 import { parseSeasonCalendar } from "./calendar.ts";
 import {
   type HttpRetryOptions,
+  HttpStatusError,
   NonRetriableError,
   parseJsonObject,
   requestWithRetry,
@@ -34,6 +37,7 @@ import {
   extractSeasonLinksFromHtml,
   fetchWithBoundedRedirects,
   isHostAllowed,
+  type PdfLink,
   seasonStartYearFromHtml,
   seasonStartYearFromPath,
 } from "./sources.ts";
@@ -203,7 +207,8 @@ export function parseCliArgs(
 /**
  * Every PDF link on the pages, each URL once (its first page wins), newest season first: a link on
  * a season page takes the page's start year, any other link the newest year it names; links naming
- * none go last; ties keep page order.
+ * none go last; ties keep page order. An archive season page that answers 404 or 410 is skipped
+ * with a line on stderr; any other failure stops the run.
  */
 export async function discoverPdfs(
   sourcePages: string[],
@@ -214,19 +219,36 @@ export async function discoverPdfs(
   const discovered = new Map<string, number | null>();
 
   for (const pageUrl of sourcePages) {
-    const links = await fetchWithBoundedRedirects(
-      pageUrl,
-      async (res, finalUrl) => {
-        if (!res.ok) {
-          throw new NonRetriableError(`Failed to fetch source page ${pageUrl}: HTTP ${res.status}`);
-        }
-        const html = await res.text();
-        return extractPdfLinksFromHtml(html, res.url || finalUrl, allowLoopback);
-      },
-      allowLoopback,
-      { http },
-    );
-    const pageYear = seasons.find((s) => s.url === pageUrl)?.startYear ?? null;
+    const season = seasons.find((s) => s.url === pageUrl);
+    let links: PdfLink[];
+    try {
+      links = await fetchWithBoundedRedirects(
+        pageUrl,
+        async (res, finalUrl) => {
+          if (!res.ok) {
+            throw new NonRetriableError(
+              `Failed to fetch source page ${pageUrl}: HTTP ${res.status}`,
+            );
+          }
+          const html = await res.text();
+          return extractPdfLinksFromHtml(html, res.url || finalUrl, allowLoopback);
+        },
+        allowLoopback,
+        { http },
+      );
+    } catch (err) {
+      // An archive page the site has removed: nothing new to read there, and the run goes on.
+      if (
+        season?.archive === true &&
+        err instanceof HttpStatusError &&
+        (err.status === 404 || err.status === 410)
+      ) {
+        console.error(`Archive season page gone: HTTP ${err.status} from ${pageUrl}`);
+        continue;
+      }
+      throw err;
+    }
+    const pageYear = season?.startYear ?? null;
     for (const link of links) {
       if (!discovered.has(link.url)) discovered.set(link.url, pageYear ?? link.newestYear);
     }
@@ -242,11 +264,14 @@ export interface SeasonPage {
   startYear: number;
   /** E.g. "2026-2027". */
   season: string;
+  /** Set on a page from `ARCHIVE_SEASON_PAGES`, which the index no longer links. */
+  archive?: true;
 }
 
 /**
  * Replaces the season index in `sourcePages` with the season pages it links (start year from the
- * slug, else the page's `<h1>`), keeping seasons from `firstSeasonStartYear`, newest first.
+ * slug, else the page's `<h1>`) and the archive season pages it no longer links, keeping seasons
+ * from `firstSeasonStartYear`, newest first. The index must link at least one.
  */
 export async function expandSeasonIndex(
   sourcePages: string[],
@@ -254,6 +279,7 @@ export async function expandSeasonIndex(
   allowLoopback = false,
   http?: HttpRetryOptions,
   firstSeasonStartYear = FIRST_SEASON_START_YEAR,
+  archivePages: readonly ArchiveSeasonPage[] = ARCHIVE_SEASON_PAGES,
 ): Promise<{ pages: string[]; seasons: SeasonPage[] }> {
   if (seasonIndex === null || !sourcePages.includes(seasonIndex)) {
     return { pages: sourcePages, seasons: [] };
@@ -295,13 +321,23 @@ export async function expandSeasonIndex(
     if (found.some((s) => s.startYear === startYear)) continue;
     found.push({ url: link, startYear, season: `${startYear}-${startYear + 1}` });
   }
-  found.sort((a, b) => b.startYear - a.startYear);
-
   if (found.length === 0) {
     throw new NonRetriableError(
       `No season page from ${firstSeasonStartYear}-${firstSeasonStartYear + 1} on found on ${seasonIndex}`,
     );
   }
+  for (const archive of archivePages) {
+    if (archive.startYear < firstSeasonStartYear) continue;
+    if (found.some((s) => s.startYear === archive.startYear)) continue;
+    found.push({
+      url: new URL(archive.path, indexHtml.url).href,
+      startYear: archive.startYear,
+      season: `${archive.startYear}-${archive.startYear + 1}`,
+      archive: true,
+    });
+  }
+  found.sort((a, b) => b.startYear - a.startYear);
+
   return {
     pages: [...found.map((s) => s.url), ...sourcePages.filter((p) => p !== seasonIndex)],
     seasons: found,
@@ -384,9 +420,10 @@ export async function extractTextFromPdf(pdfPath: string): Promise<string> {
   return stdout;
 }
 
-// D1 rows one booklet can write, rounded up from the largest booklet seen (12,603 rows). The run
-// keeps this much room before each attempt, so one more booklet never takes it past `--max-rows`.
-export const BOOKLET_ROW_CEILING = 13_000;
+// D1 rows one booklet can write, rounded up from the largest booklet seen (an archive booklet of
+// about 16,300 rows, 2022). The run keeps this much room before each attempt, so one more booklet
+// never takes it past `--max-rows`.
+export const BOOKLET_ROW_CEILING = 18_000;
 // D1 rows the season calendar can write: up to 100 entries deleted and inserted, plus the season row.
 export const CALENDAR_ROW_CEILING = 500;
 // A run without `--max-rows` stays inside one Workers Free day: 100,000 D1 rows written per UTC
