@@ -135,7 +135,7 @@ unchecked: the sample-data mode replaces a test login.
 ```text
 DiveTen shows springboard and platform diving results to an invite-only audience: the families and coaches of diving clubs. Members sign in with Cloudflare Access: they enter the email address they were invited with, and Access emails them a one-time login code.
 
-To review the app without an invitation, tap "Explore with sample data" under the sign-in page (in French: "Explorer avec des données d'exemple"). Every screen then works with fictional data bundled in the app: Meets (open a meet, an event, then a diver's dives), Calendar, Athletes (search "le", then follow a diver), Clubs and Settings. Each meet, athlete and club opens its own page; events and dive sheets use one shared sample, so every event shows the same divers and scores. A "Sample data" label shows on every tab. To leave, open Settings and tap "Leave sample data"; the sign-in page shows again. Sample mode also ends when the app is relaunched.
+To review the app without an invitation, tap "Explore with sample data" under the sign-in page (in French: "Explorer avec des données d'exemple"). Every screen then works with fictional data bundled in the app: Meets (open a meet, an event, then a diver's dives), Calendar, Athletes (search "le", then follow a diver), Clubs and Settings. Each meet, athlete and club opens its own page; every event opens the same sample event, and every result the same diver's dives. A "Sample data" label shows on every tab. To leave, open Settings and tap "Leave sample data"; the sign-in page shows again. Sample mode also ends when the app is relaunched.
 
 Support: https://diveten.i-den.click/support
 Privacy policy: https://diveten.i-den.click/privacy
