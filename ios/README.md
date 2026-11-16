@@ -150,7 +150,8 @@ The replies are the JSON files in `api/v1/fixtures/`, described in `api/v1/READM
   on pool blue, `web/public/favicon.svg`) at 1024 × 1024, with no transparency and square corners.
   `swift ios/scripts/make-app-icon.swift <out.png>` draws it again, with no font.
 - **Export answer.** `Base.xcconfig` sets `ITSAppUsesNonExemptEncryption` to `NO`: the app uses only
-  HTTPS (through `URLSession` and WebKit) and SHA-256 for the kept replies' file names.
+  HTTPS (through `URLSession` and Safari's login sheet) and SHA-256 for the kept replies' file
+  names.
 - **Privacy manifest.** `DiveTen/PrivacyInfo.xcprivacy`:
   - no tracking;
   - the email address, linked to the person, for the app's own use (sign-in, Réglages);

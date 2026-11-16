@@ -124,8 +124,8 @@ These match `ios/DiveTen/PrivacyInfo.xcprivacy`:
 ## Export compliance
 
 The app's Info.plist sets `ITSAppUsesNonExemptEncryption` to `NO`, so App Store Connect does not ask.
-The app uses only exempt encryption: HTTPS through Apple's `URLSession` and WebKit, and SHA-256 for
-the kept replies' file names.
+The app uses only exempt encryption: HTTPS through Apple's `URLSession` and Safari's login sheet,
+and SHA-256 for the kept replies' file names.
 
 ## Notes for App Review
 
