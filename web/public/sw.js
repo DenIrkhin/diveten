@@ -5,6 +5,8 @@ const PAGE_CACHE = "diveten-pages-v1";
 const INDEX_CACHE = "diveten-index-v1";
 const INDEX_URL = "/athletes/index.json";
 const PAGE_LIMIT = 200;
+// The language of the saved pages: one entry of PAGE_CACHE that the page limit never trims.
+const PAGE_LANG_KEY = "/__saved-pages-lang";
 const PRECACHE = [
   "/app.css",
   "/app.js",
@@ -89,11 +91,11 @@ async function networkFirst(event, request, url) {
   }
   if (response.status === 200 && response.type === "basic") {
     const copy = response.clone();
-    // Pages are saved by URL, but the language is a cookie: a `?lang=` switch drops the pages
-    // saved in the other language, so offline never shows the old one.
+    // Pages are saved by URL, but the language is a cookie: a `?lang=` navigation to the other
+    // language drops the pages saved in the old one, so offline never shows it.
     const lang = request.mode === "navigate" ? url.searchParams.get("lang") : null;
-    const cleared = lang === "fr" || lang === "en" ? caches.delete(PAGE_CACHE) : Promise.resolve();
-    event.waitUntil(cleared.then(() => store(cacheName, request, copy)));
+    const ready = lang === "fr" || lang === "en" ? keepPagesIn(lang) : Promise.resolve();
+    event.waitUntil(ready.then(() => store(cacheName, request, copy)));
   } else if (response.status === 404 || response.status === 410) {
     // A hidden athlete or an unpublished meet now answers 404: forget the copy saved earlier.
     event.waitUntil(caches.open(PAGE_CACHE).then((cache) => cache.delete(request)));
@@ -106,10 +108,19 @@ async function store(cacheName, request, response) {
   await cache.put(request, response);
   if (cacheName !== PAGE_CACHE) return;
   // `put` appends: keys come back oldest first. Keep the newest PAGE_LIMIT pages.
-  const keys = await cache.keys();
+  const keys = (await cache.keys()).filter((key) => new URL(key.url).pathname !== PAGE_LANG_KEY);
   await Promise.all(
     keys.slice(0, Math.max(0, keys.length - PAGE_LIMIT)).map((key) => cache.delete(key)),
   );
+}
+
+/** Before a `?lang=` page is saved: drop the saved pages when they are in another language. */
+async function keepPagesIn(lang) {
+  const marker = await caches.match(PAGE_LANG_KEY, { cacheName: PAGE_CACHE });
+  if (marker && (await marker.text()) === lang) return;
+  await caches.delete(PAGE_CACHE);
+  const cache = await caches.open(PAGE_CACHE);
+  await cache.put(PAGE_LANG_KEY, new Response(lang));
 }
 
 async function savedAthletesPage(url) {
