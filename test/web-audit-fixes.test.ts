@@ -134,3 +134,24 @@ describe("The meet edit dialog", () => {
     expect(meetEditUnchanged(meet, { ...values, level: "regional" })).toBe(false);
   });
 });
+
+describe("Duplicate cards in /admin/matches", () => {
+  type CardText = {
+    similarityText: (score: number) => string;
+    aliasLabel: (alias: { name: string; sex: string; clubs: string[] }) => string;
+  };
+  const alias = { name: "ESSAI, Zoé", sex: "F", clubs: ["CLUBX", "CLUBY"] };
+
+  test("French cards use French spacing and decimal comma", () => {
+    const { similarityText, aliasLabel } = runAdminScript<CardText>(
+      "fr",
+      "({ similarityText, aliasLabel })",
+    );
+    expect(similarityText(0.955).replace(/\s/g, " ")).toBe("Score de similarité : 95,5 %");
+    expect(aliasLabel(alias)).toBe("ESSAI, Zoé (F, clubs : CLUBX, CLUBY)");
+
+    const en = runAdminScript<CardText>("en", "({ similarityText, aliasLabel })");
+    expect(en.similarityText(0.955)).toBe("Similarity score: 95.5%");
+    expect(en.aliasLabel(alias)).toBe("ESSAI, Zoé (F, clubs: CLUBX, CLUBY)");
+  });
+});

@@ -533,6 +533,24 @@ function renderMerges(merges) {
 }
 
 const NUMBER_FORMATTER = new Intl.NumberFormat(PAGE_LOCALE);
+const PERCENT_FORMATTER = new Intl.NumberFormat(PAGE_LOCALE, {
+  style: "percent",
+  maximumFractionDigits: 1,
+});
+
+/** "Score de similarité : 95,5 %" from a 0-1 score. */
+function similarityText(score) {
+  return fmt(T.similarity, { score: PERCENT_FORMATTER.format(score) });
+}
+
+/** One alias of a candidate: name, sex and clubs. */
+function aliasLabel(alias) {
+  return fmt(T.aliasLine, {
+    name: alias.name,
+    sex: alias.sex,
+    clubs: alias.clubs.join(", ") || T.none,
+  });
+}
 const CLOCK_FORMATTER = new Intl.DateTimeFormat(PAGE_LOCALE, { timeStyle: "short" });
 const STATUS_DAY_FORMATTER = new Intl.DateTimeFormat(PAGE_LOCALE, {
   weekday: "short",
@@ -838,7 +856,7 @@ async function loadState() {
           header.className = "candidate-header";
           const scoreSpan = document.createElement("span");
           scoreSpan.className = "candidate-score";
-          scoreSpan.textContent = fmt(T.similarity, { score: (c.score * 100).toFixed(1) });
+          scoreSpan.textContent = similarityText(c.score);
           header.appendChild(scoreSpan);
           card.appendChild(header);
 
@@ -854,11 +872,7 @@ async function loadState() {
           radioA.checked = true;
           const labelA = document.createElement("span");
           labelA.className = "choice-label";
-          labelA.textContent = fmt(T.aliasLine, {
-            name: c.aliasA.name,
-            sex: c.aliasA.sex,
-            clubs: c.aliasA.clubs.join(", ") || T.none,
-          });
+          labelA.textContent = aliasLabel(c.aliasA);
           optA.appendChild(radioA);
           optA.appendChild(labelA);
 
@@ -870,11 +884,7 @@ async function loadState() {
           radioB.value = c.aliasB.diverId;
           const labelB = document.createElement("span");
           labelB.className = "choice-label";
-          labelB.textContent = fmt(T.aliasLine, {
-            name: c.aliasB.name,
-            sex: c.aliasB.sex,
-            clubs: c.aliasB.clubs.join(", ") || T.none,
-          });
+          labelB.textContent = aliasLabel(c.aliasB);
           optB.appendChild(radioB);
           optB.appendChild(labelB);
 
