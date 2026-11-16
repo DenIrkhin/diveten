@@ -42,8 +42,10 @@ DiveTen deploys from GitHub Actions only (`.github/workflows/deploy.yml`). Never
 (`scripts/nightly.ts`) writes only through the Worker's ingest API. The GitHub Actions `deploy` job
 runs on the self-hosted formik runner on every push to `main` (or a run the owner starts by hand),
 applies the remote D1 migrations and deploys the Worker. That runner also runs `ci`, `biome`, `ios`
-and the Claude review; only the scheduled Renovate job runs on GitHub's Ubuntu. It takes one job at
-a time, so a slow check is usually waiting in the queue. Cycle agents never start the nightly,
+and the Claude review; only the scheduled Renovate job and `retry-checkout.yml` run on GitHub's Ubuntu.
+When a `ci`, `biome`, `ios` or `deploy` run fails only because a checkout got GitHub's "Repository
+not found", `retry-checkout.yml` re-runs its failed jobs once after 2 minutes. The formik runner
+takes one job at a time, so a slow check is usually waiting in the queue. Cycle agents never start the nightly,
 touch `/Users/Shared/01dev/724diveten-nightly`, or read its Keychain items, and never dispatch or
 re-run a workflow. Local proof with loopback URLs, isolated state, and fake credentials remains
 allowed.

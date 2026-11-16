@@ -51,6 +51,16 @@ jobs:
             echo "No failed job in attempt $ATTEMPT; nothing to re-run."
             exit 0
           fi
+          # A checkout that hit the blip and then passed on its own retry leaves the same text in
+          # its log, so the failed step must be a checkout too.
+          stray=$(gh api "repos/$REPO/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs?per_page=100" \
+            --jq '.jobs[] | select(.conclusion == "failure")
+              | select(any(.steps[]; .conclusion == "failure" and (.name | test("heckout"))) | not)
+              | .id')
+          if [ -n "$stray" ]; then
+            echo "Job(s) $stray failed outside a checkout; leaving the run red."
+            exit 0
+          fi
           for id in $failed; do
             lost=no
             # curl and not `gh api`: gh refuses a log that holds colour codes. The log of a job
@@ -62,10 +72,10 @@ jobs:
                 break
               fi
               echo "Log of job $id not readable (try $try): ${log:0:200}"
-              sleep 10
+              [ "$try" = 3 ] || sleep 10
             done
             if [ "$lost" != yes ]; then
-              echo "Job $id failed for another reason; leaving the run red."
+              echo "Job $id failed for another reason, or its log could not be read; leaving the run red."
               exit 0
             fi
           done
