@@ -211,3 +211,11 @@ SET sex = (
 )
 WHERE diver.id IN (${targetDiverSelect})`.compile(db);
 }
+
+/**
+ * Bumps the data version that derived data in R2 (the diver index) is checked against. Goes last
+ * in the same batch as every write that can change what `/athletes/index.json` lists.
+ */
+export function bumpDataVersion(db: Kysely<Database>): CompiledQuery {
+  return sql`UPDATE data_version SET version = version + 1 WHERE id = 1`.compile(db);
+}

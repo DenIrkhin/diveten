@@ -5831,6 +5831,7 @@ describe("Worker re-read of stored booklets and one meet per set of results", ()
     await applyMigration(worker.db, "0006_calendar_diver_merge.sql");
     await applyMigration(worker.db, "0007_admin_edits.sql");
     await applyMigration(worker.db, "0008_ingest_log.sql");
+    await applyMigration(worker.db, "0009_data_version.sql");
     const eventSql = async () =>
       (
         await worker.db
