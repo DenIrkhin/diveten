@@ -157,9 +157,26 @@ const PUBLISHED_MEETS_SQL = `SELECT m.slug, m.name, m.venue, m.city, m.start_dat
        GROUP BY m.id
        ORDER BY date(m.start_date) IS NULL, date(m.start_date) DESC, m.name, m.slug`;
 
-// Raise whenever PUBLISHED_MEETS_SQL or the meets list's encoding changes, so the first read
-// after the deploy rebuilds the copy the old code stored.
-export const MEETS_LIST_FORMAT = "1";
+/**
+ * The format a stored copy is tagged with: `encoding`, then a 32-bit FNV-1a hash of `sql` as 8 hex
+ * digits. A change to the copy's SQL text, including any piece interpolated into it, changes the
+ * tag, so the first read after that deploy rebuilds the copy the old code stored.
+ */
+export function formatTag(encoding: string, sql: string): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < sql.length; i++) {
+    hash ^= sql.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return `${encoding}-${(hash >>> 0).toString(16).padStart(8, "0")}`;
+}
+
+// Raise only when the meets list's encoding (`MEETS_LIST.encode`) changes. A change to
+// PUBLISHED_MEETS_SQL, or to any SQL piece it uses, changes MEETS_LIST_FORMAT by itself.
+const MEETS_LIST_ENCODING = "1";
+
+// The meets list's format: its encoding and the hash of its SQL (`formatTag`).
+export const MEETS_LIST_FORMAT = formatTag(MEETS_LIST_ENCODING, PUBLISHED_MEETS_SQL);
 
 // The stored meets list. Its custom metadata carries `version`, the data version it was built
 // from, and `format`.
@@ -321,7 +338,8 @@ interface StoredCopy<Row> {
  * in one batch with the version read, so the tag always matches the rows it labels, stores
  * `copy.encode(rows)` tagged with that version and the format, and returns it. A missing version
  * row never matches a tag, so it rebuilds. A failed R2 read counts as a miss and a failed store
- * is logged, so the body still comes from D1 when R2 fails.
+ * is skipped; both log the R2 error, so the body still comes from D1 when R2 fails and the log
+ * says why.
  */
 async function storedForDataVersion<Row>(
   db: D1Database,
@@ -338,8 +356,8 @@ async function storedForDataVersion<Row>(
       }
       await stored.body.cancel();
     }
-  } catch {
-    console.error(`Stored copy ${copy.key}: R2 read failed, building from D1`);
+  } catch (error) {
+    console.error(`Stored copy ${copy.key}: R2 read failed, building from D1`, error);
   }
 
   const [versionRes, rowsRes] = await db.batch([
@@ -353,15 +371,20 @@ async function storedForDataVersion<Row>(
       httpMetadata: { contentType: "application/json; charset=utf-8" },
       customMetadata: { version, format: copy.format },
     });
-  } catch {
-    console.error(`Stored copy ${copy.key}: R2 write failed, serving the built copy`);
+  } catch (error) {
+    console.error(`Stored copy ${copy.key}: R2 write failed, serving the built copy`, error);
   }
   return { body, version };
 }
 
-// Raise whenever DIVER_INDEX_SQL or the diver index's encoding changes, so the first read after
-// the deploy rebuilds the copy the old code stored (and each isolate's search copy with it).
-export const DIVER_INDEX_FORMAT = "1";
+// Raise only when the diver index's encoding (`DIVER_INDEX.encode`) changes. A change to
+// DIVER_INDEX_SQL, or to any SQL piece it uses, changes DIVER_INDEX_FORMAT by itself; either
+// way the first read after the deploy rebuilds the stored copy (and each isolate's search copy
+// with it).
+const DIVER_INDEX_ENCODING = "1";
+
+// The diver index's format: its encoding and the hash of its SQL (`formatTag`).
+export const DIVER_INDEX_FORMAT = formatTag(DIVER_INDEX_ENCODING, DIVER_INDEX_SQL);
 
 // The stored diver index. Its custom metadata carries `version`, the data version it was built
 // from, and `format`.
@@ -402,20 +425,23 @@ function foldAscii(text: string): string {
 
 /** The diver index as search reads it, each alias ASCII-folded once. */
 interface SearchIndex {
+  /** The D1 binding the index was built from; another database never reuses it. */
+  db: D1Database;
   /** `<DIVER_INDEX_FORMAT>:<data version the body is tagged with>`. */
   tag: string;
   divers: { id: string; name: string; club: string | null; folded: string[] }[];
 }
 
-// The parsed diver index this isolate searches, kept between requests until the data version or
-// the format changes. A cold isolate builds it on its first search.
+// The parsed diver index this isolate searches, kept between requests until the database, the
+// data version or the format changes. A cold isolate builds it on its first search.
 let searchIndex: SearchIndex | null = null;
 
 /**
  * Up to `DIVER_SEARCH_ROWS` divers with an alias that contains `normalized` (ASCII letters in
  * any case, every other character exactly), in the diver index's order. Searches the copy of the
  * stored diver index this isolate keeps parsed for the current data version; loads it (or
- * rebuilds the stored copy, `storedForDataVersion`) only when the version or format changed.
+ * rebuilds the stored copy, `storedForDataVersion`) only when the database, version or format
+ * changed.
  */
 export async function searchVisibleDivers(
   db: D1Database,
@@ -424,12 +450,13 @@ export async function searchVisibleDivers(
 ): Promise<DiverSearchRow[]> {
   const current = await readDataVersion(db);
   let index = searchIndex;
-  if (index === null || index.tag !== `${DIVER_INDEX_FORMAT}:${current}`) {
+  if (index === null || index.db !== db || index.tag !== `${DIVER_INDEX_FORMAT}:${current}`) {
     const { body, version } = await storedForDataVersion(db, raw, DIVER_INDEX, current);
     const { divers } = JSON.parse(body) as {
       divers: [string, string, string | null, string[]][];
     };
     index = {
+      db,
       tag: `${DIVER_INDEX_FORMAT}:${version}`,
       divers: divers.map(([id, name, club, aliases]) => ({
         id,

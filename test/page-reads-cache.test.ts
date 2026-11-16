@@ -6,6 +6,7 @@ import { parseIssBooklet } from "../src/parsers/iss-booklet.ts";
 import {
   DIVER_INDEX_FORMAT,
   diverIndexJson,
+  formatTag,
   listPublishedMeets,
   MEETS_LIST_FORMAT,
   searchVisibleDivers,
@@ -328,12 +329,55 @@ describe("Pages read from stored copies", () => {
         (await searchVisibleDivers(worker.db, readFails, "EXEMPLE")).map((r) => r.id),
       ).toContain(alice);
       expect(errSpy).toHaveBeenCalledTimes(3);
+      expect(errSpy).toHaveBeenCalledWith(
+        `Stored copy ${MEETS_KEY}: R2 read failed, building from D1`,
+        down,
+      );
+      expect(errSpy).toHaveBeenCalledWith(
+        `Stored copy ${INDEX_KEY}: R2 read failed, building from D1`,
+        down,
+      );
       errSpy.mockClear();
       expect(await listPublishedMeets(worker.db, writeFails)).toEqual(expectedMeets);
       expect(await divers(writeFails)).toEqual(expectedDivers);
       expect(errSpy).toHaveBeenCalledTimes(2);
+      expect(errSpy).toHaveBeenCalledWith(
+        `Stored copy ${MEETS_KEY}: R2 write failed, serving the built copy`,
+        down,
+      );
+      expect(errSpy).toHaveBeenCalledWith(
+        `Stored copy ${INDEX_KEY}: R2 write failed, serving the built copy`,
+        down,
+      );
     } finally {
       errSpy.mockRestore();
+    }
+  });
+
+  test("search keeps one index per database", async () => {
+    const other = await createTestWorker({ ingestToken: INGEST_TOKEN });
+    try {
+      const v = String(await dataVersion());
+      const otherV = (
+        await other.db.prepare("SELECT version FROM data_version").first<{ version: number }>()
+      )?.version;
+      expect(String(otherV)).toBe(v);
+      await putIndex([[id(1), "O_BRIEN, Una", "CLUBQ", ["O_BRIEN, UNA"]]], v);
+      await other.raw.put(
+        INDEX_KEY,
+        JSON.stringify({
+          generatedAt: "2000-01-01T00:00:00.000Z",
+          divers: [[id(2), "OXBRIEN, Vera", null, ["OXBRIEN, VERA"]]],
+        }),
+        { customMetadata: { version: v, format: DIVER_INDEX_FORMAT } },
+      );
+      const ids = async (db: D1Database, raw: R2Bucket) =>
+        (await searchVisibleDivers(db, raw, "BRIEN")).map((r) => r.id);
+      expect(await ids(worker.db, worker.raw)).toEqual([id(1)]);
+      expect(await ids(other.db, other.raw)).toEqual([id(2)]);
+      expect(await ids(worker.db, worker.raw)).toEqual([id(1)]);
+    } finally {
+      await other.dispose();
     }
   });
 
@@ -420,4 +464,14 @@ describe("Pages read from stored copies", () => {
     expect((await postIngest(reread, SHA_A, { version: "1.1.0", reread: true })).status).toBe(201);
     expect((await meetOf(SHA_A))?.eventCount).toBe(base.eventCount - 1);
   });
+});
+
+test("a stored copy's format follows its SQL text", () => {
+  const sql = "SELECT slug FROM meet WHERE published = 1";
+  expect(formatTag("1", sql)).toBe(formatTag("1", sql));
+  expect(formatTag("1", `${sql} AND level = 'A'`)).not.toBe(formatTag("1", sql));
+  expect(formatTag("2", sql)).not.toBe(formatTag("1", sql));
+  // Copies stored before this change are tagged "1"; they must be rebuilt.
+  expect(MEETS_LIST_FORMAT).not.toBe("1");
+  expect(DIVER_INDEX_FORMAT).not.toBe("1");
 });
