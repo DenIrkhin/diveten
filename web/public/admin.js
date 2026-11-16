@@ -243,12 +243,14 @@ function fieldValue(id) {
 }
 
 let meetEditSlug = null;
+let meetEditRecord = null;
 
 function openMeetEditDialog(m) {
   const dialog = document.getElementById("meet-edit-dialog");
   const errorEl = document.getElementById("meet-edit-error");
   if (!dialog || !errorEl) return;
   meetEditSlug = m.slug;
+  meetEditRecord = m;
   setFieldValue("meet-edit-name", m.name ?? "");
   setFieldValue("meet-edit-venue", m.venue ?? "");
   setFieldValue("meet-edit-city", m.city ?? "");
@@ -257,6 +259,13 @@ function openMeetEditDialog(m) {
   setFieldValue("meet-edit-level", m.level ?? "");
   clearFormError(errorEl);
   dialog.showModal();
+}
+
+const MEET_EDIT_FIELDS = ["name", "venue", "city", "startDate", "endDate", "level"];
+
+/** True when the form still holds the meet's stored values: saving would change nothing. */
+function meetEditUnchanged(meet, values) {
+  return MEET_EDIT_FIELDS.every((key) => String(meet[key] ?? "").trim() === values[key]);
 }
 
 function initMeetEditDialog() {
@@ -282,6 +291,10 @@ function initMeetEditDialog() {
       endDate: fieldValue("meet-edit-end"),
       level: fieldValue("meet-edit-level"),
     };
+    if (meetEditRecord && meetEditUnchanged(meetEditRecord, values)) {
+      dialog.close();
+      return;
+    }
     if (!values.name) {
       showFormError(errorEl, T.nameRequired);
       return;
