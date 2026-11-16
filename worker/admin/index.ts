@@ -1,7 +1,7 @@
 import { type CompiledQuery, sql } from "kysely";
 import { normalizeName } from "../../src/match/names.ts";
 import { isMeetLevel } from "../app/level.ts";
-import { buildSexRefreshQuery, createDb, executeBatch } from "../db.ts";
+import { buildSexRefreshQuery, bumpDataVersion, createDb, executeBatch } from "../db.ts";
 import { resolveLang } from "../i18n.ts";
 import type { Bindings } from "../index.ts";
 import { ADMIN_HEADERS, verifyAdminAuth, verifyMutationOrigin } from "./auth.ts";
@@ -528,6 +528,9 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
            AND (SELECT resolution_key FROM merge_candidate WHERE id = ${candidateId}) = ${resKey}`.compile(
         db,
       ),
+
+      // 10. The diver index is stale
+      bumpDataVersion(db),
     ];
 
     try {
@@ -623,6 +626,7 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
         .where("club_id", "=", fromClubId)
         .compile(),
       db.deleteFrom("club").where("id", "=", fromClubId).compile(),
+      bumpDataVersion(db),
     ];
 
     try {
@@ -657,7 +661,10 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
       return Response.json({ error: "Diver not found" }, { status: 404, headers: ADMIN_HEADERS });
     }
 
-    await db.updateTable("diver").set({ hidden: 1 }).where("id", "=", diverId).executeTakeFirst();
+    await executeBatch(env.DB, [
+      db.updateTable("diver").set({ hidden: 1 }).where("id", "=", diverId).compile(),
+      bumpDataVersion(db),
+    ]);
     return Response.json(
       { status: "hidden", id: diverId },
       { status: 200, headers: ADMIN_HEADERS },
@@ -746,11 +753,16 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
       );
     }
 
-    const updateRes = await env.DB.prepare("UPDATE meet SET published = ?1 WHERE slug = ?2")
-      .bind(published ? 1 : 0, slug)
-      .run();
+    const results = await executeBatch(env.DB, [
+      db
+        .updateTable("meet")
+        .set({ published: published ? 1 : 0 })
+        .where("slug", "=", slug)
+        .compile(),
+      bumpDataVersion(db),
+    ]);
 
-    if ((updateRes.meta?.changes ?? 0) === 0) {
+    if ((results[0]?.meta.changes ?? 0) === 0) {
       return Response.json({ error: "Meet not found" }, { status: 404, headers: ADMIN_HEADERS });
     }
 
@@ -776,20 +788,27 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
       return Response.json({ error: edit }, { status: 400, headers: ADMIN_HEADERS });
     }
 
-    const updateRes = await db
-      .updateTable("meet")
-      .set({
-        name: edit.name,
-        venue: edit.venue,
-        city: edit.city,
-        start_date: edit.startDate,
-        end_date: edit.endDate,
-        level: edit.level,
-        edited: 1,
-      })
-      .where("slug", "=", slug)
-      .executeTakeFirst();
-    if (Number(updateRes.numUpdatedRows) === 0) {
+    const results = await executeBatch(env.DB, [
+      db
+        .updateTable("meet")
+        .set({
+          name: edit.name,
+          venue: edit.venue,
+          city: edit.city,
+          start_date: edit.startDate,
+          end_date: edit.endDate,
+          level: edit.level,
+          // Only a change to what a booklet re-read writes (name, venue, dates) protects the meet
+          // from that re-read; level and city are /admin's alone.
+          edited: sql<number>`CASE WHEN name IS ${edit.name} AND venue IS ${edit.venue}
+          AND start_date IS ${edit.startDate} AND end_date IS ${edit.endDate}
+          THEN edited ELSE 1 END`,
+        })
+        .where("slug", "=", slug)
+        .compile(),
+      bumpDataVersion(db),
+    ]);
+    if ((results[0]?.meta.changes ?? 0) === 0) {
       return Response.json({ error: "Meet not found" }, { status: 404, headers: ADMIN_HEADERS });
     }
     return Response.json({ status: "edited", slug }, { status: 200, headers: ADMIN_HEADERS });
@@ -814,12 +833,15 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
       );
     }
 
-    const updateRes = await db
-      .updateTable("diver")
-      .set({ display_name: displayName })
-      .where("id", "=", diverId)
-      .executeTakeFirst();
-    if (Number(updateRes.numUpdatedRows) === 0) {
+    const results = await executeBatch(env.DB, [
+      db
+        .updateTable("diver")
+        .set({ display_name: displayName })
+        .where("id", "=", diverId)
+        .compile(),
+      bumpDataVersion(db),
+    ]);
+    if ((results[0]?.meta.changes ?? 0) === 0) {
       return Response.json({ error: "Diver not found" }, { status: 404, headers: ADMIN_HEADERS });
     }
     return Response.json(
@@ -835,12 +857,11 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
     if (originErr) return originErr;
 
     const diverId = unhideMatch[1];
-    const updateRes = await db
-      .updateTable("diver")
-      .set({ hidden: 0 })
-      .where("id", "=", diverId)
-      .executeTakeFirst();
-    if (Number(updateRes.numUpdatedRows) === 0) {
+    const results = await executeBatch(env.DB, [
+      db.updateTable("diver").set({ hidden: 0 }).where("id", "=", diverId).compile(),
+      bumpDataVersion(db),
+    ]);
+    if ((results[0]?.meta.changes ?? 0) === 0) {
       return Response.json({ error: "Diver not found" }, { status: 404, headers: ADMIN_HEADERS });
     }
     return Response.json(
@@ -868,12 +889,11 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
       );
     }
 
-    const updateRes = await db
-      .updateTable("club")
-      .set({ name })
-      .where("id", "=", clubId)
-      .executeTakeFirst();
-    if (Number(updateRes.numUpdatedRows) === 0) {
+    const results = await executeBatch(env.DB, [
+      db.updateTable("club").set({ name }).where("id", "=", clubId).compile(),
+      bumpDataVersion(db),
+    ]);
+    if ((results[0]?.meta.changes ?? 0) === 0) {
       return Response.json({ error: "Club not found" }, { status: 404, headers: ADMIN_HEADERS });
     }
     return Response.json(
@@ -972,6 +992,9 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
 
       // 8. The snapshot goes last
       sql`DELETE FROM diver_merge_undo WHERE id = ${undoId} AND ${restored}`.compile(db),
+
+      // 9. The diver index is stale
+      bumpDataVersion(db),
     ];
 
     try {

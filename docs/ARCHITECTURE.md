@@ -16,8 +16,8 @@ Aquatics.
 
 | Source | Covers | Format | Fetched by | Rules found |
 |---|---|---|---|---|
-| plongeon.qc.ca season pages from 2023-24 on, found from the results index (`/s/*.pdf`, each redirecting to Squarespace's file host `static1.squarespace.com`) | Quebec provincial and regional meets | ISS MMS results booklet (PDF), dive by dive | Nightly ingest job | No terms page. `robots.txt` allows `/s/`; `static1.squarespace.com` has no `robots.txt` (404). |
-| diving.ca results page | National and international meets since 2017; links naming 2023 or later are read | PDF links, mostly ISS booklets | Nightly ingest job | No terms page. `robots.txt` allows everything. |
+| plongeon.qc.ca season pages from 2010-11 on, found from the results index and a list of older season pages it no longer links (`/s/*.pdf`, each redirecting to Squarespace's file host `static1.squarespace.com`, and on the 2014-15 page 17 links straight to Plongeon Québec's own files on `static.squarespace.com` and `static1.squarespace.com`) | Quebec provincial and regional meets | ISS MMS results booklet (PDF), dive by dive | Nightly ingest job | No terms page. `robots.txt` allows `/s/`; `static1.squarespace.com` has no `robots.txt` (404); `static.squarespace.com` has none (404). |
+| diving.ca results page | National and international meets since 2017; links naming 2010 or later are read | PDF links, mostly ISS booklets | Nightly ingest job | No terms page. `robots.txt` allows everything. |
 | ISS RezMan archive (`integratedsports.net/diving/results.asp`) | International meets 2014–2025 | Framed HTML, one page per event (rank, name, nation, round scores, total) | Backfill once, then nightly | No terms page. `robots.txt` blocks only `/oca/`. |
 | ISS-Live (`integratedsports.net/diving/live/`) | National meets in progress | One PDF per event (start list, dive list, results), plus an HTML fragment that its own page re-fetches every 10 s | Live poller | Same as above. Poll no faster than every 10 s. |
 | World Aquatics | International senior and junior | JSON (`api.worldaquatics.com`) | **Not used** | Terms §3 forbid robots and data mining. Link out instead. |
@@ -60,14 +60,14 @@ with `PUT /api/ingest/calendar` and the app shows them in the Calendrier tab.
 |---|---|---|
 | `src/parsers/` | Turn one source file into typed records. No network or disk access. | TypeScript |
 | `src/match/` | Normalize diver and club names, score candidate duplicates | TypeScript |
-| `ingest/` | Discover results PDFs from the 2023–24 season on, newest season first, skip booklets whose meet starts before 1 September 2023, skip known SHA-256 hashes, upload originals via `PUT /api/ingest/raw/<sha256>`, parse, POST to `/api/ingest`, isolate failures, run matching. With `--reread` (the nightly's first pass): re-read stored originals with an older parser version from the Worker | Bun CLI via `scripts/nightly.ts` on Formik, `pdftotext -layout` (pinned poppler) |
+| `ingest/` | Discover results PDFs from the 2010–11 season on, newest season first, skip booklets whose meet starts before 1 September 2010, skip known SHA-256 hashes, upload originals via `PUT /api/ingest/raw/<sha256>`, parse, POST to `/api/ingest`, isolate failures, run matching. With `--reread` (the nightly's first pass): re-read stored originals with an older parser version from the Worker | Bun CLI via `scripts/nightly.ts` on Formik, `pdftotext -layout` (pinned poppler) |
 | `scripts/dev-local.ts` | Local check before anything reaches Cloudflare: serve the real Worker with local D1 and R2, load every booklet on the source pages with the real ingest, and open the app and `/admin` as the owner (`bun run dev:local`) | `wrangler dev` (workerd, state in `.wrangler/state`), a loopback stand-in for Cloudflare Access, Bun |
 | `worker/` API | Token-checked `/api/ingest/raw/<sha256>` (`PUT` upload, `GET` stored original), `/api/ingest`, `/api/ingest/state` (files with their `parser_version`), `/api/ingest/candidates`, health probe; every request that passes the token check is recorded in ingest_log (kept 15 days) for /admin/status | Cloudflare Worker, Kysely on D1, R2 |
 | `worker/` LiveMeet | One per live meet: fetch ISS-Live every 10 s, parse, write changes to D1, keep a snapshot for phones. Stops when the meet ends. | Durable Object with an alarm (planned) |
 | `worker/` cron | Every 5 min: read the ISS-Live schedule and wake the LiveMeet for an active meet | Cron Trigger (planned) |
-| `worker/app/` | Published meets, clubs, and athletes as Worker-rendered HTML in French and English, behind Cloudflare Access | Same Worker, `lang` cookie + `worker/i18n.ts` |
+| `worker/app/` | Published meets, clubs, and athletes as Worker-rendered HTML in French and English, and the diver index `/athletes/index.json` that Athlètes saves for offline search, behind Cloudflare Access | Same Worker, `lang` cookie + `worker/i18n.ts`; the diver index and the meets list are built once per data change and stored in R2 |
 | `worker/api/` | `/api/v1/*`: the iOS app's read-only JSON API (meets, events, dives, divers, clubs, calendar) with the same published and hidden rules as `worker/app/`; each reply has the shape of its fixture in `api/v1/fixtures/` (`api/v1/README.md`); `/api/v1/app-sign-in` hands the Access token to the app after Safari's login sheet | Same Worker, behind Cloudflare Access |
-| `ios/` | The iPhone and iPad app: Access sign-in in Safari's login sheet (a passkey or an emailed code), the web app's five tabs in French and English, follows and the newest 200 replies kept on the device (sign out deletes the replies), and `DiveTenKit`, its Swift package. Its privacy manifest declares the email address and no tracking | SwiftUI, Xcode 27; `.github/workflows/ios.yml` runs `swift test`, a Simulator build and an unsigned Release archive |
+| `ios/` | The iPhone and iPad app: Access sign-in in Safari's login sheet (a passkey or an emailed code), the web app's five tabs in French and English, follows and the newest 200 replies kept on the device (sign out deletes the replies), and `DiveTenKit`, its Swift package. Its privacy manifest declares the email address and no tracking | SwiftUI, Xcode 27; `.github/workflows/ios.yml` runs `swift test`, a Simulator build and an unsigned Release archive, then, on a push to `main` that changes `ios/`, `api/` or that workflow, or a run the owner starts by hand on `main`, its `testflight` job signs a build and uploads it to TestFlight (`ios/README.md`, "TestFlight") |
 | `/admin`, `/admin/matches`, `/admin/clubs`, `/admin/divers`, `/admin/status` | Owner-only admin pages: Compétitions / Meets (publish, edit), Doublons / Duplicates (merge, reject, undo a merge), Clubs (merge, rename), Plongeurs / Divers (rename, hide, unhide), État / Status (the nightly's last 14 days as the Worker received them, today's rows against the 90,000 budget, the calendar's last change and check, each booklet's parse problems) | Same Worker, behind Cloudflare Access + `OWNER_EMAIL` |
 | Alerts | The ingest job and the live poller ping Healthchecks.io; silence sends a Telegram message | Same pattern as `503infra/formik-cam` |
 
@@ -77,7 +77,7 @@ D1 (SQLite). Migrations in `db/migrations/*.sql`, applied with `wrangler d1 migr
 
 ```text
 source_file      id (sha256), url, sha256, fetched_at, kind, parser_version, status, raw_key, problems
-meet             id, slug (sha256), name, city, venue, start_date, end_date, level, source_file_id (the file whose result rows are shown), published (0|1), results_fingerprint (sha256 of the parsed results, NULL until a parse supplies it), edited (0|1, 1 after an /admin edit: a re-read then keeps name, venue and dates)
+meet             id, slug (sha256), name, city, venue, start_date, end_date, level, source_file_id (the file whose result rows are shown), published (0|1), results_fingerprint (sha256 of the parsed results, NULL until a parse supplies it), edited (0|1, 1 once an /admin edit changes name, venue, start_date or end_date: a re-read then keeps name, venue and dates; a save that changes nothing, or only level or city, leaves it as it was)
 meet_source      meet_id, source_file_id (every file that printed the meet's results; source_file_id is unique)
 event            id, meet_id, source_ordinal, source_line, title, sex, age_group, apparatus (1m | 3m | platform | synchro_3m | synchro_10m | team | handstand | high_diving | rip), round (prelim | semi | final | repechage), judges
 club             id, code, name
@@ -91,6 +91,7 @@ merge_candidate  id, alias_a, alias_b, score, status (open | merged | rejected),
 diver_merge      discarded_id, kept_id (a diver merged away in /admin: follows and old links reach the kept diver)
 diver_merge_undo id, candidate_id, resolution_key, merged_at, kept_id, discarded_id, discarded_name, discarded_sex, discarded_hidden, kept_sex, kept_hidden, alias_ids (JSON), redirected_ids (JSON): what an /admin diver merge removed, so it can be undone
 ingest_log       id, at, kind (start | state | raw_get | raw_put | booklet | candidates | calendar | other), status, outcome, rows_written, ref: one row per ingest request that passed the token check, kept 15 days; the start row marks when logging began; outcome reconcile marks the ingest CLI's second state read of a pass
+data_version     id (always 1), version: counts the writes that can change any stored copy (the diver index, which search also keeps in memory, and the meets list); each adds 1 in the same D1 batch as the write (migration 0009)
 ```
 
 `event.apparatus` and `event.round` have no value list in the database since migration `0005`. The
@@ -174,8 +175,10 @@ Parser rules taken from real booklets:
 - Language defaults to French, controlled by `?lang=fr|en` and stored in an `HttpOnly` `lang` cookie, with one French/English dictionary per surface (`APP_TEXT` and `ADMIN_TEXT` in `worker/i18n.ts`). Document titles end with the suffix `· DiveTen Admin` (after a space) in admin (`img-src 'self'` added to its strict CSP) and `· DiveTen` in the results app.
 - Admin mutations are restricted to same-origin JSON POST requests. HTML, JSON, and static asset responses are marked `no-store` with `X-Robots-Tag: noindex`.
 - Admin edits (migration `0007`):
-  - **Meets.** Edit opens a form (`POST /admin/api/meets/<slug>/edit`) and sets `meet.edited = 1`.
-    A re-read with new results then keeps the meet's name, venue and dates, and still replaces its
+  - **Meets.** Edit opens a form (`POST /admin/api/meets/<slug>/edit`, `worker/admin/index.ts`).
+    A save sets `meet.edited = 1` only when it changes the name, venue, start date or end date; a
+    save that changes nothing, or only the level or city, leaves `edited` as it was. On an edited
+    meet, a re-read with new results keeps the name, venue and dates, and still replaces its
     results; ingest never writes city or level. When a re-read merges two meets, the kept meet
     takes the edited one's fields.
   - **Renames and unhide.** `POST /admin/api/divers/<id>/rename`, `…/divers/<id>/unhide` and
@@ -231,9 +234,21 @@ Parser rules taken from real booklets:
   dropped), the `Mixed`/`Mixe` entry group and the `E` position letter, and checks a synchro event
   scored with the individual rule by that rule (one problem). It skips, with one problem each, a relay
   of teams printed as entries under the group `Mixed`/`Mixe` and slots printed `Nom` or `Name`, and
-  drops an all-zero copy of an entry. The version is
-  `BOOKLET_PARSER_VERSION` in `src/ingest/booklet.ts`; the CLI stamps it on every parse. Unknown lines
-  stay in `problems`.
+  drops an all-zero copy of an entry. Version `1.5.0` reads the older ISS
+  layouts of the archive seasons: an entry group printed as a bare letter or `Autre`, a balk
+  printed as `Balk` (a penalty of 2), a print stamp or `PANEL A` alone on its line, the DV Scoring
+  Manager credit, a platform height alone on its line, a synchro pair on one line (`A / B`), a
+  final's carried points from a prelim titled with no round word, and the title words `Semis`,
+  `Semi-A`, `Tier I`, `Senior Espoir` and a roundless `Mixed`. Version `1.6.0` reads a `Combiné`
+  ranking as a mixed event when the booklet prints no women's or men's event of its age group and
+  apparatus; otherwise the ranking repeats those events, or copies them with all-zero totals, and is
+  dropped with no problem. Version `1.7.0` reads a first results page that prints the venue where the
+  meet line goes (the meet name and venue come from the first page that prints both, and a page that
+  prints the venue alone reads as the same meet), a DD glued to the dive code by the text extraction
+  (`1.6401C` is DD 1.6 and dive 401C), and an entry group printed as a sex and a group letter (`MB`,
+  `FA`) with a number in the club column, read as that group with no club; the same two letters with
+  no number after them stay a club. The version is `BOOKLET_PARSER_VERSION` in
+  `src/ingest/booklet.ts`; the CLI stamps it on every parse. Unknown lines stay in `problems`.
 - The nightly run re-reads stored booklets first, then stores new booklets with the rows left, so after
   a reload migration the published meets come back before new, unpublished booklets use the day's
   writes. `scripts/nightly.ts` runs `bun run ingest --reread --max-rows <left>`, where `<left>` is what
@@ -242,7 +257,7 @@ Parser rules taken from real booklets:
   `parser_version` is older than the current one from the authenticated
   `GET /api/ingest/raw/<sha256>` route, checks its SHA-256, parses it and POSTs it with `reread: true`.
   It never visits a source site and never uploads a stored file again. An equal or newer stored version
-  is a skip that writes nothing. Both passes attempt a booklet only while 13,000 rows
+  is a skip that writes nothing. Both passes attempt a booklet only while 19,000 rows
   (`BOOKLET_ROW_CEILING`) still fit in `--max-rows`.
 - A meet is identified by its results. `meet.results_fingerprint` is the SHA-256 of the parsed meet and
   events with every printed field in order, without source line numbers and without the problem list.
@@ -306,7 +321,7 @@ sequenceDiagram
   - Interactive navigation links, shell and brand controls, breadcrumbs, search/sort controls, and content links provide a minimum touch target size of 44×44 px.
   - **Page script.** `/app.js` registers the service worker. On `/athletes` it saves the diver index in Cache Storage `diveten-index-v1`, downloading it when none is saved, or when the saved one is over 24 hours old and the browser is online. It searches that index when a search is submitted offline, or when the page served is the saved Athlètes page for a different query. It runs the server's rule: a normalized query of at least 2 characters, found anywhere in an alias, sorted by display name, 50 shown. It builds the results with DOM calls, under a note giving the index's date.
   - **Service worker.** `/sw.js`, scope `/`: network first, never `/admin*` or `/api/*`, stores only 200 same-origin responses, keeps the newest 200 pages, precache `diveten-v1`, pages `diveten-pages-v1`, and it keeps the page's `diveten-index-v1` when it activates. `/athletes/index.json` passes through untouched, so it never lands in the page cache. A failed navigation to `/athletes` with a `q` and no saved copy gets the saved `/athletes?lang=<lang>` or `/athletes` page, whose script searches the saved index; failing that, the offline page. Redirects and 401s pass through. A page that answers 404 or 410 online, such as a hidden athlete or an unpublished meet, has its saved copy deleted; a phone that doesn't open it online again keeps the copy until its site data is cleared.
-  - **Diver index.** `GET /athletes/index.json` answers `{"generatedAt", "divers": [[id, displayName, club, [normalized aliases]], …]}`. It is sorted by display name and lists exactly the divers search can find: not hidden, with a visible entry in a published meet. `club` is the club code of the diver's newest visible result outside team events that names one, or null; search results show the same club. It is `no-store` and `noindex` behind Access, and writes nothing to D1.
+  - **Diver index.** `GET /athletes/index.json` answers `{"generatedAt", "divers": [[id, displayName, club, [normalized aliases]], …]}`. It is sorted by display name and lists exactly the divers search can find: not hidden, with a visible entry in a published meet. `club` is the club code of the diver's newest visible result outside team events that names one, or null; search results show the same club. It is `no-store` and `noindex` behind Access. The body is built once per data change and stored in R2 under `derived/athletes-index.json`, its custom metadata `version` set to the `data_version.version` it was built from and `format` set to `DIVER_INDEX_FORMAT` (`diverIndexJson` in `worker/app/data.ts`). A read whose stored copy carries both the current version and the current format returns that copy; otherwise (no stored copy, another version or another format) the Worker reads the version and the divers in one D1 batch, replaces the stored copy and returns the new body. Every write that can change the list adds 1 to the version in the same D1 batch (`bumpDataVersion` in `worker/db.ts`): each booklet `/api/ingest` stores, and each /admin publish or unpublish, meet edit, diver or club rename, hide, unhide, diver or club merge, and merge undo. The route writes nothing to D1. Diver search (`/athletes?q=`, `/api/v1/athletes`) reads the same stored copy, and each Worker isolate keeps one parsed copy of it in memory, tagged with the database, format and data version it was built for (`searchVisibleDivers`). Every search reads the version row; while the database, format and version all match, it reads nothing else, and when one of them changes the isolate parses the stored copy again, rebuilding it first if it is out of date. A cold isolate builds its copy on its first search. The meets list (`/meets`, `/api/v1/meets`) is stored the same way under `derived/meets-list.json` with format `MEETS_LIST_FORMAT` (`listPublishedMeets`); no copy of it is kept in memory. A format is the copy's encoding number, a hyphen and an 8-digit hex hash of the copy's SQL (`formatTag`): a deploy that changes the SQL changes the format by itself, and the encoding (`DIVER_INDEX_ENCODING`, `MEETS_LIST_ENCODING`) is raised by hand only when the copy's JSON layout changes; either way the first read after that deploy rebuilds the copy. When R2 fails, these routes still answer from D1: a failed read counts as a miss and a failed store is skipped, and both log the R2 error with the copy's key (`R2 read failed, building from D1`, `R2 write failed, serving the built copy`).
   - **Manifest.** Requested with `crossorigin="use-credentials"` because Access covers it.
   - **Follow cookie.** `diveten-follow`: dot-separated UUIDs, newest first, at most 30, `Path=/; Max-Age=31536000; SameSite=Lax; HttpOnly` (+ `Secure` on https). It is set only by `?follow=` / `?unfollow=`, which answer 302. It writes nothing to D1. A diver merged away in `/admin` is recorded in `diver_merge`: the app maps an id in the cookie to the diver that was kept, and `/athletes/<discarded id>` answers 301 to the kept diver. `/athletes` lists each followed diver with the first result of their newest published meet, the same row the diver page lists first; events carry no date or time, so within a meet the booklet's order stands.
 - Original files and parsed data live in R2 and D1, never in git. Tests and docs use made-up names.
@@ -319,8 +334,8 @@ sequenceDiagram
 |---|---|---|
 | Worker requests | Free: 100k/day. Paid ($5/month): 10M/month included. | Phone polling goes through the Worker. One live day with 200 phones polling every 10 s for 6 h is about 432k requests, so live meets need Paid. |
 | Worker CPU | Free: 10 ms per request | Too tight for parsing in the LiveMeet object. Another reason for Paid before the first live meet. |
-| D1 | Free: 500 MB per database, daily row read and write caps (enforced since 2026-09-01). Paid: 10 GB per database. | A Quebec season is roughly 70k dive rows (estimate). Re-reading all 26 stored booklets once (parser 1.1.0) wrote about 195,000 rows in the local rehearsal, and the largest single booklet 12,603: more than one Free day (100,000 rows), so the nightly writes at most 90,000 rows a UTC day across both passes, and a full reload spreads over several nights. These are local measurements, not a quota guarantee. |
-| R2 | Free: 10 GB storage | Original PDFs and HTML only. |
+| D1 | Free: 500 MB per database, daily row read and write caps (enforced since 2026-09-01). Paid: 10 GB per database. | A Quebec season is roughly 70k dive rows (estimate). Re-reading all 26 stored booklets once (parser 1.1.0) wrote about 195,000 rows in the local rehearsal, and the archive backfill (2014-15 included) wrote 1,077,570 rows on a local copy: each is more than one Free day (100,000 rows), so the nightly writes at most 90,000 rows a UTC day across both passes, and a full reload spreads over several nights. The largest single booklet wrote 18,400 rows, and the backfill grew the database to about 191.2 MB of the 500 MB. These are local measurements, not a quota guarantee. |
+| R2 | Free: 10 GB storage | Original PDFs and HTML, and two stored copies, one JSON file each: the diver index (`derived/athletes-index.json`, which diver search also reads) and the meets list (`derived/meets-list.json`). |
 | Durable Objects | Available on Free and Paid | One object per live meet. |
 | GitHub Actions | `diveten` is private, so runs use the account's included minutes | CI and deploy run on pushes/PRs. No ingest runs on GitHub Actions. |
 

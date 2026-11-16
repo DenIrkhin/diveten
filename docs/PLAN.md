@@ -39,8 +39,9 @@ Milestones, in order (each one or more cycles, with a brief in `temp/ultra-cycle
 | 8 | M5 part 1, the web app complete (`diveten-web-complete`), done | See [M5](#m5--the-web-app-complete). |
 | 9 | M8 part 4, App Store readiness with no owner step (`diveten-ios-release-prep`), done | The app has its icon, privacy manifest and version numbers, and CI builds an unsigned release archive. |
 | 10 | M8 part 5, TestFlight (`diveten-testflight`), done | Every merge that changes the app uploads a build to TestFlight for internal testers. |
-| 11 | M8 part 6, the App Store submission | See [M8](#m8--the-swiftui-ios-app). Owner steps: how App Review signs in (an Access test login), public privacy and support pages, the listing type, submit and release. |
-| 12 | M4, live meets | See [M4](#m4--live-meets). Owner step: Workers Paid. |
+| 11 | Archive seasons (`diveten-archive-seasons`), done with parser 1.5.0 | Every season from 2010-11 that Plongeon Québec and diving.ca still publish is read, unpublished; what stays unread is listed with its reason. |
+| 12 | M8 part 6, the App Store submission | See [M8](#m8--the-swiftui-ios-app). Owner steps: how App Review signs in (an Access test login), public privacy and support pages, the listing type, submit and release. |
+| 13 | M4, live meets | See [M4](#m4--live-meets). Owner step: Workers Paid. |
 
 Order set by Den on 2026-11-14: the API and the iOS app come right after milestone 3; M4 waits for
 Workers Paid. On 2026-11-15 the queue after `diveten-admin-edits` became rows 7–9: the rest of M6,
@@ -197,9 +198,10 @@ Healthchecks flag it.
 
 ## Past seasons
 
-The nightly reads the Plongeon Québec season pages and the diving.ca links from 2023-24 on
-(`FIRST_SEASON_START_YEAR = 2023`). A season runs 1 September to 31 August: a new booklet whose
-meet starts before 2023-09-01 is read but never stored, and counts as `outOfSeason` in the ingest
+The nightly reads the season pages the Plongeon Québec results index links, the older season pages it no
+longer links (`ARCHIVE_SEASON_PAGES`, 2010-11 to 2021-22; 2011-12 has no page) and the diving.ca links from
+2010-11 on (`FIRST_SEASON_START_YEAR = 2010`). A season runs 1 September to 31 August: a new booklet whose
+meet starts before 2010-09-01 is read but never stored, and counts as `outOfSeason` in the ingest
 summary; a booklet with no date is kept. New booklets are tried newest season first, so the current
 season gets each night's rows and the backfill uses what is left.
 
@@ -247,6 +249,100 @@ entries and 135,498 to 135,574 dives. Problems before → after, by booklet file
 - Re-read cost, on a local copy of the 91 stored booklets: 82,798 rows in all, 1 night at 90,000 rows.
   11 booklets rewrote their results (the largest 14,351 rows) and 80 only their parse record (1 row
   each). A second run wrote 0 rows.
+
+### Archive seasons (2010-11 to 2022-23)
+
+Census of 2026-11-16 at parser 1.5.0. Links, on the archive season pages: 367 PDF links (356 distinct
+files). 185 lead to booklets the parser reads, 14 of them linked straight at Squarespace's file host
+under Plongeon Québec's own site id. 28 lead to results it cannot read and 154 to invitations, rules,
+schedules and other non-results files. Booklets stored: the backfill wrote 1,005,004 rows for 176 new
+booklets in 14 nights at 90,000 rows a night on a local copy, plus 91 rows to re-read the 91 stored
+booklets at 1.5.0 (night 1; a 15th night wrote 0 rows in both passes). The 14 booklets of 2014-15 then
+wrote 72,566 rows in 1 more night. The largest booklet wrote 18,400 rows (the 2023 Junior National
+Diving Festival, so `BOOKLET_ROW_CEILING` is 19,000). Size and meets: the database grew from 61.8 MB to
+182.4 MB (Workers Free allows 500 MB), then to 191.2 MB. 87 unpublished meets became 263, then 277; the
+3 published meets are unchanged. Downloads: each night fetches 569 PDFs (674.6 MB) instead of 202
+(291.4 MB), about 120 s more at the sites' rate. Parser 1.6.0 then reads the `Combiné` rankings that
+stand alone: 4 events, 16 entries and 80 dives in the two Vaudreuil-Dorion regional booklets of 2017-18
+and 2018-19, which the table counts. Its re-read of the 286 stored booklets wrote 10,656 rows in 1 night
+on the local copy: the two Vaudreuil-Dorion booklets rewrote their results and the rest only their parse
+record.
+Parser 1.7.0 reads three more ISS layouts (Edge cases learned, below): over the 550 distinct PDFs, events
+go from 10,658 to 10,673, entries from 66,680 to 66,778, dives from 431,151 to 431,535 and problems from
+1,359 to 1,290, in 7 booklets, with no entry or dive lost. Its re-read of the 286 stored booklets wrote
+53,862 rows in 1 night on the local copy: 5 booklets rewrote their results and the rest only their parse
+record. The Agami regional booklet of 2023, read for the first time, adds 1,942 rows. The table counts
+parser 1.6.0.
+
+| Season | Booklets read | Entries | Dives | Rows written | Problems left |
+|---|---|---|---|---|---|
+| 2023-24 | 22 | 456 | 3,355 | 125,312 | 46 |
+| 2022-23 | 28 | 5,674 | 37,255 | 140,720 | 27 |
+| 2021-22 | 13 | 2,629 | 17,371 | 64,363 | 45 |
+| 2020-21 | 2 | 136 | 747 | 3,080 | 0 |
+| 2019-20 | 39 | 10,063 | 70,943 | 259,035 | 85 |
+| 2018-19 | 11 | 2,759 | 15,972 | 63,391 | 3 |
+| 2017-18 | 10 | 2,605 | 14,294 | 59,536 | 15 |
+| 2016-17 | 14 | 2,871 | 16,941 | 67,177 | 14 |
+| 2015-16 | 14 | 3,322 | 18,752 | 75,607 | 1 |
+| 2014-15 | 14 | 3,048 | 18,960 | 72,566 | 5 |
+| 2013-14 | 9 | 2,357 | 14,938 | 56,960 | 15 |
+| 2012-13 | 9 | 2,443 | 15,962 | 59,906 | 2 |
+| 2010-11 | 5 | 1,201 | 7,899 | 29,917 | 18 |
+| **Total** | 190 | 39,564 | 253,389 | 1,077,570 | 276 |
+
+A booklet takes the start year of the season page that links it; a diving.ca link takes the newest year
+its path or text names, so the rows are sort keys, not the meets' own seasons. The 2023-24 row holds the
+22 spring and summer 2023 meets that the 2023 floor skipped. 2011-12 has no page, so it has no row. The
+2014-15 page links 14 of its booklets straight at Squarespace's file host; they are read under the
+Plongeon Québec file rule (`docs/SETUP.md`, acquisition modes).
+
+Stay unread:
+
+- High-diving totals carried over several days (3 booklets, 39 problems): a dialect of its own.
+- A carry from semifinals into finals (1 booklet, 11 problems): below the common rule.
+- Western Canada Summer Games 2019 (1 booklet, 520 problems): no entry totals, one-decimal points.
+- `points: expected N, printed N` (6 booklets, 29 problems): misprints and one-off scoring.
+- `page of another meet` (5 booklets, 277 problems): compiled PDFs or a stale meet line, by design.
+- A synchro event scored with the individual rule (3 booklets, 7 problems) and entries without names
+  (2 booklets, 3 problems): by design.
+- Zero events: 14 booklets with dive-by-dive results from other software (FINA/Omega, DiveRecorder, Dive
+  Live, the 2023 CANAMEX high diving), 15 with totals only, 10 scanned with no text layer.
+- The rest, each a misprint or a one-booklet word: `unrecognized line` (16 booklets, 53 problems), `entry
+  total` (8, 45; 39 of them are the high-diving carry above) and `dive line without an entry` (2, 24).
+
+Edge cases learned (parsers 1.5.0 to 1.7.0):
+
+- An entry group printed as a bare letter (`1. LAST, First   B   CLUB   424.40`) or `Autre`: read as the
+  entry's group; a middle initial stays in the name (14 booklets).
+- A balk printed as the word `Balk` after the points: read as a penalty of 2 off each counted score (118).
+- A print stamp (`Printed/Imprimé: …`) alone under the credit: skipped, and still dates the booklet (5).
+- `PANEL A` or `PANEL B` alone on its line: skipped (7).
+- The `Created using the DV Scoring Manager software` credit on ISS-layout pages: read as the page footer
+  (2).
+- A platform height alone on its line, the dive on the next line: joined to that dive (10).
+- A synchro pair on one entry line (`LAST, First / LAST, First CLUB   366.48`): split into two divers (16).
+- A final carrying prelim points whose prelim has no round word in its title: the events of the same sex,
+  age group and apparatus are searched for the prelim (13).
+- The title words `Semis`, `Semi-A`, `Semi-B`, `Tier I`, `Tier II`, `Senior Espoir` and a roundless `Mixed`:
+  read as round, group and sex words (14).
+- A `Combiné` ranking (1.6.0): read as a mixed event when the booklet prints no women's or men's
+  event of its age group and apparatus (2 booklets, 4 events, 16 entries). A ranking that repeats
+  those events or copies them with all-zero totals is dropped with no problem (2 booklets).
+- A first results page that prints the venue where the meet line goes (1.7.0): the meet name and
+  venue come from the first page that prints both, and a page printing the venue alone reads as the
+  same meet (1 booklet, the Agami regional of 2023: 15 events, 96 entries, 360 dives; 35 problems
+  gone).
+- A DD glued to the dive code by the text extraction (`1.6401C`, 1.7.0): read as DD 1.6 and dive 401C
+  (4 booklets, 10 dives; 15 problems gone).
+- An entry group printed `MB` or `FA` with a number in the club column (1.7.0): read as that group,
+  with no club (2 booklets; 2 entries and 14 dives in SFEA 2011; 19 problems gone).
+- A synchro dive line printed with no dive code (2 booklets, 19 lines): left as problems; the pair's
+  entry is not stored, since none of its dives can be.
+- High-diving totals over several days, semifinal-to-final carries and the Western Canada Summer Games
+  export: left as problems or unsupported (a dialect each).
+- Other pdftotext collisions (a DD glued to a judge's score), void dives, cut codes and one-booklet
+  group words: left as problems.
 
 Backfilled meets stay unpublished until Den publishes them in `/admin`.
 

@@ -1007,8 +1007,8 @@ table.event-table .col-total {
   width: 68px;
 }
 
-/* Ranks and club codes never break mid-word: a long club is cut with an ellipsis (full name in
-   the cell's title). */
+/* Ranks and club codes never break mid-word. From 640 px a long club is cut with an ellipsis
+   (full name in the cell's title); on phones it wraps. */
 table.event-table .col-rank,
 table.event-table .col-club {
   white-space: nowrap;
@@ -1024,6 +1024,23 @@ table.event-table .col-club {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Phones: the club wraps instead of being cut; touch screens never show the title tooltip. */
+@media (max-width: 639px) {
+  table.event-table .col-club {
+    width: auto;
+    white-space: normal;
+    overflow-wrap: break-word;
+  }
+  #main table.event-table td.col-club a {
+    display: flex;
+    align-items: center;
+    line-height: 1.25;
+    overflow: visible;
+    text-overflow: clip;
+    white-space: normal;
+  }
 }
 
 @media (min-width: 640px) {
