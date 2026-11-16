@@ -310,6 +310,98 @@ describe("ingest sources discovery and download", () => {
     }
   });
 
+  test("a Plongeon Québec page may link its own files on the Squarespace file host only", async () => {
+    const PQ = "533f0549e4b0a3ebd0e568a2";
+    const own1 = `https://static1.squarespace.com/static/${PQ}/t/0123456789abcdef01234567/1400000000000/Exemple+Fictif+2015.pdf`;
+    const own0 = `https://static.squarespace.com/static/${PQ}/t/89abcdef0123456789abcdef/1400000000001/Exemple-Fictif-2014.pdf`;
+    const ownMoved = `https://static1.squarespace.com/static/${PQ}/t/fedcba9876543210fedcba98/1400000000002/Deplace-2015.pdf`;
+    const otherSite = own1.replace(PQ, "0123456789abcdef01234567");
+    const otherHost = own1.replace("static1.squarespace.com", "static2.squarespace.com");
+    const ownHtml = `https://static1.squarespace.com/static/${PQ}/t/0123456789abcdef01234567/1400000000000/saison.html`;
+    const plainHttp = own1.replace("https:", "http:");
+    const withQuery = `${own1}?format=original`;
+    const moved = "https://files.example.com/Deplace-2015.pdf";
+
+    const bytes1 = Buffer.from("%PDF-1.4\n%synthetic-own-one\n%%EOF");
+    const bytes0 = Buffer.from("%PDF-1.4\n%synthetic-own-zero\n%%EOF");
+    const sha = (b: Buffer) => {
+      const hasher = new Bun.CryptoHasher("sha256");
+      hasher.update(b);
+      return hasher.digest("hex").toLowerCase();
+    };
+
+    const requested: string[] = [];
+    const fetchSpy = spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const href = input instanceof Request ? input.url : String(input);
+      requested.push(href);
+      if (href === own1) {
+        return new Response(bytes1, {
+          status: 200,
+          headers: { "content-type": "application/pdf" },
+        });
+      }
+      if (href === own0) {
+        return new Response(bytes0, {
+          status: 200,
+          headers: { "content-type": "application/pdf" },
+        });
+      }
+      if (href === ownMoved) {
+        return new Response(null, { status: 302, headers: { location: moved } });
+      }
+      return new Response("unexpected request", { status: 500 });
+    });
+
+    try {
+      const html = [own1, own0, otherSite, otherHost, ownHtml, plainHttp, withQuery]
+        .map((href) => `<a href="${href}">Fictif</a>`)
+        .join("");
+
+      // 1. A Plongeon Québec page discovers its own files, and only those.
+      for (const page of [
+        "https://www.plongeon.qc.ca/saison-2014-2015",
+        "https://plongeon.qc.ca/saison-2014-2015",
+      ]) {
+        const links = (await extractPdfLinksFromHtml(html, page, false)).map((l) => l.url);
+        expect(links).toEqual([own1, own0]);
+      }
+
+      // 2. The same links on a diving.ca page are refused.
+      const divingLinks = await extractPdfLinksFromHtml(
+        html,
+        "https://diving.ca/provincial-and-local-events/",
+        false,
+      );
+      expect(divingLinks).toEqual([]);
+
+      // 3. A booklet download may start at such a file.
+      expect((await downloadPdf(own1, join(tempDir, "own1.pdf"), false)).sha256).toBe(sha(bytes1));
+      expect((await downloadPdf(own0, join(tempDir, "own0.pdf"), false)).sha256).toBe(sha(bytes0));
+      expect(requested).toEqual([own1, own0]);
+
+      // 4. A file under another site's id is refused.
+      await expect(downloadPdf(otherSite, join(tempDir, "other.pdf"), false)).rejects.toThrow(
+        "Disallowed host in redirect or request: static1.squarespace.com",
+      );
+
+      // 5. A source page fetch may not start at such a file.
+      await expect(
+        fetchWithBoundedRedirects(own1, async (res) => res.text(), false),
+      ).rejects.toThrow("Disallowed host in redirect or request: static1.squarespace.com");
+
+      // 6. A redirect from such a file to any other host fails.
+      await expect(downloadPdf(ownMoved, join(tempDir, "moved.pdf"), false)).rejects.toThrow(
+        "Redirect target disallowed: files.example.com",
+      );
+
+      // 7. No refused target was ever requested.
+      expect(requested).not.toContain(otherSite);
+      expect(requested).not.toContain(moved);
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
   test("relative PDF links resolve against final redirected page URL", async () => {
     const pdfBytes = Buffer.from("%PDF-1.4\n%synthetic-relative-redirect\n%%EOF");
     const hasher = new Bun.CryptoHasher("sha256");
