@@ -9,6 +9,14 @@ function fmt(template, vars) {
   );
 }
 
+/** A failed admin request; the message is in the page language. */
+class HttpError extends Error {
+  constructor(status) {
+    super(fmt(T.httpError, { status }));
+    this.status = status;
+  }
+}
+
 const PAGE_LANG = document.documentElement.lang === "fr" ? "fr" : "en";
 const PAGE_LOCALE = PAGE_LANG === "fr" ? "fr-CA" : "en-CA";
 const MEET_DATE_FORMATTER = new Intl.DateTimeFormat(PAGE_LOCALE, {
@@ -198,6 +206,12 @@ function showNotice(message, isError = false) {
   flushToastQueue();
 }
 
+/** Shows a failed action; a 404 means the row is gone, so the list reloads without it. */
+async function actionFailed(err, reload) {
+  showNotice(err instanceof Error ? err.message : String(err), true);
+  if (err instanceof HttpError && err.status === 404) await reload();
+}
+
 async function postJson(url, data = {}) {
   const res = await fetch(url, {
     method: "POST",
@@ -208,16 +222,7 @@ async function postJson(url, data = {}) {
     body: JSON.stringify(data),
   });
 
-  if (!res.ok) {
-    let msg = fmt(T.httpError, { status: res.status });
-    try {
-      const errJson = await res.json();
-      if (errJson.error) msg = errJson.error;
-    } catch {
-      // no json error body
-    }
-    throw new Error(msg);
-  }
+  if (!res.ok) throw new HttpError(res.status);
 
   return res.json();
 }
@@ -243,12 +248,14 @@ function fieldValue(id) {
 }
 
 let meetEditSlug = null;
+let meetEditRecord = null;
 
 function openMeetEditDialog(m) {
   const dialog = document.getElementById("meet-edit-dialog");
   const errorEl = document.getElementById("meet-edit-error");
   if (!dialog || !errorEl) return;
   meetEditSlug = m.slug;
+  meetEditRecord = m;
   setFieldValue("meet-edit-name", m.name ?? "");
   setFieldValue("meet-edit-venue", m.venue ?? "");
   setFieldValue("meet-edit-city", m.city ?? "");
@@ -257,6 +264,13 @@ function openMeetEditDialog(m) {
   setFieldValue("meet-edit-level", m.level ?? "");
   clearFormError(errorEl);
   dialog.showModal();
+}
+
+const MEET_EDIT_FIELDS = ["name", "venue", "city", "startDate", "endDate", "level"];
+
+/** True when the form still holds the meet's stored values: saving would change nothing. */
+function meetEditUnchanged(meet, values) {
+  return MEET_EDIT_FIELDS.every((key) => String(meet[key] ?? "").trim() === values[key]);
 }
 
 function initMeetEditDialog() {
@@ -282,6 +296,10 @@ function initMeetEditDialog() {
       endDate: fieldValue("meet-edit-end"),
       level: fieldValue("meet-edit-level"),
     };
+    if (meetEditRecord && meetEditUnchanged(meetEditRecord, values)) {
+      dialog.close();
+      return;
+    }
     if (!values.name) {
       showFormError(errorEl, T.nameRequired);
       return;
@@ -301,7 +319,12 @@ function initMeetEditDialog() {
       showNotice(T.meetEdited);
       await loadMeets();
     } catch (err) {
-      showFormError(errorEl, err instanceof Error ? err.message : String(err));
+      if (err instanceof HttpError && err.status === 404) {
+        dialog.close();
+        await actionFailed(err, loadMeets);
+      } else {
+        showFormError(errorEl, err instanceof Error ? err.message : String(err));
+      }
     } finally {
       saveBtn.disabled = false;
     }
@@ -352,7 +375,12 @@ function initRenameDialog() {
       showNotice(fmt(target.successText, { name: value }));
       await target.onDone();
     } catch (err) {
-      showFormError(errorEl, err instanceof Error ? err.message : String(err));
+      if (err instanceof HttpError && err.status === 404) {
+        dialog.close();
+        await actionFailed(err, target.onDone);
+      } else {
+        showFormError(errorEl, err instanceof Error ? err.message : String(err));
+      }
     } finally {
       saveBtn.disabled = false;
     }
@@ -476,8 +504,8 @@ function renderMerges(merges) {
           showNotice(T.mergeUndone);
           await loadState();
         } catch (err) {
-          showNotice(err instanceof Error ? err.message : String(err), true);
           yesBtn.disabled = false;
+          await actionFailed(err, loadState);
         }
       });
 
@@ -505,6 +533,24 @@ function renderMerges(merges) {
 }
 
 const NUMBER_FORMATTER = new Intl.NumberFormat(PAGE_LOCALE);
+const PERCENT_FORMATTER = new Intl.NumberFormat(PAGE_LOCALE, {
+  style: "percent",
+  maximumFractionDigits: 1,
+});
+
+/** "Score de similarité : 95,5 %" from a 0-1 score. */
+function similarityText(score) {
+  return fmt(T.similarity, { score: PERCENT_FORMATTER.format(score) });
+}
+
+/** One alias of a candidate: name, sex and clubs. */
+function aliasLabel(alias) {
+  return fmt(T.aliasLine, {
+    name: alias.name,
+    sex: alias.sex,
+    clubs: alias.clubs.join(", ") || T.none,
+  });
+}
 const CLOCK_FORMATTER = new Intl.DateTimeFormat(PAGE_LOCALE, { timeStyle: "short" });
 const STATUS_DAY_FORMATTER = new Intl.DateTimeFormat(PAGE_LOCALE, {
   weekday: "short",
@@ -810,7 +856,7 @@ async function loadState() {
           header.className = "candidate-header";
           const scoreSpan = document.createElement("span");
           scoreSpan.className = "candidate-score";
-          scoreSpan.textContent = fmt(T.similarity, { score: (c.score * 100).toFixed(1) });
+          scoreSpan.textContent = similarityText(c.score);
           header.appendChild(scoreSpan);
           card.appendChild(header);
 
@@ -826,11 +872,7 @@ async function loadState() {
           radioA.checked = true;
           const labelA = document.createElement("span");
           labelA.className = "choice-label";
-          labelA.textContent = fmt(T.aliasLine, {
-            name: c.aliasA.name,
-            sex: c.aliasA.sex,
-            clubs: c.aliasA.clubs.join(", ") || T.none,
-          });
+          labelA.textContent = aliasLabel(c.aliasA);
           optA.appendChild(radioA);
           optA.appendChild(labelA);
 
@@ -842,11 +884,7 @@ async function loadState() {
           radioB.value = c.aliasB.diverId;
           const labelB = document.createElement("span");
           labelB.className = "choice-label";
-          labelB.textContent = fmt(T.aliasLine, {
-            name: c.aliasB.name,
-            sex: c.aliasB.sex,
-            clubs: c.aliasB.clubs.join(", ") || T.none,
-          });
+          labelB.textContent = aliasLabel(c.aliasB);
           optB.appendChild(radioB);
           optB.appendChild(labelB);
 
@@ -870,9 +908,9 @@ async function loadState() {
               showNotice(T.merged);
               await loadState();
             } catch (err) {
-              showNotice(err instanceof Error ? err.message : String(err), true);
               mergeBtn.disabled = false;
               rejectBtn.disabled = false;
+              await actionFailed(err, loadState);
             }
           });
 
@@ -888,9 +926,9 @@ async function loadState() {
               showNotice(T.rejected);
               await loadState();
             } catch (err) {
-              showNotice(err instanceof Error ? err.message : String(err), true);
               mergeBtn.disabled = false;
               rejectBtn.disabled = false;
+              await actionFailed(err, loadState);
             }
           });
 
@@ -1306,8 +1344,8 @@ function buildMeetRow(m, formattedDates) {
       showNotice(m.published ? T.meetUnpublished : T.meetPublished);
       await loadMeets();
     } catch (err) {
-      showNotice(err instanceof Error ? err.message : String(err), true);
       toggleBtn.disabled = false;
+      await actionFailed(err, loadMeets);
     }
   });
 
@@ -1518,8 +1556,8 @@ function buildDiverRow(d) {
         showNotice(fmt(T.diverUnhidden, { name: d.displayName }));
         await searchDivers({ commitUrl: false });
       } catch (err) {
-        showNotice(err instanceof Error ? err.message : String(err), true);
         unhideBtn.disabled = false;
+        await actionFailed(err, () => searchDivers({ commitUrl: false }));
       }
     });
     actions.appendChild(unhideBtn);
@@ -1549,8 +1587,8 @@ function buildDiverRow(d) {
           showNotice(fmt(T.diverHidden, { name: d.displayName }));
           await searchDivers({ commitUrl: false });
         } catch (err) {
-          showNotice(err instanceof Error ? err.message : String(err), true);
           yesBtn.disabled = false;
+          await actionFailed(err, () => searchDivers({ commitUrl: false }));
         }
       });
 
@@ -1761,6 +1799,11 @@ document.addEventListener("DOMContentLoaded", () => {
   initMeetEditDialog();
   initRenameDialog();
 
+  // Phones: the tab strip scrolls sideways; open it on the current page's tab.
+  document
+    .querySelector('.tab-strip [aria-current="page"]')
+    ?.scrollIntoView({ behavior: "instant", block: "nearest", inline: "center" });
+
   if (document.getElementById("meets-list")) {
     meetsState.syncMobile = initMobileSortControls(
       "meets-mobile-sort",
@@ -1828,7 +1871,7 @@ document.addEventListener("DOMContentLoaded", () => {
         showNotice(T.clubsMerged);
         await loadState();
       } catch (err) {
-        showNotice(err instanceof Error ? err.message : String(err), true);
+        await actionFailed(err, loadState);
       } finally {
         if (submitBtn) submitBtn.disabled = false;
       }

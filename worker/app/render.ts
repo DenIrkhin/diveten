@@ -624,7 +624,7 @@ export function renderClubPage(
 </section>`;
 
   return layout(ctx, {
-    title: `${club.code} — ${club.name}`,
+    title: club.name === club.code ? club.name : `${club.code} — ${club.name}`,
     activeNav: "clubs",
     breadcrumbs: [{ label: t.navClubs, href: "/clubs" }, { label: club.name }],
     body,
@@ -896,7 +896,7 @@ export function renderDivesPage(
           : "",
         "dive-col-points num": `<span class="dive-cell-label">${escapeHtml(t.scorePoints)} </span>${escapeHtml(pointsText)}`,
         "dive-col-running num": `<span class="dive-cell-label">${escapeHtml(t.scoreTotal)} </span>${dv.running_total.toFixed(2)}`,
-        "dive-col-rank num": `<span class="dive-cell-label">${escapeHtml(t.scoreRank)} </span>${dv.rank_after !== null ? String(dv.rank_after) : ""}`,
+        "dive-col-rank num": `<span class="dive-cell-label">${escapeHtml(t.scoreRank)} </span>${dv.rank_after !== null ? String(dv.rank_after) : "-"}`,
       };
       const cellsHtml = columns
         .map(
@@ -1459,6 +1459,8 @@ export function renderNotFoundPage(ctx: AppPageContext): string {
   const t = APP_TEXT[ctx.lang];
   return layout(ctx, {
     title: t.notFound,
-    body: `<h1>${escapeHtml(t.notFound)}</h1>`,
+    body: `<h1>${escapeHtml(t.notFound)}</h1>
+<p>${escapeHtml(t.notFoundDetail)}</p>
+<p><a href="/meets">${escapeHtml(t.notFoundMeetsLink)}</a></p>`,
   });
 }
