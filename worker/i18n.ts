@@ -271,7 +271,7 @@ export const ADMIN_TEXT: Record<Lang, Record<AdminKey, string>> = {
     hidden: "Masqué",
     visible: "Visible",
     hide: "Masquer",
-    confirm: "Confirmer ?",
+    confirm: "Confirmer\u202F?",
     yesHide: "Oui, masquer",
     cancel: "Annuler",
     diverHidden: "Le plongeur {name} est maintenant masqué.",
@@ -330,7 +330,7 @@ export const ADMIN_TEXT: Record<Lang, Record<AdminKey, string>> = {
     navStatus: "État",
     statusBudgetTitle: "Écritures D1 aujourd’hui",
     statusBudgetDesc:
-      "Lignes écrites aujourd’hui (jour UTC) par les requêtes d’ingestion que le Worker a reçues. La nuit compte aussi un plafond pour chaque requête restée sans réponse, donc son propre total peut être plus haut. D1 permet 100 000 lignes par jour ; la nuit s’arrête à 90 000.",
+      "Lignes écrites aujourd’hui (jour UTC) par les requêtes d’ingestion que le Worker a reçues. La nuit compte aussi un plafond pour chaque requête restée sans réponse, donc son propre total peut être plus haut. D1 permet 100\u202F000 lignes par jour\u202F; la nuit s’arrête à 90\u202F000.",
     statusBudgetLineSingle: "{count} ligne sur {ceiling} (jour UTC {date})",
     statusBudgetLinePlural: "{count} lignes sur {ceiling} (jour UTC {date})",
     statusCalendarTitle: "Calendrier",

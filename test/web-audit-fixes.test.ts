@@ -271,14 +271,23 @@ describe("Duplicate cards in /admin/matches", () => {
   });
 });
 
-describe("French colons", () => {
-  test("no French text breaks a line before a colon", () => {
-    const plain = [...Object.entries(ADMIN_TEXT.fr), ...Object.entries(APP_TEXT.fr)]
-      .filter(([, text]) => / :/.test(text))
-      .map(([key]) => key);
+describe("French punctuation spaces", () => {
+  const french = [...Object.entries(ADMIN_TEXT.fr), ...Object.entries(APP_TEXT.fr)];
+
+  test("no French text breaks a line before : ; ? or !", () => {
+    const plain = french.filter(([, text]) => / [:;?!]/.test(text)).map(([key]) => key);
     expect(plain).toEqual([]);
     expect(ADMIN_TEXT.fr.aliasLine).toContain("clubs\u00A0:");
     expect(APP_TEXT.fr.finalRank).toBe("Rang final\u00A0: {rank}");
+    expect(ADMIN_TEXT.fr.confirm).toBe("Confirmer\u202F?");
+    expect(ADMIN_TEXT.fr.statusBudgetDesc).toContain("lignes par jour\u202F; la nuit");
+  });
+
+  test("no French number breaks a line between digit groups", () => {
+    const plain = french.filter(([, text]) => /\d \d{3}/.test(text)).map(([key]) => key);
+    expect(plain).toEqual([]);
+    expect(ADMIN_TEXT.fr.statusBudgetDesc).toContain("D1 permet 100\u202F000 lignes");
+    expect(ADMIN_TEXT.fr.statusBudgetDesc).toContain("à 90\u202F000.");
   });
 });
 
