@@ -250,7 +250,7 @@ export async function handleApiV1(request: Request, env: Bindings): Promise<Resp
   }
 
   if (pathname === "/api/v1/meets") {
-    return reply(request, { meets: (await listPublishedMeets(db)).map(meetListItem) });
+    return reply(request, { meets: (await listPublishedMeets(db, env.RAW)).map(meetListItem) });
   }
 
   const meetMatch = pathname.match(MEET_PATH);

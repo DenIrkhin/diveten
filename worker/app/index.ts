@@ -285,7 +285,7 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
     const levelParam = url.searchParams.get("level");
     const level = isMeetLevel(levelParam) ? levelParam : null;
 
-    let meets = await listPublishedMeets(env.DB);
+    let meets = await listPublishedMeets(env.DB, env.RAW);
 
     if (query) {
       const norm = normalizeName(query);

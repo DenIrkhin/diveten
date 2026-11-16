@@ -146,10 +146,7 @@ export type ClubMeetRow = Omit<
   "event_count" | "athlete_count" | "city" | "level"
 >;
 
-export async function listPublishedMeets(db: D1Database): Promise<PublishedMeetRow[]> {
-  const res = await db
-    .prepare(
-      `SELECT m.slug, m.name, m.venue, m.city, m.start_date, m.end_date, m.level,
+const PUBLISHED_MEETS_SQL = `SELECT m.slug, m.name, m.venue, m.city, m.start_date, m.end_date, m.level,
               COUNT(DISTINCT e.id) AS event_count,
               COUNT(DISTINCT ed.diver_id) AS athlete_count
        FROM meet m
@@ -158,10 +155,27 @@ export async function listPublishedMeets(db: D1Database): Promise<PublishedMeetR
        LEFT JOIN entry_diver ed ON ed.entry_id = en.id
        WHERE m.published = 1
        GROUP BY m.id
-       ORDER BY date(m.start_date) IS NULL, date(m.start_date) DESC, m.name, m.slug`,
-    )
-    .all<PublishedMeetRow>();
-  return res.results;
+       ORDER BY date(m.start_date) IS NULL, date(m.start_date) DESC, m.name, m.slug`;
+
+// R2 key of the stored meets list. Its custom metadata `version` is the data version it was built from.
+const MEETS_LIST_KEY = "derived/meets-list.json";
+
+/**
+ * Published meets with their event and athlete counts, newest first. Built once per data
+ * version and stored in R2 (`storedForDataVersion`).
+ */
+export async function listPublishedMeets(
+  db: D1Database,
+  raw: R2Bucket,
+): Promise<PublishedMeetRow[]> {
+  const body = await storedForDataVersion<PublishedMeetRow>(
+    db,
+    raw,
+    MEETS_LIST_KEY,
+    PUBLISHED_MEETS_SQL,
+    (rows) => JSON.stringify(rows),
+  );
+  return JSON.parse(body) as PublishedMeetRow[];
 }
 
 /**

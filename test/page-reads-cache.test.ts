@@ -11,15 +11,30 @@ import {
   type TestWorker,
 } from "./helpers/worker.ts";
 
+const fixtureText = readFileSync(resolve(__dirname, "fixtures/iss-booklet-ingest.txt"), "utf-8");
 const meetFixtureText = readFileSync(resolve(__dirname, "fixtures/iss-booklet-meet.txt"), "utf-8");
 
 const INDEX_KEY = "derived/athletes-index.json";
 const INGEST_TOKEN = "page-reads-ingest-token";
 const SHA_A = "a".repeat(64);
+const SHA_B = "b".repeat(64);
+const SHA_F = "f".repeat(64);
+const MEETS_KEY = "derived/meets-list.json";
 
 type IndexTuple = [string, string, string | null, string[]];
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+
+interface MeetItem {
+  slug: string;
+  name: string;
+  venue: string | null;
+  city: string | null;
+  startDate: string | null;
+  endDate: string | null;
+  eventCount: number;
+  athleteCount: number;
+}
 
 describe("Pages read from stored copies", () => {
   let jwtIssuer: TestJwtIssuer;
@@ -188,5 +203,141 @@ describe("Pages read from stored copies", () => {
     expect(await ids()).not.toContain(alice);
     expect((await adminPost(`/admin/api/divers/${alice}/unhide`, {})).status).toBe(200);
     expect(await ids()).toContain(alice);
+  });
+
+  const meets = async () => {
+    const res = await worker.fetch("/api/v1/meets", { headers: await viewerHeaders() });
+    expect(res.status).toBe(200);
+    const body: { meets: MeetItem[] } = await res.json();
+    return body.meets;
+  };
+
+  const meetOf = async (slug: string) => (await meets()).find((m) => m.slug === slug);
+
+  test("a repeat meets list serves the stored copy; a stale one is rebuilt", async () => {
+    await ingestBooklet(parseIssBooklet(meetFixtureText), SHA_A);
+    await publish(SHA_A, true);
+    const first = await meets();
+    expect(first.map((m) => m.slug)).toEqual([SHA_A]);
+    expect((await worker.raw.head(MEETS_KEY))?.customMetadata?.version).toBe(
+      String(await dataVersion()),
+    );
+
+    const fake = JSON.stringify([
+      {
+        slug: SHA_F,
+        name: "Rencontre Fictive 2026",
+        venue: null,
+        city: "Ville-Test",
+        start_date: "2026-01-01",
+        end_date: "2026-01-01",
+        level: null,
+        event_count: 3,
+        athlete_count: 7,
+      },
+    ]);
+    await worker.raw.put(MEETS_KEY, fake, {
+      customMetadata: { version: String(await dataVersion()) },
+    });
+    expect(await meets()).toEqual([
+      {
+        slug: SHA_F,
+        name: "Rencontre Fictive 2026",
+        venue: null,
+        city: "Ville-Test",
+        startDate: "2026-01-01",
+        endDate: "2026-01-01",
+        eventCount: 3,
+        athleteCount: 7,
+      },
+    ]);
+    expect(await page("/meets")).toContain("Rencontre Fictive 2026");
+
+    await worker.raw.put(MEETS_KEY, fake, { customMetadata: { version: "-1" } });
+    expect(await meets()).toEqual(first);
+  });
+
+  test("each write the meets list reads refreshes it", async () => {
+    await ingestBooklet(parseIssBooklet(meetFixtureText), SHA_A);
+    await ingestBooklet(parseIssBooklet(fixtureText), SHA_B);
+    await publish(SHA_A, true);
+    const alice = await diverIdOf("EXEMPLE, ALICE");
+    const chloe = await diverIdOf("MODELE, CHLOE");
+    const base = await meetOf(SHA_A);
+    expect(base).toBeDefined();
+    if (base === undefined) return;
+
+    await publish(SHA_B, true);
+    expect(await meetOf(SHA_B)).toBeDefined();
+    await publish(SHA_B, false);
+    expect(await meetOf(SHA_B)).toBeUndefined();
+
+    const venue =
+      (
+        await worker.db
+          .prepare("SELECT venue FROM meet WHERE slug = ?")
+          .bind(SHA_A)
+          .first<{ venue: string | null }>()
+      )?.venue ?? "";
+    const edited = await adminPost(`/admin/api/meets/${SHA_A}/edit`, {
+      name: "Rencontre Modifiee 2026",
+      venue,
+      city: "Ville-Test",
+      startDate: "2026-01-10",
+      endDate: "2026-01-11",
+      level: "national",
+    });
+    expect(edited.status).toBe(200);
+    const renamed = await meetOf(SHA_A);
+    expect(renamed?.name).toBe("Rencontre Modifiee 2026");
+    expect(renamed?.city).toBe("Ville-Test");
+    expect(renamed?.startDate).toBe("2026-01-10");
+    expect(renamed?.endDate).toBe("2026-01-11");
+    expect(await page("/meets?level=national")).toContain("Rencontre Modifiee 2026");
+
+    expect((await adminPost(`/admin/api/divers/${alice}/hide`, {})).status).toBe(200);
+    expect((await meetOf(SHA_A))?.athleteCount).toBe(base.athleteCount - 1);
+    expect((await adminPost(`/admin/api/divers/${alice}/unhide`, {})).status).toBe(200);
+    expect((await meetOf(SHA_A))?.athleteCount).toBe(base.athleteCount);
+
+    const aliasOf = async (normalized: string) =>
+      (
+        await worker.db
+          .prepare("SELECT id FROM diver_alias WHERE normalized = ?")
+          .bind(normalized)
+          .first<{ id: string }>()
+      )?.id ?? "";
+    const [aliasA, aliasB] = [
+      await aliasOf("EXEMPLE, ALICE"),
+      await aliasOf("MODELE, CHLOE"),
+    ].sort();
+    const added = await worker.fetch("/api/ingest/candidates", {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${INGEST_TOKEN}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ candidates: [{ aliasA, aliasB, score: 0.9 }] }),
+    });
+    expect(added.status).toBe(200);
+    const candidateId = (
+      await worker.db.prepare("SELECT id FROM merge_candidate").first<{ id: string }>()
+    )?.id;
+    const merged = await adminPost(`/admin/api/candidates/${candidateId}/merge`, {
+      keepDiverId: alice,
+    });
+    expect(merged.status).toBe(200);
+    expect(chloe).not.toBe(alice);
+    expect((await meetOf(SHA_A))?.athleteCount).toBe(base.athleteCount - 1);
+    const undoId = (
+      await worker.db.prepare("SELECT id FROM diver_merge_undo").first<{ id: number }>()
+    )?.id;
+    expect((await adminPost(`/admin/api/merges/${undoId}/undo`, {})).status).toBe(200);
+    expect((await meetOf(SHA_A))?.athleteCount).toBe(base.athleteCount);
+
+    const reread = parseIssBooklet(meetFixtureText);
+    reread.events = reread.events.slice(1);
+    expect((await postIngest(reread, SHA_A, { version: "1.1.0", reread: true })).status).toBe(201);
+    expect((await meetOf(SHA_A))?.eventCount).toBe(base.eventCount - 1);
   });
 });
