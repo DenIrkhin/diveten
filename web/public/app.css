@@ -958,10 +958,12 @@ h2 {
 }
 
 /* Tables general */
+/* A table whose words cannot fit scrolls inside its box, never the page. */
 .table-wrap {
   width: 100%;
   max-width: 100%;
   margin: 16px 0;
+  overflow-x: auto;
 }
 
 table {
@@ -977,8 +979,7 @@ th, td {
   text-align: left;
   border-bottom: 1px solid var(--border);
   vertical-align: middle;
-  overflow-wrap: anywhere;
-  word-break: break-word;
+  overflow-wrap: break-word;
 }
 
 th {
@@ -1241,13 +1242,28 @@ table.event-table .col-club {
   vertical-align: middle;
 }
 
-/* Diver page by board: narrow rank and total columns */
+/* Diver page by board: columns sized to their content, so meet and event names wrap between
+   words; narrow rank and total columns, narrower on phones, leave the names room. */
+table.board-table {
+  table-layout: auto;
+}
+
 table.board-table .col-rank {
   width: 56px;
 }
 
 table.board-table .num {
   width: 80px;
+}
+
+@media (max-width: 639px) {
+  table.board-table .col-rank {
+    width: 44px;
+  }
+
+  table.board-table .num {
+    width: 64px;
+  }
 }
 
 /* Team events: the team's name over its members */
