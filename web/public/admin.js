@@ -268,6 +268,8 @@ function initMeetEditDialog() {
   if (!dialog || !form || !errorEl || !cancelBtn || !saveBtn) return;
 
   cancelBtn.addEventListener("click", () => dialog.close());
+  // Editing any field hides an earlier error; the next submit checks again.
+  form.addEventListener("input", () => clearFormError(errorEl));
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     const slug = meetEditSlug;
@@ -332,6 +334,8 @@ function initRenameDialog() {
   if (!dialog || !form || !input || !errorEl || !cancelBtn || !saveBtn) return;
 
   cancelBtn.addEventListener("click", () => dialog.close());
+  // Editing any field hides an earlier error; the next submit checks again.
+  form.addEventListener("input", () => clearFormError(errorEl));
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     const target = renameTarget;
