@@ -30,6 +30,8 @@ import { normalizeName } from "../match/names.ts";
 // another meet is skipped (`page of another meet`; that meet's own booklet reads it); a relay of
 // teams printed as entries under the group `Mixed`/`Mixe` is skipped (`team event skipped`); slots
 // printed `Nom` or `Name` with a total are skipped (`<n> entries without names skipped`).
+// A `Combiné` ranking is read as a mixed event only when no girls' or boys' event of its age group
+// and apparatus is printed; otherwise it is dropped with no problem.
 
 const RESULTS_HEADER = /^\s*Ex\.\s+Range\s+Nom\b/;
 // Bilingual booklets print the English column header next to the French one; English-only
@@ -126,6 +128,9 @@ const TIMETABLE_ROW = /^\s*\d+-\d+\s+(\d{4}-\d{2}-\d{2})\s+\d{1,2}:\d{2}\s/;
 // The footer's print stamp: `Imprimé: 28/11/2025 6:54:36 PM`, `Printed/Imprimé: 2025-02-09 …`.
 const PRINTED = /Imprimé:\s+(?:(\d{2})\/(\d{2})\/(\d{4})|(\d{4}-\d{2}-\d{2}))\s/;
 
+// `Combiné` ranks the girls and boys of one age group and apparatus together (Plongeon Québec,
+// 2016-2019): read as mixed, then kept only when the booklet prints no per-sex event of them.
+const COMBINED_TITLE = /^Combiné(?!\p{L})/u;
 // A complete bilingual prefix (`Boys-Garçons`, `Garçons-Boys`, `Mens-Hommes`, `Men`s-Hommes`, …)
 // comes before the single-language words so that no `-Garçons` is left in the age group.
 // `Open Mixed` comes before `Mixed` so that no `Open` is left behind.
@@ -141,6 +146,7 @@ const SEX_WORDS: ReadonlyArray<readonly [RegExp, Sex]> = [
   [/^Open Mixed\b/, "X"],
   [/^(?:Filles|Femmes|Girls|Womens?)\b/, "F"],
   [/^(?:Garçons|Hommes|Boys|Mens?)\b/, "M"],
+  [COMBINED_TITLE, "X"],
   [/^(?:Mixte|Mixed|Gender inclusive)\b/, "X"],
 ];
 const OPEN_TITLE = /^Open\s+/;
@@ -834,6 +840,19 @@ export function parseIssBooklet(text: string): ParsedBooklet {
     else if (printDates.length > 0) {
       Object.assign(meet, dateSpan(printDates), { datesFromPrintStamps: true });
     }
+  }
+  // A `Combiné` ranking of an age group and apparatus that the booklet also prints as a girls' or
+  // boys' event repeats those results, or copies them with all-zero totals: it is dropped, so no
+  // result is read twice. With no such event it is the only print of the results: a mixed event.
+  for (const [title, event] of events) {
+    if (!COMBINED_TITLE.test(title)) continue;
+    const printedPerSex = [...events.values()].some(
+      (other) =>
+        (other.sex === "F" || other.sex === "M") &&
+        other.ageGroup === event.ageGroup &&
+        other.apparatus === event.apparatus,
+    );
+    if (printedPerSex) events.delete(title);
   }
 
   const parsed: BookletEvent[] = [];

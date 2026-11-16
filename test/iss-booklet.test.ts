@@ -369,6 +369,14 @@ describe("parseEventTitle", () => {
       "Open Open 3 M Synchro Finals",
       { sex: "X", ageGroup: "Open", apparatus: "synchro_3m", round: "final" },
     ],
+    [
+      "Combiné Senior Espoir Plate-forme Finales",
+      { sex: "X", ageGroup: "Senior Espoir", apparatus: "platform", round: "final" },
+    ],
+    [
+      "Combiné B - Groupe Tier I 3 M Finales",
+      { sex: "X", ageGroup: "B - Groupe Tier I", apparatus: "3m", round: "final" },
+    ],
   ])("%s", (title, expected) => {
     expect(parseEventTitle(title)).toEqual(expected);
   });
@@ -960,6 +968,53 @@ describe("parseIssBooklet on an all-zero copy of a final page", () => {
     expect(events[0].entries[0].total).toBe(52.2);
     expect(events[0].entries[0].dives.filter((dive) => dive.performed)).toHaveLength(2);
     expect(problems).toEqual([]);
+  });
+});
+
+describe("parseIssBooklet on `Combiné` rankings", () => {
+  test("drops a ranking that repeats the women's and men's events of its group and apparatus", async () => {
+    const { events, problems } = await fixture("iss-booklet-combine.txt");
+    expect(events.map((event) => event.title)).not.toContain("Combiné B - Groupe 3 M Finales");
+    expect(problems).toEqual([]);
+  });
+
+  test("drops a ranking that copies a women's event with all-zero totals", async () => {
+    const { events } = await fixture("iss-booklet-combine.txt");
+    expect(events.map((event) => event.title)).not.toContain("Combiné C - Groupe 1 M Finales");
+  });
+
+  test("reads a ranking with no women's or men's event on its apparatus as a mixed event", async () => {
+    const { events } = await fixture("iss-booklet-combine.txt");
+    const combined = eventTitled(events, "Combiné Senior Plate-forme Finales");
+    expect(combined).toMatchObject({
+      sex: "X",
+      ageGroup: "Senior",
+      apparatus: "platform",
+      round: "final",
+    });
+    expect(combined.entries.map((entry) => [entry.rank, entry.divers, entry.total])).toEqual([
+      [1, ["MAQUETTE, Félix"], 101.55],
+      [2, ["GABARIT, Gaëlle"], 93.9],
+      [3, ["ÉBAUCHE, Hélène"], 80.4],
+    ]);
+    const dives = combined.entries.flatMap((entry) => entry.dives);
+    expect(dives.every((dive) => dive.check === "ok")).toBe(true);
+  });
+
+  test("reads each diver's result on an apparatus once", async () => {
+    const { events } = await fixture("iss-booklet-combine.txt");
+    expect(events.map((event) => event.title)).toEqual([
+      "Femmes B - Groupe 3 M Finales",
+      "Hommes B - Groupe 3 M Finales",
+      "Femmes C - Groupe 1 M Finales",
+      "Femmes Senior 1 M Finales",
+      "Combiné Senior Plate-forme Finales",
+    ]);
+    const results = events.flatMap((event) =>
+      event.entries.map((entry) => `${event.apparatus} ${entry.divers.join(" / ")}`),
+    );
+    expect(results).toHaveLength(8);
+    expect(new Set(results).size).toBe(results.length);
   });
 });
 
