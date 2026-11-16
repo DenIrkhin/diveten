@@ -328,10 +328,26 @@ describe("Pages read from stored copies", () => {
         (await searchVisibleDivers(worker.db, readFails, "EXEMPLE")).map((r) => r.id),
       ).toContain(alice);
       expect(errSpy).toHaveBeenCalledTimes(3);
+      expect(errSpy).toHaveBeenCalledWith(
+        `Stored copy ${MEETS_KEY}: R2 read failed, building from D1`,
+        down,
+      );
+      expect(errSpy).toHaveBeenCalledWith(
+        `Stored copy ${INDEX_KEY}: R2 read failed, building from D1`,
+        down,
+      );
       errSpy.mockClear();
       expect(await listPublishedMeets(worker.db, writeFails)).toEqual(expectedMeets);
       expect(await divers(writeFails)).toEqual(expectedDivers);
       expect(errSpy).toHaveBeenCalledTimes(2);
+      expect(errSpy).toHaveBeenCalledWith(
+        `Stored copy ${MEETS_KEY}: R2 write failed, serving the built copy`,
+        down,
+      );
+      expect(errSpy).toHaveBeenCalledWith(
+        `Stored copy ${INDEX_KEY}: R2 write failed, serving the built copy`,
+        down,
+      );
     } finally {
       errSpy.mockRestore();
     }

@@ -321,7 +321,8 @@ interface StoredCopy<Row> {
  * in one batch with the version read, so the tag always matches the rows it labels, stores
  * `copy.encode(rows)` tagged with that version and the format, and returns it. A missing version
  * row never matches a tag, so it rebuilds. A failed R2 read counts as a miss and a failed store
- * is logged, so the body still comes from D1 when R2 fails.
+ * is skipped; both log the R2 error, so the body still comes from D1 when R2 fails and the log
+ * says why.
  */
 async function storedForDataVersion<Row>(
   db: D1Database,
@@ -338,8 +339,8 @@ async function storedForDataVersion<Row>(
       }
       await stored.body.cancel();
     }
-  } catch {
-    console.error(`Stored copy ${copy.key}: R2 read failed, building from D1`);
+  } catch (error) {
+    console.error(`Stored copy ${copy.key}: R2 read failed, building from D1`, error);
   }
 
   const [versionRes, rowsRes] = await db.batch([
@@ -353,8 +354,8 @@ async function storedForDataVersion<Row>(
       httpMetadata: { contentType: "application/json; charset=utf-8" },
       customMetadata: { version, format: copy.format },
     });
-  } catch {
-    console.error(`Stored copy ${copy.key}: R2 write failed, serving the built copy`);
+  } catch (error) {
+    console.error(`Stored copy ${copy.key}: R2 write failed, serving the built copy`, error);
   }
   return { body, version };
 }
