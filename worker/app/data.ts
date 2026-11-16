@@ -391,8 +391,8 @@ export async function diverIndexJson(db: D1Database, raw: R2Bucket): Promise<str
   return (await storedForDataVersion(db, raw, DIVER_INDEX, await readDataVersion(db))).body;
 }
 
-// One more than a page of search results shows (worker/app/index.ts:515, worker/api/v1.ts:42),
-// so callers can tell there are more.
+// One more than a page of search results (`SEARCH_LIMIT` in worker/api/v1.ts, and the
+// `/athletes` handler in worker/app/index.ts), so callers can tell there are more.
 const DIVER_SEARCH_ROWS = 51;
 
 /** SQLite's LIKE ignores case for ASCII letters only; search keeps that match. */
@@ -400,23 +400,50 @@ function foldAscii(text: string): string {
   return text.replace(/[A-Z]/g, (c) => c.toLowerCase());
 }
 
+/** The diver index as search reads it, each alias ASCII-folded once. */
+interface SearchIndex {
+  /** `<DIVER_INDEX_FORMAT>:<data version the body is tagged with>`. */
+  tag: string;
+  divers: { id: string; name: string; club: string | null; folded: string[] }[];
+}
+
+// The parsed diver index this isolate searches, kept between requests until the data version or
+// the format changes. A cold isolate builds it on its first search.
+let searchIndex: SearchIndex | null = null;
+
 /**
  * Up to `DIVER_SEARCH_ROWS` divers with an alias that contains `normalized` (ASCII letters in
- * any case, every other character exactly), in the diver index's order, read from the stored
- * diver index (`diverIndexJson`, rebuilt first when the data changed).
+ * any case, every other character exactly), in the diver index's order. Searches the copy of the
+ * stored diver index this isolate keeps parsed for the current data version; loads it (or
+ * rebuilds the stored copy, `storedForDataVersion`) only when the version or format changed.
  */
 export async function searchVisibleDivers(
   db: D1Database,
   raw: R2Bucket,
   normalized: string,
 ): Promise<DiverSearchRow[]> {
-  const { divers } = JSON.parse(await diverIndexJson(db, raw)) as {
-    divers: [string, string, string | null, string[]][];
-  };
+  const current = await readDataVersion(db);
+  let index = searchIndex;
+  if (index === null || index.tag !== `${DIVER_INDEX_FORMAT}:${current}`) {
+    const { body, version } = await storedForDataVersion(db, raw, DIVER_INDEX, current);
+    const { divers } = JSON.parse(body) as {
+      divers: [string, string, string | null, string[]][];
+    };
+    index = {
+      tag: `${DIVER_INDEX_FORMAT}:${version}`,
+      divers: divers.map(([id, name, club, aliases]) => ({
+        id,
+        name,
+        club,
+        folded: aliases.map(foldAscii),
+      })),
+    };
+    searchIndex = index;
+  }
   const needle = foldAscii(normalized);
   const rows: DiverSearchRow[] = [];
-  for (const [id, name, club, aliases] of divers) {
-    if (!aliases.some((alias) => foldAscii(alias).includes(needle))) continue;
+  for (const { id, name, club, folded } of index.divers) {
+    if (!folded.some((alias) => alias.includes(needle))) continue;
     rows.push({ id, display_name: name, club });
     if (rows.length === DIVER_SEARCH_ROWS) break;
   }

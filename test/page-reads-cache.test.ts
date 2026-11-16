@@ -170,9 +170,13 @@ describe("Pages read from stored copies", () => {
     expect(html).toContain("O_BRIEN, Una");
     expect(html).toContain("CLUBQ");
 
-    await putIndex(divers, "-1");
+    await putIndex([], String(v));
+    expect((await search("brien")).athletes.map((a) => a.id)).toEqual([id(1), id(2)]);
+    await worker.db.prepare("UPDATE data_version SET version = version + 1 WHERE id = 1").run();
     expect((await search("brien")).athletes).toEqual([]);
-    expect((await worker.raw.head(INDEX_KEY))?.customMetadata?.version).toBe(String(v));
+    expect((await worker.raw.head(INDEX_KEY))?.customMetadata?.version).toBe(
+      String(await dataVersion()),
+    );
   });
 
   test("search returns 50 and flags more", async () => {
@@ -193,7 +197,8 @@ describe("Pages read from stored copies", () => {
     expect(html).toContain("ZED, Diver 50");
     expect(html).not.toContain("ZED, Diver 51");
 
-    await putIndex(tuples(50), String(v));
+    await worker.db.prepare("UPDATE data_version SET version = version + 1 WHERE id = 1").run();
+    await putIndex(tuples(50), String(await dataVersion()));
     const fewer = await search("zed");
     expect(fewer.athletes).toHaveLength(50);
     expect(fewer.hasMore).toBe(false);
