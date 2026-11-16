@@ -9,6 +9,14 @@ function fmt(template, vars) {
   );
 }
 
+/** A failed admin request; the message is in the page language. */
+class HttpError extends Error {
+  constructor(status) {
+    super(fmt(T.httpError, { status }));
+    this.status = status;
+  }
+}
+
 const PAGE_LANG = document.documentElement.lang === "fr" ? "fr" : "en";
 const PAGE_LOCALE = PAGE_LANG === "fr" ? "fr-CA" : "en-CA";
 const MEET_DATE_FORMATTER = new Intl.DateTimeFormat(PAGE_LOCALE, {
@@ -198,6 +206,12 @@ function showNotice(message, isError = false) {
   flushToastQueue();
 }
 
+/** Shows a failed action; a 404 means the row is gone, so the list reloads without it. */
+async function actionFailed(err, reload) {
+  showNotice(err instanceof Error ? err.message : String(err), true);
+  if (err instanceof HttpError && err.status === 404) await reload();
+}
+
 async function postJson(url, data = {}) {
   const res = await fetch(url, {
     method: "POST",
@@ -208,16 +222,7 @@ async function postJson(url, data = {}) {
     body: JSON.stringify(data),
   });
 
-  if (!res.ok) {
-    let msg = fmt(T.httpError, { status: res.status });
-    try {
-      const errJson = await res.json();
-      if (errJson.error) msg = errJson.error;
-    } catch {
-      // no json error body
-    }
-    throw new Error(msg);
-  }
+  if (!res.ok) throw new HttpError(res.status);
 
   return res.json();
 }
@@ -314,7 +319,12 @@ function initMeetEditDialog() {
       showNotice(T.meetEdited);
       await loadMeets();
     } catch (err) {
-      showFormError(errorEl, err instanceof Error ? err.message : String(err));
+      if (err instanceof HttpError && err.status === 404) {
+        dialog.close();
+        await actionFailed(err, loadMeets);
+      } else {
+        showFormError(errorEl, err instanceof Error ? err.message : String(err));
+      }
     } finally {
       saveBtn.disabled = false;
     }
@@ -365,7 +375,12 @@ function initRenameDialog() {
       showNotice(fmt(target.successText, { name: value }));
       await target.onDone();
     } catch (err) {
-      showFormError(errorEl, err instanceof Error ? err.message : String(err));
+      if (err instanceof HttpError && err.status === 404) {
+        dialog.close();
+        await actionFailed(err, target.onDone);
+      } else {
+        showFormError(errorEl, err instanceof Error ? err.message : String(err));
+      }
     } finally {
       saveBtn.disabled = false;
     }
@@ -489,8 +504,8 @@ function renderMerges(merges) {
           showNotice(T.mergeUndone);
           await loadState();
         } catch (err) {
-          showNotice(err instanceof Error ? err.message : String(err), true);
           yesBtn.disabled = false;
+          await actionFailed(err, loadState);
         }
       });
 
@@ -883,9 +898,9 @@ async function loadState() {
               showNotice(T.merged);
               await loadState();
             } catch (err) {
-              showNotice(err instanceof Error ? err.message : String(err), true);
               mergeBtn.disabled = false;
               rejectBtn.disabled = false;
+              await actionFailed(err, loadState);
             }
           });
 
@@ -901,9 +916,9 @@ async function loadState() {
               showNotice(T.rejected);
               await loadState();
             } catch (err) {
-              showNotice(err instanceof Error ? err.message : String(err), true);
               mergeBtn.disabled = false;
               rejectBtn.disabled = false;
+              await actionFailed(err, loadState);
             }
           });
 
@@ -1319,8 +1334,8 @@ function buildMeetRow(m, formattedDates) {
       showNotice(m.published ? T.meetUnpublished : T.meetPublished);
       await loadMeets();
     } catch (err) {
-      showNotice(err instanceof Error ? err.message : String(err), true);
       toggleBtn.disabled = false;
+      await actionFailed(err, loadMeets);
     }
   });
 
@@ -1531,8 +1546,8 @@ function buildDiverRow(d) {
         showNotice(fmt(T.diverUnhidden, { name: d.displayName }));
         await searchDivers({ commitUrl: false });
       } catch (err) {
-        showNotice(err instanceof Error ? err.message : String(err), true);
         unhideBtn.disabled = false;
+        await actionFailed(err, () => searchDivers({ commitUrl: false }));
       }
     });
     actions.appendChild(unhideBtn);
@@ -1562,8 +1577,8 @@ function buildDiverRow(d) {
           showNotice(fmt(T.diverHidden, { name: d.displayName }));
           await searchDivers({ commitUrl: false });
         } catch (err) {
-          showNotice(err instanceof Error ? err.message : String(err), true);
           yesBtn.disabled = false;
+          await actionFailed(err, () => searchDivers({ commitUrl: false }));
         }
       });
 
@@ -1841,7 +1856,7 @@ document.addEventListener("DOMContentLoaded", () => {
         showNotice(T.clubsMerged);
         await loadState();
       } catch (err) {
-        showNotice(err instanceof Error ? err.message : String(err), true);
+        await actionFailed(err, loadState);
       } finally {
         if (submitBtn) submitBtn.disabled = false;
       }
