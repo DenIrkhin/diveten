@@ -20,8 +20,8 @@ final class AppModel {
     private static let followsKey = "follows"
     /// Sample-data mode's token: it stays in memory, and the sample transport never reads it.
     private static let sampleToken = "sample-data"
-    /// Sample-data mode's network: each route's file from the copies bundled in the app
-    /// (`ios/DiveTen/SampleData/`).
+    /// Sample-data mode's network: from the copies bundled in the app (`ios/DiveTen/SampleData/`),
+    /// each meet, athlete and club's own file, else the route's file (`SampleData.transport`).
     private static let sampleTransport = SampleData.transport { name in
         guard let url = Bundle.main.url(forResource: name, withExtension: nil) else {
             throw URLError(.fileDoesNotExist)

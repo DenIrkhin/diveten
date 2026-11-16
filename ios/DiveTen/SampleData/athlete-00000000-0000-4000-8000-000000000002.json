@@ -1,0 +1,56 @@
+{
+  "athlete": {
+    "id": "00000000-0000-4000-8000-000000000002",
+    "name": "FICTIF, Hugo"
+  },
+  "results": [
+    {
+      "meet": {
+        "slug": "5ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad1",
+        "name": "Rencontre Test 2026",
+        "startDate": "2026-02-12",
+        "endDate": "2026-02-15"
+      },
+      "event": {
+        "ordinal": 2,
+        "title": "Mixte Synchro 3 m Finale",
+        "sex": "X",
+        "ageGroup": "Open",
+        "apparatus": "synchro_3m",
+        "round": "final"
+      },
+      "entry": {
+        "ordinal": 1,
+        "rank": 1,
+        "total": 250.08,
+        "status": "ranked",
+        "club": null,
+        "clubId": null
+      }
+    },
+    {
+      "meet": {
+        "slug": "c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4",
+        "name": "Championnat Maquette",
+        "startDate": null,
+        "endDate": null
+      },
+      "event": {
+        "ordinal": 1,
+        "title": "Hommes Open 3 m Finale",
+        "sex": "M",
+        "ageGroup": "Open",
+        "apparatus": "3m",
+        "round": "final"
+      },
+      "entry": {
+        "ordinal": 1,
+        "rank": 1,
+        "total": 312.45,
+        "status": "ranked",
+        "club": "CLUBY",
+        "clubId": "00000000-0000-4000-8000-0000000000c2"
+      }
+    }
+  ]
+}

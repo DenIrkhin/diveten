@@ -1,0 +1,30 @@
+{
+  "club": {
+    "id": "00000000-0000-4000-8000-0000000000c2",
+    "code": "CLUBY",
+    "name": "Club Fictif Natation",
+    "athleteCount": 1,
+    "meetCount": 1
+  },
+  "athletes": [
+    {
+      "id": "00000000-0000-4000-8000-000000000002",
+      "name": "FICTIF, Hugo",
+      "latestMeet": {
+        "slug": "c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4",
+        "name": "Championnat Maquette",
+        "startDate": null,
+        "endDate": null
+      }
+    }
+  ],
+  "meets": [
+    {
+      "slug": "c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4",
+      "name": "Championnat Maquette",
+      "venue": null,
+      "startDate": null,
+      "endDate": null
+    }
+  ]
+}

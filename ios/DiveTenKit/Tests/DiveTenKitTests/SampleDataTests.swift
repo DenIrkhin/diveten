@@ -17,6 +17,81 @@ private let routes: [Route] = [
     .latest(["a"]), .athlete("a"), .clubs, .club("c"),
 ]
 
+/// The meets, athletes and clubs a walk of the bundled replies has seen and opened. Every reply that
+/// shows a row, and the row's own page, must give it the same name, and a club the same code.
+private struct SampleWorld {
+    enum Kind: Hashable { case meet, athlete, club }
+
+    struct Row: Hashable {
+        let kind: Kind
+        let id: String
+
+        /// The row's page, as the client asks it.
+        var path: String {
+            switch kind {
+            case .meet: "/" + Route.meet(id).path
+            case .athlete: "/" + Route.athlete(id).path
+            case .club: "/" + Route.club(id).path
+            }
+        }
+    }
+
+    private(set) var opened: Set<Row> = []
+    private var names: [Row: String] = [:]
+    private var codes: [String: String] = [:]
+    private var queue: [Row] = []
+
+    /// A reply shows this row, with its name when the reply has one.
+    mutating func see(_ kind: Kind, _ id: String, _ name: String?) {
+        let row = Row(kind: kind, id: id)
+        if let name {
+            if let known = names[row] {
+                #expect(known == name, "\(kind) \(id): \(known) and \(name)")
+            } else {
+                names[row] = name
+            }
+        }
+        if !opened.contains(row), !queue.contains(row) { queue.append(row) }
+    }
+
+    /// A reply shows this club id next to this club code.
+    mutating func see(club id: String?, code: String?) {
+        guard let id else { return }
+        if let code {
+            if let known = codes[id] {
+                #expect(known == code, "club \(id): \(known) and \(code)")
+            } else {
+                codes[id] = code
+            }
+        }
+        see(.club, id, nil)
+    }
+
+    mutating func see(_ result: AthleteResult) {
+        see(.meet, result.meet.slug, result.meet.name)
+        see(club: result.entry.clubId, code: result.entry.club)
+    }
+
+    mutating func see(_ entry: EntryItem) {
+        for diver in entry.divers { see(.athlete, diver.id, diver.name) }
+        see(club: entry.clubId, code: entry.club)
+    }
+
+    /// The next row to open; each row once.
+    mutating func next() -> Row? {
+        guard !queue.isEmpty else { return nil }
+        let row = queue.removeFirst()
+        opened.insert(row)
+        return row
+    }
+
+    /// The page opened for `row` is the page of `id`, named `name`.
+    mutating func check(_ row: Row, id: String, name: String) {
+        #expect(id == row.id, "\(row.kind) \(row.id) opened the page of \(id)")
+        see(row.kind, row.id, name)
+    }
+}
+
 @Suite struct SampleDataTests {
     @Test func everyRouteHasASampleFile() {
         let names = routes.map { SampleData.fileName(for: "/" + $0.path) }
@@ -30,12 +105,8 @@ private let routes: [Route] = [
         #expect(SampleData.fileName(for: "/other/v1/meets") == nil)
     }
 
-    /// The app's copies are the API fixtures, byte for byte, and nothing else.
+    /// The app bundles every route's file, byte for byte the API fixture of the same name.
     @Test func bundledCopiesMatchTheFixtures() throws {
-        let names = try FileManager.default.contentsOfDirectory(atPath: bundledFolder.path(percentEncoded: false))
-            .filter { !$0.hasPrefix(".") }
-            .sorted()
-        #expect(names == SampleData.fileNames.sorted())
         for name in SampleData.fileNames {
             #expect(try Data(contentsOf: bundledFolder.appending(path: name)) == Fixture.data(name), "\(name)")
         }
@@ -59,5 +130,62 @@ private let routes: [Route] = [
         #expect(try await client.club(id: "c").value.athletes.count == 3)
         let (_, missing) = try await transport.send(URLRequest(url: URL(string: "https://diveten.i-den.click/api/v1/nope")!))
         #expect(missing.statusCode == 404)
+    }
+
+    /// Every meet, athlete and club that a bundled reply shows opens a page, decoded by the client's
+    /// models, that names that same row; every bundled file is a route's file or the page of one of
+    /// these rows.
+    @Test func everySampleRowOpensItsOwnPage() async throws {
+        let transport = SampleData.transport { try Data(contentsOf: bundledFolder.appending(path: $0)) }
+        let client = APIClient(
+            baseURL: URL(string: "https://diveten.i-den.click")!, token: "sample-data", transport: transport)
+        var world = SampleWorld()
+        for meet in try await client.meets().value.meets { world.see(.meet, meet.slug, meet.name) }
+        for athlete in try await client.searchAthletes("le").value.athletes {
+            world.see(.athlete, athlete.id, athlete.name)
+        }
+        for club in try await client.clubs().value.clubs { world.see(.club, club.id, club.name) }
+        let followed = try await client.latestResults(for: ["00000000-0000-4000-8000-000000000001"]).value
+        for item in followed.results {
+            world.see(.athlete, item.athlete.id, item.athlete.name)
+            world.see(item.result)
+        }
+
+        while let row = world.next() {
+            switch row.kind {
+            case .meet:
+                let reply = try await client.meet(slug: row.id).value
+                world.check(row, id: reply.meet.slug, name: reply.meet.name)
+                for event in reply.events {
+                    let entries = try await client.event(meet: row.id, ordinal: event.ordinal).value.entries
+                    for entry in entries {
+                        world.see(entry)
+                        let shown = try await client.entry(meet: row.id, event: event.ordinal, entry: entry.ordinal)
+                        world.see(shown.value.entry)
+                    }
+                }
+            case .athlete:
+                let reply = try await client.athlete(id: row.id).value
+                world.check(row, id: reply.athlete.id, name: reply.athlete.name)
+                for result in reply.results { world.see(result) }
+            case .club:
+                let reply = try await client.club(id: row.id).value
+                world.check(row, id: reply.club.id, name: reply.club.name)
+                world.see(club: row.id, code: reply.club.code)
+                for athlete in reply.athletes {
+                    world.see(.athlete, athlete.id, athlete.name)
+                    world.see(.meet, athlete.latestMeet.slug, athlete.latestMeet.name)
+                }
+                for meet in reply.meets { world.see(.meet, meet.slug, meet.name) }
+            }
+        }
+
+        let counts = Dictionary(grouping: world.opened, by: \.kind).mapValues(\.count)
+        #expect(counts == [.meet: 3, .athlete: 4, .club: 2])
+        let rowFiles = Set(world.opened.compactMap { SampleData.rowFileName(for: $0.path) })
+        let bundled = try FileManager.default.contentsOfDirectory(atPath: bundledFolder.path(percentEncoded: false))
+            .filter { !$0.hasPrefix(".") }
+        let extra = Set(bundled).subtracting(SampleData.fileNames)
+        #expect(extra.isSubset(of: rowFiles), "not the page of a reached row: \(extra.subtracting(rowFiles).sorted())")
     }
 }
