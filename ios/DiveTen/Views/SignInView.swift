@@ -1,11 +1,17 @@
+import AuthenticationServices
 import DiveTenKit
 import SwiftUI
 
-/// The Cloudflare Access login in a web view. Access sends a login code by email; once signed in,
-/// the page lands on `/api/v1/info` and the web view holds the `CF_Authorization` cookie. Under it,
+/// The sign-in sheet. "Se connecter" opens the Cloudflare Access login in Safari's login sheet
+/// (`ASWebAuthenticationSession` through SwiftUI's `webAuthenticationSession`, sharing Safari's
+/// cookies), where a passkey or an emailed code both work. The Worker's `/api/v1/app-sign-in` then
+/// hands the Access token back on `diveten://signed-in` (api/v1/README.md, App sign-in). Under it,
 /// "Explorer avec des données d'exemple" opens the app on the bundled sample replies instead.
 struct SignInView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.webAuthenticationSession) private var webAuthenticationSession
+    @State private var isSigningIn = false
+    @State private var failed = false
     private let t: AppText
 
     init(t: AppText) {
@@ -14,21 +20,33 @@ struct SignInView: View {
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 0) {
+            VStack(spacing: 16) {
                 Text(t(.signInHint))
                     .font(.footnote)
                     .foregroundStyle(.secondary)
-                    .padding()
-                AccessWebView(url: model.signInURL) { token in
-                    model.signedIn(token: token)
+                    .multilineTextAlignment(.center)
+                Button(t(.signIn)) {
+                    // Copied out of the environment before the task starts, as Swift 6 asks.
+                    let session = webAuthenticationSession
+                    Task { await signIn(with: session) }
                 }
-                .accessibilityIdentifier("signin.webview")
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+                .disabled(isSigningIn)
+                .accessibilityIdentifier("signin.start")
+                if failed {
+                    Text(t(.signInFailed))
+                        .font(.footnote)
+                        .foregroundStyle(.red)
+                        .accessibilityIdentifier("signin.error")
+                }
                 Button(t(.sampleExplore)) { model.startSampleMode() }
                     .buttonStyle(.bordered)
                     .controlSize(.large)
-                    .padding()
                     .accessibilityIdentifier("signin.sample")
+                Spacer()
             }
+            .padding()
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("signin.sheet")
             .navigationTitle(t(.signInTitle))
@@ -39,6 +57,32 @@ struct SignInView: View {
                         .accessibilityIdentifier("signin.cancel")
                 }
             }
+        }
+    }
+
+    /// Opens the Access login in Safari's sheet with a new `state`. When the person closes the sheet,
+    /// this sheet stays as it was; any other failure, or a callback without the sent `state` and a
+    /// token, shows `signInFailed`.
+    private func signIn(with session: WebAuthenticationSession) async {
+        isSigningIn = true
+        failed = false
+        defer { isSigningIn = false }
+        let state = AccessToken.newState()
+        do {
+            let callback = try await session.authenticate(
+                using: AccessToken.signInURL(site: AppModel.siteURL, state: state),
+                callback: .customScheme(AccessToken.callbackScheme),
+                preferredBrowserSession: .shared,
+                additionalHeaderFields: [:])
+            guard let token = AccessToken.from(callback: callback, state: state) else {
+                failed = true
+                return
+            }
+            model.signedIn(token: token)
+        } catch let error as ASWebAuthenticationSessionError where error.code == .canceledLogin {
+            // Closed by the person: no error.
+        } catch {
+            failed = true
         }
     }
 }

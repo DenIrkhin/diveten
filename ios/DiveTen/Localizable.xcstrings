@@ -1361,19 +1361,36 @@
         }
       }
     },
+    "signInFailed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sign-in did not finish. Try again."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La connexion n'a pas abouti. Réessayez."
+          }
+        }
+      }
+    },
     "signInHint" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Enter your email: Cloudflare Access sends you a login code."
+            "value" : "Safari opens the Cloudflare Access login: sign in with a passkey or with the code Access emails you."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Entrez votre courriel : Cloudflare Access vous envoie un code de connexion."
+            "value" : "Safari ouvre la connexion Cloudflare Access : connectez-vous avec une clé d'identification ou avec le code qu'Access vous envoie par courriel."
           }
         }
       }

@@ -4,3 +4,6 @@
 #include "Base.xcconfig"
 
 PRODUCT_BUNDLE_IDENTIFIER = $(DIVETEN_BUNDLE_ID_PREFIX).diveten.uitests
+
+// The test runner registers no URL scheme.
+INFOPLIST_FILE =

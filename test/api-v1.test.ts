@@ -152,6 +152,41 @@ describe("GET /api/v1, the iOS app's API", () => {
     expect(otherApp.status).toBe(401);
     await otherApp.body?.cancel();
   });
+
+  test("app-sign-in hands the Access token to the app's URL scheme; a bad state gets 400", async () => {
+    const state = "0123456789abcdef".repeat(4);
+    const signIn = (query: string, init: RequestInit = { headers }) =>
+      worker.fetch(`/api/v1/app-sign-in${query}`, { ...init, redirect: "manual" });
+
+    const res = await signIn(`?state=${state}`);
+    expect(res.status).toBe(302);
+    expect(res.headers.get("location")).toBe(
+      `diveten://signed-in?state=${state}&token=${headers["cf-access-jwt-assertion"]}`,
+    );
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    await res.body?.cancel();
+
+    const badQueries = [
+      "",
+      "?state=",
+      `?state=${state.toUpperCase()}`,
+      `?state=${state.slice(1)}`,
+      `?state=${state}0`,
+      `?state=${"g".repeat(64)}`,
+    ];
+    for (const query of badQueries) {
+      const bad = await signIn(query);
+      expect({ query, status: bad.status, body: await bad.json() }).toEqual({
+        query,
+        status: 400,
+        body: { error: "bad_state" },
+      });
+    }
+
+    const anonymous = await signIn(`?state=${state}`, {});
+    expect(anonymous.status).toBe(401);
+    await anonymous.body?.cancel();
+  });
 });
 
 describe("GET /api/v1 without the Access settings", () => {

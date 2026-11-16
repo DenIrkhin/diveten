@@ -1,7 +1,6 @@
 import DiveTenKit
 import Foundation
 import Observation
-import WebKit
 
 /// One reply's state on a screen: loading, the reply (with when it was saved, when it came from
 /// the device), or the error.
@@ -30,8 +29,8 @@ final class AppModel {
         return try Data(contentsOf: url)
     }
 
-    /// `-ui-testing` (Debug builds only): replies come from `api/v1/fixtures/`, the token stays in
-    /// memory, and the Keychain and the web view's data are never touched.
+    /// `-ui-testing` (Debug builds only): replies come from `api/v1/fixtures/`, the token stays
+    /// in memory: the Keychain is never touched.
     let isUITesting: Bool
     private let transport: any HTTPTransport
     /// The last good replies, in the app's caches: device backups leave them out.
@@ -96,11 +95,6 @@ final class AppModel {
     /// mode uses the sample's day (`SampleData.today`).
     var today: String {
         isSampleMode ? SampleData.today : (fixedToday ?? CalendarOrder.torontoToday(Date()))
-    }
-
-    /// The sign-in sheet's page: Access shows its login page, then this JSON reply once signed in.
-    var signInURL: URL {
-        isUITesting ? URL(string: "about:blank")! : Self.siteURL.appending(path: "api/v1/info")
     }
 
     /// Runs one call. `signInNeeded` shows the sign-in sheet. `nil` when the task was cancelled.
@@ -179,7 +173,7 @@ final class AppModel {
         saveFollows()
     }
 
-    /// The sign-in sheet found the `CF_Authorization` cookie.
+    /// Safari's login sheet handed over the Access token (`SignInView`).
     func signedIn(token: String) {
         if !isUITesting { Keychain.save(token: token) }
         self.token = token
@@ -208,15 +202,11 @@ final class AppModel {
         isSignInShown = true
     }
 
-    /// Forgets the token, all of the sign-in web view's data and the kept replies, then shows the
-    /// sign-in sheet. The follows stay: they are ids picked on this device and show nothing until
+    /// Forgets the token and the kept replies, then shows the sign-in sheet. Safari keeps its own
+    /// Access session. The follows stay: they are ids picked on this device and show nothing until
     /// someone signs in again. The kept replies go after the token, so no load saves one again.
-    func signOut() async {
-        if !isUITesting {
-            Keychain.deleteToken()
-            await WKWebsiteDataStore.default().removeData(
-                ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast)
-        }
+    func signOut() {
+        if !isUITesting { Keychain.deleteToken() }
         token = nil
         info = nil
         followed = .loading
