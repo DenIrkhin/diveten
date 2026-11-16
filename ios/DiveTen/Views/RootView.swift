@@ -50,11 +50,12 @@ private struct SampleLabel: ViewModifier {
         content.safeAreaInset(edge: .bottom, spacing: 0) {
             if model.isSampleMode {
                 Label(t(.sampleData), systemImage: "testtube.2")
-                    .font(.footnote.bold())
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(Color.orange.opacity(0.2), in: Capsule())
-                    .padding(.bottom, 4)
+                    .font(Theme.TypeScale.note.bold())
+                    .foregroundStyle(Theme.Palette.warning)
+                    .padding(.horizontal, Theme.Space.m)
+                    .padding(.vertical, Theme.Space.xs + Theme.Space.xxs)
+                    .background(Theme.Palette.warningSurface, in: Capsule())
+                    .padding(.bottom, Theme.Space.xs)
                     .accessibilityElement(children: .combine)
                     .accessibilityIdentifier("sample.label")
             }

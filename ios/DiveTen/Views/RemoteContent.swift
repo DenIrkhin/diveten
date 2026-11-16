@@ -31,6 +31,7 @@ struct RemoteContent<Value: Sendable, Content: View>: View {
             switch phase {
             case .loading:
                 ProgressView(t(.loading))
+                    .tint(Theme.Palette.brand)
             case .loaded(let value, let saved):
                 content(value)
                     .safeAreaInset(edge: .top, spacing: 0) {
@@ -38,8 +39,8 @@ struct RemoteContent<Value: Sendable, Content: View>: View {
                             SavedCopyLine(t: t, saved: saved)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(.horizontal)
-                                .padding(.vertical, 8)
-                                .background(.bar, ignoresSafeAreaEdges: [])
+                                .padding(.vertical, Theme.Space.s)
+                                .background(Theme.Palette.warningSurface, ignoresSafeAreaEdges: [])
                         }
                     }
             case .failed(let error):
@@ -49,6 +50,8 @@ struct RemoteContent<Value: Sendable, Content: View>: View {
                 }
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Theme.Palette.background)
         .task(id: "\(key)|\(model.token ?? "")|\(attempt)") {
             guard let next = await model.fetch(load) else { return }
             phase = next

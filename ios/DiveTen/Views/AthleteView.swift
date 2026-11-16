@@ -49,27 +49,32 @@ private struct AthleteResults: View {
         let meets = Self.byMeet(reply.results)
         List {
             Section {
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: Theme.Space.xs) {
                     Text(athlete.name)
-                        .font(.title2.bold())
+                        .font(Theme.TypeScale.screenTitle)
                     Text(meets.count == 1 ? t(.meetCountSingle) : t(.meetCountPlural, ["count": "\(meets.count)"]))
-                        .foregroundStyle(.secondary)
+                        .font(Theme.TypeScale.meta)
+                        .foregroundStyle(Theme.Palette.onHeroSecondary)
                 }
+                .padding(.vertical, Theme.Space.s)
                 .accessibilityElement(children: .combine)
+                .heroRow()
                 ForEach(Self.clubs(reply.results), id: \.name) { club in
                     ClubLink(name: club.name, id: club.id)
                 }
+                .surfaceRow()
                 FollowButton(t: t, id: athlete.id)
+                    .surfaceRow()
             }
             ForEach(meets, id: \.meet.slug) { group in
                 Section {
                     NavigationLink(value: Destination.meet(slug: group.meet.slug)) {
-                        VStack(alignment: .leading, spacing: 2) {
+                        VStack(alignment: .leading, spacing: Theme.Space.xxs) {
                             Text(group.meet.name)
-                                .font(.headline)
+                                .font(Theme.TypeScale.rowTitle)
                             Text(t.dates(group.meet.startDate, group.meet.endDate))
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
+                                .font(Theme.TypeScale.meta)
+                                .foregroundStyle(Theme.Palette.textSecondary)
                         }
                         .accessibilityElement(children: .combine)
                     }
@@ -84,13 +89,16 @@ private struct AthleteResults: View {
                         .accessibilityIdentifier("athlete.result")
                     }
                 }
+                .surfaceRow()
             }
             Section {
                 Text(t(.privacyNoticeAthlete))
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .font(Theme.TypeScale.note)
+                    .foregroundStyle(Theme.Palette.textSecondary)
             }
+            .surfaceRow()
         }
+        .themedList()
         .accessibilityIdentifier("athlete.list")
         .navigationTitle(athlete.name)
         .navigationBarTitleDisplayMode(.inline)
@@ -138,9 +146,11 @@ private struct FollowButton: View {
             if following { model.unfollow(id) } else { model.follow(id) }
         } label: {
             Label(following ? t(.unfollow) : t(.follow), systemImage: following ? "star.fill" : "star")
+                .foregroundStyle(Theme.Palette.onFill)
                 .frame(maxWidth: .infinity, minHeight: 44)
         }
         .buttonStyle(.borderedProminent)
+        .tint(following ? Theme.Palette.success : Theme.Palette.brand)
         .accessibilityIdentifier("athlete.follow")
     }
 }
@@ -152,14 +162,15 @@ private struct ResultRow: View {
     let result: AthleteResult
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
+        HStack(alignment: .center, spacing: Theme.Space.m) {
             Text(label)
             Spacer()
             RankText(t: t, rank: result.entry.rank, status: result.entry.status)
             Text(t.points(result.entry.total))
-                .monospacedDigit()
+                .font(Theme.TypeScale.points)
         }
-        .opacity(result.entry.status == .exhibition ? 0.6 : 1)
+        .foregroundStyle(
+            result.entry.status == .exhibition ? Theme.Palette.textSecondary : Theme.Palette.textPrimary)
         .accessibilityElement(children: .combine)
     }
 

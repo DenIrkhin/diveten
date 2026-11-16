@@ -35,9 +35,11 @@ private struct MeetsList: View {
         List {
             SearchField(
                 prompt: t(.searchPlaceholder), text: $query, id: "meets.search", clearLabel: t(.clearSearch))
+                .surfaceRow()
             if shown.isEmpty {
                 Text(query.isEmpty ? t(.noMeets) : t(.noMeetsFound))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.Palette.textSecondary)
+                    .surfaceRow()
             }
             ForEach(shown, id: \.slug) { meet in
                 NavigationLink(value: Destination.meet(slug: meet.slug)) {
@@ -45,7 +47,9 @@ private struct MeetsList: View {
                 }
                 .accessibilityIdentifier("meets.row")
             }
+            .surfaceRow()
         }
+        .themedList()
         .accessibilityIdentifier("meets.list")
         .scrollDismissesKeyboard(.immediately)
         .onChange(of: sort) { _, newSort in
@@ -79,20 +83,23 @@ private struct MeetRow: View {
     let meet: MeetListItem
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: Theme.Space.xs) {
             Text(meet.name)
-                .font(.headline)
+                .font(Theme.TypeScale.rowTitle)
             if let venue = meet.venue {
                 Text(venue)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .font(Theme.TypeScale.meta)
+                    .foregroundStyle(Theme.Palette.textSecondary)
             }
             Text(t.dates(meet.startDate, meet.endDate))
-                .font(.subheadline)
+                .font(Theme.TypeScale.meta.weight(.semibold))
+                .foregroundStyle(Theme.Palette.brand)
             Text(verbatim: "\(t(.colEvents)) \(meet.eventCount) · \(t(.colAthletes)) \(meet.athleteCount)")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
+                .font(Theme.TypeScale.note)
+                .foregroundStyle(Theme.Palette.textSecondary)
+                .monospacedDigit()
         }
+        .padding(.vertical, Theme.Space.xs)
         .accessibilityElement(children: .combine)
     }
 }
@@ -125,16 +132,20 @@ private struct MeetEvents: View {
         let groups = EventText.groups(EventFilter.events(reply.events, sex: sex))
         List {
             Section {
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: Theme.Space.xs) {
                     Text(meet.name)
-                        .font(.title2.bold())
+                        .font(Theme.TypeScale.screenTitle)
                     Text(meta)
-                        .foregroundStyle(.secondary)
+                        .font(Theme.TypeScale.meta)
+                        .foregroundStyle(Theme.Palette.onHeroSecondary)
                 }
+                .padding(.vertical, Theme.Space.s)
                 .accessibilityElement(children: .combine)
+                .heroRow()
                 if let url = Self.bookletURL(meet.sourceUrl) {
                     Link(t(.originalPdf), destination: url)
                         .accessibilityIdentifier("meet.pdf")
+                        .surfaceRow()
                 }
                 Picker(t(.filterEvents), selection: $sex) {
                     Text(t(.filterAll)).tag(Sex?.none)
@@ -145,22 +156,28 @@ private struct MeetEvents: View {
                 .pickerStyle(.segmented)
                 .controlSize(.large)
                 .accessibilityIdentifier("meet.filter")
+                .surfaceRow()
             }
             if groups.isEmpty {
                 Text(t(.noEventsMatching))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.Palette.textSecondary)
+                    .surfaceRow()
             }
             ForEach(groups, id: \.apparatus) { group in
-                Section(EventText.board(group.apparatus, lang: t.lang)) {
+                Section {
                     ForEach(group.events, id: \.ordinal) { event in
                         NavigationLink(value: Destination.event(slug: meet.slug, event: event.ordinal)) {
                             EventItemRow(t: t, event: event)
                         }
                         .accessibilityIdentifier("meet.event")
                     }
+                } header: {
+                    SectionTitle(text: EventText.board(group.apparatus, lang: t.lang))
                 }
+                .surfaceRow()
             }
         }
+        .themedList()
         .accessibilityIdentifier("meet.list")
         .navigationTitle(meet.name)
         .navigationBarTitleDisplayMode(.inline)
@@ -191,9 +208,7 @@ private struct EventItemRow: View {
         HStack {
             Text(t.event(event))
             Spacer()
-            Text(verbatim: "\(event.entryCount)")
-                .foregroundStyle(.secondary)
-                .monospacedDigit()
+            CapsuleTag(text: "\(event.entryCount)")
         }
         .accessibilityElement(children: .combine)
     }

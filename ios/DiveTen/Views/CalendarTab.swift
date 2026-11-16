@@ -39,23 +39,31 @@ private struct CalendarList: View {
                             .accessibilityIdentifier("calendar.source")
                     }
                 }
-                Section(t(.calendarUpcoming)) {
+                .surfaceRow()
+                Section {
                     if split.upcoming.isEmpty {
                         Text(t(.calendarNoUpcoming))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Theme.Palette.textSecondary)
                     }
                     ForEach(split.upcoming, id: \.position) { entry in
                         CalendarRow(t: t, entry: entry)
                     }
+                } header: {
+                    SectionTitle(text: t(.calendarUpcoming))
                 }
+                .surfaceRow()
                 if !split.past.isEmpty {
-                    Section(t(.calendarPast)) {
+                    Section {
                         ForEach(split.past, id: \.position) { entry in
                             CalendarRow(t: t, entry: entry)
                         }
+                    } header: {
+                        SectionTitle(text: t(.calendarPast))
                     }
+                    .surfaceRow()
                 }
             }
+            .themedList()
             .accessibilityIdentifier("calendar.list")
         } else {
             ContentUnavailableView(t(.calendarEmpty), systemImage: "calendar")
@@ -71,22 +79,19 @@ private struct CalendarRow: View {
     let entry: CalendarEntry
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: Theme.Space.s) {
+            VStack(alignment: .leading, spacing: Theme.Space.xs) {
                 Text(entry.title)
-                    .font(.headline)
+                    .font(Theme.TypeScale.rowTitle)
                 Text(meta)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                HStack(spacing: 8) {
-                    Text(section)
-                        .font(.caption.bold())
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(.quaternary, in: Capsule())
+                    .font(Theme.TypeScale.meta)
+                    .foregroundStyle(Theme.Palette.textSecondary)
+                HStack(spacing: Theme.Space.s) {
+                    CapsuleTag(text: section)
                     if let code = entry.sportityCode {
                         Text(t(.calendarSportity, ["code": code]))
-                            .font(.caption)
+                            .font(Theme.TypeScale.note)
+                            .foregroundStyle(Theme.Palette.textSecondary)
                     }
                 }
             }
