@@ -1,8 +1,15 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { ParsedBooklet } from "../src/domain/types.ts";
 import { parseIssBooklet } from "../src/parsers/iss-booklet.ts";
+import {
+  DIVER_INDEX_FORMAT,
+  diverIndexJson,
+  listPublishedMeets,
+  MEETS_LIST_FORMAT,
+  searchVisibleDivers,
+} from "../worker/app/data.ts";
 import {
   createTestJwtIssuer,
   createTestWorker,
@@ -120,9 +127,9 @@ describe("Pages read from stored copies", () => {
     return row?.diver_id ?? "";
   };
 
-  const putIndex = (divers: IndexTuple[], version: string) =>
+  const putIndex = (divers: IndexTuple[], version: string, format = DIVER_INDEX_FORMAT) =>
     worker.raw.put(INDEX_KEY, JSON.stringify({ generatedAt: "2000-01-01T00:00:00.000Z", divers }), {
-      customMetadata: { version },
+      customMetadata: { version, format },
     });
 
   const search = async (q: string) => {
@@ -163,9 +170,13 @@ describe("Pages read from stored copies", () => {
     expect(html).toContain("O_BRIEN, Una");
     expect(html).toContain("CLUBQ");
 
-    await putIndex(divers, "-1");
+    await putIndex([], String(v));
+    expect((await search("brien")).athletes.map((a) => a.id)).toEqual([id(1), id(2)]);
+    await worker.db.prepare("UPDATE data_version SET version = version + 1 WHERE id = 1").run();
     expect((await search("brien")).athletes).toEqual([]);
-    expect((await worker.raw.head(INDEX_KEY))?.customMetadata?.version).toBe(String(v));
+    expect((await worker.raw.head(INDEX_KEY))?.customMetadata?.version).toBe(
+      String(await dataVersion()),
+    );
   });
 
   test("search returns 50 and flags more", async () => {
@@ -186,7 +197,8 @@ describe("Pages read from stored copies", () => {
     expect(html).toContain("ZED, Diver 50");
     expect(html).not.toContain("ZED, Diver 51");
 
-    await putIndex(tuples(50), String(v));
+    await worker.db.prepare("UPDATE data_version SET version = version + 1 WHERE id = 1").run();
+    await putIndex(tuples(50), String(await dataVersion()));
     const fewer = await search("zed");
     expect(fewer.athletes).toHaveLength(50);
     expect(fewer.hasMore).toBe(false);
@@ -219,9 +231,10 @@ describe("Pages read from stored copies", () => {
     await publish(SHA_A, true);
     const first = await meets();
     expect(first.map((m) => m.slug)).toEqual([SHA_A]);
-    expect((await worker.raw.head(MEETS_KEY))?.customMetadata?.version).toBe(
-      String(await dataVersion()),
-    );
+    expect((await worker.raw.head(MEETS_KEY))?.customMetadata).toEqual({
+      version: String(await dataVersion()),
+      format: MEETS_LIST_FORMAT,
+    });
 
     const fake = JSON.stringify([
       {
@@ -237,7 +250,7 @@ describe("Pages read from stored copies", () => {
       },
     ]);
     await worker.raw.put(MEETS_KEY, fake, {
-      customMetadata: { version: String(await dataVersion()) },
+      customMetadata: { version: String(await dataVersion()), format: MEETS_LIST_FORMAT },
     });
     expect(await meets()).toEqual([
       {
@@ -255,6 +268,73 @@ describe("Pages read from stored copies", () => {
 
     await worker.raw.put(MEETS_KEY, fake, { customMetadata: { version: "-1" } });
     expect(await meets()).toEqual(first);
+  });
+
+  test("a stored copy from an older format is rebuilt", async () => {
+    await ingestBooklet(parseIssBooklet(meetFixtureText), SHA_A);
+    await publish(SHA_A, true);
+    const alice = await diverIdOf("EXEMPLE, ALICE");
+    const v = String(await dataVersion());
+
+    const first = await meets();
+    await worker.raw.put(MEETS_KEY, "[]", { customMetadata: { version: v, format: "0" } });
+    expect(await meets()).toEqual(first);
+    expect((await worker.raw.head(MEETS_KEY))?.customMetadata).toEqual({
+      version: v,
+      format: MEETS_LIST_FORMAT,
+    });
+
+    await putIndex([[id(1), "O_BRIEN, Una", "CLUBQ", ["O_BRIEN, UNA"]]], v, "0");
+    expect((await search("o_b")).athletes).toEqual([]);
+    expect((await search("exemple")).athletes.map((a) => a.id)).toContain(alice);
+    expect((await worker.raw.head(INDEX_KEY))?.customMetadata).toEqual({
+      version: v,
+      format: DIVER_INDEX_FORMAT,
+    });
+  });
+
+  test("a failed R2 read or write still answers from D1", async () => {
+    await ingestBooklet(parseIssBooklet(meetFixtureText), SHA_A);
+    await publish(SHA_A, true);
+    const alice = await diverIdOf("EXEMPLE, ALICE");
+    const expectedMeets = await listPublishedMeets(worker.db, worker.raw);
+    const expectedDivers = (
+      JSON.parse(await diverIndexJson(worker.db, worker.raw)) as {
+        divers: IndexTuple[];
+      }
+    ).divers;
+    expect(expectedMeets.map((m) => m.slug)).toEqual([SHA_A]);
+    const down = new Error("R2 unavailable");
+    const readFails = {
+      get: async () => {
+        throw down;
+      },
+      put: async () => {},
+    } as unknown as R2Bucket;
+    const writeFails = {
+      get: async () => null,
+      put: async () => {
+        throw down;
+      },
+    } as unknown as R2Bucket;
+    const divers = async (raw: R2Bucket) =>
+      (JSON.parse(await diverIndexJson(worker.db, raw)) as { divers: IndexTuple[] }).divers;
+
+    const errSpy = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(await listPublishedMeets(worker.db, readFails)).toEqual(expectedMeets);
+      expect(await divers(readFails)).toEqual(expectedDivers);
+      expect(
+        (await searchVisibleDivers(worker.db, readFails, "EXEMPLE")).map((r) => r.id),
+      ).toContain(alice);
+      expect(errSpy).toHaveBeenCalledTimes(3);
+      errSpy.mockClear();
+      expect(await listPublishedMeets(worker.db, writeFails)).toEqual(expectedMeets);
+      expect(await divers(writeFails)).toEqual(expectedDivers);
+      expect(errSpy).toHaveBeenCalledTimes(2);
+    } finally {
+      errSpy.mockRestore();
+    }
   });
 
   test("each write the meets list reads refreshes it", async () => {
