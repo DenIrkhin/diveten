@@ -4506,6 +4506,7 @@ describe("Worker results pages behind Cloudflare Access", () => {
     expect(profileFr).toContain("ALPHA, TestDates");
     expect(profileFr).not.toContain("mailto:");
     expect(profileFr).not.toContain("@");
+    expect(profileFr).toContain('<a href="/privacy">Politique de confidentialité</a></p>');
 
     const resProfileEn = await worker.fetch(`/athletes/${diverId}?lang=en`, { headers });
     expect(resProfileEn.status).toBe(200);
@@ -4513,6 +4514,7 @@ describe("Worker results pages behind Cloudflare Access", () => {
     expect(profileEn).toContain("ALPHA, TestDates");
     expect(profileEn).not.toContain("mailto:");
     expect(profileEn).not.toContain("@");
+    expect(profileEn).toContain('<a href="/privacy#en">Privacy policy</a></p>');
   });
 
   test("the page script, service worker, manifest and offline page load only behind Access", async () => {
@@ -4694,10 +4696,18 @@ describe("Worker results pages behind Cloudflare Access", () => {
     expect(html).not.toContain("mailto:");
     expect(html).toContain("Pour masquer un profil");
     expect(html).not.toContain("ce profil");
+    expect(html).toContain('<li><a href="/privacy">Politique de confidentialité</a></li>');
+    expect(html).toContain('<li><a href="/support">Aide</a></li>');
+    expect(html).not.toContain("qui vous a invité");
 
     const enHtml = await (await worker.fetch("/settings?lang=en", { headers: followed })).text();
     expect(enHtml).toContain('<html lang="en">');
-    expect(enHtml).toContain("To hide a profile, ask the person who invited you.");
+    expect(enHtml).toContain(
+      "To hide a profile, write to the address given in the privacy policy.",
+    );
+    expect(enHtml).toContain('<li><a href="/privacy#en">Privacy policy</a></li>');
+    expect(enHtml).toContain('<li><a href="/support#en">Support</a></li>');
+    expect(enHtml).not.toContain("invited you");
 
     const emptyHtml = await (
       await worker.fetch("/settings", { headers: await viewerHeaders() })

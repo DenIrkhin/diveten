@@ -595,6 +595,8 @@ export type AppKey =
   | "scoreRank"
   | "privacyNotice"
   | "privacyNoticeSettings"
+  | "privacyPolicyLink"
+  | "supportLink"
   | "metaDescription"
   | "following"
   | "follow"
@@ -710,8 +712,12 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     scorePoints: "Points",
     scoreTotal: "Cumul",
     scoreRank: "Rang",
-    privacyNotice: "Pour masquer ce profil, demandez à la personne qui vous a invité.",
-    privacyNoticeSettings: "Pour masquer un profil, demandez à la personne qui vous a invité.",
+    privacyNotice:
+      "Pour masquer ce profil, écrivez à l'adresse donnée dans la politique de confidentialité.",
+    privacyNoticeSettings:
+      "Pour masquer un profil, écrivez à l'adresse donnée dans la politique de confidentialité.",
+    privacyPolicyLink: "Politique de confidentialité",
+    supportLink: "Aide",
     metaDescription: "Résultats de plongeon : compétitions, épreuves, plongeons et athlètes.",
     following: "Suivis",
     follow: "Suivre",
@@ -829,8 +835,10 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     scorePoints: "Points",
     scoreTotal: "Total",
     scoreRank: "Rank",
-    privacyNotice: "To hide this profile, ask the person who invited you.",
-    privacyNoticeSettings: "To hide a profile, ask the person who invited you.",
+    privacyNotice: "To hide this profile, write to the address given in the privacy policy.",
+    privacyNoticeSettings: "To hide a profile, write to the address given in the privacy policy.",
+    privacyPolicyLink: "Privacy policy",
+    supportLink: "Support",
     metaDescription: "Diving results: meets, events, dives and athletes.",
     following: "Following",
     follow: "Follow",

@@ -14,6 +14,7 @@ import {
   langSwitchHref,
   roundLabel,
 } from "../i18n.ts";
+import type { PublicPagePath } from "../public-pages.ts";
 import type {
   CalendarEntryRow,
   CalendarSeasonRow,
@@ -198,6 +199,11 @@ function renderBreadcrumbs(crumbs: BreadcrumbItem[], t: (typeof APP_TEXT)["fr" |
     })
     .join("");
   return `<div class="app-topbar"><nav class="breadcrumbs" aria-label="${escapeHtml(t.breadcrumbs)}"><ol class="breadcrumb-list">${items}</ol></nav></div>`;
+}
+
+/** A public page in the reader's language: English readers land on its English half. */
+function publicPageHref(path: PublicPagePath, lang: Lang): string {
+  return lang === "en" ? `${path}#en` : path;
 }
 
 function langOptions(lang: Lang, url: URL): string {
@@ -1113,7 +1119,7 @@ export function renderAthletePage(
     })
     .join("");
 
-  const privacyHtml = `<p class="privacy-notice">${escapeHtml(t.privacyNotice)}</p>`;
+  const privacyHtml = `<p class="privacy-notice">${escapeHtml(t.privacyNotice)} <a href="${escapeHtml(publicPageHref("/privacy", ctx.lang))}">${escapeHtml(t.privacyPolicyLink)}</a></p>`;
 
   const following = ctx.followedIds.includes(athlete.id);
 
@@ -1443,6 +1449,7 @@ export function renderSettingsPage(ctx: AppPageContext, followed: FollowedResult
 <section class="content-section">
   <h2>${escapeHtml(t.privacy)}</h2>
   <p class="settings-privacy">${escapeHtml(t.privacyNoticeSettings)}</p>
+  <ul class="settings-list"><li><a href="${escapeHtml(publicPageHref("/privacy", ctx.lang))}">${escapeHtml(t.privacyPolicyLink)}</a></li><li><a href="${escapeHtml(publicPageHref("/support", ctx.lang))}">${escapeHtml(t.supportLink)}</a></li></ul>
 </section>`;
 
   return layout(ctx, { title: t.navSettings, activeNav: "settings", body });
