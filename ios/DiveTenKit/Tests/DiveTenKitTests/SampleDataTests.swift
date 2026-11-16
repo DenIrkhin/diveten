@@ -133,8 +133,9 @@ private struct SampleWorld {
     }
 
     /// Every meet, athlete and club that a bundled reply shows opens a page, decoded by the client's
-    /// models, that names that same row; every bundled file is a route's file or the page of one of
-    /// these rows.
+    /// models, that names that same row; following each diver lists that diver with the result their
+    /// page lists first; every bundled file is a route's file or the app's file for a path the walk
+    /// asked.
     @Test func everySampleRowOpensItsOwnPage() async throws {
         let transport = SampleData.transport { try Data(contentsOf: bundledFolder.appending(path: $0)) }
         let client = APIClient(
@@ -168,6 +169,16 @@ private struct SampleWorld {
                 let reply = try await client.athlete(id: row.id).value
                 world.check(row, id: reply.athlete.id, name: reply.athlete.name)
                 for result in reply.results { world.see(result) }
+                // Following this diver lists them once, with their newest result: the one their page
+                // lists first (`worker/app/data.ts:411-417`). The app shows only followed divers' rows.
+                let newest = try #require(reply.results.first, "\(row.id) has no result")
+                let following = try await client.latestResults(for: [row.id]).value.results
+                    .filter { $0.athlete.id == row.id }
+                #expect(following.count == 1, "following \(row.id) shows \(following.count) rows")
+                for item in following {
+                    world.see(.athlete, item.athlete.id, item.athlete.name)
+                    #expect(item.result == newest, "following \(row.id) shows another result than its page's first")
+                }
             case .club:
                 let reply = try await client.club(id: row.id).value
                 world.check(row, id: reply.club.id, name: reply.club.name)
@@ -182,10 +193,11 @@ private struct SampleWorld {
 
         let counts = Dictionary(grouping: world.opened, by: \.kind).mapValues(\.count)
         #expect(counts == [.meet: 3, .athlete: 4, .club: 2])
-        let rowFiles = Set(world.opened.compactMap { SampleData.rowFileName(for: $0.path) })
+        let asked = world.opened.map(\.path) + ["/" + Route.latest(["a"]).path]
+        let appFiles = Set(asked.compactMap { SampleData.appFileName(for: $0) })
         let bundled = try FileManager.default.contentsOfDirectory(atPath: bundledFolder.path(percentEncoded: false))
             .filter { !$0.hasPrefix(".") }
         let extra = Set(bundled).subtracting(SampleData.fileNames)
-        #expect(extra.isSubset(of: rowFiles), "not the page of a reached row: \(extra.subtracting(rowFiles).sorted())")
+        #expect(extra.isSubset(of: appFiles), "not the app's file of an asked path: \(extra.subtracting(appFiles).sorted())")
     }
 }

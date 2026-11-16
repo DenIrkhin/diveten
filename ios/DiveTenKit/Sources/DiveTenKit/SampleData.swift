@@ -1,9 +1,10 @@
 import Foundation
 
-/// The sample replies: one JSON file for each `/api/v1` route, plus, in the app's copies, one file
-/// for each meet, athlete and club past the first, so each row opens its own page. The app's
-/// sample-data mode reads the copies bundled from `ios/DiveTen/SampleData/`; the UI tests read the
-/// repo's `api/v1/fixtures/`, which holds only the route files. The route files are the same in both
+/// The sample replies: one JSON file for each `/api/v1` route, plus files only the app's copies hold:
+/// one for each meet, athlete and club past the first, so each row opens its own page, and the
+/// latest result of every sample diver, so following any of them lists them. The app's sample-data
+/// mode reads the copies bundled from `ios/DiveTen/SampleData/`; the UI tests read the repo's
+/// `api/v1/fixtures/`, which holds only the route files. The route files are the same in both
 /// folders (`SampleDataTests`).
 public enum SampleData {
     /// The day sample-data mode takes as today: `calendar.json` then has an upcoming dated meet, an
@@ -37,14 +38,16 @@ public enum SampleData {
         }
     }
 
-    /// The file of one meet, athlete or club, named after the slug or id asked:
-    /// `meet-<slug>.json`, `athlete-<id>.json` or `club-<id>.json`; `nil` for every other path.
-    static func rowFileName(for path: String) -> String? {
+    /// The file only the app's copies hold for a path, which the transport reads before the route's
+    /// file: a meet, athlete or club's own page (`meet-<slug>.json`, `athlete-<id>.json`,
+    /// `club-<id>.json`), or every sample diver's latest result for `athletes/latest`
+    /// (`athletes-latest-all.json`); `nil` for every other path.
+    static func appFileName(for path: String) -> String? {
         let parts = path.split(separator: "/").map(String.init)
         guard parts.count == 4, parts[0] == "api", parts[1] == "v1" else { return nil }
         switch parts[2] {
         case "meets": return "meet-\(parts[3]).json"
-        case "athletes" where parts[3] != "latest": return "athlete-\(parts[3]).json"
+        case "athletes": return parts[3] == "latest" ? "athletes-latest-all.json" : "athlete-\(parts[3]).json"
         case "clubs": return "club-\(parts[3]).json"
         default: return nil
         }
@@ -60,9 +63,9 @@ public enum SampleData {
         return (body, response)
     }
 
-    /// Answers each request with its row's file when `read` finds one (`rowFileName(for:)`), else
-    /// its route's file, as `read` returns it; a path with no route file gets a 404
-    /// `{"error":"not_found"}`.
+    /// Answers each request with the app's own file for its path when `read` finds one
+    /// (`appFileName(for:)`), else its route's file, as `read` returns it; a path with no route file
+    /// gets a 404 `{"error":"not_found"}`.
     public static func transport(read: @escaping @Sendable (String) throws -> Data) -> StubTransport {
         StubTransport { request in
             guard let url = request.url else { throw URLError(.badURL) }
@@ -70,7 +73,7 @@ public enum SampleData {
             guard let name = fileName(for: path) else {
                 return try reply(url, status: 404, body: Data(#"{"error":"not_found"}"#.utf8))
             }
-            if let rowName = rowFileName(for: path), let body = try? read(rowName) {
+            if let appName = appFileName(for: path), let body = try? read(appName) {
                 return try reply(url, status: 200, body: body)
             }
             return try reply(url, status: 200, body: try read(name))
