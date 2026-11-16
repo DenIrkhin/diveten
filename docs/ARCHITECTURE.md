@@ -242,9 +242,13 @@ Parser rules taken from real booklets:
   `Semi-A`, `Tier I`, `Senior Espoir` and a roundless `Mixed`. Version `1.6.0` reads a `Combiné`
   ranking as a mixed event when the booklet prints no women's or men's event of its age group and
   apparatus; otherwise the ranking repeats those events, or copies them with all-zero totals, and is
-  dropped with no problem. The version is
-  `BOOKLET_PARSER_VERSION` in `src/ingest/booklet.ts`; the CLI stamps it on every parse. Unknown lines
-  stay in `problems`.
+  dropped with no problem. Version `1.7.0` reads a first results page that prints the venue where the
+  meet line goes (the meet name and venue come from the first page that prints both, and a page that
+  prints the venue alone reads as the same meet), a DD glued to the dive code by the text extraction
+  (`1.6401C` is DD 1.6 and dive 401C), and an entry group printed as a sex and a group letter (`MB`,
+  `FA`) with a number in the club column, read as that group with no club; the same two letters with
+  no number after them stay a club. The version is `BOOKLET_PARSER_VERSION` in
+  `src/ingest/booklet.ts`; the CLI stamps it on every parse. Unknown lines stay in `problems`.
 - The nightly run re-reads stored booklets first, then stores new booklets with the rows left, so after
   a reload migration the published meets come back before new, unpublished booklets use the day's
   writes. `scripts/nightly.ts` runs `bun run ingest --reread --max-rows <left>`, where `<left>` is what
