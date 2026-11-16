@@ -91,9 +91,11 @@ async function networkFirst(event, request, url) {
   }
   if (response.status === 200 && response.type === "basic") {
     const copy = response.clone();
-    // Pages are saved by URL, but the language is a cookie: a `?lang=` navigation to the other
-    // language drops the pages saved in the old one, so offline never shows it.
-    const lang = request.mode === "navigate" ? url.searchParams.get("lang") : null;
+    // Pages are saved by URL, but the language is a cookie that `?lang=` on any page sets,
+    // `/admin` included, which this worker never sees. Each page names its language in
+    // Content-Language: one in another language than the saved pages drops them first, so
+    // offline never shows the old language.
+    const lang = request.mode === "navigate" ? response.headers.get("content-language") : null;
     const ready = lang === "fr" || lang === "en" ? keepPagesIn(lang) : Promise.resolve();
     event.waitUntil(ready.then(() => store(cacheName, request, copy)));
   } else if (response.status === 404 || response.status === 410) {
@@ -114,7 +116,7 @@ async function store(cacheName, request, response) {
   );
 }
 
-/** Before a `?lang=` page is saved: drop the saved pages when they are in another language. */
+/** Before a page is saved: drop the saved pages when they are in another language. */
 async function keepPagesIn(lang) {
   const marker = await caches.match(PAGE_LANG_KEY, { cacheName: PAGE_CACHE });
   if (marker && (await marker.text()) === lang) return;
