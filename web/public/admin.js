@@ -1799,6 +1799,11 @@ document.addEventListener("DOMContentLoaded", () => {
   initMeetEditDialog();
   initRenameDialog();
 
+  // Phones: the tab strip scrolls sideways; open it on the current page's tab.
+  document
+    .querySelector('.tab-strip [aria-current="page"]')
+    ?.scrollIntoView({ behavior: "instant", block: "nearest", inline: "center" });
+
   if (document.getElementById("meets-list")) {
     meetsState.syncMobile = initMobileSortControls(
       "meets-mobile-sort",
