@@ -136,7 +136,8 @@ Check (logged out): `/`, `/meets`, and `/admin` each return `302` to Cloudflare 
 - Every app file (`/app.js`, `/sw.js`, `/manifest.webmanifest`, `/offline.html`, the icons) stays behind Access, with no bypass.
 - When the session expires, page loads reach the Access login. A service worker update fails until the next sign-in, and the old worker keeps serving.
 - Saved pages stay on the device until its site data is cleared. A page that now answers 404 (a hidden athlete, an unpublished meet) loses its saved copy the next time it is opened online.
-- Athlètes saves the diver index (Cache Storage `diveten-index-v1`) for offline search: downloaded the first time Athlètes opens online, then at most once a day.
+- Saved pages are all in one language. After a language switch, made on any page or in `/admin`, the first page that opens online in the new language clears them: the service worker compares each page's `Content-Language` with the language of the saved pages. Offline then shows only pages opened online since the switch.
+- Athlètes saves the diver index (Cache Storage `diveten-index-v1`) for offline search: downloaded the first time Athlètes opens online, then at most once a day. The Worker builds that index once per data change and keeps it in R2 (`derived/athletes-index.json`), so a download between two changes reads the stored copy and one D1 row, the data version.
 - Den's phone check, after the deploy (iOS home-screen apps keep their own cookies, so this can't be proved locally):
   1. Log in through Access on the phone.
   2. Open a published meet that shows events.
@@ -177,12 +178,14 @@ Migrations live in `db/migrations/*.sql` and are applied before running code:
   `deploy.yml` applies remote migrations (`--remote`) before running
   `wrangler deploy`. If a migration fails, deployment halts. Deployments do not cancel in-progress runs.
 - **Order**: `0001_booklet_store`, `0002_meet_published`, `0003_results_fingerprint`,
-  `0004_visitor_team_handstand`, then `0005_reload_results`. `0003` adds
+  `0004_visitor_team_handstand`, `0005_reload_results`, `0006_calendar_diver_merge`,
+  `0007_admin_edits`, `0008_ingest_log`, then `0009_data_version`. `0003` adds
   `meet.results_fingerprint` (NULL until a real parse supplies it) and the `meet_source` table, and
   links every existing meet to its file. `0004` rebuilds `event`, `entry`, `entry_diver` and `dive` to
   allow the `handstand` event kind, the `visitor` entry status and team members past position 1, and
-  adds `dive.diver_positions` (NULL for existing rows). `0001`–`0004` neither reparse nor delete any data. Applying
-  the migrations twice leaves the second run with nothing to apply.
+  adds `dive.diver_positions` (NULL for existing rows). `0001`–`0004` neither reparse nor delete any
+  data. `0009` only adds the one-row `data_version` table (version 0) that the stored diver index is
+  checked against. Applying the migrations twice leaves the second run with nothing to apply.
 - **`0005` empties the results and the nightly reloads them.** `0005` creates `event`, `entry`,
   `entry_diver` and `dive` again with no value list on `event.apparatus` and `event.round` (for
   `high_diving`, `rip` and `repechage`); from then on the Worker checks both, and a new kind needs no
@@ -333,8 +336,10 @@ On desktop screens (`1280 px` and wider), a sticky `240 px` left sidebar lists t
   - Give both dates or neither; the start comes on or before the end.
   - The level is regional, provincial, national, international, or not set.
 
-  The row then shows Modifiée / Edited. A re-read of the meet's booklet keeps these values and still
-  replaces its results. When a re-read merges two meets, the kept meet takes the edited one's values.
+  The row shows Modifiée / Edited once a save changes the name, the venue or a date; a save that
+  changes nothing, or only the level or city, leaves the row as it was. A re-read of an edited
+  meet's booklet keeps its name, venue and dates and still replaces its results. When a re-read
+  merges two meets, the kept meet takes the edited one's values.
 - **Rename**: a diver (`POST /admin/api/divers/<id>/rename`) or a club (`POST /admin/api/clubs/<id>/rename`), 1 to 120 characters. Ingest never rewrites these names, so a rename stays.
 - **Unhide diver**: sets `hidden = 0` (`POST /admin/api/divers/<id>/unhide`).
 - **Undo a merge**: Duplicates lists the 20 newest diver merges. Undo
