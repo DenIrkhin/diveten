@@ -67,7 +67,8 @@ launch when a word is missing in either language.
 Open `ios/DiveTen.xcodeproj` in Xcode 27 or later and run the `DiveTen` scheme on a simulator.
 `Config/Base.xcconfig` sets iOS 26 or later, iPhone and iPad, Swift 6, the bundle id
 `click.i-den.diveten` (the App Store app's, fixed since its first upload), no team, the version
-(`MARKETING_VERSION = 1.0`) and the build number (`CURRENT_PROJECT_VERSION = 1`). To run on your own
+(`MARKETING_VERSION = 1.0.0`, always MAJOR.MINOR.PATCH) and the build number
+(`CURRENT_PROJECT_VERSION = 1`). To run on your own
 device, copy `Config/Local.example.xcconfig` to `Config/Local.xcconfig`, which git ignores, and set
 `DEVELOPMENT_TEAM`.
 
@@ -172,8 +173,10 @@ every push to `main` that changes `ios/`, `api/` or that workflow.
 - Signing is automatic. With the App Store Connect API key, Xcode uses an Apple-managed (cloud)
   distribution certificate and makes the App Store profile itself, so no certificate or profile is
   stored anywhere.
-- The build number is the `ios` run number. The version stays `1.0` until `MARKETING_VERSION`
-  changes in `Config/Base.xcconfig`.
+- The build number is the `ios` run number, so it rises with every upload. The version is
+  `MARKETING_VERSION` in `Config/Base.xcconfig`, written MAJOR.MINOR.PATCH (`1.0.0`);
+  `scripts/check-archive.sh` fails an archive whose version differs from it or has another form.
+  The version record in App Store Connect must carry the same string.
 
 The job reads three repository secrets, which the owner sets:
 
