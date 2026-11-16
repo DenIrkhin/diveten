@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { runInNewContext } from "node:vm";
 import { generateKeyPair, SignJWT } from "jose";
 import { DAILY_ROW_BUDGET } from "../scripts/nightly.ts";
 import type { BookletDive, BookletEntry, ParsedBooklet } from "../src/domain/types.ts";
@@ -11,7 +12,7 @@ import { parseIssBooklet } from "../src/parsers/iss-booklet.ts";
 import { type DiverResultRow, getVisibleClub, listEvents } from "../worker/app/data.ts";
 import { meetLevel } from "../worker/app/level.ts";
 import { bestTotals, splitCalendarEntries } from "../worker/app/render.ts";
-import { formatDateRange } from "../worker/i18n.ts";
+import { ADMIN_TEXT, formatDateRange } from "../worker/i18n.ts";
 import { storeBookletAtomic } from "../worker/store.ts";
 import {
   applyMigration,
@@ -6744,5 +6745,74 @@ describe("Worker ingest log and the admin status page", () => {
     });
     expect(post.status).toBe(405);
     expect(post.headers.get("allow")).toBe("GET");
+  });
+});
+
+describe("Admin status counts take the singular or the plural", () => {
+  type CountText = (key: string, n: number, vars?: Record<string, string>) => string;
+  const adminScript = readFileSync(resolve(__dirname, "../web/public/admin.js"), "utf-8");
+  /** Runs web/public/admin.js on a stub page in `lang` and returns its `countText`. */
+  const countTextIn = (lang: "fr" | "en"): CountText =>
+    runInNewContext(`${adminScript}\ncountText;`, {
+      document: {
+        documentElement: { lang },
+        getElementById: (id: string) =>
+          id === "admin-text" ? { textContent: JSON.stringify(ADMIN_TEXT[lang]) } : null,
+        addEventListener: () => {},
+      },
+    });
+  const forms = (countText: CountText, key: string, vars: Record<string, string> = {}) =>
+    [0, 1, 2].map((n) => countText(key, n, vars));
+
+  test("French takes the singular for 0 and 1", () => {
+    const fr = countTextIn("fr");
+    expect(forms(fr, "statusInserted")).toEqual(["0 nouveau", "1 nouveau", "2 nouveaux"]);
+    expect(forms(fr, "statusReread")).toEqual(["0 relu", "1 relu", "2 relus"]);
+    expect(forms(fr, "statusLinked")).toEqual(["0 lié", "1 lié", "2 liés"]);
+    expect(forms(fr, "statusSkipped")).toEqual(["0 ignoré", "1 ignoré", "2 ignorés"]);
+    expect(forms(fr, "statusUploads")).toEqual(["0 PDF reçu", "1 PDF reçu", "2 PDF reçus"]);
+    expect(forms(fr, "statusProblemsSummary", { files: "3" })).toEqual([
+      "0 livret sur 3 a des problèmes.",
+      "1 livret sur 3 a des problèmes.",
+      "2 livrets sur 3 ont des problèmes.",
+    ]);
+    expect(forms(fr, "statusProblemCount")).toEqual(["0 problème", "1 problème", "2 problèmes"]);
+    expect(forms(fr, "statusKindTimes")).toEqual(["0 fois", "1 fois", "2 fois"]);
+    expect(forms(fr, "statusKindLines", { lines: "7" })).toEqual([
+      "ligne 7",
+      "ligne 7",
+      "lignes 7",
+    ]);
+    expect(forms(fr, "statusBudgetLine", { ceiling: "100", date: "2026-11-15" })).toEqual([
+      "0 ligne sur 100 (jour UTC 2026-11-15)",
+      "1 ligne sur 100 (jour UTC 2026-11-15)",
+      "2 lignes sur 100 (jour UTC 2026-11-15)",
+    ]);
+  });
+
+  test("English takes the singular for 1 only", () => {
+    const en = countTextIn("en");
+    expect(forms(en, "statusInserted")).toEqual(["0 new", "1 new", "2 new"]);
+    expect(forms(en, "statusReread")).toEqual(["0 re-read", "1 re-read", "2 re-read"]);
+    expect(forms(en, "statusLinked")).toEqual(["0 linked", "1 linked", "2 linked"]);
+    expect(forms(en, "statusSkipped")).toEqual(["0 skipped", "1 skipped", "2 skipped"]);
+    expect(forms(en, "statusUploads")).toEqual([
+      "0 PDFs received",
+      "1 PDF received",
+      "2 PDFs received",
+    ]);
+    expect(forms(en, "statusProblemsSummary", { files: "3" })).toEqual([
+      "0 of 3 booklets have problems.",
+      "1 of 3 booklets has problems.",
+      "2 of 3 booklets have problems.",
+    ]);
+    expect(forms(en, "statusProblemCount")).toEqual(["0 problems", "1 problem", "2 problems"]);
+    expect(forms(en, "statusKindTimes")).toEqual(["0 times", "1 time", "2 times"]);
+    expect(forms(en, "statusKindLines", { lines: "7" })).toEqual(["lines 7", "line 7", "lines 7"]);
+    expect(forms(en, "statusBudgetLine", { ceiling: "100", date: "2026-11-15" })).toEqual([
+      "0 of 100 rows (UTC day 2026-11-15)",
+      "1 of 100 rows (UTC day 2026-11-15)",
+      "2 of 100 rows (UTC day 2026-11-15)",
+    ]);
   });
 });
