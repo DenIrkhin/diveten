@@ -48,6 +48,11 @@ const ENTRY_PATH = /^\/api\/v1\/meets\/([0-9a-f]{64})\/events\/(\d+)\/entries\/(
 const ATHLETE_PATH = /^\/api\/v1\/athletes\/([^/]+)$/;
 const CLUB_PATH = /^\/api\/v1\/clubs\/([^/]+)$/;
 
+// GET /api/v1/app-sign-in: the app's state, and where the reply sends the Access token
+// (api/v1/README.md, App sign-in).
+const APP_SIGN_IN_STATE = /^[0-9a-f]{64}$/;
+const APP_CALLBACK = "diveten://signed-in";
+
 function reply(
   request: Request,
   body: unknown,
@@ -222,6 +227,23 @@ export async function handleApiV1(request: Request, env: Bindings): Promise<Resp
   const url = new URL(request.url);
   const { pathname } = url;
   const db = env.DB;
+
+  // Safari's login sheet in the app opens this page once Access has let the person in: hand the
+  // verified Access token back on the app's URL scheme, with the state the app sent and checks.
+  if (pathname === "/api/v1/app-sign-in") {
+    const state = url.searchParams.get("state");
+    if (state === null || !APP_SIGN_IN_STATE.test(state)) {
+      return reply(request, { error: "bad_state" }, 400);
+    }
+    return new Response(null, {
+      status: 302,
+      headers: {
+        location: `${APP_CALLBACK}?state=${state}&token=${encodeURIComponent(auth.token)}`,
+        "cache-control": "no-store",
+        "x-robots-tag": "noindex",
+      },
+    });
+  }
 
   if (pathname === "/api/v1/info") {
     return reply(request, { apiVersion: API_VERSION, signedInAs: auth.email ?? null });

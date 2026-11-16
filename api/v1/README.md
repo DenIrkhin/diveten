@@ -8,13 +8,26 @@ contract: the Worker serves every route below (`worker/api/v1.ts`, since `divete
 ## Access
 
 Every route sits behind the same Cloudflare Access application as the app pages: the same people
-who can open the site. The app signs in through Access in a web view and sends the
-`CF_Authorization` cookie's value as the `cf-access-token` header; Access then adds
-`Cf-Access-Jwt-Assertion`, which the Worker checks as for the pages (`worker/admin/auth.ts:44`).
+who can open the site. The app signs in through Access in Safari's login sheet, gets its Access
+token from `/api/v1/app-sign-in` (App sign-in, below), and sends it as the `cf-access-token`
+header; Access then adds `Cf-Access-Jwt-Assertion`, which the Worker checks as for the pages
+(`worker/admin/auth.ts:44`).
 No route is public, and the app holds no service token (Den, 2026-11-14). A missing or expired
 session gets Access's redirect to its login page, or a 401/403; the app shows sign-in.
 A request that reaches the Worker without a valid assertion gets `401` JSON, and `503` when the
 Worker's Access settings are missing.
+
+## App sign-in
+
+The app's "Se connecter" opens `GET /api/v1/app-sign-in?state=<state>` in Safari's login sheet
+(`ASWebAuthenticationSession`, sharing Safari's cookies), with a new `state` of 64 lower-case hex
+digits that the app keeps in memory. Access asks for the login first, where a passkey or an emailed
+code both work. A passkey cannot work in a web view inside the app: its relying party is the Access
+team domain on `cloudflareaccess.com`, which cannot name the app as a `webcredentials` app. The
+Worker then answers `302` to `diveten://signed-in?state=<state>&token=<the Cf-Access-Jwt-Assertion
+value>` with `cache-control: no-store`. The sheet hands that URL to the app, which keeps the token
+only when `state` is the one it sent. A missing or malformed `state` gets `400`
+`{ "error": "bad_state" }`; a request without a valid assertion gets the `401` or `503` above.
 
 ## Conventions
 
@@ -50,6 +63,7 @@ Worker's Access settings are missing.
 | Route | Query | Fixture | Reply |
 |---|---|---|---|
 | `GET /api/v1/info` | | `info.json` | `apiVersion` (1) and `signedInAs`, the Access email or `null` |
+| `GET /api/v1/app-sign-in` | `state`, 64 lower-case hex | | `302` to `diveten://signed-in?state=…&token=…` (App sign-in); `400` `bad_state` |
 | `GET /api/v1/meets` | | `meets.json` | Published meets, newest start date first, undated last |
 | `GET /api/v1/meets/{slug}` | | `meet.json` | The meet and its events in booklet order |
 | `GET /api/v1/meets/{slug}/events/{ordinal}` | | `event.json` | The event and its visible entries, ranked and visitor by rank, then exhibition |

@@ -27,7 +27,7 @@ export function clearRemoteJWKSetCache(): void {
 export async function verifyAccessAssertion(
   request: Request,
   env: Bindings,
-): Promise<{ ok: true; email?: string } | { ok: false; response: Response }> {
+): Promise<{ ok: true; email?: string; token: string } | { ok: false; response: Response }> {
   const issuer = env.ACCESS_ISSUER;
   const audience = env.ACCESS_AUD;
 
@@ -62,7 +62,7 @@ export async function verifyAccessAssertion(
     });
 
     const email = typeof payload.email === "string" ? payload.email : undefined;
-    return { ok: true, email };
+    return { ok: true, email, token };
   } catch (err: unknown) {
     const isServiceError =
       err instanceof TypeError ||
