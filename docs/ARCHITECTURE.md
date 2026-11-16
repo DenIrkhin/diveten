@@ -236,7 +236,10 @@ Parser rules taken from real booklets:
   printed as `Balk` (a penalty of 2), a print stamp or `PANEL A` alone on its line, the DV Scoring
   Manager credit, a platform height alone on its line, a synchro pair on one line (`A / B`), a
   final's carried points from a prelim titled with no round word, and the title words `Semis`,
-  `Semi-A`, `Tier I`, `Senior Espoir` and a roundless `Mixed`. The version is
+  `Semi-A`, `Tier I`, `Senior Espoir` and a roundless `Mixed`. Version `1.6.0` reads a `Combiné`
+  ranking as a mixed event when the booklet prints no women's or men's event of its age group and
+  apparatus; otherwise the ranking repeats those events, or copies them with all-zero totals, and is
+  dropped with no problem. The version is
   `BOOKLET_PARSER_VERSION` in `src/ingest/booklet.ts`; the CLI stamps it on every parse. Unknown lines
   stay in `problems`.
 - The nightly run re-reads stored booklets first, then stores new booklets with the rows left, so after

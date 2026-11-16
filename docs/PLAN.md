@@ -262,7 +262,11 @@ wrote 72,566 rows in 1 more night. The largest booklet wrote 18,400 rows (the 20
 Diving Festival, so `BOOKLET_ROW_CEILING` is 19,000). Size and meets: the database grew from 61.8 MB to
 182.4 MB (Workers Free allows 500 MB), then to 191.2 MB. 87 unpublished meets became 263, then 277; the
 3 published meets are unchanged. Downloads: each night fetches 569 PDFs (674.6 MB) instead of 202
-(291.4 MB), about 120 s more at the sites' rate.
+(291.4 MB), about 120 s more at the sites' rate. Parser 1.6.0 then reads the `Combiné` rankings that
+stand alone: 4 events, 16 entries and 80 dives in the two Vaudreuil-Dorion regional booklets of 2017-18
+and 2018-19, which the table counts. Its re-read of the 286 stored booklets wrote 10,656 rows in 1 night
+on the local copy: the two Vaudreuil-Dorion booklets rewrote their results and the rest only their parse
+record.
 
 | Season | Booklets read | Entries | Dives | Rows written | Problems left |
 |---|---|---|---|---|---|
@@ -271,15 +275,15 @@ Diving Festival, so `BOOKLET_ROW_CEILING` is 19,000). Size and meets: the databa
 | 2021-22 | 13 | 2,629 | 17,371 | 64,363 | 45 |
 | 2020-21 | 2 | 136 | 747 | 3,080 | 0 |
 | 2019-20 | 39 | 10,063 | 70,943 | 259,035 | 85 |
-| 2018-19 | 11 | 2,750 | 15,927 | 63,391 | 5 |
-| 2017-18 | 10 | 2,598 | 14,259 | 59,536 | 17 |
-| 2016-17 | 14 | 2,871 | 16,941 | 67,177 | 16 |
-| 2015-16 | 14 | 3,322 | 18,752 | 75,607 | 2 |
+| 2018-19 | 11 | 2,759 | 15,972 | 63,391 | 3 |
+| 2017-18 | 10 | 2,605 | 14,294 | 59,536 | 15 |
+| 2016-17 | 14 | 2,871 | 16,941 | 67,177 | 14 |
+| 2015-16 | 14 | 3,322 | 18,752 | 75,607 | 1 |
 | 2014-15 | 14 | 3,048 | 18,960 | 72,566 | 5 |
 | 2013-14 | 9 | 2,357 | 14,938 | 56,960 | 15 |
 | 2012-13 | 9 | 2,443 | 15,962 | 59,906 | 2 |
 | 2010-11 | 5 | 1,201 | 7,899 | 29,917 | 18 |
-| **Total** | 190 | 39,548 | 253,309 | 1,077,570 | 283 |
+| **Total** | 190 | 39,564 | 253,389 | 1,077,570 | 276 |
 
 A booklet takes the start year of the season page that links it; a diving.ca link takes the newest year
 its path or text names, so the rows are sort keys, not the meets' own seasons. The 2023-24 row holds the
@@ -289,8 +293,6 @@ Plongeon Québec file rule (`docs/SETUP.md`, acquisition modes).
 
 Stay unread:
 
-- `Combiné` rankings (4 booklets, 7 problems): a mixed ranking that repeats per-sex events, copies them
-  with all-zero totals, or stands alone in two booklets (16 entries); reading it would store duplicates.
 - High-diving totals carried over several days (3 booklets, 39 problems): a dialect of its own.
 - A carry from semifinals into finals (1 booklet, 11 problems): below the common rule.
 - Western Canada Summer Games 2019 (1 booklet, 520 problems): no entry totals, one-decimal points.
@@ -304,7 +306,7 @@ Stay unread:
 - The rest, each a misprint or a one-booklet word: `unrecognized line` (21 booklets, 67 problems), `entry
   total` (12, 50; 39 of them are the high-diving carry above) and `dive line without an entry` (3, 38).
 
-Edge cases learned (parser 1.5.0):
+Edge cases learned (parsers 1.5.0 and 1.6.0):
 
 - An entry group printed as a bare letter (`1. LAST, First   B   CLUB   424.40`) or `Autre`: read as the
   entry's group; a middle initial stays in the name (14 booklets).
@@ -319,7 +321,9 @@ Edge cases learned (parser 1.5.0):
   age group and apparatus are searched for the prelim (13).
 - The title words `Semis`, `Semi-A`, `Semi-B`, `Tier I`, `Tier II`, `Senior Espoir` and a roundless `Mixed`:
   read as round, group and sex words (14).
-- `Combiné` rankings: left dropped, with their problem.
+- A `Combiné` ranking (1.6.0): read as a mixed event when the booklet prints no women's or men's
+  event of its age group and apparatus (2 booklets, 4 events, 16 entries). A ranking that repeats
+  those events or copies them with all-zero totals is dropped with no problem (2 booklets).
 - High-diving totals over several days, semifinal-to-final carries and the Western Canada Summer Games
   export: left as problems or unsupported (a dialect each).
 - pdftotext collisions, void dives, cut codes and one-booklet group words: left as problems.

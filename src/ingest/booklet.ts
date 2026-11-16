@@ -1,7 +1,7 @@
 import type { BookletDive, BookletEntry, BookletEvent, ParsedBooklet } from "../domain/types.ts";
 
 /** Stamped on every booklet the CLI parses; a stored file with a lower version can be re-read. */
-export const BOOKLET_PARSER_VERSION = "1.5.0";
+export const BOOKLET_PARSER_VERSION = "1.6.0";
 
 const VERSION = /^(\d+)\.(\d+)\.(\d+)$/;
 
