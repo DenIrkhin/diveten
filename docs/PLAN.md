@@ -193,7 +193,7 @@ Source: the newest Plongeon Québec season page, found from the results index
 page's meets with `PUT /api/ingest/calendar`; the Worker replaces the season's rows only when the page
 changed, and those rows count in the day's row budget. Shown in the fifth tab, **Calendrier**
 (`/calendar`), as a list (upcoming meets first, undated ones last, then past meets) or a month grid,
-with a search box and a sort menu (the iOS app first; the website follows). A page layout change that
+with a search box and a sort menu (on the website and in the iOS app). A page layout change that
 leaves no entries counts as one `failed` in the nightly's summary, so the nightly report and
 Healthchecks flag it.
 
