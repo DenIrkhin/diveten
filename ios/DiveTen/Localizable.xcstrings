@@ -234,7 +234,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Code Sportity : {code}"
+            "value" : "Code Sportity\u00A0: {code}"
           }
         }
       }
@@ -285,7 +285,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Points reportés : {points}"
+            "value" : "Points reportés\u00A0: {points}"
           }
         }
       }
@@ -659,7 +659,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Rang final : {rank}"
+            "value" : "Rang final\u00A0: {rank}"
           }
         }
       }
@@ -761,7 +761,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dernière compétition : {meet}"
+            "value" : "Dernière compétition\u00A0: {meet}"
           }
         }
       }
@@ -1390,7 +1390,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Safari ouvre la connexion Cloudflare Access : connectez-vous avec une clé d'identification ou avec le code qu'Access vous envoie par courriel."
+            "value" : "Safari ouvre la connexion Cloudflare Access\u00A0: connectez-vous avec une clé d'identification ou avec le code qu'Access vous envoie par courriel."
           }
         }
       }
