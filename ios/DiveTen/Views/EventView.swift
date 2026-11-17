@@ -23,7 +23,9 @@ struct EventView: View {
                     }
                     .accessibilityIdentifier("event.row")
                 }
+                .surfaceRow()
             }
+            .themedList()
             .accessibilityIdentifier("event.list")
             .navigationTitle(t.event(reply.event))
             .navigationBarTitleDisplayMode(.inline)
@@ -39,27 +41,27 @@ private struct EntryRow: View {
 
     var body: some View {
         let names = entry.divers.map(\.name).joined(separator: " / ")
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
+        HStack(alignment: .center, spacing: Theme.Space.m) {
             RankText(t: t, rank: entry.rank, status: entry.status)
                 .frame(minWidth: 44, alignment: .leading)
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: Theme.Space.xxs) {
                 Text(team ? (entry.club ?? "") : names)
-                    .font(.headline)
+                    .font(Theme.TypeScale.rowTitle)
                 if team {
                     Text(names)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .font(Theme.TypeScale.meta)
+                        .foregroundStyle(Theme.Palette.textSecondary)
                 } else if let club = entry.club {
                     Text(club)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .font(Theme.TypeScale.meta)
+                        .foregroundStyle(Theme.Palette.textSecondary)
                 }
             }
             Spacer()
             Text(t.points(entry.total))
-                .monospacedDigit()
+                .font(Theme.TypeScale.points)
         }
-        .opacity(entry.status == .exhibition ? 0.6 : 1)
+        .foregroundStyle(entry.status == .exhibition ? Theme.Palette.textSecondary : Theme.Palette.textPrimary)
         .accessibilityElement(children: .combine)
     }
 }

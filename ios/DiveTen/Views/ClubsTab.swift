@@ -35,9 +35,11 @@ private struct ClubsList: View {
         List {
             SearchField(
                 prompt: t(.searchPlaceholder), text: $query, id: "clubs.search", clearLabel: t(.clearSearch))
+                .surfaceRow()
             if shown.isEmpty {
                 Text(t(.noClubs))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.Palette.textSecondary)
+                    .surfaceRow()
             }
             ForEach(shown, id: \.id) { club in
                 NavigationLink(value: Destination.club(id: club.id)) {
@@ -45,7 +47,9 @@ private struct ClubsList: View {
                 }
                 .accessibilityIdentifier("clubs.row")
             }
+            .surfaceRow()
         }
+        .themedList()
         .accessibilityIdentifier("clubs.list")
         .scrollDismissesKeyboard(.immediately)
         .onChange(of: sort) { _, newSort in
@@ -79,14 +83,14 @@ private struct ClubRow: View {
     let club: ClubItem
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(club.code)
-                .font(.headline)
+        VStack(alignment: .leading, spacing: Theme.Space.xs) {
+            CapsuleTag(text: club.code)
             Text(club.name)
-                .font(.subheadline)
+                .font(Theme.TypeScale.rowTitle)
             Text(verbatim: "\(t(.colAthletes)) \(club.athleteCount) · \(t(.colMeets)) \(club.meetCount)")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
+                .font(Theme.TypeScale.note)
+                .foregroundStyle(Theme.Palette.textSecondary)
+                .monospacedDigit()
         }
         .accessibilityElement(children: .combine)
     }
@@ -113,50 +117,60 @@ private struct ClubDetail: View {
         let club = reply.club
         List {
             Section {
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: Theme.Space.xs) {
                     Text(club.name)
-                        .font(.title2.bold())
+                        .font(Theme.TypeScale.screenTitle)
                     Text(
                         verbatim:
                             "\(club.code) · \(club.athleteCount) \(t(.colAthletes).lowercased()) · \(club.meetCount) \(t(.colMeets).lowercased())"
                     )
-                    .foregroundStyle(.secondary)
+                    .font(Theme.TypeScale.meta)
+                    .foregroundStyle(Theme.Palette.onHeroSecondary)
                 }
+                .padding(.vertical, Theme.Space.s)
                 .accessibilityElement(children: .combine)
+                .heroRow()
             }
-            Section(t(.clubAthletes)) {
+            Section {
                 ForEach(reply.athletes, id: \.id) { athlete in
                     NavigationLink(value: Destination.athlete(id: athlete.id)) {
-                        VStack(alignment: .leading, spacing: 2) {
+                        VStack(alignment: .leading, spacing: Theme.Space.xxs) {
                             Text(athlete.name)
-                                .font(.headline)
+                                .font(Theme.TypeScale.rowTitle)
                             Text(t(.latestMeetLine, ["meet": athlete.latestMeet.name]))
-                                .font(.subheadline)
+                                .font(Theme.TypeScale.meta)
                             Text(t.dates(athlete.latestMeet.startDate, athlete.latestMeet.endDate))
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
+                                .font(Theme.TypeScale.note)
+                                .foregroundStyle(Theme.Palette.textSecondary)
                         }
                         .accessibilityElement(children: .combine)
                     }
                     .accessibilityIdentifier("club.athlete")
                 }
+            } header: {
+                SectionTitle(text: t(.clubAthletes))
             }
-            Section(t(.clubMeets)) {
+            .surfaceRow()
+            Section {
                 ForEach(reply.meets, id: \.slug) { meet in
                     NavigationLink(value: Destination.meet(slug: meet.slug)) {
-                        VStack(alignment: .leading, spacing: 2) {
+                        VStack(alignment: .leading, spacing: Theme.Space.xxs) {
                             Text(meet.name)
-                                .font(.headline)
+                                .font(Theme.TypeScale.rowTitle)
                             Text(meta(meet))
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
+                                .font(Theme.TypeScale.meta)
+                                .foregroundStyle(Theme.Palette.textSecondary)
                         }
                         .accessibilityElement(children: .combine)
                     }
                     .accessibilityIdentifier("club.meet")
                 }
+            } header: {
+                SectionTitle(text: t(.clubMeets))
             }
+            .surfaceRow()
         }
+        .themedList()
         .accessibilityIdentifier("club.list")
         .navigationTitle(club.code)
         .navigationBarTitleDisplayMode(.inline)

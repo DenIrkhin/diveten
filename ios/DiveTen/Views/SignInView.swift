@@ -20,15 +20,18 @@ struct SignInView: View {
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 16) {
+            VStack(spacing: Theme.Space.l) {
                 Text(t(.signInHint))
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .font(Theme.TypeScale.note)
+                    .foregroundStyle(Theme.Palette.textSecondary)
                     .multilineTextAlignment(.center)
-                Button(t(.signIn)) {
+                Button {
                     // Copied out of the environment before the task starts, as Swift 6 asks.
                     let session = webAuthenticationSession
                     Task { await signIn(with: session) }
+                } label: {
+                    Text(t(.signIn))
+                        .foregroundStyle(Theme.Palette.onFill)
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
@@ -36,8 +39,8 @@ struct SignInView: View {
                 .accessibilityIdentifier("signin.start")
                 if failed {
                     Text(t(.signInFailed))
-                        .font(.footnote)
-                        .foregroundStyle(.red)
+                        .font(Theme.TypeScale.note)
+                        .foregroundStyle(Theme.Palette.danger)
                         .accessibilityIdentifier("signin.error")
                 }
                 Button(t(.sampleExplore)) { model.startSampleMode() }
@@ -46,7 +49,9 @@ struct SignInView: View {
                     .accessibilityIdentifier("signin.sample")
                 Spacer()
             }
+            .frame(maxWidth: .infinity)
             .padding()
+            .background(Theme.Palette.background)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("signin.sheet")
             .navigationTitle(t(.signInTitle))

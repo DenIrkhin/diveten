@@ -21,7 +21,7 @@ struct AthletesTab: View {
         NavigationStack {
             List {
                 if !model.follows.ids.isEmpty && !model.followedShowsNone {
-                    Section(t(.following)) {
+                    Section {
                         FetchRows(t: t, fetch: model.followed, retry: { followedAttempt += 1 }) { reply in
                             ForEach(model.shownFollowed(reply), id: \.athlete.id) { item in
                                 NavigationLink(value: Destination.athlete(id: item.athlete.id)) {
@@ -30,16 +30,19 @@ struct AthletesTab: View {
                                 .accessibilityIdentifier("athletes.followed")
                             }
                         }
+                    } header: {
+                        SectionTitle(text: t(.following))
                     }
+                    .surfaceRow()
                 }
-                Section(t(.searchLabel)) {
+                Section {
                     SearchField(
                         prompt: t(.searchLabel), text: $query, id: "athletes.search", clearLabel: t(.clearSearch))
                     if AthleteSearch.canSearch(query) {
                         FetchRows(t: t, fetch: found, retry: { searchAttempt += 1 }) { reply in
                             if reply.athletes.isEmpty {
                                 Text(t(.noAthletes))
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(Theme.Palette.textSecondary)
                             }
                             ForEach(reply.athletes, id: \.id) { athlete in
                                 NavigationLink(value: Destination.athlete(id: athlete.id)) {
@@ -49,16 +52,20 @@ struct AthletesTab: View {
                             }
                             if reply.hasMore {
                                 Text(t(.tooMany))
-                                    .font(.footnote)
-                                    .foregroundStyle(.secondary)
+                                    .font(Theme.TypeScale.note)
+                                    .foregroundStyle(Theme.Palette.textSecondary)
                             }
                         }
                     } else {
                         Text(t(.searchHint))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Theme.Palette.textSecondary)
                     }
+                } header: {
+                    SectionTitle(text: t(.searchLabel))
                 }
+                .surfaceRow()
             }
+            .themedList()
             .accessibilityIdentifier("athletes.list")
             .scrollDismissesKeyboard(.immediately)
             .navigationTitle(t(.athletes))
@@ -92,18 +99,18 @@ private struct FollowedRow: View {
 
     var body: some View {
         let result = item.result
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
+        HStack(alignment: .center, spacing: Theme.Space.m) {
+            VStack(alignment: .leading, spacing: Theme.Space.xxs) {
                 Text(item.athlete.name)
-                    .font(.headline)
+                    .font(Theme.TypeScale.rowTitle)
                 Text(summary)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .font(Theme.TypeScale.meta)
+                    .foregroundStyle(Theme.Palette.textSecondary)
             }
             Spacer()
             RankText(t: t, rank: result.entry.rank, status: result.entry.status)
             Text(t.points(result.entry.total))
-                .monospacedDigit()
+                .font(Theme.TypeScale.points)
         }
         .accessibilityElement(children: .combine)
     }

@@ -8,23 +8,23 @@
     {
       "position": 1,
       "section": "provincial",
-      "title": "Invitation Exemple",
+      "title": "Invitation de Noël de Sainte-Ondine",
       "dateText": "4 au 6 décembre 2026",
       "startDate": "2026-12-04",
       "endDate": "2026-12-06",
-      "place": "Villefictive",
-      "sportityCode": "EXEMPLE26",
+      "place": "Sainte-Ondine",
+      "sportityCode": "ONDINE26",
       "links": [
         {
           "label": "Invitation",
-          "url": "https://example.org/invitation-exemple.pdf"
+          "url": "https://example.org/invitation-noel-sainte-ondine.pdf"
         }
       ]
     },
     {
       "position": 2,
       "section": "regional",
-      "title": "Régionale Fictive",
+      "title": "Régionale de printemps",
       "dateText": "À venir",
       "startDate": null,
       "endDate": null,
@@ -35,16 +35,16 @@
     {
       "position": 3,
       "section": "other",
-      "title": "Coupe Modèle",
+      "title": "Coupe d'automne de Val-des-Hérons",
       "dateText": "18 octobre 2026",
       "startDate": "2026-10-18",
       "endDate": "2026-10-18",
-      "place": "Bourg-Essai",
+      "place": "Val-des-Hérons",
       "sportityCode": null,
       "links": [
         {
           "label": "Résultats",
-          "url": "https://example.org/resultats-coupe-modele.pdf"
+          "url": "https://example.org/resultats-coupe-automne-val-des-herons.pdf"
         }
       ]
     }

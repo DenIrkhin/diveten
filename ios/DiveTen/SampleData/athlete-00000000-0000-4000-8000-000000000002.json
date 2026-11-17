@@ -1,13 +1,13 @@
 {
   "athlete": {
     "id": "00000000-0000-4000-8000-000000000002",
-    "name": "FICTIF, Hugo"
+    "name": "LANCTÔT, Hugo"
   },
   "results": [
     {
       "meet": {
         "slug": "5ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad1",
-        "name": "Rencontre Test 2026",
+        "name": "Omnium de Sainte-Ondine 2026",
         "startDate": "2026-02-12",
         "endDate": "2026-02-15"
       },
@@ -31,7 +31,7 @@
     {
       "meet": {
         "slug": "c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4",
-        "name": "Championnat Maquette",
+        "name": "Championnat régional d'hiver",
         "startDate": null,
         "endDate": null
       },
@@ -48,7 +48,7 @@
         "rank": 1,
         "total": 312.45,
         "status": "ranked",
-        "club": "CLUBY",
+        "club": "CPSO",
         "clubId": "00000000-0000-4000-8000-0000000000c2"
       }
     }

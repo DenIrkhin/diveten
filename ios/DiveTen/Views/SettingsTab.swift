@@ -19,7 +19,7 @@ struct SettingsTab: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section(t(.language)) {
+                Section {
                     Picker(t(.language), selection: $language) {
                         Text(t(.languageSystem)).tag(LanguageChoice.system)
                         Text(verbatim: "Français").tag(LanguageChoice.fr)
@@ -28,24 +28,39 @@ struct SettingsTab: View {
                     .pickerStyle(.segmented)
                     .controlSize(.large)
                     .accessibilityIdentifier("settings.language")
+                } header: {
+                    SectionTitle(text: t(.language))
                 }
+                .surfaceRow()
                 if model.isSampleMode {
-                    Section(t(.sampleData)) {
+                    Section {
                         Button(t(.sampleLeave)) { model.leaveSampleMode() }
+                            .foregroundStyle(Theme.Palette.brand)
                             .accessibilityIdentifier("settings.leaveSample")
+                    } header: {
+                        SectionTitle(text: t(.sampleData))
                     }
+                    .surfaceRow()
                 } else {
-                    Section(t(.signedInAs)) {
+                    Section {
                         Text(model.info?.signedInAs ?? "—")
                             .accessibilityIdentifier("settings.email")
-                        Button(t(.signOut), role: .destructive) { model.signOut() }
-                            .accessibilityIdentifier("settings.signOut")
+                        Button(role: .destructive) {
+                            model.signOut()
+                        } label: {
+                            Text(t(.signOut))
+                                .foregroundStyle(Theme.Palette.danger)
+                        }
+                        .accessibilityIdentifier("settings.signOut")
+                    } header: {
+                        SectionTitle(text: t(.signedInAs))
                     }
+                    .surfaceRow()
                 }
-                Section(t(.followedDivers)) {
+                Section {
                     if model.follows.ids.isEmpty || model.followedShowsNone {
                         Text(t(.noFollowed))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Theme.Palette.textSecondary)
                             .accessibilityIdentifier("settings.noFollowed")
                     } else {
                         FetchRows(t: t, fetch: model.followed, retry: { attempt += 1 }) { reply in
@@ -54,27 +69,44 @@ struct SettingsTab: View {
                             }
                         }
                     }
+                } header: {
+                    SectionTitle(text: t(.followedDivers))
                 }
-                Section(t(.offline)) {
+                .surfaceRow()
+                Section {
                     Text(t(.offlineNote))
+                } header: {
+                    SectionTitle(text: t(.offline))
                 }
-                Section(t(.dataSources)) {
+                .surfaceRow()
+                Section {
                     ForEach(AppText.sourcePages, id: \.self) { page in
                         if let url = URL(string: page) {
                             Link(Self.label(url), destination: url)
+                                .foregroundStyle(Theme.Palette.brand)
                         }
                     }
+                } header: {
+                    SectionTitle(text: t(.dataSources))
                 }
-                Section(t(.privacy)) {
+                .surfaceRow()
+                Section {
                     Text(t(.privacyNotice))
                     Link(t(.privacyPolicy), destination: AppModel.siteURL.appending(path: "privacy"))
+                        .foregroundStyle(Theme.Palette.brand)
                         .accessibilityIdentifier("settings.privacyPolicy")
+                } header: {
+                    SectionTitle(text: t(.privacy))
                 }
+                .surfaceRow()
                 Section {
                     Link(t(.support), destination: AppModel.siteURL.appending(path: "support"))
+                        .foregroundStyle(Theme.Palette.brand)
                         .accessibilityIdentifier("settings.support")
                 }
+                .surfaceRow()
             }
+            .themedList()
             .navigationTitle(t(.settings))
             .task(id: "\(model.follows.ids.joined(separator: ","))|\(model.token ?? "")|\(attempt)") {
                 await model.refreshFollowed()
@@ -109,6 +141,7 @@ private struct FollowedDiverRow: View {
                 .buttonStyle(.borderless)
                 .frame(minHeight: 44)
                 .accessibilityLabel(Text(verbatim: "\(t(.unfollow)) \(athlete.name)"))
+                .foregroundStyle(Theme.Palette.brand)
                 .accessibilityIdentifier("settings.unfollow")
         }
     }

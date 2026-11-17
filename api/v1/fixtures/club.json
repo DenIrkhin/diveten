@@ -1,38 +1,38 @@
 {
   "club": {
     "id": "00000000-0000-4000-8000-0000000000c1",
-    "code": "CLUBX",
-    "name": "Club Exemple",
+    "code": "CAVH",
+    "name": "Club aquatique de Val-des-Hérons",
     "athleteCount": 3,
     "meetCount": 2
   },
   "athletes": [
     {
       "id": "00000000-0000-4000-8000-000000000004",
-      "name": "ESSAI, Zoé",
+      "name": "BOISJOLI, Zoé",
       "latestMeet": {
         "slug": "5ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad1",
-        "name": "Rencontre Test 2026",
+        "name": "Omnium de Sainte-Ondine 2026",
         "startDate": "2026-02-12",
         "endDate": "2026-02-15"
       }
     },
     {
       "id": "00000000-0000-4000-8000-000000000001",
-      "name": "EXEMPLE, Alice",
+      "name": "COURVILLE, Alice",
       "latestMeet": {
         "slug": "5ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad1",
-        "name": "Rencontre Test 2026",
+        "name": "Omnium de Sainte-Ondine 2026",
         "startDate": "2026-02-12",
         "endDate": "2026-02-15"
       }
     },
     {
       "id": "00000000-0000-4000-8000-000000000003",
-      "name": "MODÈLE, Chloé",
+      "name": "VERVILLE, Chloé",
       "latestMeet": {
         "slug": "b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2",
-        "name": "Invitation Fictive 2025",
+        "name": "Invitation d'automne de Val-des-Hérons 2025",
         "startDate": "2025-11-21",
         "endDate": "2025-11-23"
       }
@@ -41,15 +41,15 @@
   "meets": [
     {
       "slug": "5ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad1",
-      "name": "Rencontre Test 2026",
-      "venue": "Piscine Exemple",
+      "name": "Omnium de Sainte-Ondine 2026",
+      "venue": "Centre aquatique de Sainte-Ondine",
       "startDate": "2026-02-12",
       "endDate": "2026-02-15"
     },
     {
       "slug": "b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2",
-      "name": "Invitation Fictive 2025",
-      "venue": "Centre Aquatique Modèle",
+      "name": "Invitation d'automne de Val-des-Hérons 2025",
+      "venue": "Piscine régionale de Val-des-Hérons",
       "startDate": "2025-11-21",
       "endDate": "2025-11-23"
     }

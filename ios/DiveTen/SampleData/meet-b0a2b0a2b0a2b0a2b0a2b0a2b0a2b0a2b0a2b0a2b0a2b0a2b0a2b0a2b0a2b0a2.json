@@ -1,12 +1,12 @@
 {
   "meet": {
     "slug": "b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2",
-    "name": "Invitation Fictive 2025",
-    "venue": "Centre Aquatique Modèle",
-    "city": "Bourg-Essai",
+    "name": "Invitation d'automne de Val-des-Hérons 2025",
+    "venue": "Piscine régionale de Val-des-Hérons",
+    "city": "Val-des-Hérons",
     "startDate": "2025-11-21",
     "endDate": "2025-11-23",
-    "sourceUrl": "https://example.org/resultats/invitation-fictive-2025.pdf"
+    "sourceUrl": "https://example.org/resultats/invitation-automne-val-des-herons-2025.pdf"
   },
   "events": [
     {

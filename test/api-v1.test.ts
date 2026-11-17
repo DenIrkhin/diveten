@@ -94,7 +94,7 @@ describe("GET /api/v1, the iOS app's API", () => {
       entry: { divers: Array<{ name: string }> };
       dives: Array<{ diverPositions: number[] | null }>;
     };
-    expect(reply.entry.divers.map((d) => d.name)).toEqual(["FICTIF, Hugo", "ESSAI, Zoé"]);
+    expect(reply.entry.divers.map((d) => d.name)).toEqual(["LANCTÔT, Hugo", "BOISJOLI, Zoé"]);
     expect(reply.dives.map((d) => d.diverPositions)).toEqual([[2]]);
   });
 

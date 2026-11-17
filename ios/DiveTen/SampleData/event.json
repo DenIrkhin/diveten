@@ -14,12 +14,12 @@
       "total": 78.2,
       "carriedTotal": null,
       "status": "ranked",
-      "club": "CLUBX",
+      "club": "CAVH",
       "clubId": "00000000-0000-4000-8000-0000000000c1",
       "divers": [
         {
           "id": "00000000-0000-4000-8000-000000000001",
-          "name": "EXEMPLE, Alice"
+          "name": "COURVILLE, Alice"
         }
       ]
     },
@@ -29,12 +29,12 @@
       "total": 70.35,
       "carriedTotal": 31.0,
       "status": "visitor",
-      "club": "ESPCLUBX",
+      "club": "PLPM",
       "clubId": null,
       "divers": [
         {
           "id": "00000000-0000-4000-8000-000000000003",
-          "name": "MODÈLE, Chloé"
+          "name": "VERVILLE, Chloé"
         }
       ]
     },
@@ -44,12 +44,12 @@
       "total": 55.0,
       "carriedTotal": null,
       "status": "exhibition",
-      "club": "CLUBX",
+      "club": "CAVH",
       "clubId": "00000000-0000-4000-8000-0000000000c1",
       "divers": [
         {
           "id": "00000000-0000-4000-8000-000000000004",
-          "name": "ESSAI, Zoé"
+          "name": "BOISJOLI, Zoé"
         }
       ]
     }

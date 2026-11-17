@@ -34,31 +34,37 @@ private struct EntryDives: View {
         let names = reply.entry.divers.map(\.name).joined(separator: " / ")
         List {
             Section {
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: Theme.Space.xs) {
                     Text(team ? (reply.entry.club ?? "") : names)
-                        .font(.title2.bold())
+                        .font(Theme.TypeScale.screenTitle)
                     Text(t.event(reply.event))
-                        .foregroundStyle(.secondary)
+                        .font(Theme.TypeScale.meta)
+                        .foregroundStyle(Theme.Palette.onHeroSecondary)
                     Text(verbatim: "\(t(.finalRank, ["rank": rankText])) — \(t.points(reply.entry.total))")
-                        .font(.headline)
+                        .font(Theme.TypeScale.rowTitle)
                     if let carried = reply.entry.carriedTotal {
                         Text(t(.carried, ["points": t.points(carried)]))
+                            .font(Theme.TypeScale.meta)
                     }
                     if dropped.contains(where: { !$0.isEmpty }) {
                         Text(t(.droppedNote))
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
+                            .font(Theme.TypeScale.note)
+                            .foregroundStyle(Theme.Palette.onHeroSecondary)
                     }
                 }
+                .padding(.vertical, Theme.Space.s)
                 .accessibilityElement(children: .combine)
+                .heroRow()
                 ForEach(reply.entry.divers, id: \.id) { diver in
                     NavigationLink(value: Destination.athlete(id: diver.id)) {
                         Label(diver.name, systemImage: "person")
                     }
                     .accessibilityIdentifier("entry.diver")
                 }
+                .surfaceRow()
                 if !team, let club = reply.entry.club {
                     ClubLink(name: club, id: reply.entry.clubId)
+                        .surfaceRow()
                 }
             }
             Section {
@@ -67,7 +73,9 @@ private struct EntryDives: View {
                         .accessibilityIdentifier("entry.dive")
                 }
             }
+            .surfaceRow()
         }
+        .themedList()
         .accessibilityIdentifier("entry.list")
         .navigationTitle(team ? (reply.entry.club ?? "") : names)
         .navigationBarTitleDisplayMode(.inline)
@@ -91,41 +99,78 @@ private struct DiveRow: View {
     let dropped: Set<Int>
     let divers: [AthleteRef]
     let team: Bool
+    @ScaledMetric(relativeTo: .body) var chipWidth: CGFloat = 52
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: Theme.Space.s) {
             HStack {
-                Text(verbatim: "\(t(.scoreRound)) \(dive.round)")
-                    .font(.headline)
+                Text(verbatim: roundText)
+                    .font(Theme.TypeScale.rowTitle)
                 Text(code)
-                    .font(.headline.monospaced())
+                    .font(Theme.TypeScale.diveCode)
                 Spacer()
-                Text(verbatim: "\(t(.scoreDd)) \(String(format: "%.1f", dive.dd))")
+                Text(verbatim: ddText)
+                    .font(Theme.TypeScale.meta)
+                    .monospacedDigit()
+                    .foregroundStyle(Theme.Palette.textSecondary)
             }
             if team, !who.isEmpty {
                 Text(who)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .font(Theme.TypeScale.meta)
+                    .foregroundStyle(Theme.Palette.textSecondary)
             }
-            HStack(spacing: 10) {
+            LazyVGrid(
+                columns: [GridItem(.adaptive(minimum: chipWidth), spacing: Theme.Space.xs)],
+                alignment: .leading, spacing: Theme.Space.xs
+            ) {
                 ForEach(Array(dive.scores.enumerated()), id: \.offset) { index, score in
                     ScoreText(t: t, score: score, dropped: dropped.contains(index))
                 }
             }
-            HStack(spacing: 12) {
-                if let penalty = dive.penalty, penalty != 0 {
-                    Text(verbatim: "\(t(.scorePenalty)) -\(String(format: "%g", abs(penalty)))")
+            HStack(spacing: Theme.Space.m) {
+                if let penaltyText {
+                    Text(verbatim: penaltyText)
+                        .foregroundStyle(Theme.Palette.danger)
                 }
-                Text(verbatim: "\(t(.scorePoints)) \(dive.performed ? t.points(dive.points) : t(.notPerformed))")
-                Text(verbatim: "\(t(.scoreTotal)) \(t.points(dive.runningTotal))")
-                if !team, let rank = dive.rankAfter {
-                    Text(verbatim: "\(t(.scoreRank)) \(rank)")
+                Text(verbatim: pointsText)
+                    .fontWeight(.semibold)
+                    .monospacedDigit()
+                Text(verbatim: totalText)
+                    .fontWeight(.semibold)
+                    .monospacedDigit()
+                if let rankText {
+                    Text(verbatim: rankText)
                 }
             }
-            .font(.subheadline)
+            .font(Theme.TypeScale.meta)
         }
-        .opacity(dive.performed ? 1 : 0.6)
-        .accessibilityElement(children: .combine)
+        .foregroundStyle(dive.performed ? Theme.Palette.textPrimary : Theme.Palette.textSecondary)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(
+            ([roundText, code, ddText, who]
+                + dive.scores.enumerated().map {
+                    ScoreText.label(t: t, score: $1, dropped: dropped.contains($0))
+                }
+                + [penaltyText, pointsText, totalText, rankText].compactMap { $0 })
+                .filter { !$0.isEmpty }
+                .joined(separator: ", "))
+    }
+
+    // LazyVGrid children are not merged by `.combine`, so the row's label is built here from the same
+    // pieces it shows, in the order it shows them.
+    private var roundText: String { "\(t(.scoreRound)) \(dive.round)" }
+    private var ddText: String { "\(t(.scoreDd)) \(String(format: "%.1f", dive.dd))" }
+    private var penaltyText: String? {
+        guard let penalty = dive.penalty, penalty != 0 else { return nil }
+        return "\(t(.scorePenalty)) -\(String(format: "%g", abs(penalty)))"
+    }
+    private var pointsText: String {
+        "\(t(.scorePoints)) \(dive.performed ? t.points(dive.points) : t(.notPerformed))"
+    }
+    private var totalText: String { "\(t(.scoreTotal)) \(t.points(dive.runningTotal))" }
+    private var rankText: String? {
+        guard !team, let rank = dive.rankAfter else { return nil }
+        return "\(t(.scoreRank)) \(rank)"
     }
 
     /// The code after its height, `10m` shown as `10 m` (`render.ts:787`).
@@ -143,18 +188,37 @@ private struct DiveRow: View {
     }
 }
 
-/// A judge's score; one that does not count is struck through, greyed and read with "ne compte pas".
+/// A judge's score; one that does not count is struck through, in the dropped colour and a dashed
+/// outline, and read with "ne compte pas".
 private struct ScoreText: View {
     let t: AppText
     let score: Double
     let dropped: Bool
 
+    /// The words VoiceOver reads for one score.
+    static func label(t: AppText, score: Double, dropped: Bool) -> String {
+        let text = String(format: "%.1f", score)
+        return dropped ? "\(text) \(t(.droppedScore))" : text
+    }
+
     var body: some View {
         let text = String(format: "%.1f", score)
         Text(verbatim: text)
-            .monospacedDigit()
+            .font(Theme.TypeScale.score)
             .strikethrough(dropped)
-            .foregroundStyle(dropped ? HierarchicalShapeStyle.secondary : HierarchicalShapeStyle.primary)
-            .accessibilityLabel(Text(verbatim: dropped ? "\(text) \(t(.droppedScore))" : text))
+            .foregroundStyle(dropped ? Theme.Palette.scoreDropped : Theme.Palette.textPrimary)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, Theme.Space.xs)
+            .background {
+                RoundedRectangle(cornerRadius: Theme.Radius.chip)
+                    .fill(dropped ? Color.clear : Theme.Palette.surfaceRaised)
+            }
+            .overlay {
+                if dropped {
+                    RoundedRectangle(cornerRadius: Theme.Radius.chip)
+                        .strokeBorder(Theme.Palette.scoreDropped, style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
+                }
+            }
+            .accessibilityLabel(Text(verbatim: Self.label(t: t, score: score, dropped: dropped)))
     }
 }

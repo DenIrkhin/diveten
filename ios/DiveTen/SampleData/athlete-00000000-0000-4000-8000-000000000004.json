@@ -1,13 +1,13 @@
 {
   "athlete": {
     "id": "00000000-0000-4000-8000-000000000004",
-    "name": "ESSAI, Zoé"
+    "name": "BOISJOLI, Zoé"
   },
   "results": [
     {
       "meet": {
         "slug": "5ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad1",
-        "name": "Rencontre Test 2026",
+        "name": "Omnium de Sainte-Ondine 2026",
         "startDate": "2026-02-12",
         "endDate": "2026-02-15"
       },
@@ -24,7 +24,7 @@
         "rank": null,
         "total": 55.0,
         "status": "exhibition",
-        "club": "CLUBX",
+        "club": "CAVH",
         "clubId": "00000000-0000-4000-8000-0000000000c1"
       }
     }

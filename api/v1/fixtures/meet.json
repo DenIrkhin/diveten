@@ -1,12 +1,12 @@
 {
   "meet": {
     "slug": "5ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad1",
-    "name": "Rencontre Test 2026",
-    "venue": "Piscine Exemple",
-    "city": "Villefictive",
+    "name": "Omnium de Sainte-Ondine 2026",
+    "venue": "Centre aquatique de Sainte-Ondine",
+    "city": "Sainte-Ondine",
     "startDate": "2026-02-12",
     "endDate": "2026-02-15",
-    "sourceUrl": "https://example.org/resultats/rencontre-test-2026.pdf"
+    "sourceUrl": "https://example.org/resultats/omnium-sainte-ondine-2026.pdf"
   },
   "events": [
     {

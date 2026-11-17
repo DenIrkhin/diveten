@@ -13,12 +13,12 @@
     "total": 78.2,
     "carriedTotal": null,
     "status": "ranked",
-    "club": "CLUBX",
+    "club": "CAVH",
     "clubId": "00000000-0000-4000-8000-0000000000c1",
     "divers": [
       {
         "id": "00000000-0000-4000-8000-000000000001",
-        "name": "EXEMPLE, Alice"
+        "name": "COURVILLE, Alice"
       }
     ]
   },

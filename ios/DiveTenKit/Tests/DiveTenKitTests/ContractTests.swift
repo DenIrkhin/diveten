@@ -79,7 +79,7 @@ private let slugB = "b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a
     @Test func meetsFields() throws {
         let reply = try Fixture.decode(MeetsReply.self, "meets.json")
         #expect(reply.meets.count == 3)
-        #expect(reply.meets[0].city == "Villefictive")
+        #expect(reply.meets[0].city == "Sainte-Ondine")
         #expect(reply.meets[0].athleteCount == 4)
         #expect(reply.meets[2].startDate == nil)
     }
@@ -98,7 +98,7 @@ private let slugB = "b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a
         #expect(reply.entries[1].clubId == nil)
         #expect(reply.entries[2].rank == nil)
         #expect(reply.entries[2].status == .exhibition)
-        #expect(reply.entries[0].divers[0].name == "EXEMPLE, Alice")
+        #expect(reply.entries[0].divers[0].name == "COURVILLE, Alice")
     }
 
     @Test func entryFields() throws {
@@ -138,7 +138,7 @@ private let slugB = "b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a
     @Test func clubFields() throws {
         let reply = try Fixture.decode(ClubReply.self, "club.json")
         #expect(reply.athletes[2].latestMeet.slug == slugB)
-        #expect(reply.meets[1].venue == "Centre Aquatique Modèle")
+        #expect(reply.meets[1].venue == "Piscine régionale de Val-des-Hérons")
     }
 
     @Test func errorFields() throws {

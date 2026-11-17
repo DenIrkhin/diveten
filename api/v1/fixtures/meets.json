@@ -2,9 +2,9 @@
   "meets": [
     {
       "slug": "5ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad1",
-      "name": "Rencontre Test 2026",
-      "venue": "Piscine Exemple",
-      "city": "Villefictive",
+      "name": "Omnium de Sainte-Ondine 2026",
+      "venue": "Centre aquatique de Sainte-Ondine",
+      "city": "Sainte-Ondine",
       "startDate": "2026-02-12",
       "endDate": "2026-02-15",
       "eventCount": 2,
@@ -12,9 +12,9 @@
     },
     {
       "slug": "b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2",
-      "name": "Invitation Fictive 2025",
-      "venue": "Centre Aquatique Modèle",
-      "city": "Bourg-Essai",
+      "name": "Invitation d'automne de Val-des-Hérons 2025",
+      "venue": "Piscine régionale de Val-des-Hérons",
+      "city": "Val-des-Hérons",
       "startDate": "2025-11-21",
       "endDate": "2025-11-23",
       "eventCount": 1,
@@ -22,7 +22,7 @@
     },
     {
       "slug": "c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4",
-      "name": "Championnat Maquette",
+      "name": "Championnat régional d'hiver",
       "venue": null,
       "city": null,
       "startDate": null,

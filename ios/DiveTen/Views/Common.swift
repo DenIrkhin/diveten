@@ -41,7 +41,7 @@ struct SearchField: View {
     var body: some View {
         HStack {
             Image(systemName: "magnifyingglass")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.Palette.textSecondary)
                 .accessibilityHidden(true)
             TextField(prompt, text: $text)
                 .textInputAutocapitalization(.never)
@@ -55,7 +55,7 @@ struct SearchField: View {
                     Image(systemName: "xmark.circle.fill")
                 }
                 .buttonStyle(.borderless)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.Palette.textSecondary)
                 .frame(minWidth: 44, minHeight: 44)
                 .accessibilityLabel(clearLabel)
             }
@@ -71,34 +71,41 @@ struct RankText: View {
     let t: AppText
     let rank: Int?
     let status: EntryStatus
+    @ScaledMetric(relativeTo: .subheadline) var badgeSize: CGFloat = 30
 
     var body: some View {
         if status == .exhibition {
             Text(t(.exhibition))
+                .font(Theme.TypeScale.tag)
+                .foregroundStyle(Theme.Palette.textSecondary)
                 .accessibilityLabel(t(.exhibitionTitle))
         } else if let rank {
-            HStack(spacing: 4) {
+            HStack(spacing: Theme.Space.xs) {
                 if status != .visitor, (1...3).contains(rank) {
+                    let medal = Theme.Palette.medal(rank)
                     Image(systemName: "medal.fill")
-                        .foregroundStyle(Self.medal(rank))
+                        .foregroundStyle(medal.ring)
                         .accessibilityHidden(true)
+                    Text(verbatim: "\(rank)")
+                        .font(Theme.TypeScale.badge)
+                        .foregroundStyle(Theme.Palette.onMedal)
+                        .padding(.horizontal, Theme.Space.xs)
+                        .frame(minWidth: badgeSize, minHeight: badgeSize)
+                        .background(medal.fill, in: Capsule())
+                        .overlay(Capsule().strokeBorder(medal.ring, lineWidth: 1.5))
+                } else {
+                    Text(verbatim: "\(rank)")
+                        .font(Theme.TypeScale.badge)
+                        .padding(.horizontal, Theme.Space.xs)
+                        .frame(minWidth: badgeSize, minHeight: badgeSize)
+                        .background(Theme.Palette.surfaceRaised, in: Capsule())
                 }
-                Text(verbatim: "\(rank)")
-                    .monospacedDigit()
                 if status == .visitor {
                     Text(t(.visitor))
-                        .font(.caption.bold())
+                        .font(Theme.TypeScale.tag)
                         .accessibilityLabel(t(.visitorTitle))
                 }
             }
-        }
-    }
-
-    private static func medal(_ rank: Int) -> Color {
-        switch rank {
-        case 1: .yellow
-        case 2: .gray
-        default: .brown
         }
     }
 }
@@ -131,9 +138,10 @@ struct SavedCopyLine: View {
                 .accessibilityIdentifier("offline.banner")
         } icon: {
             Image(systemName: "wifi.slash")
+                .foregroundStyle(Theme.Palette.warning)
                 .accessibilityHidden(true)
         }
-        .font(.footnote)
+        .font(Theme.TypeScale.note)
     }
 }
 
@@ -152,10 +160,20 @@ struct ErrorView: View {
 
     var body: some View {
         ContentUnavailableView {
-            Label(error.message(t.lang), systemImage: "exclamationmark.triangle")
+            Label {
+                Text(error.message(t.lang))
+            } icon: {
+                Image(systemName: "exclamationmark.triangle")
+                    .foregroundStyle(Theme.Palette.warning)
+            }
         } actions: {
             if error == .signInNeeded {
-                Button(t(.signIn)) { model.isSignInShown = true }
+                Button {
+                    model.isSignInShown = true
+                } label: {
+                    Text(t(.signIn))
+                        .foregroundStyle(Theme.Palette.onFill)
+                }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.large)
                     .accessibilityIdentifier("load.signIn")
@@ -194,6 +212,7 @@ struct FetchRows<Value: Sendable, Content: View>: View {
         switch fetch {
         case .loading:
             ProgressView(t(.loading))
+                .tint(Theme.Palette.brand)
         case .loaded(let value, let saved):
             if let saved {
                 SavedCopyLine(t: t, saved: saved)
@@ -201,15 +220,17 @@ struct FetchRows<Value: Sendable, Content: View>: View {
             content(value)
         case .failed(let error):
             Text(error.message(t.lang))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.Palette.textSecondary)
                 .accessibilityIdentifier("load.error")
             if error == .signInNeeded {
                 Button(t(.signIn)) { model.isSignInShown = true }
                     .frame(minHeight: 44)
+                    .foregroundStyle(Theme.Palette.brand)
                     .accessibilityIdentifier("load.signIn")
             } else {
                 Button(t(.retry), action: retry)
                     .frame(minHeight: 44)
+                    .foregroundStyle(Theme.Palette.brand)
                     .accessibilityIdentifier("load.retry")
             }
         }
