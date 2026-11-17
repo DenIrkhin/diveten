@@ -12,6 +12,7 @@ struct MeetsTab: View {
                 MeetsList(t: t, meets: reply.meets)
             }
             .navigationTitle(t(.meets))
+            .toolbarTitleDisplayMode(.inlineLarge)
             .destinations(t)
         }
     }

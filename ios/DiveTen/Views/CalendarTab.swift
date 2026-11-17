@@ -19,6 +19,7 @@ struct CalendarTab: View {
                 CalendarList(t: t, reply: reply, today: today)
             }
             .navigationTitle(t(.calendar))
+            .toolbarTitleDisplayMode(.inlineLarge)
         }
     }
 }

@@ -75,9 +75,13 @@ enum Theme {
 }
 
 extension View {
-    /// A list or form on the app's background, its text in the primary colour.
+    /// A list or form on the app's background, its text in the primary colour. Its first section
+    /// starts `Space.s` under the navigation bar, and sections sit `Space.l` apart, so content starts
+    /// near the top of the screen.
     func themedList() -> some View {
         scrollContentBackground(.hidden)
+            .contentMargins(.top, Theme.Space.s, for: .scrollContent)
+            .listSectionSpacing(Theme.Space.l)
             .background(Theme.Palette.background)
             .foregroundStyle(Theme.Palette.textPrimary)
     }

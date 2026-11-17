@@ -12,6 +12,7 @@ struct ClubsTab: View {
                 ClubsList(t: t, clubs: reply.clubs)
             }
             .navigationTitle(t(.clubs))
+            .toolbarTitleDisplayMode(.inlineLarge)
             .destinations(t)
         }
     }
