@@ -154,6 +154,23 @@
         }
       }
     },
+    "calendarLinkResults" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Results"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Résultats"
+          }
+        }
+      }
+    },
     "calendarMonthEmpty" : {
       "extractionState" : "manual",
       "localizations" : {

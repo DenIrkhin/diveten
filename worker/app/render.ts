@@ -1294,6 +1294,7 @@ function calendarLinkLabel(label: string, t: (typeof APP_TEXT)[Lang]): string {
   const key = label.trim().toLowerCase().replaceAll("’", "'");
   if (key === "invitation") return t.calendarLinkInvitation;
   if (key === "formulaire d'inscription") return t.calendarLinkRegistration;
+  if (key.normalize("NFD").replace(/\p{M}/gu, "") === "resultats") return t.calendarLinkResults;
   return label;
 }
 

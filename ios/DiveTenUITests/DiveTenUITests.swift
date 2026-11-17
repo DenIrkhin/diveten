@@ -177,7 +177,7 @@ final class DiveTenUITests: XCTestCase {
         alice.tap()
         let newest = element(app, "athlete.result")
         XCTAssertTrue(newest.waitForExistence(timeout: 10))
-        XCTAssertTrue(newest.label.contains("Filles 13-14 1 m Finale"), newest.label)
+        XCTAssertTrue(newest.label.contains("Filles 13-14 1\u{00A0}m Finale"), newest.label)
         newest.tap()
         XCTAssertTrue(row(app, "entry.dive", "103B").waitForExistence(timeout: 10))
     }
@@ -202,12 +202,12 @@ final class DiveTenUITests: XCTestCase {
         let meet = row(app, "meets.row", "Omnium de Sainte-Ondine 2026")
         XCTAssertTrue(meet.waitForExistence(timeout: 10))
         meet.tap()
-        let girls = row(app, "meet.event", "Filles 13-14 1 m Finale")
+        let girls = row(app, "meet.event", "Filles 13-14 1\u{00A0}m Finale")
         XCTAssertTrue(girls.waitForExistence(timeout: 10))
-        XCTAssertTrue(row(app, "meet.event", "Mixte Open Synchro 3 m Finale").exists)
+        XCTAssertTrue(row(app, "meet.event", "Mixte Open Synchro 3\u{00A0}m Finale").exists)
         app.buttons["Mixte"].tap()
         XCTAssertTrue(eventually { !girls.exists }, "the girls' event is hidden by Mixte")
-        XCTAssertTrue(row(app, "meet.event", "Mixte Open Synchro 3 m Finale").exists)
+        XCTAssertTrue(row(app, "meet.event", "Mixte Open Synchro 3\u{00A0}m Finale").exists)
         app.buttons["Toutes"].tap()
         XCTAssertTrue(girls.waitForExistence(timeout: 10))
         girls.tap()
@@ -366,7 +366,7 @@ final class DiveTenUITests: XCTestCase {
         let meet = row(app, "meets.row", "Omnium de Sainte-Ondine 2026")
         XCTAssertTrue(meet.waitForExistence(timeout: 10))
         meet.tap()
-        XCTAssertTrue(row(app, "meet.event", "Girls 13-14 1 m Final").waitForExistence(timeout: 10))
+        XCTAssertTrue(row(app, "meet.event", "Girls 13-14 1\u{00A0}m Final").waitForExistence(timeout: 10))
         for word in ["All", "Girls", "Boys", "Mixed"] {
             XCTAssertTrue(app.buttons[word].exists, word)
         }

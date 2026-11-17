@@ -77,14 +77,15 @@ public enum EventText {
         "1m", "3m", "platform", "synchro_3m", "synchro_10m", "team", "handstand", "high_diving", "rip", nil,
     ]
 
+    /// A no-break space keeps a height and its `m` on one line.
     public static func board(_ apparatus: String?, lang: Lang) -> String {
         let fr = lang == .fr
         switch apparatus ?? "" {
-        case "1m": return "1 m"
-        case "3m": return "3 m"
+        case "1m": return "1\u{00A0}m"
+        case "3m": return "3\u{00A0}m"
         case "platform": return fr ? "Plate-forme" : "Platform"
-        case "synchro_3m": return "Synchro 3 m"
-        case "synchro_10m": return "Synchro 10 m"
+        case "synchro_3m": return "Synchro 3\u{00A0}m"
+        case "synchro_10m": return "Synchro 10\u{00A0}m"
         case "team": return fr ? "Équipe" : "Team"
         case "handstand": return fr ? "Équilibre" : "Handstand"
         case "high_diving": return fr ? "Haut vol" : "High diving"
@@ -273,15 +274,16 @@ public enum DateText {
 /// The calendar page's links (`worker/app/render.ts:1111-1129`).
 public enum CalendarLinks {
     public enum Kind: Sendable {
-        case invitation, registration, other
+        case invitation, registration, results, other
     }
 
-    /// Which of the web's two translated labels a link's label is, if any.
+    /// Which of the web's three translated labels a link's label is, if any.
     public static func kind(_ label: String) -> Kind {
         let key = label.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
             .replacingOccurrences(of: "’", with: "'")
         if key == "invitation" { return .invitation }
         if key == "formulaire d'inscription" { return .registration }
+        if key.folding(options: .diacriticInsensitive, locale: nil) == "resultats" { return .results }
         return .other
     }
 
