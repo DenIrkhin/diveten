@@ -95,7 +95,9 @@ import Testing
     @Test func calendarLinksFollowTheWeb() {
         #expect(CalendarLinks.kind(" Invitation ") == .invitation)
         #expect(CalendarLinks.kind("Formulaire d’inscription") == .registration)
-        #expect(CalendarLinks.kind("Résultats") == .other)
+        #expect(CalendarLinks.kind("Résultats") == .results)
+        #expect(CalendarLinks.kind(" RESULTATS ") == .results)
+        #expect(CalendarLinks.kind("Résultats finaux") == .other)
         #expect(CalendarLinks.isSafe("https://example.org/a.pdf"))
         #expect(CalendarLinks.isSafe("http://localhost:8788/a.pdf"))
         #expect(!CalendarLinks.isSafe("http://example.org/a.pdf"))

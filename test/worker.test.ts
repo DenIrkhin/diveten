@@ -4767,7 +4767,11 @@ describe("Worker results pages behind Cloudflare Access", () => {
         season: "2026-2027",
         sourceUrl: "https://www.plongeon.qc.ca/saison-20262027-copie",
         entries: [
-          meet("Undated meet", { section: "other", dateText: "À venir" }),
+          meet("Undated meet", {
+            section: "other",
+            dateText: "À venir",
+            links: [{ label: " RESULTATS ", url: "https://www.plongeon.qc.ca/s/resultats-2.pdf" }],
+          }),
           meet("Past meet", {
             section: "regional",
             dateText: "past",
@@ -4778,6 +4782,7 @@ describe("Worker results pages behind Cloudflare Access", () => {
                 label: "Formulaire d’inscription",
                 url: "https://www.plongeon.qc.ca/s/form.xlsx",
               },
+              { label: "Résultats", url: "https://www.plongeon.qc.ca/s/resultats.pdf" },
             ],
             sportityCode: "2026PAST",
           }),
@@ -4809,6 +4814,7 @@ describe("Worker results pages behind Cloudflare Access", () => {
     expect(fr).toContain("Code Sportity\u00A0: 2026PAST");
     expect(fr).toContain(">Formulaire d&#39;inscription</a>");
     expect(fr).toContain(">Invitation</a>");
+    expect(fr).toContain(">Résultats</a>");
 
     const en = await (await worker.fetch("/calendar?lang=en", { headers })).text();
     expect(en).toContain("<h1>Calendar</h1>");
@@ -4816,6 +4822,8 @@ describe("Worker results pages behind Cloudflare Access", () => {
     expect(en).toContain("Date TBA");
     expect(en).toContain("Past</h2>");
     expect(en).toContain(">Registration form</a>");
+    expect(en.split(">Results</a>").length - 1).toBe(2);
+    expect(en).not.toContain(">Résultats</a>");
 
     // Five tabs in order, the calendar one current.
     const tabs = Array.from(fr.matchAll(/<a href="([^"]+)" class="tab-item"([^>]*)>/g));

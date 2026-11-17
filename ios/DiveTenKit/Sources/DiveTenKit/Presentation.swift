@@ -273,15 +273,16 @@ public enum DateText {
 /// The calendar page's links (`worker/app/render.ts:1111-1129`).
 public enum CalendarLinks {
     public enum Kind: Sendable {
-        case invitation, registration, other
+        case invitation, registration, results, other
     }
 
-    /// Which of the web's two translated labels a link's label is, if any.
+    /// Which of the web's three translated labels a link's label is, if any.
     public static func kind(_ label: String) -> Kind {
         let key = label.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
             .replacingOccurrences(of: "’", with: "'")
         if key == "invitation" { return .invitation }
         if key == "formulaire d'inscription" { return .registration }
+        if key.folding(options: .diacriticInsensitive, locale: nil) == "resultats" { return .results }
         return .other
     }
 

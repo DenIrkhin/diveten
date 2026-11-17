@@ -668,6 +668,7 @@ export type AppKey =
   | "calendarSportity"
   | "calendarLinkInvitation"
   | "calendarLinkRegistration"
+  | "calendarLinkResults"
   | "calendarView"
   | "calendarViewList"
   | "calendarViewMonth"
@@ -802,6 +803,7 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     calendarSportity: "Code Sportity\u00A0: {code}",
     calendarLinkInvitation: "Invitation",
     calendarLinkRegistration: "Formulaire d'inscription",
+    calendarLinkResults: "Résultats",
     calendarView: "Affichage",
     calendarViewList: "Liste",
     calendarViewMonth: "Mois",
@@ -933,6 +935,7 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     calendarSportity: "Sportity code: {code}",
     calendarLinkInvitation: "Invitation",
     calendarLinkRegistration: "Registration form",
+    calendarLinkResults: "Results",
     calendarView: "View",
     calendarViewList: "List",
     calendarViewMonth: "Month",

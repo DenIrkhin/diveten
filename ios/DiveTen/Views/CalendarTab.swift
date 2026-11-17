@@ -266,6 +266,7 @@ private struct CalendarRow: View {
             switch CalendarLinks.kind(link.label) {
             case .invitation: return (t(.calendarLinkInvitation), url)
             case .registration: return (t(.calendarLinkRegistration), url)
+            case .results: return (t(.calendarLinkResults), url)
             case .other: return (link.label, url)
             }
         }
