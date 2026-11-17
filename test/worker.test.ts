@@ -3739,29 +3739,29 @@ describe("Worker results pages behind Cloudflare Access", () => {
     expect(meetHtml).toContain("<h2>Concours de rip</h2>");
     expect(meetHtml).toContain("Filles Haut vol");
     expect(meetHtml).toContain("Mixte Concours de rip Finale");
-    expect(meetHtml).toContain("Hommes Open 3 m Repêchage");
-    expect(meetHtml).toContain(">Garçons B 1 m</a>");
+    expect(meetHtml).toContain("Hommes Open 3\u00A0m Repêchage");
+    expect(meetHtml).toContain(">Garçons B 1\u00A0m</a>");
     expect(meetHtml).not.toContain("Boys-Garçons B 1M");
     const meetEnHtml = await (await worker.fetch(`/meets/${sha}?lang=en`, { headers })).text();
     expect(meetEnHtml).toContain("<h2>High diving</h2>");
     expect(meetEnHtml).toContain("<h2>Rip contest</h2>");
     expect(meetEnHtml).toContain("Girls High diving");
     expect(meetEnHtml).toContain("Mixed Rip contest Final");
-    expect(meetEnHtml).toContain("Men Open 3 m Repechage");
-    expect(meetEnHtml).toContain(">Boys B 1 m</a>");
+    expect(meetEnHtml).toContain("Men Open 3\u00A0m Repechage");
+    expect(meetEnHtml).toContain(">Boys B 1\u00A0m</a>");
     expect(meetEnHtml).not.toContain("Boys-Garçons B 1M");
     const roundlessEnHtml = await (
       await worker.fetch(`/meets/${sha}/5?lang=en`, { headers })
     ).text();
-    expect(roundlessEnHtml).toContain("<h1>Boys B 1 m</h1>");
+    expect(roundlessEnHtml).toContain("<h1>Boys B 1\u00A0m</h1>");
     const roundlessFrHtml = await (
       await worker.fetch(`/meets/${sha}/5?lang=fr`, { headers })
     ).text();
-    expect(roundlessFrHtml).toContain("<h1>Garçons B 1 m</h1>");
+    expect(roundlessFrHtml).toContain("<h1>Garçons B 1\u00A0m</h1>");
 
     // The synchro pair shows both divers and an empty club cell.
     const synchroHtml = await (await worker.fetch(`/meets/${sha}/0`, { headers })).text();
-    expect(synchroHtml).toContain("<h1>Femmes Open Synchro 3 m Finale</h1>");
+    expect(synchroHtml).toContain("<h1>Femmes Open Synchro 3\u00A0m Finale</h1>");
     expect(synchroHtml).toMatch(/EXEMPLE, Alice<\/a> \/ <a [^>]+>FICTIVE, Béa<\/a>/);
     expect(synchroHtml).toContain('<td class="col-club"></td>');
 
@@ -3795,7 +3795,7 @@ describe("Worker results pages behind Cloudflare Access", () => {
     expect(ripDivesHtml).toContain(scoreSpans([6.0, 6.5, 7.0, 6.0, 6.5], []));
     expect(ripDivesHtml).not.toContain("dropped-note");
     const repechageHtml = await (await worker.fetch(`/meets/${sha}/4?lang=en`, { headers })).text();
-    expect(repechageHtml).toContain("<h1>Men Open 3 m Repechage</h1>");
+    expect(repechageHtml).toContain("<h1>Men Open 3\u00A0m Repechage</h1>");
   });
 
   test("language choice is kept in a cookie", async () => {
@@ -3808,7 +3808,7 @@ describe("Worker results pages behind Cloudflare Access", () => {
     expect(frEventRes.status).toBe(200);
     const frHtml = await frEventRes.text();
     expect(frHtml).toContain('<html lang="fr">');
-    expect(frHtml).toContain("Filles A 1 m Finale");
+    expect(frHtml).toContain("Filles A 1\u00A0m Finale");
 
     const switchRes = await worker.fetch("/meets?lang=en", { headers });
     expect(switchRes.status).toBe(200);
@@ -3821,7 +3821,7 @@ describe("Worker results pages behind Cloudflare Access", () => {
     expect(enEventRes.status).toBe(200);
     const enHtml = await enEventRes.text();
     expect(enHtml).toContain('<html lang="en">');
-    expect(enHtml).toContain("Girls A 1 m Final");
+    expect(enHtml).toContain("Girls A 1\u00A0m Final");
   });
 
   test("canonical athlete and club routes require Access and legacy athlete URLs redirect", async () => {
@@ -5431,21 +5431,21 @@ describe("Worker results pages behind Cloudflare Access", () => {
     const board = await view("?lang=fr&view=board");
     expect(board).toContain('class="chip" aria-current="true">Par tremplin</a>');
     const bestAt = board.indexOf('<h2 id="best-totals-title">Meilleurs totaux</h2>');
-    const oneAt = board.indexOf("<h2>1 m</h2>");
-    const threeAt = board.indexOf("<h2>3 m</h2>");
+    const oneAt = board.indexOf("<h2>1\u00A0m</h2>");
+    const threeAt = board.indexOf("<h2>3\u00A0m</h2>");
     expect(bestAt).toBeGreaterThan(-1);
     expect(bestAt).toBeLessThan(oneAt);
     expect(oneAt).toBeLessThan(threeAt);
     // Best totals: 1 m · A from May (130.50 beats February's 125.75), then 3 m · Junior.
     const best = board.slice(bestAt, oneAt);
     expect(best).toContain(
-      `<td>1 m · A</td>\n  <td class="num"><a href="/meets/${shaM}/0/0">130.50</a></td>`,
+      `<td>1\u00A0m · A</td>\n  <td class="num"><a href="/meets/${shaM}/0/0">130.50</a></td>`,
     );
     expect(best).toContain(
-      `<td>3 m · Junior</td>\n  <td class="num"><a href="/meets/${shaM}/1/0">90.00</a></td>`,
+      `<td>3\u00A0m · Junior</td>\n  <td class="num"><a href="/meets/${shaM}/1/0">90.00</a></td>`,
     );
     expect(best).not.toContain("125.75");
-    expect(best.indexOf("1 m · A")).toBeLessThan(best.indexOf("3 m · Junior"));
+    expect(best.indexOf("1\u00A0m · A")).toBeLessThan(best.indexOf("3\u00A0m · Junior"));
     // The 1 m section lists May before February.
     const oneSection = board.slice(oneAt, threeAt);
     expect(oneSection.indexOf("130.50")).toBeLessThan(oneSection.indexOf("125.75"));
@@ -5545,9 +5545,9 @@ describe("Meet levels and best totals on the results pages", () => {
       "fr",
     );
     expect(best.map((b) => [b.label, b.result.total, b.result.slug])).toEqual([
-      ["1 m · A", 60, "2".repeat(64)],
-      ["3 m · A", 50, "c".repeat(64)],
-      ["3 m · Junior", 162.9, "b".repeat(64)],
+      ["1\u00A0m · A", 60, "2".repeat(64)],
+      ["3\u00A0m · A", 50, "c".repeat(64)],
+      ["3\u00A0m · Junior", 162.9, "b".repeat(64)],
     ]);
   });
 });

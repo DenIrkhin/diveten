@@ -77,14 +77,15 @@ public enum EventText {
         "1m", "3m", "platform", "synchro_3m", "synchro_10m", "team", "handstand", "high_diving", "rip", nil,
     ]
 
+    /// A no-break space keeps a height and its `m` on one line.
     public static func board(_ apparatus: String?, lang: Lang) -> String {
         let fr = lang == .fr
         switch apparatus ?? "" {
-        case "1m": return "1 m"
-        case "3m": return "3 m"
+        case "1m": return "1\u{00A0}m"
+        case "3m": return "3\u{00A0}m"
         case "platform": return fr ? "Plate-forme" : "Platform"
-        case "synchro_3m": return "Synchro 3 m"
-        case "synchro_10m": return "Synchro 10 m"
+        case "synchro_3m": return "Synchro 3\u{00A0}m"
+        case "synchro_10m": return "Synchro 10\u{00A0}m"
         case "team": return fr ? "Équipe" : "Team"
         case "handstand": return fr ? "Équilibre" : "Handstand"
         case "high_diving": return fr ? "Haut vol" : "High diving"

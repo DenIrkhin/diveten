@@ -22,10 +22,10 @@ import Testing
 
     @Test func eventLabelsMatchTheWeb() throws {
         let events = try Fixture.decode(MeetReply.self, "meet.json").events
-        #expect(EventText.label(events[0], lang: .fr) == "Filles 13-14 1 m Finale")
-        #expect(EventText.label(events[0], lang: .en) == "Girls 13-14 1 m Final")
-        #expect(EventText.label(events[1], lang: .fr) == "Mixte Open Synchro 3 m Finale")
-        #expect(EventText.label(events[1], lang: .en) == "Mixed Open Synchro 3 m Final")
+        #expect(EventText.label(events[0], lang: .fr) == "Filles 13-14 1\u{00A0}m Finale")
+        #expect(EventText.label(events[0], lang: .en) == "Girls 13-14 1\u{00A0}m Final")
+        #expect(EventText.label(events[1], lang: .fr) == "Mixte Open Synchro 3\u{00A0}m Finale")
+        #expect(EventText.label(events[1], lang: .en) == "Mixed Open Synchro 3\u{00A0}m Final")
     }
 
     @Test func eventLabelEdgeCases() {
@@ -51,16 +51,16 @@ import Testing
         #expect(
             EventText.label(
                 title: "Garçons 3m", sex: .male, ageGroup: "12-13 - Groupe A", apparatus: "3m",
-                round: "prelim", lang: .fr) == "Garçons 12-13 A 3 m Préliminaires")
+                round: "prelim", lang: .fr) == "Garçons 12-13 A 3\u{00A0}m Préliminaires")
         #expect(
             EventText.label(
                 title: "Boys Other 3m", sex: .male, ageGroup: "Other", apparatus: "3m", round: "semi",
-                lang: .fr) == "Garçons Autre 3 m Demi-finale")
+                lang: .fr) == "Garçons Autre 3\u{00A0}m Demi-finale")
         // The sex field when the title starts with no sex word.
         #expect(
             EventText.label(
                 title: "13-14 1m", sex: .female, ageGroup: "13-14", apparatus: "1m", round: nil, lang: .en)
-                == "Women 13-14 1 m")
+                == "Women 13-14 1\u{00A0}m")
     }
 
     @Test func boardsKeepTheMeetPagesOrder() throws {
@@ -75,6 +75,8 @@ import Testing
         #expect(EventText.board("platform", lang: .fr) == "Plate-forme")
         #expect(EventText.board("new_board", lang: .en) == "Other")
         #expect(EventText.board(nil, lang: .fr) == "Autres")
+        #expect(EventText.board("3m", lang: .en) == "3\u{00A0}m")
+        #expect(EventText.board("synchro_10m", lang: .fr) == "Synchro 10\u{00A0}m")
         #expect(EventText.round("repechage", lang: .fr) == "Repêchage")
         #expect(EventText.round(nil, lang: .en) == nil)
     }

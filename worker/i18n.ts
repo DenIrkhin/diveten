@@ -988,18 +988,19 @@ export function roundLabel(round: EventTable["round"], lang: Lang): string | nul
   return ROUND_LABELS[round]?.[lang] ?? null;
 }
 
+/** A no-break space keeps a height and its "m" on one line. */
 export function boardLabel(apparatus: EventTable["apparatus"], lang: Lang): string {
   switch (apparatus) {
     case "1m":
-      return "1 m";
+      return "1\u00A0m";
     case "3m":
-      return "3 m";
+      return "3\u00A0m";
     case "platform":
       return lang === "fr" ? "Plate-forme" : "Platform";
     case "synchro_3m":
-      return "Synchro 3 m";
+      return "Synchro 3\u00A0m";
     case "synchro_10m":
-      return "Synchro 10 m";
+      return "Synchro 10\u00A0m";
     case "team":
       return lang === "fr" ? "Équipe" : "Team";
     case "handstand":
