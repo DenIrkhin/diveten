@@ -126,6 +126,14 @@ public enum ClubList {
     }
 }
 
+/// The calendar's sort keys (`CalendarOrder.sort`): Dates keeps the calendar's own order, Level is the
+/// section (provincial, regional, other).
+public enum CalendarSort: String, Sendable, CaseIterable {
+    case dates, name, level
+
+    public var defaultDirection: SortDirection { .asc }
+}
+
 public enum CalendarOrder {
     /// Meets still to come (or undated) and past ones, each ascending: dated ones by start date then
     /// page position, undated ones after the dated upcoming ones by position.
@@ -142,15 +150,61 @@ public enum CalendarOrder {
                 undated.append(entry)
             }
         }
-        let byStart: (CalendarEntry, CalendarEntry) -> Bool = { a, b in
-            let aStart = a.startDate ?? ""
-            let bStart = b.startDate ?? ""
-            return aStart == bStart ? a.position < b.position : aStart < bStart
-        }
         dated.sort(by: byStart)
         past.sort(by: byStart)
         undated.sort { $0.position < $1.position }
         return (dated + undated, past)
+    }
+
+    /// The entries whose title, place or Sportity code holds `query`, accents and case aside, as
+    /// `MeetList.filter`.
+    public static func filter(_ entries: [CalendarEntry], query: String) -> [CalendarEntry] {
+        let needle = normalizeName(query)
+        guard !needle.isEmpty else { return entries }
+        return entries.filter { entry in
+            [entry.title, entry.place, entry.sportityCode].contains { field in
+                field.map { normalizeName($0).contains(needle) } ?? false
+            }
+        }
+    }
+
+    /// One section's entries in `sort` order. Dates ascending is `split`'s order: dated ones by start
+    /// date then position, undated ones after them by position; descending reverses the dated ones and
+    /// keeps the undated ones last. Name compares titles with the web's collator; Level orders
+    /// provincial, regional, then other. For both, descending reverses only the key, and ties keep the
+    /// dates ascending order.
+    public static func sort(
+        _ entries: [CalendarEntry], by sort: CalendarSort, direction: SortDirection, lang: Lang
+    ) -> [CalendarEntry] {
+        let dated = entries.filter { $0.startDate != nil }.sorted(by: byStart)
+        let undated = entries.filter { $0.startDate == nil }.sorted { $0.position < $1.position }
+        if sort == .dates {
+            return direction == .asc ? dated + undated : Array(dated.reversed()) + undated
+        }
+        return (dated + undated).enumerated().sorted { a, b in
+            let diff =
+                sort == .name
+                ? order(collate(a.element.title, b.element.title, lang: lang))
+                : order(levelRank(a.element.section), levelRank(b.element.section))
+            if diff != 0 { return (direction == .desc ? -diff : diff) < 0 }
+            return a.offset < b.offset
+        }.map(\.element)
+    }
+
+    /// Dated entries by start date, then page position.
+    private static func byStart(_ a: CalendarEntry, _ b: CalendarEntry) -> Bool {
+        let aStart = a.startDate ?? ""
+        let bStart = b.startDate ?? ""
+        return aStart == bStart ? a.position < b.position : aStart < bStart
+    }
+
+    /// Provincial, regional, then other; an unknown section counts as other, as the row's tag shows it.
+    private static func levelRank(_ section: CalendarSection) -> Int {
+        switch section {
+        case .provincial: 0
+        case .regional: 1
+        case .other, .unknown: 2
+        }
     }
 
     /// Today's date in Toronto (`YYYY-MM-DD`): the calendar is Quebec's, whatever the device's zone.

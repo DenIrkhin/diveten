@@ -241,7 +241,7 @@ public enum DateText {
         }
     }
 
-    private static var utcCalendar: Calendar {
+    static var utcCalendar: Calendar {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = .gmt
         return calendar
