@@ -23,6 +23,9 @@
   --medal-2-text: #475569;
   --medal-3-bg: #fed7aa;
   --medal-3-text: #9a3412;
+  --cal-provincial: #0369a1;
+  --cal-regional: #0f766e;
+  --cal-other: #5b6b82;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -51,6 +54,9 @@
     --medal-2-text: #f8fafc;
     --medal-3-bg: #c2410c;
     --medal-3-text: #ffedd5;
+    --cal-provincial: #38bdf8;
+    --cal-regional: #2dd4bf;
+    --cal-other: #94a3b8;
   }
 }
 
@@ -1608,6 +1614,143 @@ table.board-table .num {
   display: flex;
   flex-wrap: wrap;
   gap: 12px;
+}
+
+.calendar-sort {
+  display: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0 16px;
+}
+
+@media (min-width: 640px) {
+  .calendar-sort {
+    display: flex;
+  }
+}
+
+.calendar-sort-label {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.calendar-month {
+  max-width: 560px;
+  margin: 16px 0;
+}
+
+.calendar-month-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.calendar-month-nav h2 {
+  margin: 0;
+  font-size: 1.125rem;
+}
+
+.calendar-month-step {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 1.25rem;
+  text-decoration: none;
+}
+
+.calendar-month-step.is-disabled {
+  color: var(--muted);
+  opacity: 0.5;
+}
+
+.calendar-grid {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+}
+
+.calendar-grid th {
+  padding: 4px 0;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--muted);
+  text-align: center;
+}
+
+.calendar-grid td {
+  padding: 2px;
+  text-align: center;
+  vertical-align: top;
+}
+
+.calendar-day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-height: 44px;
+  border-radius: 8px;
+  color: var(--text);
+  text-decoration: none;
+}
+
+a.calendar-day:hover {
+  background: var(--surface-hover);
+}
+
+.calendar-day.is-empty {
+  color: var(--muted);
+}
+
+.calendar-day-number {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+}
+
+.calendar-day.is-today .calendar-day-number {
+  font-weight: 700;
+  box-shadow: inset 0 0 0 2px var(--link);
+}
+
+a.calendar-day[aria-current="true"] .calendar-day-number {
+  background: var(--rail-bg);
+  color: var(--rail-text);
+}
+
+.calendar-dots {
+  display: flex;
+  gap: 3px;
+  height: 6px;
+}
+
+.calendar-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+
+.calendar-dot.is-provincial {
+  background: var(--cal-provincial);
+}
+
+.calendar-dot.is-regional {
+  background: var(--cal-regional);
+}
+
+.calendar-dot.is-other {
+  background: var(--cal-other);
 }
 
 /* Privacy notice */

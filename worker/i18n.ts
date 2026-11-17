@@ -668,6 +668,15 @@ export type AppKey =
   | "calendarSportity"
   | "calendarLinkInvitation"
   | "calendarLinkRegistration"
+  | "calendarView"
+  | "calendarViewList"
+  | "calendarViewMonth"
+  | "calendarSortLevel"
+  | "calendarPrevMonth"
+  | "calendarNextMonth"
+  | "calendarMonthEmpty"
+  | "calendarDayOne"
+  | "calendarDayMany"
   | "levelRegional"
   | "levelProvincial"
   | "levelNational"
@@ -793,6 +802,15 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     calendarSportity: "Code Sportity\u00A0: {code}",
     calendarLinkInvitation: "Invitation",
     calendarLinkRegistration: "Formulaire d'inscription",
+    calendarView: "Affichage",
+    calendarViewList: "Liste",
+    calendarViewMonth: "Mois",
+    calendarSortLevel: "Niveau",
+    calendarPrevMonth: "Mois précédent",
+    calendarNextMonth: "Mois suivant",
+    calendarMonthEmpty: "Aucune compétition ce mois-ci.",
+    calendarDayOne: "1 compétition",
+    calendarDayMany: "{count} compétitions",
     levelRegional: "Régional",
     levelProvincial: "Provincial",
     levelNational: "National",
@@ -915,6 +933,15 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     calendarSportity: "Sportity code: {code}",
     calendarLinkInvitation: "Invitation",
     calendarLinkRegistration: "Registration form",
+    calendarView: "View",
+    calendarViewList: "List",
+    calendarViewMonth: "Month",
+    calendarSortLevel: "Level",
+    calendarPrevMonth: "Previous month",
+    calendarNextMonth: "Next month",
+    calendarMonthEmpty: "No meets this month.",
+    calendarDayOne: "1 meet",
+    calendarDayMany: "{count} meets",
     levelRegional: "Regional",
     levelProvincial: "Provincial",
     levelNational: "National",
