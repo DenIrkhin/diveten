@@ -9,10 +9,23 @@ import { DEFAULT_SOURCE_PAGES } from "../src/ingest/source-pages.ts";
 import type { DiverObservation } from "../src/ingest/types.ts";
 import { generateCandidates } from "../src/match/names.ts";
 import { parseIssBooklet } from "../src/parsers/iss-booklet.ts";
+import {
+  calendarMonthRange,
+  calendarSpan,
+  defaultCalendarDay,
+  filterCalendarEntries,
+  monthWeeks,
+  openingMonth,
+  parseCalendarState,
+  shiftMonth,
+  sortCalendarEntries,
+  splitCalendarEntries,
+  torontoToday,
+} from "../worker/app/calendar.ts";
 import { type DiverResultRow, getVisibleClub, listEvents } from "../worker/app/data.ts";
 import { meetLevel } from "../worker/app/level.ts";
-import { bestTotals, splitCalendarEntries } from "../worker/app/render.ts";
-import { ADMIN_TEXT, formatDateRange } from "../worker/i18n.ts";
+import { bestTotals } from "../worker/app/render.ts";
+import { ADMIN_TEXT, formatDateRange, formatMonth } from "../worker/i18n.ts";
 import { storeBookletAtomic } from "../worker/store.ts";
 import {
   applyMigration,
@@ -4822,6 +4835,169 @@ describe("Worker results pages behind Cloudflare Access", () => {
     ]);
   });
 
+  test("calendar page shows a list or a month with search and sorting", async () => {
+    const headers = await viewerHeaders();
+    const T = torontoToday(new Date()).slice(0, 7);
+    const M1 = shiftMonth(T, 1);
+    const M2 = shiftMonth(T, 2);
+    const Mp = shiftMonth(T, -2);
+    const last = String(
+      new Date(Date.UTC(Number(M1.slice(0, 4)), Number(M1.slice(5, 7)), 0)).getUTCDate(),
+    );
+    const meet = (title: string, extra: Record<string, unknown>) => ({
+      section: "provincial",
+      title,
+      dateText: null,
+      startDate: null,
+      endDate: null,
+      place: null,
+      sportityCode: null,
+      links: [],
+      ...extra,
+    });
+    const put = await worker.fetch("/api/ingest/calendar", {
+      method: "PUT",
+      headers: { authorization: "Bearer r1-ingest-token", "content-type": "application/json" },
+      body: JSON.stringify({
+        season: "2026-2027",
+        sourceUrl: "https://www.plongeon.qc.ca/saison-20262027-copie",
+        entries: [
+          meet("Coupe Élan", {
+            place: "Piscine Laval-Nord",
+            sportityCode: "2026ELAN",
+            startDate: `${M1}-10`,
+            endDate: `${M1}-12`,
+          }),
+          meet("Invitation Zénith", {
+            section: "regional",
+            place: "Centre Aquatique Test",
+            startDate: `${M1}-${last}`,
+            endDate: `${M2}-02`,
+          }),
+          meet("Championnat Alpha", {
+            section: "other",
+            startDate: `${M1}-10`,
+            endDate: `${M1}-10`,
+          }),
+          meet("Omnium Bêta", { section: "other" }),
+          meet("Sélection Delta", {
+            section: "regional",
+            startDate: `${Mp}-05`,
+            endDate: `${Mp}-06`,
+          }),
+        ],
+      }),
+    });
+    expect(put.status).toBe(200);
+
+    const page = async (q: string) =>
+      await (await worker.fetch(`/calendar${q}`, { headers })).text();
+    const order = (html: string, titles: string[]) => {
+      let from = -1;
+      for (const title of titles) {
+        const at = html.indexOf(title, from + 1);
+        expect(at, `${title} after position ${from}`).toBeGreaterThan(from);
+        from = at;
+      }
+    };
+    const A = "Coupe Élan";
+    const B = "Invitation Zénith";
+    const C = "Championnat Alpha";
+    const D = "Omnium Bêta";
+
+    // List view and view chips.
+    const list = await page("");
+    expect(list).toContain('class="chip" aria-current="true">Liste</a>');
+    expect(list).toContain('href="/calendar?view=month" class="chip">Mois</a>');
+    order(list, ["À venir</h2>", A, C, B, D]);
+    order(list, ["Déjà tenues</h2>", "Sélection Delta"]);
+    expect(list).toContain(
+      'href="/calendar?sort=dates&amp;dir=desc" class="chip" aria-current="true">Dates ↑</a>',
+    );
+    expect(list).toContain('href="/calendar?sort=name&amp;dir=asc"');
+    expect(list).toContain('<option value="level">Niveau</option>');
+
+    // Search.
+    for (const q of ["elan", "LAVAL", "2026elan"]) {
+      const html = await page(`?q=${q}`);
+      expect(html).toContain(A);
+      expect(html).not.toContain(C);
+    }
+    const none = await page("?q=zzz");
+    expect(none).toContain("Aucune compétition trouvée.");
+    expect(none).toContain('name="q" value="zzz"');
+    expect(none).not.toContain("À venir</h2>");
+
+    // Sorts.
+    const sorts: Array<[string, string[]]> = [
+      ["dates&dir=desc", [B, C, A, D]],
+      ["name&dir=asc", [C, A, B, D]],
+      ["name&dir=desc", [D, B, A, C]],
+      ["level&dir=asc", [A, B, C, D]],
+      ["level&dir=desc", [C, D, B, A]],
+    ];
+    for (const [q, titles] of sorts) {
+      const html = await page(`?sort=${q}`);
+      order(html, ["À venir</h2>", ...titles]);
+    }
+
+    // Month view.
+    const month = await page("?view=month");
+    expect(month).toContain(`<h2>${formatMonth(`${M1}-01`, "fr")}</h2>`);
+    expect(month).toContain('aria-current="true">Mois</a>');
+    const dayHref = (date: string, m = M1) =>
+      `href="/calendar?view=month&amp;month=${m}&amp;day=${date}"`;
+    const tenth = month.indexOf(dayHref(`${M1}-10`));
+    expect(tenth).toBeGreaterThan(-1);
+    const tenthCell = month.slice(tenth, month.indexOf("</a>", tenth));
+    order(tenthCell, ["calendar-dot is-provincial", "calendar-dot is-other"]);
+    expect(month).toContain(dayHref(`${M1}-11`));
+    expect(month).toContain(dayHref(`${M1}-12`));
+    expect(month).not.toContain(dayHref(`${M1}-13`));
+    order(month, [
+      `<h2>${formatDateRange(`${M1}-10`, `${M1}-10`, "fr")}</h2>`,
+      A,
+      C,
+      "Date à venir</h2>",
+      D,
+    ]);
+    expect(month).toContain('<input type="hidden" name="view" value="month">');
+
+    // Selected day.
+    const twelfth = await page(`?view=month&month=${M1}&day=${M1}-12`);
+    expect(twelfth).toContain(A);
+    expect(twelfth).not.toContain(C);
+    const empty13 = await page(`?view=month&month=${M1}&day=${M1}-13`);
+    expect(empty13).toContain(`<h2>${formatDateRange(`${M1}-10`, `${M1}-10`, "fr")}</h2>`);
+    const byName = await page(`?view=month&month=${M1}&day=${M1}-10&sort=name`);
+    order(byName, [`<h2>${formatDateRange(`${M1}-10`, `${M1}-10`, "fr")}</h2>`, C, A]);
+
+    // Cross-month.
+    const next = await page(`?view=month&month=${M2}`);
+    for (const date of [`${M2}-01`, `${M2}-02`]) {
+      const at = next.indexOf(dayHref(date, M2));
+      expect(at).toBeGreaterThan(-1);
+      expect(next.slice(at, next.indexOf("</a>", at))).toContain("calendar-dot is-regional");
+    }
+    order(next, [`<h2>${formatDateRange(`${M2}-01`, `${M2}-01`, "fr")}</h2>`, B]);
+
+    // Limits.
+    const first = await page(`?view=month&month=${Mp}`);
+    expect(first).toContain("calendar-month-step is-disabled");
+    expect(first).not.toContain(`month=${shiftMonth(Mp, -1)}`);
+    expect(next).not.toContain(`month=${shiftMonth(M2, 1)}`);
+    const clamped = await page("?view=month&month=1999-01");
+    expect(clamped).toContain(`<h2>${formatMonth(`${Mp}-01`, "fr")}</h2>`);
+
+    // English.
+    const en = await page("?lang=en&view=month");
+    expect(en).toContain('aria-current="true">Month</a>');
+    expect(en).toContain('aria-label="Next month"');
+    expect(en).toContain("Date TBA</h2>");
+    expect(en).toContain(">Level</a>");
+    expect(await page("?lang=en&q=zzz")).toContain("No meets found.");
+  });
+
   test("splitCalendarEntries keeps today's meets upcoming", () => {
     const row = (position: number, start: string | null, end: string | null) => ({
       position,
@@ -4848,6 +5024,107 @@ describe("Worker results pages behind Cloudflare Access", () => {
     );
     expect(upcoming.map((e) => e.position)).toEqual([3, 4, 2, 0, 5]);
     expect(past.map((e) => e.position)).toEqual([6, 1]);
+  });
+
+  test("calendar search, sorting and month helpers follow the app's rules", () => {
+    const row = (
+      position: number,
+      title: string,
+      section: string,
+      start: string | null,
+      end: string | null,
+      place: string | null = null,
+      sportity: string | null = null,
+    ) => ({
+      position,
+      section,
+      title,
+      date_text: null,
+      start_date: start,
+      end_date: end,
+      place,
+      sportity_code: sportity,
+      links_json: "[]",
+    });
+    const r0 = row(0, "Coupe Élan", "provincial", "2026-12-10", "2026-12-12", "Piscine Laval-Nord");
+    const r1 = row(1, "Invitation Zénith", "regional", "2026-12-31", "2027-01-02", null, "2026ZEN");
+    const r2 = row(2, "Championnat Alpha", "other", "2026-12-10", "2026-12-10");
+    const r3 = row(3, "Omnium Bêta", "other", null, null);
+    const r4 = row(4, "Delta Classique", "provincial", "2026-12-20", "2026-12-20");
+    const r5 = row(5, "Sélection Gamma", "regional", "2026-09-12", "2026-09-13");
+    const rows = [r0, r1, r2, r3, r4];
+    const positions = (list: Array<{ position: number }>) => list.map((e) => e.position);
+
+    const sorted = (key: "dates" | "name" | "level", dir: "asc" | "desc") =>
+      positions(sortCalendarEntries(rows, key, dir, "fr"));
+    expect(sorted("dates", "asc")).toEqual([0, 2, 4, 1, 3]);
+    expect(sorted("dates", "desc")).toEqual([1, 4, 2, 0, 3]);
+    expect(sorted("name", "asc")).toEqual([2, 0, 4, 1, 3]);
+    expect(sorted("name", "desc")).toEqual([3, 1, 4, 0, 2]);
+    expect(sorted("level", "asc")).toEqual([0, 4, 1, 2, 3]);
+    expect(sorted("level", "desc")).toEqual([2, 3, 1, 0, 4]);
+
+    expect(positions(filterCalendarEntries(rows, "elan"))).toEqual([0]);
+    expect(positions(filterCalendarEntries(rows, "LAVAL"))).toEqual([0]);
+    expect(positions(filterCalendarEntries(rows, "2026zen"))).toEqual([1]);
+    expect(positions(filterCalendarEntries(rows, "  "))).toEqual([0, 1, 2, 3, 4]);
+    expect(filterCalendarEntries(rows, "zzz")).toEqual([]);
+
+    const byDates = sortCalendarEntries(rows, "dates", "asc", "fr");
+    const dec = monthWeeks("2026-12", byDates);
+    expect(dec).toHaveLength(5);
+    expect(dec[0]?.slice(0, 2)).toEqual([null, null]);
+    const cell = (
+      weeks: Array<Array<{ date: string; entries: Array<{ position: number }> } | null>>,
+      date: string,
+    ) => positions(weeks.flat().find((c) => c?.date === date)?.entries ?? []);
+    expect(cell(dec, "2026-12-10")).toEqual([0, 2]);
+    expect(cell(dec, "2026-12-11")).toEqual([0]);
+    expect(cell(dec, "2026-12-13")).toEqual([]);
+    expect(cell(dec, "2026-12-31")).toEqual([1]);
+    const jan = monthWeeks("2027-01", byDates);
+    expect(jan[0]?.slice(0, 5)).toEqual([null, null, null, null, null]);
+    expect(cell(jan, "2027-01-02")).toEqual([1]);
+
+    expect(calendarSpan(row(9, "x", "other", "2026-12-10", "2026-12-01"))).toEqual({
+      start: "2026-12-10",
+      end: "2026-12-10",
+    });
+    expect(calendarSpan(row(9, "x", "other", "2026-02-30", null))).toBeNull();
+
+    expect(calendarMonthRange([...rows, r5], "2026-11-17")).toEqual({
+      first: "2026-09",
+      last: "2027-01",
+    });
+    expect(calendarMonthRange([r3], "2026-11-17")).toEqual({ first: "2026-11", last: "2026-11" });
+
+    expect(openingMonth(rows, "2026-11-17")).toBe("2026-12");
+    expect(openingMonth(rows, "2026-12-15")).toBe("2026-12");
+    expect(openingMonth([r3], "2026-11-17")).toBe("2026-11");
+
+    expect(shiftMonth("2026-12", 1)).toBe("2027-01");
+    expect(shiftMonth("2027-01", -1)).toBe("2026-12");
+
+    const decRows = monthWeeks("2026-12", rows);
+    expect(defaultCalendarDay(decRows, "2026-11-17")).toBe("2026-12-10");
+    expect(defaultCalendarDay(decRows, "2026-12-15")).toBe("2026-12-20");
+    expect(defaultCalendarDay(decRows, "2027-01-05")).toBe("2026-12-10");
+    expect(defaultCalendarDay(monthWeeks("2026-11", rows), "2026-11-17")).toBeNull();
+
+    expect(
+      parseCalendarState(
+        new URLSearchParams(
+          "view=month&month=2026-13&day=2026-02-30&sort=bogus&dir=up&q=%20%20elan%20",
+        ),
+      ),
+    ).toEqual({
+      view: "month",
+      query: "elan",
+      sort: "dates",
+      dir: "asc",
+      month: null,
+      day: null,
+    });
   });
 
   test("a follow of a merged-away diver follows the kept diver", async () => {

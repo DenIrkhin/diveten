@@ -2,6 +2,7 @@ import { normalizeName } from "../../src/match/names.ts";
 import { ADMIN_HEADERS, verifyAccessAssertion } from "../admin/auth.ts";
 import { type Lang, resolveLang } from "../i18n.ts";
 import type { Bindings } from "../index.ts";
+import { parseCalendarState, torontoToday } from "./calendar.ts";
 import {
   diverIndexJson,
   getEvent,
@@ -48,7 +49,6 @@ import {
   renderMeetsPage,
   renderNotFoundPage,
   renderSettingsPage,
-  torontoToday,
 } from "./render.ts";
 
 const APP_CSP_HEADER =
@@ -560,7 +560,12 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
   if (pathname === "/calendar") {
     const calendar = await getLatestCalendar(env.DB);
     return htmlResponse(
-      renderCalendarPage(ctx, calendar, torontoToday(new Date())),
+      renderCalendarPage(
+        ctx,
+        calendar,
+        torontoToday(new Date()),
+        parseCalendarState(url.searchParams),
+      ),
       200,
       request.method,
       setCookie,

@@ -15,6 +15,19 @@ import {
   roundLabel,
 } from "../i18n.ts";
 import type { PublicPagePath } from "../public-pages.ts";
+import {
+  type CalendarSortKey,
+  type CalendarState,
+  calendarMonthRange,
+  calendarSpan,
+  defaultCalendarDay,
+  filterCalendarEntries,
+  monthWeeks,
+  openingMonth,
+  shiftMonth,
+  sortCalendarEntries,
+  splitCalendarEntries,
+} from "./calendar.ts";
 import type {
   CalendarEntryRow,
   CalendarSeasonRow,
@@ -1277,40 +1290,6 @@ function renderBoardView(ctx: AppPageContext, results: DiverResultRow[]): string
   return `${bestHtml}${boardsHtml}`;
 }
 
-/** Today's date in Toronto (YYYY-MM-DD): the calendar is Quebec's, whatever the Worker's zone. */
-export function torontoToday(now: Date): string {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: "America/Toronto",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(now);
-}
-
-/**
- * Meets still to come (or undated) and past ones, each ascending: dated ones by start date then
- * page position, undated ones after the dated upcoming ones by position.
- */
-export function splitCalendarEntries(
-  entries: CalendarEntryRow[],
-  today: string,
-): { upcoming: CalendarEntryRow[]; past: CalendarEntryRow[] } {
-  const dated: CalendarEntryRow[] = [];
-  const undated: CalendarEntryRow[] = [];
-  const past: CalendarEntryRow[] = [];
-  for (const entry of entries) {
-    if (entry.start_date === null) undated.push(entry);
-    else if ((entry.end_date ?? entry.start_date) >= today) dated.push(entry);
-    else past.push(entry);
-  }
-  const byStart = (a: CalendarEntryRow, b: CalendarEntryRow) =>
-    (a.start_date ?? "").localeCompare(b.start_date ?? "") || a.position - b.position;
-  dated.sort(byStart);
-  past.sort(byStart);
-  undated.sort((a, b) => a.position - b.position);
-  return { upcoming: [...dated, ...undated], past };
-}
-
 function calendarLinkLabel(label: string, t: (typeof APP_TEXT)[Lang]): string {
   const key = label.trim().toLowerCase().replaceAll("’", "'");
   if (key === "invitation") return t.calendarLinkInvitation;
@@ -1386,28 +1365,204 @@ export function renderCalendarPage(
   ctx: AppPageContext,
   calendar: { season: CalendarSeasonRow; entries: CalendarEntryRow[] } | null,
   today: string,
+  state: CalendarState,
 ): string {
   const t = APP_TEXT[ctx.lang];
+  const lang = ctx.lang;
+  const href = (updates: Record<string, string | null>) =>
+    escapeHtml(buildQueryHref(ctx.url, updates));
+  const list = (items: CalendarEntryRow[]) =>
+    `<ul class="calendar-list">${items.map((e) => renderCalendarEntry(e, lang)).join("")}</ul>`;
   let content: string;
   if (!calendar) {
     content = `<p class="empty">${escapeHtml(t.calendarEmpty)}</p>`;
   } else {
-    const { upcoming, past } = splitCalendarEntries(calendar.entries, today);
-    const list = (items: CalendarEntryRow[]) =>
-      `<ul class="calendar-list">${items.map((e) => renderCalendarEntry(e, ctx.lang)).join("")}</ul>`;
-    const pastHtml =
-      past.length > 0
-        ? `<section class="content-section">
+    const isMonth = state.view === "month";
+    const shown = filterCalendarEntries(calendar.entries, state.query);
+    const noMatch = state.query !== "" && shown.length === 0;
+    const range = calendarMonthRange(calendar.entries, today);
+    let current = state.month ?? openingMonth(calendar.entries, today);
+    if (current < range.first) current = range.first;
+    if (current > range.last) current = range.last;
+
+    const viewChip = (active: boolean, updates: Record<string, string | null>, label: string) =>
+      `<a href="${href(updates)}" class="chip"${active ? ' aria-current="true"' : ""}>${escapeHtml(label)}</a>`;
+    const viewNav = `<nav class="filter-chips" aria-label="${escapeHtml(t.calendarView)}">
+  ${viewChip(!isMonth, { view: null, month: null, day: null }, t.calendarViewList)}
+  ${viewChip(isMonth, { view: "month", month: null, day: null }, t.calendarViewMonth)}
+</nav>`;
+
+    const hidden = (name: string, value: string) =>
+      `<input type="hidden" name="${name}" value="${escapeHtml(value)}">`;
+    const searchForm = `<form method="get" action="/calendar" class="search-form">
+  ${hidden("lang", lang)}
+  ${isMonth ? `${hidden("view", "month")}${hidden("month", current)}` : ""}
+  <label for="q" class="sr-only">${escapeHtml(t.colMeet)}</label>
+  <div class="search-controls">
+    <input id="q" type="search" name="q" value="${escapeHtml(state.query)}" placeholder="${escapeHtml(t.searchPlaceholder)}" autocomplete="off">
+    ${hidden("sort", state.sort)}
+    ${hidden("dir", state.dir)}
+    <button type="submit">${escapeHtml(t.search)}</button>
+  </div>
+  ${state.query ? `<a href="${href({ q: null, day: null })}" class="clear-search">${escapeHtml(t.clearSearch)}</a>` : ""}
+</form>`;
+
+    const sortKeys: Array<{ key: CalendarSortKey; label: string }> = [
+      { key: "dates", label: t.colDates },
+      { key: "name", label: t.colName },
+      { key: "level", label: t.calendarSortLevel },
+    ];
+    const sortLinks = sortKeys
+      .map(({ key, label }) => {
+        const active = state.sort === key;
+        const next = active && state.dir === "asc" ? "desc" : "asc";
+        const indicator = active ? (state.dir === "asc" ? " ↑" : " ↓") : "";
+        return `<a href="${href({ sort: key, dir: next })}" class="chip"${active ? ' aria-current="true"' : ""}>${escapeHtml(label)}${indicator}</a>`;
+      })
+      .join("\n  ");
+    const sortNav = `<nav class="calendar-sort" aria-label="${escapeHtml(t.sortBy)}">
+  <span class="calendar-sort-label">${escapeHtml(t.sortBy)}</span>
+  ${sortLinks}
+</nav>`;
+
+    const sortOption = (key: CalendarSortKey, label: string) =>
+      `<option value="${key}"${state.sort === key ? " selected" : ""}>${escapeHtml(label)}</option>`;
+    const mobileSort = `<form method="get" action="/calendar" class="mobile-sort-form">
+  ${hidden("lang", lang)}
+  ${isMonth ? `${hidden("view", "month")}${hidden("month", current)}${state.day ? hidden("day", state.day) : ""}` : ""}
+  ${state.query ? hidden("q", state.query) : ""}
+  <div class="mobile-sort-controls">
+    <label for="m-sort">${escapeHtml(t.sortBy)}</label>
+    <select id="m-sort" name="sort">
+      ${sortKeys.map(({ key, label }) => sortOption(key, label)).join("\n      ")}
+    </select>
+    <label for="m-dir">${escapeHtml(t.sortDirection)}</label>
+    <select id="m-dir" name="dir">
+      <option value="desc"${state.dir === "desc" ? " selected" : ""}>${escapeHtml(t.sortDesc)}</option>
+      <option value="asc"${state.dir === "asc" ? " selected" : ""}>${escapeHtml(t.sortAsc)}</option>
+    </select>
+    <button type="submit">${escapeHtml(t.applySort)}</button>
+  </div>
+</form>`;
+
+    let view: string;
+    if (!isMonth) {
+      if (noMatch) {
+        view = `<p class="empty">${escapeHtml(t.noMeetsFound)}</p>`;
+      } else {
+        const split = splitCalendarEntries(shown, today);
+        const upcoming = sortCalendarEntries(split.upcoming, state.sort, state.dir, lang);
+        const past = sortCalendarEntries(split.past, state.sort, state.dir, lang);
+        const pastHtml =
+          past.length > 0
+            ? `<section class="content-section">
   <h2>${escapeHtml(t.calendarPast)}</h2>
   ${list(past)}
 </section>`
-        : "";
-    content = `<p class="meta">${escapeHtml(fmt(t.calendarSeason, { season: calendar.season.season }))} · <a href="${escapeHtml(calendar.season.source_url)}" rel="noreferrer">${escapeHtml(t.calendarSourceLink)}</a></p>
-<section class="content-section">
+            : "";
+        view = `<section class="content-section">
   <h2>${escapeHtml(t.calendarUpcoming)}</h2>
   ${upcoming.length > 0 ? list(upcoming) : `<p class="empty">${escapeHtml(t.calendarNoUpcoming)}</p>`}
 </section>
 ${pastHtml}`;
+      }
+    } else {
+      const sorted = sortCalendarEntries(shown, state.sort, state.dir, lang);
+      const weeks = monthWeeks(current, sorted);
+      const cells = weeks.flat();
+      const selectedCell = state.day?.startsWith(`${current}-`)
+        ? cells.find((c) => c !== null && c.date === state.day && c.entries.length > 0)
+        : undefined;
+      const selected = selectedCell?.date ?? defaultCalendarDay(weeks, today);
+      const selectedEntries = cells.find((c) => c !== null && c.date === selected)?.entries ?? [];
+      const undated = sorted.filter((e) => calendarSpan(e) === null);
+
+      const step = (target: string, atLimit: boolean, label: string, glyph: string) =>
+        atLimit
+          ? `<span class="calendar-month-step is-disabled" aria-hidden="true">${glyph}</span>`
+          : `<a class="calendar-month-step" href="${href({ view: "month", month: target, day: null })}" aria-label="${escapeHtml(label)}"><span aria-hidden="true">${glyph}</span></a>`;
+      const prev = step(shiftMonth(current, -1), current <= range.first, t.calendarPrevMonth, "‹");
+      const next = step(shiftMonth(current, 1), current >= range.last, t.calendarNextMonth, "›");
+
+      const weekday = (style: "narrow" | "long") => {
+        const fmtDay = new Intl.DateTimeFormat(lang === "fr" ? "fr-CA" : "en-CA", {
+          weekday: style,
+          timeZone: "UTC",
+        });
+        return Array.from({ length: 7 }, (_, i) =>
+          fmtDay.format(new Date(Date.UTC(2026, 10, 1 + i))),
+        );
+      };
+      const narrow = weekday("narrow");
+      const long = weekday("long");
+      const head = narrow
+        .map((n, i) => `<th scope="col" abbr="${escapeHtml(long[i] ?? "")}">${escapeHtml(n)}</th>`)
+        .join("");
+
+      const cellHtml = (cell: (typeof cells)[number]): string => {
+        if (cell === null) return "<td></td>";
+        const todayCls = today === cell.date ? " is-today" : "";
+        if (cell.entries.length === 0) {
+          return `<td><span class="calendar-day is-empty${todayCls}"><span class="calendar-day-number">${cell.day}</span></span></td>`;
+        }
+        const dots = cell.entries
+          .slice(0, 3)
+          .map((e) => {
+            const cls =
+              e.section === "provincial"
+                ? "provincial"
+                : e.section === "regional"
+                  ? "regional"
+                  : "other";
+            return `<span class="calendar-dot is-${cls}"></span>`;
+          })
+          .join("");
+        const count =
+          cell.entries.length === 1
+            ? t.calendarDayOne
+            : fmt(t.calendarDayMany, { count: cell.entries.length });
+        return `<td><a class="calendar-day${todayCls}" href="${href({ view: "month", month: current, day: cell.date })}"${cell.date === selected ? ' aria-current="true"' : ""}><span class="calendar-day-number" aria-hidden="true">${cell.day}</span><span class="calendar-dots" aria-hidden="true">${dots}</span><span class="sr-only">${escapeHtml(formatDateRange(cell.date, cell.date, lang))}, ${escapeHtml(count)}</span></a></td>`;
+      };
+      const body = weeks.map((week) => `<tr>${week.map(cellHtml).join("")}</tr>`).join("\n      ");
+
+      const below = noMatch
+        ? `<p class="empty">${escapeHtml(t.noMeetsFound)}</p>`
+        : selected !== null
+          ? `<section class="content-section">
+  <h2>${escapeHtml(formatDateRange(selected, selected, lang))}</h2>
+  ${list(selectedEntries)}
+</section>`
+          : `<p class="empty">${escapeHtml(t.calendarMonthEmpty)}</p>`;
+      const undatedHtml =
+        undated.length > 0
+          ? `<section class="content-section">
+  <h2>${escapeHtml(t.calendarDateTba)}</h2>
+  ${list(undated)}
+</section>`
+          : "";
+      view = `<div class="calendar-month">
+  <div class="calendar-month-nav">
+    ${prev}
+    <h2>${escapeHtml(formatMonth(`${current}-01`, lang) ?? current)}</h2>
+    ${next}
+  </div>
+  <table class="calendar-grid">
+    <thead><tr>${head}</tr></thead>
+    <tbody>
+      ${body}
+    </tbody>
+  </table>
+</div>
+${below}
+${undatedHtml}`;
+    }
+
+    content = `<p class="meta">${escapeHtml(fmt(t.calendarSeason, { season: calendar.season.season }))} · <a href="${escapeHtml(calendar.season.source_url)}" rel="noreferrer">${escapeHtml(t.calendarSourceLink)}</a></p>
+${viewNav}
+${searchForm}
+${sortNav}
+${mobileSort}
+${view}`;
   }
 
   const body = `<h1>${escapeHtml(t.navCalendar)}</h1>
