@@ -33,8 +33,11 @@ Each screen shows what its web page shows, in the same order and with the same r
   and the original booklet. An event shows the ranking: rank, divers, club and total, with `V` for a
   visitor and `HC` for an exhibition entry. An entry shows each dive's code, DD, judges' scores (the
   ones that do not count struck through), penalty, points, running total and rank after it.
-- **Calendrier:** the season's meets from Plongeon Québec, upcoming first with undated ones after
-  them, then past ones. Links open in Safari.
+- **Calendrier:** the season's meets from Plongeon Québec, as a list or a month grid (Liste / Mois;
+  the choice stays on the device), with a search box (title, place, Sportity code) and a sort menu
+  (dates, name, level). The list shows upcoming meets first with undated ones after them, then past
+  ones. The month grid starts weeks on Sunday, marks every day of each meet, and lists a tapped
+  day's meets, then the undated ones, under it. Links open in Safari.
 - **Athlètes:** the followed divers, each with the first result of their newest meet, then the name
   search (2 letters or more, 50 names at most). A diver's page shows the clubs, meets and results,
   with Follow / Unfollow. Athlètes, a followed diver, then the first result: three taps to a diver's

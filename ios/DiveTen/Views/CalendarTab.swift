@@ -1,9 +1,11 @@
 import DiveTenKit
 import SwiftUI
 
-/// Calendrier: the season's meets from Plongeon Québec, upcoming first with undated ones after them,
-/// then past ones (`CalendarOrder`; `worker/app/render.ts:1131-1213`). Links open in Safari. Before
-/// the first calendar ingest, the reply has no season and the empty state shows.
+/// Calendrier: the season's meets from Plongeon Québec, as a list or a month grid, with a search box
+/// and a sort menu. The list shows upcoming meets first with undated ones after them, then past ones
+/// (`CalendarOrder`; `worker/app/render.ts:1294-1416`); the month grid marks each meet's days
+/// (`CalendarMonth`). Links open in Safari. Before the first calendar ingest, the reply has no
+/// season and the empty state shows.
 struct CalendarTab: View {
     @Environment(AppModel.self) private var model
     private let t: AppText
@@ -24,53 +26,184 @@ struct CalendarTab: View {
     }
 }
 
+/// The calendar's two views. The reader's choice stays on the device.
+enum CalendarViewChoice: String {
+    case list, month
+}
+
 private struct CalendarList: View {
-    let t: AppText
-    let reply: CalendarReply
-    let today: String
+    private let t: AppText
+    private let reply: CalendarReply
+    private let today: String
+    @AppStorage("calendarView") private var choice: CalendarViewChoice = .list
+    @State private var query = ""
+    @State private var sort: CalendarSort = .dates
+    @State private var direction: SortDirection = CalendarSort.dates.defaultDirection
+    /// The month the grid shows; `nil` until the reader moves, which shows `CalendarMonth.opening`.
+    @State private var month: YearMonth? = nil
+    /// The day the reader tapped (`YYYY-MM-DD`); `nil` shows `CalendarMonth.defaultDay`.
+    @State private var tappedDay: String? = nil
+
+    init(t: AppText, reply: CalendarReply, today: String) {
+        self.t = t
+        self.reply = reply
+        self.today = today
+    }
 
     var body: some View {
         if let season = reply.season {
-            let split = CalendarOrder.split(reply.entries, today: today)
+            let shown = CalendarOrder.filter(reply.entries, query: query)
             List {
                 Section {
-                    Text(t(.calendarSeason, ["season": season.season]))
-                    if let url = URL(string: season.sourceUrl) {
-                        Link(t(.calendarSourceLink), destination: url)
-                            .foregroundStyle(Theme.Palette.brand)
-                            .accessibilityIdentifier("calendar.source")
+                    Picker(t(.calendarView), selection: $choice) {
+                        Text(t(.calendarViewList)).tag(CalendarViewChoice.list)
+                        Text(t(.calendarViewMonth)).tag(CalendarViewChoice.month)
                     }
+                    .pickerStyle(.segmented)
+                    .controlSize(.large)
+                    .accessibilityIdentifier("calendar.view")
+                    SearchField(
+                        prompt: t(.searchPlaceholder), text: $query, id: "calendar.search",
+                        clearLabel: t(.clearSearch))
                 }
                 .surfaceRow()
-                Section {
-                    if split.upcoming.isEmpty {
-                        Text(t(.calendarNoUpcoming))
-                            .foregroundStyle(Theme.Palette.textSecondary)
-                    }
-                    ForEach(split.upcoming, id: \.position) { entry in
-                        CalendarRow(t: t, entry: entry)
-                    }
-                } header: {
-                    SectionTitle(text: t(.calendarUpcoming))
-                }
-                .surfaceRow()
-                if !split.past.isEmpty {
-                    Section {
-                        ForEach(split.past, id: \.position) { entry in
-                            CalendarRow(t: t, entry: entry)
-                        }
-                    } header: {
-                        SectionTitle(text: t(.calendarPast))
-                    }
-                    .surfaceRow()
+                if choice == .list {
+                    listSections(season: season, shown: shown)
+                } else {
+                    monthSections(shown: shown)
                 }
             }
             .themedList()
             .accessibilityIdentifier("calendar.list")
+            .scrollDismissesKeyboard(.immediately)
+            .onChange(of: sort) { _, newSort in
+                direction = newSort.defaultDirection
+            }
+            .toolbar {
+                ToolbarItem(placement: .primaryAction) {
+                    Menu {
+                        Picker(t(.sortBy), selection: $sort) {
+                            Text(t(.colDates)).tag(CalendarSort.dates)
+                            Text(t(.colName)).tag(CalendarSort.name)
+                            Text(t(.calendarSortLevel)).tag(CalendarSort.level)
+                        }
+                        Picker(t(.sortDirection), selection: $direction) {
+                            Text(t(.sortDesc)).tag(SortDirection.desc)
+                            Text(t(.sortAsc)).tag(SortDirection.asc)
+                        }
+                    } label: {
+                        Label(t(.sortBy), systemImage: "arrow.up.arrow.down")
+                    }
+                    .accessibilityIdentifier("calendar.sort")
+                }
+            }
         } else {
             ContentUnavailableView(t(.calendarEmpty), systemImage: "calendar")
                 .accessibilityIdentifier("calendar.empty")
         }
+    }
+
+    /// The list: the season and its source, then upcoming meets (undated ones after them), then past
+    /// ones, each section in the sort menu's order.
+    @ViewBuilder
+    private func listSections(season: CalendarSeason, shown: [CalendarEntry]) -> some View {
+        Section {
+            Text(t(.calendarSeason, ["season": season.season]))
+            if let url = URL(string: season.sourceUrl) {
+                Link(t(.calendarSourceLink), destination: url)
+                    .foregroundStyle(Theme.Palette.brand)
+                    .accessibilityIdentifier("calendar.source")
+            }
+        }
+        .surfaceRow()
+        if shown.isEmpty && !query.isEmpty {
+            noMeetsFound
+        } else {
+            let split = CalendarOrder.split(shown, today: today)
+            let upcoming = CalendarOrder.sort(split.upcoming, by: sort, direction: direction, lang: t.lang)
+            let past = CalendarOrder.sort(split.past, by: sort, direction: direction, lang: t.lang)
+            Section {
+                if upcoming.isEmpty {
+                    Text(t(.calendarNoUpcoming))
+                        .foregroundStyle(Theme.Palette.textSecondary)
+                }
+                ForEach(upcoming, id: \.position) { entry in
+                    CalendarRow(t: t, entry: entry)
+                }
+            } header: {
+                SectionTitle(text: t(.calendarUpcoming))
+            }
+            .surfaceRow()
+            if !past.isEmpty {
+                Section {
+                    ForEach(past, id: \.position) { entry in
+                        CalendarRow(t: t, entry: entry)
+                    }
+                } header: {
+                    SectionTitle(text: t(.calendarPast))
+                }
+                .surfaceRow()
+            }
+        }
+    }
+
+    /// The month: the grid, then the chosen day's meets, then the undated ones, in the sort menu's
+    /// order.
+    @ViewBuilder
+    private func monthSections(shown: [CalendarEntry]) -> some View {
+        let range = CalendarMonth.range(reply.entries, today: today)
+        let current = month ?? CalendarMonth.opening(reply.entries, today: today)
+        let sorted = CalendarOrder.sort(shown, by: sort, direction: direction, lang: t.lang)
+        let weeks = CalendarMonth.weeks(current, entries: sorted)
+        let days = weeks.joined().compactMap { $0 }
+        let tapped = days.first { $0.date == tappedDay && !$0.entries.isEmpty }
+        let selected = tapped?.date ?? CalendarMonth.defaultDay(weeks, today: today)
+        let undated = CalendarMonth.undated(sorted)
+        Section {
+            MonthGrid(
+                t: t, month: current, weeks: weeks, today: today, selected: selected,
+                canGoBack: current > range.lowerBound, canGoForward: current < range.upperBound,
+                move: { newMonth in
+                    month = newMonth
+                    tappedDay = nil
+                },
+                select: { date in
+                    tappedDay = date
+                })
+        }
+        .surfaceRow()
+        if shown.isEmpty && !query.isEmpty {
+            noMeetsFound
+        } else if let day = days.first(where: { $0.date == selected }) {
+            Section {
+                ForEach(day.entries, id: \.position) { entry in
+                    CalendarRow(t: t, entry: entry)
+                }
+            } header: {
+                SectionTitle(text: t.dates(day.date, day.date))
+            }
+            .surfaceRow()
+        } else {
+            Text(t(.calendarMonthEmpty))
+                .foregroundStyle(Theme.Palette.textSecondary)
+                .surfaceRow()
+        }
+        if !undated.isEmpty {
+            Section {
+                ForEach(undated, id: \.position) { entry in
+                    CalendarRow(t: t, entry: entry)
+                }
+            } header: {
+                SectionTitle(text: t(.calendarDateTba))
+            }
+            .surfaceRow()
+        }
+    }
+
+    private var noMeetsFound: some View {
+        Text(t(.noMeetsFound))
+            .foregroundStyle(Theme.Palette.textSecondary)
+            .surfaceRow()
     }
 }
 
@@ -135,6 +268,155 @@ private struct CalendarRow: View {
             case .registration: return (t(.calendarLinkRegistration), url)
             case .other: return (link.label, url)
             }
+        }
+    }
+}
+
+/// The month grid: the month's name between the previous and next buttons, the weekday initials,
+/// then one button per day. The buttons are borderless so that each one, not the whole row, takes
+/// its tap.
+private struct MonthGrid: View {
+    let t: AppText
+    let month: YearMonth
+    let weeks: [[CalendarDay?]]
+    let today: String
+    let selected: String?
+    let canGoBack: Bool
+    let canGoForward: Bool
+    let move: (YearMonth) -> Void
+    let select: (String) -> Void
+
+    var body: some View {
+        VStack(spacing: Theme.Space.s) {
+            HStack {
+                Button {
+                    move(month.previous)
+                } label: {
+                    Image(systemName: "chevron.left")
+                        .foregroundStyle(canGoBack ? Theme.Palette.brand : Theme.Palette.textSecondary)
+                        .frame(minWidth: 44, minHeight: 44)
+                }
+                .buttonStyle(.borderless)
+                .disabled(!canGoBack)
+                .accessibilityLabel(t(.calendarPrevMonth))
+                .accessibilityIdentifier("calendar.prevMonth")
+                Spacer()
+                Text(CalendarMonth.title(month, lang: t.lang))
+                    .font(Theme.TypeScale.rowTitle)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer()
+                Button {
+                    move(month.next)
+                } label: {
+                    Image(systemName: "chevron.right")
+                        .foregroundStyle(canGoForward ? Theme.Palette.brand : Theme.Palette.textSecondary)
+                        .frame(minWidth: 44, minHeight: 44)
+                }
+                .buttonStyle(.borderless)
+                .disabled(!canGoForward)
+                .accessibilityLabel(t(.calendarNextMonth))
+                .accessibilityIdentifier("calendar.nextMonth")
+            }
+            Grid(horizontalSpacing: 0, verticalSpacing: Theme.Space.xs) {
+                GridRow {
+                    ForEach(Array(CalendarMonth.weekdayInitials(lang: t.lang).enumerated()), id: \.offset) {
+                        _, initial in
+                        Text(initial)
+                            .font(Theme.TypeScale.tag)
+                            .foregroundStyle(Theme.Palette.textSecondary)
+                            .frame(maxWidth: .infinity)
+                    }
+                }
+                .accessibilityHidden(true)
+                ForEach(Array(weeks.enumerated()), id: \.offset) { _, week in
+                    GridRow {
+                        ForEach(Array(week.enumerated()), id: \.offset) { _, cell in
+                            if let cell {
+                                DayCell(
+                                    t: t, day: cell, isToday: cell.date == today,
+                                    isSelected: cell.date == selected, select: select)
+                            } else {
+                                Color.clear
+                                    .frame(maxWidth: .infinity, minHeight: 44)
+                                    .accessibilityHidden(true)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .padding(.vertical, Theme.Space.xs)
+    }
+}
+
+/// One day of the grid: its number, then one dot per meet (three at most) in the meet's section
+/// colour. VoiceOver hears the date and the number of meets. A day without a meet is dimmed and
+/// cannot be tapped.
+private struct DayCell: View {
+    let t: AppText
+    let day: CalendarDay
+    let isToday: Bool
+    let isSelected: Bool
+    let select: (String) -> Void
+    @ScaledMetric(relativeTo: .subheadline) private var size: CGFloat = 32
+
+    var body: some View {
+        Button {
+            select(day.date)
+        } label: {
+            VStack(spacing: Theme.Space.xxs) {
+                Text(verbatim: "\(day.day)")
+                    .font(isToday ? Theme.TypeScale.meta.weight(.bold) : Theme.TypeScale.meta)
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
+                    .foregroundStyle(numberColour)
+                    .frame(width: size, height: size)
+                    .background {
+                        if isSelected {
+                            Circle().fill(Theme.Palette.brand)
+                        } else if isToday {
+                            Circle().strokeBorder(Theme.Palette.brand, lineWidth: 1.5)
+                        }
+                    }
+                HStack(spacing: Theme.Space.xxs) {
+                    ForEach(Array(day.entries.prefix(3).enumerated()), id: \.offset) { _, entry in
+                        Circle()
+                            .fill(Self.colour(entry.section))
+                            .frame(width: 6, height: 6)
+                    }
+                }
+                .frame(height: 6)
+            }
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+        .disabled(day.entries.isEmpty)
+        .accessibilityLabel(Text(verbatim: "\(t.dates(day.date, day.date)), \(count)"))
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityIdentifier("calendar.day")
+    }
+
+    private var numberColour: Color {
+        if isSelected { return Theme.Palette.onFill }
+        return day.entries.isEmpty ? Theme.Palette.textSecondary : Theme.Palette.textPrimary
+    }
+
+    private var count: String {
+        switch day.entries.count {
+        case 0: t(.calendarDayNone)
+        case 1: t(.calendarDayOne)
+        default: t(.calendarDayMany, ["count": "\(day.entries.count)"])
+        }
+    }
+
+    /// Provincial in the brand blue, regional in the lane-rope teal, other in the secondary grey.
+    static func colour(_ section: CalendarSection) -> Color {
+        switch section {
+        case .provincial: Theme.Palette.brand
+        case .regional: Theme.Palette.accent
+        case .other, .unknown: Theme.Palette.textSecondary
         }
     }
 }

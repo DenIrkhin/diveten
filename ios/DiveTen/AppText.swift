@@ -35,6 +35,8 @@ nonisolated enum Word: String, CaseIterable, Sendable {
     case calendarEmpty, calendarSeason, calendarSourceLink, calendarUpcoming, calendarPast
     case calendarDateTba, calendarNoUpcoming, calendarSectionProvincial, calendarSectionOther
     case calendarSectionRegional, calendarSportity, calendarLinkInvitation, calendarLinkRegistration
+    case calendarView, calendarViewList, calendarViewMonth, calendarSortLevel, calendarPrevMonth
+    case calendarNextMonth, calendarMonthEmpty, calendarDayNone, calendarDayOne, calendarDayMany
     // Athlètes
     case searchLabel, searchHint, noAthletes, tooMany, following, follow, unfollow
     case meetCountSingle, meetCountPlural, privacyNoticeAthlete

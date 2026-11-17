@@ -40,6 +40,13 @@ final class ScreenshotTour: XCTestCase {
         openTab(app, "tab.calendar")
         XCTAssertTrue(element(app, "calendar.row").waitForExistence(timeout: 10))
         shot(app, language, "05-calendar")
+        app.buttons[language == "fr" ? "Mois" : "Month"].tap()
+        XCTAssertTrue(text(app, language == "fr" ? "décembre 2026" : "December 2026").waitForExistence(timeout: 10))
+        shot(app, language, "05b-calendar-month")
+        // Back to the list: on iPad, `tab(_:_:)` pages the tab strip with any button whose label
+        // starts with "Previous", which "Previous month" would match.
+        app.buttons[language == "fr" ? "Liste" : "List"].tap()
+        XCTAssertTrue(text(app, language == "fr" ? "Déjà tenues" : "Past").waitForExistence(timeout: 10))
         openTab(app, "tab.athletes")
         let followed = element(app, "athletes.followed")
         XCTAssertTrue(followed.waitForExistence(timeout: 10))
