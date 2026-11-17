@@ -72,9 +72,9 @@ describe("Meet edits in /admin", () => {
 
   test("only a name, venue or date change marks a meet edited", async () => {
     const stored = {
-      name: "Rencontre Test 2026",
-      venue: "Piscine Exemple",
-      city: "Villefictive",
+      name: "Omnium de Sainte-Ondine 2026",
+      venue: "Centre aquatique de Sainte-Ondine",
+      city: "Sainte-Ondine",
       startDate: "2026-02-12",
       endDate: "2026-02-15",
       level: "",
@@ -82,11 +82,11 @@ describe("Meet edits in /admin", () => {
     expect(await editMeet(API_V1_IDS.meetA, stored)).toBe(200);
     expect(await meetRow("meet-a")).toMatchObject({ edited: 0 });
 
-    const levelAndCity = { ...stored, level: "provincial", city: "Bourg-Essai" };
+    const levelAndCity = { ...stored, level: "provincial", city: "Val-des-Hérons" };
     expect(await editMeet(API_V1_IDS.meetA, levelAndCity)).toBe(200);
     expect(await meetRow("meet-a")).toEqual({
       edited: 0,
-      city: "Bourg-Essai",
+      city: "Val-des-Hérons",
       level: "provincial",
     });
 
@@ -95,26 +95,29 @@ describe("Meet edits in /admin", () => {
     );
     expect(await meetRow("meet-a")).toMatchObject({ edited: 1 });
 
-    expect(await editMeet(API_V1_IDS.meetA, { ...levelAndCity, venue: "Piscine Exemple" })).toBe(
-      200,
-    );
+    expect(
+      await editMeet(API_V1_IDS.meetA, {
+        ...levelAndCity,
+        venue: "Centre aquatique de Sainte-Ondine",
+      }),
+    ).toBe(200);
     expect(await meetRow("meet-a")).toMatchObject({ edited: 1 });
 
     // Saving an already edited meet unchanged, or with only a new level, keeps the flag.
-    const savedAsIs = { ...levelAndCity, venue: "Piscine Exemple" };
+    const savedAsIs = { ...levelAndCity, venue: "Centre aquatique de Sainte-Ondine" };
     expect(await editMeet(API_V1_IDS.meetA, savedAsIs)).toBe(200);
     expect(await meetRow("meet-a")).toMatchObject({ edited: 1 });
     expect(await editMeet(API_V1_IDS.meetA, { ...savedAsIs, level: "national" })).toBe(200);
     expect(await meetRow("meet-a")).toEqual({
       edited: 1,
-      city: "Bourg-Essai",
+      city: "Val-des-Hérons",
       level: "national",
     });
   });
 
   test("a meet saved as is with no venue or dates stays unedited", async () => {
     const values = {
-      name: "Championnat Maquette",
+      name: "Championnat régional d'hiver",
       venue: "",
       city: "",
       startDate: "",
@@ -213,19 +216,21 @@ describe("Public page text", () => {
   test("a club whose code is its name is named once in the title", async () => {
     const same = await page(`/clubs/${API_V1_IDS.clubY}`);
     expect(same.status).toBe(200);
-    expect(same.body).toContain("<title>CLUBY · DiveTen</title>");
+    expect(same.body).toContain("<title>CPSO · DiveTen</title>");
     const different = await page(`/clubs/${API_V1_IDS.clubX}`);
-    expect(different.body).toContain("<title>CLUBX — Club Exemple · DiveTen</title>");
+    expect(different.body).toContain(
+      "<title>CAVH — Club aquatique de Val-des-Hérons · DiveTen</title>",
+    );
   });
 
   test("a club whose code is its name shows no code badge", async () => {
     const same = await page(`/clubs/${API_V1_IDS.clubY}`);
     expect(same.status).toBe(200);
-    expect(same.body).toContain("<h1>CLUBY</h1>");
+    expect(same.body).toContain("<h1>CPSO</h1>");
     expect(same.body).not.toContain('class="club-code-badge"');
     expect(same.body).toMatch(/<div class="meta meta-counts">\s*<span>\d+ athlètes<\/span> · /);
     const different = await page(`/clubs/${API_V1_IDS.clubX}`);
-    expect(different.body).toContain('<span class="club-code-badge">CLUBX</span> · <span>');
+    expect(different.body).toContain('<span class="club-code-badge">CAVH</span> · <span>');
   });
 
   test("app pages name their language in Content-Language", async () => {
