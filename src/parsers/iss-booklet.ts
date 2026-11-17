@@ -30,6 +30,10 @@ import { normalizeName } from "../match/names.ts";
 // another meet is skipped (`page of another meet`; that meet's own booklet reads it); a relay of
 // teams printed as entries under the group `Mixed`/`Mixe` is skipped (`team event skipped`); slots
 // printed `Nom` or `Name` with a total are skipped (`<n> entries without names skipped`).
+// A booklet whose first results page prints no meet line, only the venue, takes its meet line
+// from the first page that prints that venue under one.
+// A `Combiné` ranking is read as a mixed event only when no girls' or boys' event of its age group
+// and apparatus is printed; otherwise it is dropped with no problem.
 
 const RESULTS_HEADER = /^\s*Ex\.\s+Range\s+Nom\b/;
 // Bilingual booklets print the English column header next to the French one; English-only
@@ -38,11 +42,18 @@ const ENGLISH_HEADER = /^\s*Ex\.\s+Rank\s+Name\b/;
 // Team pages print `Ex. Rank [Club] Total` over `Ex. # [Club] Total`.
 const TEAM_HEADER = /^\s*Ex\.\s+Rank\s+(?:Club\s+)?Total$/;
 const TEAM_SECOND_HEADER = /^\s*Ex\.\s+#\s+(?:Club\s+)?Total$/;
+// The credit names the software: `ISS Meet Management Suite`, `ISS MMS`, or `DV Scoring Manager`
+// (`Created using the DV Scoring Manager software   Printed: 05/12/2014 8:30:34 AM`), which prints
+// the same pages.
 const FOOTER =
-  /(?:Créé avec le(?:\s+\/\s+Created using the)?|Created using the)\s+ISS (?:Meet Management Suite|MMS)\b|Licensed to .*Page:\s*\d+$/;
+  /(?:Créé avec le(?:\s+\/\s+Created using the)?|Created using the)\s+(?:ISS (?:Meet Management Suite|MMS)|DV Scoring Manager)\b|Licensed to .*Page:\s*\d+$/;
+// Older footers print the stamp alone on the line under the credit:
+// `Printed/Imprimé: 07/11/2012 8:46:45 AM`.
+const PRINT_STAMP = /^\s*(?:Printed\/)?Imprimé:\s+\S+\s+\d{1,2}:\d{2}:\d{2}(?:\s+[AP]M)?$/;
 const REFEREE = /^\s*Referee:/;
 // An event judged by more than one panel names each panel's rounds: `PANEL A Rounds (1 ,2 ,3)`.
-const PANEL = /^\s*PANEL [A-Z] Rounds \(/;
+// Older booklets print `PANEL A` alone.
+const PANEL = /^\s*PANEL [A-Z](?: Rounds \(|$)/;
 const JUDGE_LINE = /^\s*Judge \d+:/;
 const JUDGE_NUMBER = /Judge (\d+):/g;
 // [height] code DD scores points [penalty] [running-total (rank after)]. Some booklets print the
@@ -51,11 +62,18 @@ const JUDGE_NUMBER = /Judge (\d+):/g;
 // `H` (a handstand dive) or hold a letter `O` typed for a zero. A synchro pair whose divers did
 // different dives prints both codes (`401C   201B`). The DD can lose its last digit (`1.`), or be
 // blank on a not-performed line, whose first 0.0 is then read as the DD. The position letter can be
-// `E` (a high-diving position).
+// `E` (a high-diving position). Older booklets print a balk as the word after the points
+// (`401C   1.3   6.0 5.5 5.0 5.0 5.0   12.35 Balk`).
 const DIVE =
-  /^\s*(?:(\d+(?:\.\d)?M)\s+)?[.`]?(H?[\dO]{3,4}[A-F](?:\s+[\dO]{3,4}[A-F])?)\s+(\d\.\d?)\s+((?:\d{1,2}\.\d\s*)+?)\s+(\d{1,3}\.\d{2})(?:\s+(-\d+(?:\.\d+)?))?(?:\s+(\d{1,4}\.\d{2})\s+\((\d+)\))?$/;
+  /^\s*(?:(\d+(?:\.\d)?M)\s+)?[.`]?(H?[\dO]{3,4}[A-F](?:\s+[\dO]{3,4}[A-F])?)\s+(\d\.\d?)\s+((?:\d{1,2}\.\d\s*)+?)\s+(\d{1,3}\.\d{2})(?:\s+(-\d+(?:\.\d+)?|Balk))?(?:\s+(\d{1,4}\.\d{2})\s+\((\d+)\))?$/;
+// A balk takes 2 points off each counted score; the printed points already have it off.
+const BALK_PENALTY = 2;
+// pdftotext can glue the DD to the code after it: `1.6401C   5.0 4.5 …` is DD 1.6, code 401C.
+const GLUED_DD_CODE = /^(\s*)(\d\.\d)(H?[\dO]{3,4}[A-F])(\s.*)$/;
 // A dive code alone on its line: the rest of the dive is wrapped onto the next line.
 const LONE_CODE = /^\s*(?:\d+(?:\.\d)?M\s+)?[.`]?H?[\dO]{3,4}[A-F]$/;
+// A platform height alone on its line (`10M`), the dive wrapped onto the next line.
+const LONE_HEIGHT = /^\s*\d+(?:\.\d)?M$/;
 // A dive slot with no dive code: 0.0 scores and 0 or 0.00 points, sometimes behind a DD or the
 // clipped words of "Not performed" (`Not`, `. No 10M t F`), with or without a running total.
 const NOT_PERFORMED =
@@ -65,15 +83,28 @@ const SCORE = /\d{1,2}\.\d/g;
 const MARKS: Readonly<Record<string, EntryStatus>> = { "[EX]": "exhibition", "[V]": "visitor" };
 // [mark]rank. name group [club] total. The group is matched by its shape because one space can
 // separate it from the name or the club; the club can be empty or two words (`RIVE SUD`).
-// `Mixed`/`Mixe` is a group too (Manitoba high diving, a Repentigny relay).
+// `Mixed`/`Mixe` is a group too (Manitoba high diving, a Repentigny relay), and `Autre` is the
+// French `Other` (`1.   LAST, First   Autre ESP   CLUB   205.40`).
 const ENTRY =
-  /^\s*(\[EX\]|\[V\])?\s*(\d+)\.\s+(\S.*?)\s+((?:[A-F]\d? - Groupe?(?: T2| ES)?|(?:Senior|Junior|Open|Other|Mixed?)(?: T2| ESP)?|\d{1,2}-\d{1,2} (?:ESP|PROV)))(?:\s+(\S.*?))?\s+(\d{1,4}\.\d{2})$/;
+  /^\s*(\[EX\]|\[V\])?\s*(\d+)\.\s+(\S.*?)\s+((?:[A-F]\d? - Groupe?(?: T2| ES)?|(?:Senior|Junior|Open|Other|Autre|Mixed?)(?: T2| ESP)?|\d{1,2}-\d{1,2} (?:ESP|PROV)))(?:\s+(\S.*?))?\s+(\d{1,4}\.\d{2})$/;
+// Older booklets print the group as a bare letter: `1. LAST, First   B   CLUB   424.40`. The letter
+// stands between gaps of 2+ spaces, so a name's middle initial (`LAST, First A   CLUB`) is not
+// taken for it. Some print the sex before the letter and a number in the club column
+// (`4.   LAST, First   MB   7   153.65`): the group is kept as printed, the number read as no club.
+// Two such letters with no number after them are a club (`1. LAST, First   MA   300.00`), read
+// by ENTRY_NO_GROUP below.
+const ENTRY_LETTER_GROUP =
+  /^\s*(\[EX\]|\[V\])?\s*(\d+)\.\s+(\S.*?)\s{2,}([A-F]|[MF][A-F](?=\s{2,}\d+\s{2,}\d{1,4}\.\d{2}$))(?:\s{2,}(?:\d+|(\S.*?)))?\s{2,}(\d{1,4}\.\d{2})$/;
 // An entry printed without a group (synchro pairs, Canada Games, an Edmonton final):
 // `[mark]rank. LAST, First  CLUB  total`. The name holds `, `; a club written with commas has no
 // space after them (`CAMO,ARO`). Name and club split at the first run of 2+ spaces, and a name of
 // the full ISS name width touches the club with one space.
 const ENTRY_NO_GROUP = /^\s*(\[EX\]|\[V\])?\s*(\d+)\.\s+([^,\s][^,]*, \S.*?)\s+(\d{1,4}\.\d{2})$/;
 const NAME_WIDTH = 28;
+// A synchro pair on one line: `1.  LAST, First / LAST, First CAMO   366.48`. The pair's names are
+// cut to 40 characters and touch the club with one space, on either side of the cut.
+const PAIR_SEPARATOR = " / ";
+const PAIR_WIDTH = 40;
 const ENTRY_LIKE = /^\s*(?:\[EX\]|\[V\])?\s*\d+\.\s/;
 // A diver as printed: a last name, a comma, a first name. Checked only in events under the group
 // `Mixed`/`Mixe`, where a relay's team names (`4 SANS 2,`) fail it; other events print some divers
@@ -104,6 +135,9 @@ const TIMETABLE_ROW = /^\s*\d+-\d+\s+(\d{4}-\d{2}-\d{2})\s+\d{1,2}:\d{2}\s/;
 // The footer's print stamp: `Imprimé: 28/11/2025 6:54:36 PM`, `Printed/Imprimé: 2025-02-09 …`.
 const PRINTED = /Imprimé:\s+(?:(\d{2})\/(\d{2})\/(\d{4})|(\d{4}-\d{2}-\d{2}))\s/;
 
+// `Combiné` ranks the girls and boys of one age group and apparatus together (Plongeon Québec,
+// 2016-2019): read as mixed, then kept only when the booklet prints no per-sex event of them.
+const COMBINED_TITLE = /^Combiné(?!\p{L})/u;
 // A complete bilingual prefix (`Boys-Garçons`, `Garçons-Boys`, `Mens-Hommes`, `Men`s-Hommes`, …)
 // comes before the single-language words so that no `-Garçons` is left in the age group.
 // `Open Mixed` comes before `Mixed` so that no `Open` is left behind.
@@ -119,20 +153,25 @@ const SEX_WORDS: ReadonlyArray<readonly [RegExp, Sex]> = [
   [/^Open Mixed\b/, "X"],
   [/^(?:Filles|Femmes|Girls|Womens?)\b/, "F"],
   [/^(?:Garçons|Hommes|Boys|Mens?)\b/, "M"],
+  [COMBINED_TITLE, "X"],
   [/^(?:Mixte|Mixed|Gender inclusive)\b/, "X"],
 ];
 const OPEN_TITLE = /^Open\s+/;
 const NAMED_SEX =
   /\b(?:Filles|Femmes|Girls|Womens?|Women[`'’]s|Garçons|Hommes|Boys|Mens?|Men[`'’]s|Mixte|Mixed|Gender inclusive|Other)\b/u;
 // The round word ends the title, sometimes after ` - ` (`Rip Contest - Final`). The Canada Games
-// team event prints its stages as `Rd 1-3`, `Rd 4` and `Rd 5`.
+// team event prints its stages as `Rd 1-3`, `Rd 4` and `Rd 5`. Trials print their semifinals as
+// `Semis`, or split them into `Semi-A` and `Semi-B`.
 const ROUND_WORDS: ReadonlyArray<readonly [RegExp, Round]> = [
   [/\s(?:-\s+)?(?:Finales|Finale|Finals|Final|Rd 5)$/, "final"],
   [
     /\s(?:-\s+)?(?:Prélims|Prélim|Prelims|Prelim|Préliminaires|Preliminaries|Preliminary|Rd 1-3)$/,
     "prelim",
   ],
-  [/\s(?:-\s+)?(?:Demi-finales|Demi-finale|Semi-finals|Semifinals|Semi-final|Rd 4)$/, "semi"],
+  [
+    /\s(?:-\s+)?(?:Demi-finales|Demi-finale|Semi-finals|Semifinals|Semi-final|Semis|Semi-[A-Z]|Rd 4)$/,
+    "semi",
+  ],
   [/\s(?:-\s+)?(?:Repêchage|Repechage)$/, "repechage"],
 ];
 // Canada Games 2025 prints the apparatus in both languages (`1m springboard - 1m tremplin`,
@@ -160,9 +199,11 @@ const ROUNDLESS: Partial<Record<Apparatus, true>> = {
   high_diving: true,
 };
 // Age groups whose events print no round (`Garçons A - Groupe Espoir Plate-forme`, `Women`s-Femmes
-// Artistic 3m …`). Anything else left over in a roundless title is a word the parser does not know.
+// Artistic 3m …`, `Femmes Senior Espoir Plate-forme`, `Womens-Femmes Mixed 10 M Synchro`), some
+// split into tiers (`Mens-Hommes B - Group Tier II Platform`). Anything else left over in a
+// roundless title is a word the parser does not know.
 const ROUNDLESS_GROUP =
-  /^(?:(?:[A-F]\d?|Open|Senior|Junior|Artistic)(?: - Groupe?(?: Espoir)?)?)?$/;
+  /^(?:(?:[A-F]\d?|Open|Senior(?: Espoir)?|Junior|Artistic|Mixed)(?: - Groupe?(?: Espoir)?)?(?: Tier II?)?)?$/;
 
 export interface EventTitle {
   sex: Sex | null;
@@ -299,7 +340,7 @@ function readEntry(match: RegExpExecArray, line: number): BookletEntry {
 /**
  * An entry printed without a group. Null when name and club cannot be told apart: what follows
  * the first 2+ space gap holds another gap (an unknown group, then a club), or a single space
- * sits elsewhere than after a full-width name.
+ * sits elsewhere than after a full-width name or pair.
  */
 function readEntryNoGroup(match: RegExpExecArray, line: number): BookletEntry | null {
   const [, mark, rank, middle, total] = match;
@@ -310,16 +351,29 @@ function readEntryNoGroup(match: RegExpExecArray, line: number): BookletEntry | 
     name = middle.slice(0, gap.index);
     club = middle.slice(gap.index + gap[0].length);
     if (/\s{2,}/.test(club)) return null;
+  } else if (
+    middle.includes(PAIR_SEPARATOR) &&
+    (middle[PAIR_WIDTH] === " " || middle[PAIR_WIDTH - 1] === " ")
+  ) {
+    name = middle.slice(0, PAIR_WIDTH);
+    club = middle.slice(PAIR_WIDTH).trim();
   } else if (middle[NAME_WIDTH] === " ") {
     name = middle.slice(0, NAME_WIDTH);
     club = middle.slice(NAME_WIDTH + 1);
   } else return null;
   if (!name.includes(", ")) return null;
+  // A pair's divers, an empty slot (`LAST, First / Nom`) left out.
+  const divers = name.includes(PAIR_SEPARATOR)
+    ? name
+        .split(PAIR_SEPARATOR)
+        .map((diver) => diver.trim())
+        .filter((diver) => !PLACEHOLDER_NAME.test(diver))
+    : splitDiverNames(name);
   return {
     line,
     rank: Number(rank),
     status: mark === undefined ? "ranked" : MARKS[mark],
-    divers: splitDiverNames(name),
+    divers,
     group: "",
     club,
     total: Number(total),
@@ -424,7 +478,8 @@ function readDive(
     code: code.replaceAll("O", "0").replace(/\s+/, "/"),
     dd: Number(dd),
     scores,
-    penalty: penalty === undefined ? 0 : Math.abs(Number(penalty)),
+    penalty:
+      penalty === undefined ? 0 : penalty === "Balk" ? BALK_PENALTY : Math.abs(Number(penalty)),
     points: Number(points),
     runningTotal: printedTotal
       ? Number(runningTotal)
@@ -590,10 +645,22 @@ export function parseIssBooklet(text: string): ParsedBooklet {
       continue;
     }
     const [titleLine, meetLine, venueLine, ...extra] = top;
+    const meetText = meetLine.text.trim().replace(/\s+/g, " ");
     if (meet.name === "") {
       meet.name = meetLine.text.trim();
       meet.venue = venueLine?.text.trim() ?? "";
-    } else if (!sameMeet(meet.name, meetLine.text)) {
+    } else if (
+      meet.venue === "" &&
+      venueLine?.text.trim().replace(/\s+/g, " ") === meet.name.replace(/\s+/g, " ")
+    ) {
+      // The first results page printed no meet line, so its venue was read as the meet: this
+      // page's meet line is the meet, and pages that print the venue alone stay the booklet's.
+      meet.venue = meet.name;
+      meet.name = meetLine.text.trim();
+    } else if (
+      !sameMeet(meet.name, meetLine.text) &&
+      !(venueLine === undefined && meetText === meet.venue.replace(/\s+/g, " "))
+    ) {
       problems.push({ line: meetLine.no, reason: "page of another meet" });
       previousTitle = null;
       entry = null;
@@ -647,7 +714,7 @@ export function parseIssBooklet(text: string): ParsedBooklet {
       if (at <= headerAt || at === secondAt) continue;
       let line = printed;
       if (line.text.trim() === "" || FOOTER.test(line.text) || REFEREE.test(line.text)) continue;
-      if (PANEL.test(line.text)) continue;
+      if (PRINT_STAMP.test(line.text) || PANEL.test(line.text)) continue;
       if (JUDGE_LINE.test(line.text)) {
         for (const judge of line.text.matchAll(JUDGE_NUMBER)) {
           event.judges = Math.max(event.judges ?? 0, Number(judge[1]));
@@ -687,7 +754,7 @@ export function parseIssBooklet(text: string): ParsedBooklet {
           else problems.push({ line: wrapped.no, reason: "unrecognized line" });
           wrapped = null;
         }
-        if (LONE_CODE.test(line.text)) {
+        if (LONE_CODE.test(line.text) || LONE_HEIGHT.test(line.text)) {
           wrapped = line;
           continue;
         }
@@ -700,7 +767,10 @@ export function parseIssBooklet(text: string): ParsedBooklet {
           continue;
         }
         emptySlot = false;
-        const dive = DIVE.exec(line.text);
+        const glued = GLUED_DD_CODE.exec(line.text);
+        const dive =
+          DIVE.exec(line.text) ??
+          (glued === null ? null : DIVE.exec(`${glued[1]}${glued[3]} ${glued[2]}${glued[4]}`));
         if (dive !== null) {
           if (entry === null)
             problems.push({ line: line.no, reason: "dive line without an entry" });
@@ -748,6 +818,12 @@ export function parseIssBooklet(text: string): ParsedBooklet {
           event.entries.push(entry);
           continue;
         }
+        const letterGroup = ENTRY_LETTER_GROUP.exec(line.text);
+        if (letterGroup !== null) {
+          entry = readEntry(letterGroup, line.no);
+          event.entries.push(entry);
+          continue;
+        }
         const noGroup = ENTRY_NO_GROUP.exec(line.text);
         const noGroupEntry = noGroup === null ? null : readEntryNoGroup(noGroup, line.no);
         if (noGroupEntry !== null) {
@@ -786,6 +862,19 @@ export function parseIssBooklet(text: string): ParsedBooklet {
     else if (printDates.length > 0) {
       Object.assign(meet, dateSpan(printDates), { datesFromPrintStamps: true });
     }
+  }
+  // A `Combiné` ranking of an age group and apparatus that the booklet also prints as a girls' or
+  // boys' event repeats those results, or copies them with all-zero totals: it is dropped, so no
+  // result is read twice. With no such event it is the only print of the results: a mixed event.
+  for (const [title, event] of events) {
+    if (!COMBINED_TITLE.test(title)) continue;
+    const printedPerSex = [...events.values()].some(
+      (other) =>
+        (other.sex === "F" || other.sex === "M") &&
+        other.ageGroup === event.ageGroup &&
+        other.apparatus === event.apparatus,
+    );
+    if (printedPerSex) events.delete(title);
   }
 
   const parsed: BookletEvent[] = [];
@@ -860,15 +949,18 @@ export function parseIssBooklet(text: string): ParsedBooklet {
     }
     const unexplained = new Set<BookletEntry>();
     // With no prelim of the same sex, age group and apparatus there is nothing a carry could
-    // come from: the entry total is checked as before.
-    const hasPrelim = [...events.values()].some(
+    // come from: the entry total is checked as before. Older booklets title the prelim with no
+    // round word (`Womens-Femmes A - Group Platform`, then `… Platform Finals`): with no prelim,
+    // such a roundless event is the prelim.
+    const sameKind = [...events.values()].filter(
       (other) =>
-        other.round === "prelim" &&
         other.sex === event.sex &&
         other.ageGroup === event.ageGroup &&
         other.apparatus === event.apparatus,
     );
-    if (event.round === "final" && hasPrelim) {
+    let prelims = sameKind.filter((other) => other.round === "prelim");
+    if (prelims.length === 0) prelims = sameKind.filter((other) => other.round === null);
+    if (event.round === "final" && prelims.length > 0) {
       for (const candidate of event.entries) {
         const { dives } = candidate;
         const last = dives[dives.length - 1];
@@ -883,15 +975,7 @@ export function parseIssBooklet(text: string): ParsedBooklet {
         const carry = hundredths(candidate.total) - hundredths(last.runningTotal);
         const key = diversKey(candidate);
         let prelim: BookletEntry | undefined;
-        for (const other of events.values()) {
-          if (
-            other.round !== "prelim" ||
-            other.sex !== event.sex ||
-            other.ageGroup !== event.ageGroup ||
-            other.apparatus !== event.apparatus
-          ) {
-            continue;
-          }
+        for (const other of prelims) {
           prelim = other.entries.find((found) => diversKey(found) === key);
           if (prelim !== undefined) break;
         }

@@ -15,10 +15,36 @@ export const ALLOWED_HOSTS: Record<string, true> = {
 
 // Plongeon Québec's site runs on Squarespace: every booklet link (`/s/<file>.pdf`) answers 302
 // to this file host. A booklet download may follow such a redirect. A source page, a discovered
-// link or a first request may never use it: every Squarespace site serves its files there.
+// link or a first request may never use it, except a Plongeon Québec file (`isPlongeonQuebecFile`):
+// every Squarespace site serves its files there.
 const REDIRECT_ONLY_FILE_HOSTS: Record<string, true> = {
   "static1.squarespace.com": true,
 };
+
+// Plongeon Québec's own Squarespace site id: its `/s/` links redirect to
+// `static1.squarespace.com/static/<this id>/t/<file id>/<ms>/<name>`, and its 2014-15 season page
+// links 17 booklets straight at that path, on `static1` and on the older `static` host. The file
+// host answers 404 to a file asked under another site's id, so such a path holds a file Plongeon
+// Québec uploaded.
+const PLONGEON_QUEBEC_FILE_PATH =
+  /^\/static\/533f0549e4b0a3ebd0e568a2\/t\/[0-9a-f]{24}\/\d+\/[^/]+\.pdf$/i;
+const SQUARESPACE_FILE_HOSTS: Record<string, true> = {
+  "static.squarespace.com": true,
+  "static1.squarespace.com": true,
+};
+
+/** A PDF Plongeon Québec stored on Squarespace's file host. */
+function isPlongeonQuebecFile(url: URL): boolean {
+  return (
+    url.protocol === "https:" &&
+    url.port === "" &&
+    url.username === "" &&
+    url.password === "" &&
+    url.search === "" &&
+    Object.hasOwn(SQUARESPACE_FILE_HOSTS, url.hostname.toLowerCase()) &&
+    PLONGEON_QUEBEC_FILE_PATH.test(url.pathname)
+  );
+}
 
 export function isHostAllowed(hostname: string, allowLoopback = false): boolean {
   const lower = hostname.toLowerCase();
@@ -55,6 +81,8 @@ export async function extractPdfLinksFromHtml(
 ): Promise<PdfLink[]> {
   const pageObj = new URL(pageUrl);
   const isDivingCa = pageObj.hostname === "diving.ca" || pageObj.hostname === "www.diving.ca";
+  const isPlongeonQuebecPage =
+    pageObj.hostname === "plongeon.qc.ca" || pageObj.hostname === "www.plongeon.qc.ca";
 
   const rawLinks: Array<{ href: string; text: string }> = [];
   let currentHref = "";
@@ -91,7 +119,7 @@ export async function extractPdfLinksFromHtml(
         ) {
           continue;
         }
-      } else {
+      } else if (!(isPlongeonQuebecPage && isPlongeonQuebecFile(resolved))) {
         if (resolved.protocol === "http:" && isHostAllowed(resolved.hostname, false)) {
           resolved.protocol = "https:";
         }
@@ -250,11 +278,13 @@ function validateRequestUrl(
     if (url.protocol !== "https:") {
       throw new NonRetriableError(`Refusing non-HTTPS URL in production mode: ${url.href}`);
     }
-    const fileHostRedirect =
-      isRedirect &&
+    // A booklet download may follow a redirect to the file host, or start at a Plongeon Québec file.
+    const bookletFileHost =
       allowFileHostRedirects &&
-      Object.hasOwn(REDIRECT_ONLY_FILE_HOSTS, url.hostname.toLowerCase());
-    if (!isHostAllowed(url.hostname, false) && !fileHostRedirect) {
+      (isRedirect
+        ? Object.hasOwn(REDIRECT_ONLY_FILE_HOSTS, url.hostname.toLowerCase())
+        : isPlongeonQuebecFile(url));
+    if (!isHostAllowed(url.hostname, false) && !bookletFileHost) {
       throw new NonRetriableError(
         isRedirect
           ? `Redirect target disallowed: ${url.hostname}`
@@ -268,6 +298,7 @@ const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 
 export interface RedirectFetchOptions {
   maxRedirects?: number;
+  /** A booklet download: may follow a redirect to Squarespace's file host, or start at a Plongeon Québec file there. */
   allowFileHostRedirects?: boolean;
   http?: HttpRetryOptions;
 }

@@ -10,7 +10,6 @@ import {
   type DiveRow,
   type DiverResultRow,
   type DiverSummaryRow,
-  diverSearchPattern,
   type EntryDiverRow,
   type EntryRow,
   type EventRow,
@@ -251,7 +250,7 @@ export async function handleApiV1(request: Request, env: Bindings): Promise<Resp
   }
 
   if (pathname === "/api/v1/meets") {
-    return reply(request, { meets: (await listPublishedMeets(db)).map(meetListItem) });
+    return reply(request, { meets: (await listPublishedMeets(db, env.RAW)).map(meetListItem) });
   }
 
   const meetMatch = pathname.match(MEET_PATH);
@@ -324,7 +323,7 @@ export async function handleApiV1(request: Request, env: Bindings): Promise<Resp
   if (pathname === "/api/v1/athletes") {
     const normalized = normalizeName(url.searchParams.get("q") ?? "");
     if (normalized.length < 2) return reply(request, { athletes: [], hasMore: false });
-    const rows = await searchVisibleDivers(db, diverSearchPattern(normalized));
+    const rows = await searchVisibleDivers(db, env.RAW, normalized);
     return reply(request, {
       athletes: rows.slice(0, SEARCH_LIMIT).map(athleteRef),
       hasMore: rows.length > SEARCH_LIMIT,

@@ -592,11 +592,16 @@ export function renderClubPage(
     })
     .join("");
 
+  // A club whose code is its name is named once: no code badge, and the title as in `layout`.
+  const showCode = club.code !== club.name;
+  const codeBadge = showCode
+    ? `<span class="club-code-badge">${escapeHtml(club.code)}</span> · `
+    : "";
+
   const body = `<div class="header-card">
   <h1>${escapeHtml(club.name)}</h1>
   <div class="meta meta-counts">
-    <span class="club-code-badge">${escapeHtml(club.code)}</span> · 
-    <span>${club.athlete_count} ${escapeHtml(t.colAthletes.toLowerCase())}</span> · 
+    ${codeBadge}<span>${club.athlete_count} ${escapeHtml(t.colAthletes.toLowerCase())}</span> · 
     <span>${club.meet_count} ${escapeHtml(t.colMeets.toLowerCase())}</span>
   </div>
 </div>
@@ -624,7 +629,7 @@ export function renderClubPage(
 </section>`;
 
   return layout(ctx, {
-    title: `${club.code} — ${club.name}`,
+    title: showCode ? `${club.code} — ${club.name}` : club.name,
     activeNav: "clubs",
     breadcrumbs: [{ label: t.navClubs, href: "/clubs" }, { label: club.name }],
     body,
@@ -896,7 +901,7 @@ export function renderDivesPage(
           : "",
         "dive-col-points num": `<span class="dive-cell-label">${escapeHtml(t.scorePoints)} </span>${escapeHtml(pointsText)}`,
         "dive-col-running num": `<span class="dive-cell-label">${escapeHtml(t.scoreTotal)} </span>${dv.running_total.toFixed(2)}`,
-        "dive-col-rank num": `<span class="dive-cell-label">${escapeHtml(t.scoreRank)} </span>${dv.rank_after !== null ? String(dv.rank_after) : ""}`,
+        "dive-col-rank num": `<span class="dive-cell-label">${escapeHtml(t.scoreRank)} </span>${dv.rank_after !== null ? String(dv.rank_after) : "-"}`,
       };
       const cellsHtml = columns
         .map(
@@ -1048,7 +1053,7 @@ export function renderAthletePage(
 
   const clubsHtml =
     clubLinks.length > 0
-      ? `<span class="athlete-clubs">${escapeHtml(t.clubs)} : ${clubLinks.join(", ")}</span>`
+      ? `<span class="athlete-clubs">${fmt(escapeHtml(t.clubsLine), { clubs: clubLinks.join(", ") })}</span>`
       : "";
 
   const meetGroups = new Map<
@@ -1459,6 +1464,8 @@ export function renderNotFoundPage(ctx: AppPageContext): string {
   const t = APP_TEXT[ctx.lang];
   return layout(ctx, {
     title: t.notFound,
-    body: `<h1>${escapeHtml(t.notFound)}</h1>`,
+    body: `<h1>${escapeHtml(t.notFound)}</h1>
+<p>${escapeHtml(t.notFoundDetail)}</p>
+<p><a href="/meets">${escapeHtml(t.notFoundMeetsLink)}</a></p>`,
   });
 }

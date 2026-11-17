@@ -9,6 +9,9 @@ archive=${1:?usage: check-archive.sh <archive> <build number>}
 build=${2:?usage: check-archive.sh <archive> <build number>}
 app="$archive/Products/Applications/DiveTen.app"
 plist="$app/Info.plist"
+# The version the app must carry: MARKETING_VERSION in Config/Base.xcconfig, MAJOR.MINOR.PATCH.
+config="$(cd "$(dirname "$0")/.." && pwd)/Config/Base.xcconfig"
+version=$(awk -F' *= *' '$1 == "MARKETING_VERSION" { print $2 }' "$config")
 failed=0
 
 fail() {
@@ -30,8 +33,10 @@ fi
   fail "CFBundleIdentifier is '$(value CFBundleIdentifier)', expected click.i-den.diveten"
 [ "$(value CFBundleVersion)" = "$build" ] ||
   fail "CFBundleVersion is '$(value CFBundleVersion)', expected the build number $build"
-[ "$(value CFBundleShortVersionString)" = "1.0" ] ||
-  fail "CFBundleShortVersionString is '$(value CFBundleShortVersionString)', expected 1.0"
+[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] ||
+  fail "MARKETING_VERSION in Config/Base.xcconfig is '$version', expected MAJOR.MINOR.PATCH such as 1.0.0"
+[ "$(value CFBundleShortVersionString)" = "$version" ] ||
+  fail "CFBundleShortVersionString is '$(value CFBundleShortVersionString)', expected $version from Config/Base.xcconfig"
 [ "$(value ITSAppUsesNonExemptEncryption)" = "false" ] ||
   fail "ITSAppUsesNonExemptEncryption is '$(value ITSAppUsesNonExemptEncryption)', expected false"
 [ "$(value CFBundleIcons:CFBundlePrimaryIcon:CFBundleIconName)" = "AppIcon" ] ||

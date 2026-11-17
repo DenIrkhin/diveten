@@ -1,9 +1,10 @@
-// Plongeon Québec lists every season on one results index; the ingest CLI reads the season pages
-// it links (see `expandSeasonIndex` in ingest/index.ts). diving.ca pages list every year; links
-// naming FIRST_SEASON_START_YEAR or later are kept (`extractPdfLinksFromHtml`).
+// Plongeon Québec lists its recent seasons on one results index; the ingest CLI reads the season
+// pages it links plus the archive pages listed below (see `expandSeasonIndex` in ingest/index.ts).
+// diving.ca pages list every year; links naming FIRST_SEASON_START_YEAR or later are kept
+// (`extractPdfLinksFromHtml`).
 export const SEASON_INDEX_PAGE = "https://www.plongeon.qc.ca/competitions-resultats";
-/** Oldest season read, by start year: 2023 reads 2023-2024 and every later season. */
-export const FIRST_SEASON_START_YEAR = 2023;
+/** Oldest season read, by start year: 2010 reads 2010-2011 and every later season. */
+export const FIRST_SEASON_START_YEAR = 2010;
 
 /** Seasons run 1 September to 31 August: the first day of the oldest season read. */
 export const FIRST_SEASON_START_DATE = `${FIRST_SEASON_START_YEAR}-09-01`;
@@ -19,6 +20,30 @@ export function isBeforeFirstSeason(startDate: string | null): boolean {
     startDate < FIRST_SEASON_START_DATE
   );
 }
+
+/** A season page the results index no longer links: its path on the index's site and its start year. */
+export interface ArchiveSeasonPage {
+  path: string;
+  startYear: number;
+}
+
+/**
+ * Older Plongeon Québec season pages, found on 2026-11-16: the index links 2022-2023 on. 2011-2012
+ * has no page. A path resolves against the index's URL, so a copy of the index serves them too.
+ */
+export const ARCHIVE_SEASON_PAGES: readonly ArchiveSeasonPage[] = [
+  { path: "/saison-20212022", startYear: 2021 },
+  { path: "/saison-20202021", startYear: 2020 },
+  { path: "/saison-20192020", startYear: 2019 },
+  { path: "/saison-20182019", startYear: 2018 },
+  { path: "/saison-20172018", startYear: 2017 },
+  { path: "/saison-20162017", startYear: 2016 },
+  { path: "/saison-20152016", startYear: 2015 },
+  { path: "/saison-2014-2015", startYear: 2014 },
+  { path: "/saison-20132014", startYear: 2013 },
+  { path: "/saison-20122013", startYear: 2012 },
+  { path: "/saison-20102011", startYear: 2010 },
+];
 
 export const DEFAULT_SOURCE_PAGES = [
   SEASON_INDEX_PAGE,
