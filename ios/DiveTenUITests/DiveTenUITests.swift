@@ -245,6 +245,67 @@ final class DiveTenUITests: XCTestCase {
         XCTAssertTrue(undated.label.contains("Date à venir"), undated.label)
     }
 
+    /// Calendrier on 2026-11-15, month view: it opens on December 2026, the Invitation marks 4, 5
+    /// and 6 December, and the arrows stop at October and December (the season's meets and today).
+    /// Then the list's search keeps only the meet that matches.
+    @MainActor
+    func testCalendarMonthAndSearch() throws {
+        let app = launch()
+        openTab(app, "tab.calendar")
+        let invitation = row(app, "calendar.row", "Invitation de Noël de Sainte-Ondine")
+        XCTAssertTrue(invitation.waitForExistence(timeout: 10))
+        XCTAssertTrue(element(app, "calendar.view").exists)
+        app.buttons["Mois"].tap()
+        XCTAssertTrue(text(app, "décembre 2026").waitForExistence(timeout: 10))
+        for date in ["4 décembre 2026", "5 décembre 2026", "6 décembre 2026"] {
+            let cell = day(app, date)
+            XCTAssertTrue(cell.exists, date)
+            XCTAssertTrue(cell.isEnabled, date)
+            XCTAssertTrue(cell.label.hasSuffix("1 compétition"), cell.label)
+        }
+        let empty = day(app, "3 décembre 2026")
+        XCTAssertTrue(empty.exists)
+        XCTAssertFalse(empty.isEnabled)
+        XCTAssertTrue(empty.label.hasSuffix("aucune compétition"), empty.label)
+
+        let previous = app.buttons["calendar.prevMonth"]
+        let next = app.buttons["calendar.nextMonth"]
+        XCTAssertFalse(next.isEnabled)
+        previous.tap()
+        XCTAssertTrue(text(app, "novembre 2026").waitForExistence(timeout: 10))
+        previous.tap()
+        XCTAssertTrue(text(app, "octobre 2026").waitForExistence(timeout: 10))
+        XCTAssertFalse(previous.isEnabled)
+        next.tap()
+        next.tap()
+        XCTAssertTrue(text(app, "décembre 2026").waitForExistence(timeout: 10))
+
+        day(app, "5 décembre 2026").tap()
+        XCTAssertTrue(eventually { self.day(app, "5 décembre 2026").isSelected }, "5 December is chosen")
+        for _ in 0..<3 where !invitation.isHittable { app.swipeUp() }
+        XCTAssertTrue(invitation.isHittable, "the Invitation under the grid")
+
+        for _ in 0..<3 { app.swipeDown() }
+        app.buttons["Liste"].tap()
+        let search = app.textFields["calendar.search"]
+        XCTAssertTrue(search.waitForExistence(timeout: 10))
+        search.tap()
+        search.typeText("ondine\n")
+        XCTAssertTrue(
+            eventually { !self.row(app, "calendar.row", "Régionale de printemps").exists },
+            "the undated meet is hidden")
+        XCTAssertTrue(invitation.exists)
+        XCTAssertFalse(row(app, "calendar.row", "Coupe d'automne de Val-des-Hérons").exists)
+    }
+
+    /// A day of the month grid, by the start of its VoiceOver label ("5 décembre 2026, …").
+    @MainActor
+    private func day(_ app: XCUIApplication, _ date: String) -> XCUIElement {
+        app.buttons
+            .matching(NSPredicate(format: "identifier == 'calendar.day' AND label BEGINSWITH %@", date + ","))
+            .firstMatch
+    }
+
     /// Follow on the diver's page, then unfollow in Réglages, which lists only that diver; back in
     /// Athlètes, the diver's page offers Suivre again.
     @MainActor

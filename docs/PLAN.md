@@ -175,7 +175,7 @@ French by default, English toggle.
 | Meet | Events by board | `/meets/:meet` |
 | Event | Ranking: rank, diver, club, total. Tap a row for the dives. | `/meets/:meet/:event` |
 | Dives | One entry: each dive's code, DD, judges' scores (dropped ones greyed), points, rank after the round | `/meets/:meet/:event/:entry` |
-| Calendar | The season's meets from Plongeon Québec: upcoming first, undated last, then past | `/calendar` |
+| Calendar | The season's meets from Plongeon Québec, as a list (upcoming first, undated last, then past) or a month grid; search by title, place or Sportity code; sort by dates, name or level | `/calendar` |
 | Athletes | Followed divers, each with the first result of their newest meet (the diver page's first row), then name search with each diver's club, which also works offline | `/athletes` |
 | Athlete | Club, meets, results, by meet or by board (`?view=board`: the best total per board and age group, then each board's results); Follow / Unfollow | `/athletes/:athlete` |
 | Clubs | Clubs and their athletes and meets | `/clubs`, `/clubs/:club` |
@@ -192,7 +192,8 @@ Source: the newest Plongeon Québec season page, found from the results index
 (`https://www.plongeon.qc.ca/competitions-resultats`). Refresh: the nightly's new-booklet pass sends the
 page's meets with `PUT /api/ingest/calendar`; the Worker replaces the season's rows only when the page
 changed, and those rows count in the day's row budget. Shown in the fifth tab, **Calendrier**
-(`/calendar`): upcoming meets first, undated ones last, then past meets. A page layout change that
+(`/calendar`), as a list (upcoming meets first, undated ones last, then past meets) or a month grid,
+with a search box and a sort menu (the iOS app first; the website follows). A page layout change that
 leaves no entries counts as one `failed` in the nightly's summary, so the nightly report and
 Healthchecks flag it.
 
