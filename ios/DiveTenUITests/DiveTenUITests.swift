@@ -221,7 +221,7 @@ final class DiveTenUITests: XCTestCase {
         XCTAssertTrue(row(app, "entry.dive", "Non exécuté").exists)
         XCTAssertTrue(row(app, "entry.dive", "ne compte pas").exists)
         let summary = app.descendants(matching: .any)
-            .matching(NSPredicate(format: "label CONTAINS %@", "Rang final : 1"))
+            .matching(NSPredicate(format: "label CONTAINS %@", "Rang final\u{00A0}: 1"))
             .firstMatch
         XCTAssertTrue(summary.exists)
     }
