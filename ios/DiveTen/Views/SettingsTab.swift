@@ -108,6 +108,7 @@ struct SettingsTab: View {
             }
             .themedList()
             .navigationTitle(t(.settings))
+            .toolbarTitleDisplayMode(.inlineLarge)
             .task(id: "\(model.follows.ids.joined(separator: ","))|\(model.token ?? "")|\(attempt)") {
                 await model.refreshFollowed()
             }

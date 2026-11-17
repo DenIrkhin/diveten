@@ -69,6 +69,7 @@ struct AthletesTab: View {
             .accessibilityIdentifier("athletes.list")
             .scrollDismissesKeyboard(.immediately)
             .navigationTitle(t(.athletes))
+            .toolbarTitleDisplayMode(.inlineLarge)
             .destinations(t)
             .task(id: "\(model.follows.ids.joined(separator: ","))|\(model.token ?? "")|\(followedAttempt)") {
                 await model.refreshFollowed()
