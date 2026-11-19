@@ -45,6 +45,34 @@
         {
           "label": "Résultats",
           "url": "https://example.org/resultats-coupe-automne-val-des-herons.pdf"
+        },
+        {
+          "label": "Horaire préliminaire des épreuves",
+          "url": "https://example.org/horaire-coupe-automne-val-des-herons.pdf"
+        },
+        {
+          "label": "Programme officiel",
+          "url": "https://example.org/programme-coupe-automne-val-des-herons.pdf"
+        },
+        {
+          "label": "Liste d’éligibilité",
+          "url": "https://example.org/eligibilite-coupe-automne-val-des-herons.pdf"
+        },
+        {
+          "label": "Devis technique",
+          "url": "https://example.org/devis-coupe-automne-val-des-herons.pdf"
+        },
+        {
+          "label": "Détails",
+          "url": "https://example.org/details-coupe-automne-val-des-herons.pdf"
+        },
+        {
+          "label": "Formulaire d’inscription",
+          "url": "https://example.org/inscription-coupe-automne-val-des-herons.xlsx"
+        },
+        {
+          "label": "Guide des bénévoles",
+          "url": "https://example.org/benevoles-coupe-automne-val-des-herons.pdf"
         }
       ]
     }

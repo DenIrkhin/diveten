@@ -271,19 +271,38 @@ public enum DateText {
     }
 }
 
-/// The calendar page's links (`worker/app/render.ts:1111-1129`).
+/// The calendar page's links, as the web shows them (`worker/i18n.ts`, `calendarLinkKind` and
+/// `calendarLinkLabel`).
 public enum CalendarLinks {
     public enum Kind: Sendable {
-        case invitation, registration, results, other
+        case invitation, registration, results, schedule, program, eligibility, technical, details, other
     }
 
-    /// Which of the web's three translated labels a link's label is, if any.
-    public static func kind(_ label: String) -> Kind {
-        let key = label.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    /// The kinds by the leading words of a label, folded as `kind(_:lang:)` folds it. `prefix`: a
+    /// longer label that starts with the words and a space matches too; without it only the whole
+    /// label does, so "Résultats finaux" stays as printed. Same table as the web's.
+    private static let kinds: [(words: String, prefix: Bool, kind: Kind)] = [
+        ("invitation", false, .invitation),
+        ("formulaire d'inscription", false, .registration),
+        ("resultats", false, .results),
+        ("horaire", true, .schedule),
+        ("programme officiel", true, .program),
+        ("liste d'eligibilite", true, .eligibility),
+        ("devis technique", true, .technical),
+        ("details", true, .details),
+    ]
+
+    /// The kind whose word a link shows in `lang`, or `.other` when it shows its label as printed:
+    /// a label with no kind, and in French a label longer than its kind's words ("Horaire
+    /// préliminaire des épreuves").
+    public static func kind(_ label: String, lang: Lang) -> Kind {
+        let key = label.split(whereSeparator: \.isWhitespace).joined(separator: " ").lowercased()
             .replacingOccurrences(of: "’", with: "'")
-        if key == "invitation" { return .invitation }
-        if key == "formulaire d'inscription" { return .registration }
-        if key.folding(options: .diacriticInsensitive, locale: nil) == "resultats" { return .results }
+            .folding(options: .diacriticInsensitive, locale: nil)
+        for entry in kinds {
+            if key == entry.words { return entry.kind }
+            if entry.prefix, key.hasPrefix(entry.words + " ") { return lang == .fr ? .other : entry.kind }
+        }
         return .other
     }
 
