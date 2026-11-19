@@ -5436,13 +5436,14 @@ describe("Worker results pages behind Cloudflare Access", () => {
     expect(bestAt).toBeGreaterThan(-1);
     expect(bestAt).toBeLessThan(oneAt);
     expect(oneAt).toBeLessThan(threeAt);
-    // Best totals: 1 m · A from May (130.50 beats February's 125.75), then 3 m · Junior.
+    // Best totals: 1 m · A from May (130.50 beats February's 125.75), then 3 m · Junior, a prelim.
     const best = board.slice(bestAt, oneAt);
     expect(best).toContain(
       `<td>1\u00A0m · A</td>\n  <td class="num"><a href="/meets/${shaM}/0/0">130.50</a></td>`,
     );
+    expect(best.match(/class="badge-round"/g)).toHaveLength(1);
     expect(best).toContain(
-      `<td>3\u00A0m · Junior</td>\n  <td class="num"><a href="/meets/${shaM}/1/0">90.00</a></td>`,
+      `<td>3\u00A0m · Junior <span class="badge-round">Préliminaires</span></td>\n  <td class="num"><a href="/meets/${shaM}/1/0">90.00</a></td>`,
     );
     expect(best).not.toContain("125.75");
     expect(best.indexOf("1\u00A0m · A")).toBeLessThan(best.indexOf("3\u00A0m · Junior"));
@@ -5452,6 +5453,7 @@ describe("Worker results pages behind Cloudflare Access", () => {
     expect(oneSection).toContain(`href="/meets/${shaA}/0/0">125.75</a>`);
     const english = await view("?lang=en&view=board");
     expect(english).toContain('<h2 id="best-totals-title">Best totals</h2>');
+    expect(english).toContain('Junior <span class="badge-round">Prelims</span></td>');
     expect(english).toContain('class="chip" aria-current="true">By board</a>');
 
     // The default view: no best totals, and the first total is the newest meet's first result.
@@ -5514,7 +5516,7 @@ describe("Meet levels and best totals on the results pages", () => {
     const best = bestTotals(
       [
         row({ age_group: "Junior", round: "prelim", total: 82.2, slug: "a".repeat(64) }),
-        // A final's printed total carries its prelim points; it is compared as printed.
+        // A final's printed total is one full dive list (the prelim's first dives carried in); compared as printed.
         row({ age_group: "Junior - Groupe", total: 162.9, slug: "b".repeat(64) }),
         row({ age_group: "A", total: 50, status: "visitor", rank: 2, slug: "c".repeat(64) }),
         row({
