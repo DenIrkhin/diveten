@@ -1299,3 +1299,14 @@ describe("parseIssBooklet on events printed only as standings (1.9.0)", () => {
     expect(problems).toEqual([{ line: lineOf(text, "???? 12"), reason: "unrecognized line" }]);
   });
 });
+
+describe("parseIssBooklet on standings edge cases (1.9.1)", () => {
+  test("a team event printed only as standings is not read, as in 1.8.0", async () => {
+    const text = await fixtureText("iss-booklet-standings-edge.txt");
+    const { events, problems } = parseIssBooklet(text);
+    expect(events.map((event) => event.title)).toEqual(["Filles B - Groupe 1 M Finales"]);
+    const from = lineOf(text, "Mixed Team Event");
+    const to = lineOf(text, "Filles B - Groupe 1 M Finales");
+    expect(problems.filter((problem) => problem.line >= from && problem.line < to)).toEqual([]);
+  });
+});

@@ -926,7 +926,8 @@ export function parseIssBooklet(text: string): ParsedBooklet {
   for (const event of events.values()) {
     // Entries without dive lines are the standings printed after each event and are dropped,
     // unless the event has no entry with dive lines and no entry with an unread line under it:
-    // then they are its entries. A booklet can also print an event's dive-by-dive pages twice: an
+    // then they are its entries. A team page printed only as standings is not read: its rows name
+    // no divers. A booklet can also print an event's dive-by-dive pages twice: an
     // exact repeat of an earlier entry is read once, and a page of the same divers with every dive
     // not performed is a zero copy of the real one.
     const performedDivers = new Set<string>();
@@ -938,7 +939,9 @@ export function parseIssBooklet(text: string): ParsedBooklet {
     const printed = new Set<string>();
     const standingsOnly =
       event.entries.length > 0 &&
-      event.entries.every((c) => c.dives.length === 0 && !unreadUnder.has(c));
+      event.entries.every(
+        (c) => c.dives.length === 0 && !unreadUnder.has(c) && !teamEntries.has(c),
+      );
     event.entries = event.entries.filter((candidate) => {
       if (candidate.dives.length === 0 && !standingsOnly) return false;
       if (
