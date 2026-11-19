@@ -102,6 +102,13 @@ export type AdminKey =
   | "diverHidden"
   | "tooMany"
   | "httpError"
+  | "conflictCandidateMerged"
+  | "conflictCandidateRejected"
+  | "conflictDiversShareEntry"
+  | "conflictUndoLaterMerge"
+  | "conflictUndoKeptGone"
+  | "conflictChanged"
+  | "conflictNotSaved"
   | "close"
   | "collapseRail"
   | "expandRail"
@@ -277,6 +284,17 @@ export const ADMIN_TEXT: Record<Lang, Record<AdminKey, string>> = {
     diverHidden: "Le plongeur {name} est maintenant masqué.",
     tooMany: "Plus de 50 résultats. Veuillez affiner votre recherche.",
     httpError: "Erreur HTTP {status}",
+    conflictCandidateMerged: "Ce candidat a déjà été fusionné. La liste a été rechargée.",
+    conflictCandidateRejected: "Ce candidat a déjà été rejeté. La liste a été rechargée.",
+    conflictDiversShareEntry:
+      "Ces deux plongeurs ont plongé ensemble (synchro ou équipe), ce sont donc deux personnes. Rejetez plutôt ce candidat.",
+    conflictUndoLaterMerge:
+      "Une fusion plus récente touche l’un de ces plongeurs. Annulez-la d’abord, puis celle-ci.",
+    conflictUndoKeptGone:
+      "Le plongeur conservé par cette fusion n’existe plus, donc la fusion ne peut pas être annulée.",
+    conflictChanged:
+      "Ces données ont changé depuis l’ouverture de la page, peut-être dans un autre onglet. La liste a été rechargée\u00A0: vérifiez-la et réessayez.",
+    conflictNotSaved: "Rien n’a été enregistré. La liste a été rechargée\u00A0: réessayez.",
     close: "Fermer",
     collapseRail: "Réduire la barre latérale",
     expandRail: "Développer la barre latérale",
@@ -454,6 +472,17 @@ export const ADMIN_TEXT: Record<Lang, Record<AdminKey, string>> = {
     diverHidden: "{name} is now hidden.",
     tooMany: "More than 50 results. Narrow your search.",
     httpError: "HTTP error {status}",
+    conflictCandidateMerged: "This candidate was already merged. The list has been reloaded.",
+    conflictCandidateRejected: "This candidate was already rejected. The list has been reloaded.",
+    conflictDiversShareEntry:
+      "These two divers dove together (synchro or team), so they are two people. Reject this candidate instead.",
+    conflictUndoLaterMerge:
+      "A later merge involves one of these divers. Undo that merge first, then this one.",
+    conflictUndoKeptGone:
+      "The diver this merge kept no longer exists, so the merge cannot be undone.",
+    conflictChanged:
+      "This changed after the page opened, maybe in another tab. The list has been reloaded: check it and try again.",
+    conflictNotSaved: "Nothing was saved. The list has been reloaded: try again.",
     close: "Close",
     collapseRail: "Collapse sidebar",
     expandRail: "Expand sidebar",

@@ -173,7 +173,7 @@ Parser rules taken from real booklets:
   count as two edits. Admin decides merges and rejections in `/admin`.
 - The whole site sits behind one Cloudflare Access application (`DiveTen`), with a second Bypass application covering `/api/health` and `/api/ingest*`, so Formik nightly ingestion runs without a login, and the public `/privacy` and `/support` pages, which the Worker answers before any Access check (`worker/public-pages.ts`: French then English, inline CSS, no script). Every other page and asset—including the shared pool-blue `"10"` mark at `/favicon.svg`, `/favicon.png` (32×32), and `/apple-touch-icon.png` (180×180)—checks the Cloudflare Access JWT assertion (RS256 via `/cdn-cgi/access/certs`), and `/admin*` additionally requires the JWT `email` claim to match `OWNER_EMAIL` (returning 403 for other signed-in viewers, or 503 if unset). The iOS app's JSON API under `/api/v1/*` sits under the main application too (no bypass): the app signs in through Access in Safari's login sheet, gets its Access token from `/api/v1/app-sign-in`, and sends it as the `cf-access-token` header, which Access turns into the `Cf-Access-Jwt-Assertion` the Worker checks.
 - Language defaults to French, controlled by `?lang=fr|en` and stored in an `HttpOnly` `lang` cookie, with one French/English dictionary per surface (`APP_TEXT` and `ADMIN_TEXT` in `worker/i18n.ts`). Document titles end with the suffix `· DiveTen Admin` (after a space) in admin (`img-src 'self'` added to its strict CSP) and `· DiveTen` in the results app.
-- Admin mutations are restricted to same-origin JSON POST requests. HTML, JSON, and static asset responses are marked `no-store` with `X-Robots-Tag: noindex`.
+- Admin mutations are restricted to same-origin JSON POST requests. HTML, JSON, and static asset responses are marked `no-store` with `X-Robots-Tag: noindex`. A refused admin action answers 409 with `{ error, code }`: `error` is an English reason for logs, `code` one of `candidate_merged`, `candidate_rejected`, `divers_share_entry`, `undo_later_merge`, `undo_kept_gone`, `changed` or `not_saved`. `web/public/admin.js` shows the matching French or English sentence and reloads the list; an unknown code shows the HTTP error.
 - Admin edits (migration `0007`):
   - **Meets.** Edit opens a form (`POST /admin/api/meets/<slug>/edit`, `worker/admin/index.ts`).
     A save sets `meet.edited = 1` only when it changes the name, venue, start date or end date; a
@@ -189,8 +189,7 @@ Parser rules taken from real booklets:
     - the kept diver's sex and hidden flag;
     - the earlier redirects;
     - the candidates that merge closed, reopened.
-  - **Limits.** Undo answers 409 once a later merge involves either diver. Merges made before
-    `0007` cannot be undone.
+  - **Limits.** Undo answers 409 (`undo_later_merge`) once a later merge involves either diver, and the page says to undo that one first. Merges made before `0007` cannot be undone.
 - Status page (migration `0008`): `/admin/status` reads `GET /admin/api/status`.
   - **Nightly runs.** The Worker writes one `ingest_log` row per ingest request that passes the
     token check, in a best-effort write that never changes the reply, and deletes rows older than

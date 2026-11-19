@@ -1178,9 +1178,10 @@ export interface BestTotal {
  * The diver's best printed total per event type: board plus age group, the age group cleaned as
  * event labels clean it and compared after normalizeName. Ranked and visitor entries count;
  * exhibition entries, team events (a team total is not the diver's own) and events with no board
- * do not. A final's printed total already includes the points it carries from the prelims, so
- * totals are compared as printed. On a tie the newer meet stays. Rows follow APPARATUS_ORDER,
- * then the age group in the page language's order.
+ * do not. Printed totals compare like with like: a final carries in the prelim's first dives, so
+ * its printed total is one full dive list, as a prelim's or a semifinal's is. The board view names
+ * the round of a best total that is not a final. On a tie the newer meet stays. Rows follow
+ * APPARATUS_ORDER, then the age group in the page language's order.
  */
 export function bestTotals(results: readonly DiverResultRow[], lang: Lang): BestTotal[] {
   const best = new Map<
@@ -1218,6 +1219,11 @@ function renderBoardView(ctx: AppPageContext, results: DiverResultRow[]): string
   const meetHref = (r: DiverResultRow) => `/meets/${encodeURIComponent(r.slug)}`;
   const meetCell = (r: DiverResultRow) =>
     `<td><a href="${meetHref(r)}">${escapeHtml(r.name)}</a><div class="meta">${escapeHtml(formatDateRange(r.start_date, r.end_date, ctx.lang))}</div></td>`;
+  /** The round badge of a best total that is not a final; "" for a final or no round. */
+  const roundBadge = (r: DiverResultRow) => {
+    const label = r.round === "final" ? null : roundLabel(r.round, ctx.lang);
+    return label ? ` <span class="badge-round">${escapeHtml(label)}</span>` : "";
+  };
 
   const best = bestTotals(results, ctx.lang);
   const bestHtml =
@@ -1238,7 +1244,7 @@ function renderBoardView(ctx: AppPageContext, results: DiverResultRow[]): string
         ${best
           .map(
             (b) => `<tr>
-  <td>${escapeHtml(b.label)}</td>
+  <td>${escapeHtml(b.label)}${roundBadge(b.result)}</td>
   <td class="num"><a href="${meetHref(b.result)}/${b.result.event_ordinal}/${b.result.entry_ordinal}">${escapeHtml(b.result.total.toFixed(2))}</a></td>
   ${meetCell(b.result)}
 </tr>`,
