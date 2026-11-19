@@ -3486,8 +3486,11 @@ describe("Worker results pages behind Cloudflare Access", () => {
     const teamEventHtml = await (await worker.fetch(`/meets/${shaT}/0`, { headers })).text();
     expect(teamEventHtml).toContain("<h1>Équipe mixte</h1>");
     expect(teamEventHtml).toContain('<span class="team-name">CLUBX - CLUBY</span>');
-    expect(teamEventHtml).toContain('<th class="col-athlete">Équipe</th>');
-    expect(teamEventHtml).not.toContain('<th class="col-club">');
+    expect(teamEventHtml).toContain('<table class="event-table" role="table" aria-colcount="3">');
+    expect(teamEventHtml).toContain(
+      '<th class="col-athlete" role="columnheader" aria-colindex="2">Équipe</th>',
+    );
+    expect(teamEventHtml).not.toContain('class="col-club"');
 
     const teamEntryHtml = await (await worker.fetch(`/meets/${shaT}/0/0`, { headers })).text();
     expect(teamEntryHtml).toContain("<h1>CLUBX - CLUBY</h1>");
@@ -3769,7 +3772,8 @@ describe("Worker results pages behind Cloudflare Access", () => {
     const synchroHtml = await (await worker.fetch(`/meets/${sha}/0`, { headers })).text();
     expect(synchroHtml).toContain("<h1>Femmes Open Synchro 3\u00A0m Finale</h1>");
     expect(synchroHtml).toMatch(/EXEMPLE, Alice<\/a> \/ <a [^>]+>FICTIVE, Béa<\/a>/);
-    expect(synchroHtml).toContain('<td class="col-club"></td>');
+    expect(synchroHtml).toContain('<table class="event-table" role="table" aria-colcount="4">');
+    expect(synchroHtml).toContain('<td class="col-club" role="cell" aria-colindex="3"></td>');
 
     // Synchro dive pages mark the scores the synchro panel rules drop.
     const scoreSpans = (scores: number[], dropped: number[]) =>
