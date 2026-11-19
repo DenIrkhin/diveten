@@ -4776,7 +4776,11 @@ describe("Worker results pages behind Cloudflare Access", () => {
           meet("Undated meet", {
             section: "other",
             dateText: "À venir",
-            links: [{ label: " RESULTATS ", url: "https://www.plongeon.qc.ca/s/resultats-2.pdf" }],
+            links: [
+              { label: " RESULTATS ", url: "https://www.plongeon.qc.ca/s/resultats-2.pdf" },
+              { label: "HORAIRE", url: "https://www.plongeon.qc.ca/s/horaire.pdf" },
+              { label: "Guide des bénévoles", url: "https://www.plongeon.qc.ca/s/benevoles.pdf" },
+            ],
           }),
           meet("Past meet", {
             section: "regional",
@@ -4789,6 +4793,10 @@ describe("Worker results pages behind Cloudflare Access", () => {
                 url: "https://www.plongeon.qc.ca/s/form.xlsx",
               },
               { label: "Résultats", url: "https://www.plongeon.qc.ca/s/resultats.pdf" },
+              {
+                label: "Résultats finaux",
+                url: "https://www.plongeon.qc.ca/s/resultats-finaux.pdf",
+              },
             ],
             sportityCode: "2026PAST",
           }),
@@ -4796,7 +4804,20 @@ describe("Worker results pages behind Cloudflare Access", () => {
             dateText: "soon",
             startDate: day(40),
             endDate: day(42),
-            links: [{ label: "Invitation", url: "https://www.plongeon.qc.ca/s/invitation.pdf" }],
+            links: [
+              { label: "Invitation", url: "https://www.plongeon.qc.ca/s/invitation.pdf" },
+              {
+                label: "Horaire préliminaire des épreuves",
+                url: "https://www.plongeon.qc.ca/s/horaire-preliminaire.pdf",
+              },
+              { label: "Programme officiel", url: "https://www.plongeon.qc.ca/s/programme.pdf" },
+              { label: "Liste d’éligibilité", url: "https://www.plongeon.qc.ca/s/eligibilite.pdf" },
+              {
+                label: "Devis technique Val-des-Hérons 2026",
+                url: "https://www.plongeon.qc.ca/s/devis.pdf",
+              },
+              { label: "Détails", url: "https://www.plongeon.qc.ca/s/details.pdf" },
+            ],
           }),
         ],
       }),
@@ -4821,6 +4842,14 @@ describe("Worker results pages behind Cloudflare Access", () => {
     expect(fr).toContain(">Formulaire d&#39;inscription</a>");
     expect(fr).toContain(">Invitation</a>");
     expect(fr).toContain(">Résultats</a>");
+    expect(fr).toContain(">Horaire</a>");
+    expect(fr).toContain(">Horaire préliminaire des épreuves</a>");
+    expect(fr).toContain(">Programme officiel</a>");
+    expect(fr).toContain(">Liste d&#39;éligibilité</a>");
+    expect(fr).toContain(">Devis technique Val-des-Hérons 2026</a>");
+    expect(fr).toContain(">Détails</a>");
+    expect(fr).toContain(">Guide des bénévoles</a>");
+    expect(fr).toContain(">Résultats finaux</a>");
 
     const en = await (await worker.fetch("/calendar?lang=en", { headers })).text();
     expect(en).toContain("<h1>Calendar</h1>");
@@ -4830,6 +4859,22 @@ describe("Worker results pages behind Cloudflare Access", () => {
     expect(en).toContain(">Registration form</a>");
     expect(en.split(">Results</a>").length - 1).toBe(2);
     expect(en).not.toContain(">Résultats</a>");
+    expect(en.split(">Schedule</a>").length - 1).toBe(2);
+    expect(en).toContain(">Official program</a>");
+    expect(en).toContain(">Eligibility list</a>");
+    expect(en).toContain(">Technical package</a>");
+    expect(en).toContain(">Details</a>");
+    expect(en).toContain(">Guide des bénévoles</a>");
+    expect(en).toContain(">Résultats finaux</a>");
+    for (const french of [
+      ">Horaire",
+      ">Programme officiel</a>",
+      ">Liste d&#39;",
+      ">Devis technique",
+      ">Détails</a>",
+    ]) {
+      expect(en).not.toContain(french);
+    }
 
     // Five tabs in order, the calendar one current.
     const tabs = Array.from(fr.matchAll(/<a href="([^"]+)" class="tab-item"([^>]*)>/g));

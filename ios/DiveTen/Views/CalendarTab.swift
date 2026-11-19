@@ -259,14 +259,19 @@ private struct CalendarRow: View {
         }
     }
 
-    /// The safe links, with the web's two translated labels (`render.ts:1111-1129`, `:1148-1172`).
+    /// The safe links, labelled as the web labels them (`worker/i18n.ts` `calendarLinkLabel`).
     private var links: [(label: String, url: URL)] {
         entry.links.compactMap { link -> (label: String, url: URL)? in
             guard CalendarLinks.isSafe(link.url), let url = URL(string: link.url) else { return nil }
-            switch CalendarLinks.kind(link.label) {
+            switch CalendarLinks.kind(link.label, lang: t.lang) {
             case .invitation: return (t(.calendarLinkInvitation), url)
             case .registration: return (t(.calendarLinkRegistration), url)
             case .results: return (t(.calendarLinkResults), url)
+            case .schedule: return (t(.calendarLinkSchedule), url)
+            case .program: return (t(.calendarLinkProgram), url)
+            case .eligibility: return (t(.calendarLinkEligibility), url)
+            case .technical: return (t(.calendarLinkTechnical), url)
+            case .details: return (t(.calendarLinkDetails), url)
             case .other: return (link.label, url)
             }
         }

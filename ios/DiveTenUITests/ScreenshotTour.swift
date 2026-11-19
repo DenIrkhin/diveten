@@ -40,6 +40,11 @@ final class ScreenshotTour: XCTestCase {
         openTab(app, "tab.calendar")
         XCTAssertTrue(element(app, "calendar.row").waitForExistence(timeout: 10))
         shot(app, language, "05-calendar")
+        // The past meet's document links sit below the fold on iPhone: one shot at the list's end.
+        app.swipeUp()
+        app.swipeUp()
+        shot(app, language, "05c-calendar-links")
+        for _ in 0..<3 { app.swipeDown() }
         app.buttons[language == "fr" ? "Mois" : "Month"].tap()
         XCTAssertTrue(text(app, language == "fr" ? "décembre 2026" : "December 2026").waitForExistence(timeout: 10))
         shot(app, language, "05b-calendar-month")

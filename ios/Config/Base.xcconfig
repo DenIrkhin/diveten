@@ -22,7 +22,7 @@ INFOPLIST_FILE = Config/Info.plist
 // other apps use), and the App Store Connect version record must use the same string;
 // scripts/check-archive.sh reads it from here. CI's Release archive replaces the build number with
 // the ios workflow's run number (.github/workflows/ios.yml), so it keeps rising.
-MARKETING_VERSION = 1.0.0
+MARKETING_VERSION = 1.0.1
 CURRENT_PROJECT_VERSION = 1
 
 // Export compliance: the app uses only exempt encryption (HTTPS through URLSession and Safari's

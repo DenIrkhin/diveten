@@ -698,6 +698,11 @@ export type AppKey =
   | "calendarLinkInvitation"
   | "calendarLinkRegistration"
   | "calendarLinkResults"
+  | "calendarLinkSchedule"
+  | "calendarLinkProgram"
+  | "calendarLinkEligibility"
+  | "calendarLinkTechnical"
+  | "calendarLinkDetails"
   | "calendarView"
   | "calendarViewList"
   | "calendarViewMonth"
@@ -833,6 +838,11 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     calendarLinkInvitation: "Invitation",
     calendarLinkRegistration: "Formulaire d'inscription",
     calendarLinkResults: "Résultats",
+    calendarLinkSchedule: "Horaire",
+    calendarLinkProgram: "Programme officiel",
+    calendarLinkEligibility: "Liste d'éligibilité",
+    calendarLinkTechnical: "Devis technique",
+    calendarLinkDetails: "Détails",
     calendarView: "Affichage",
     calendarViewList: "Liste",
     calendarViewMonth: "Mois",
@@ -965,6 +975,11 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     calendarLinkInvitation: "Invitation",
     calendarLinkRegistration: "Registration form",
     calendarLinkResults: "Results",
+    calendarLinkSchedule: "Schedule",
+    calendarLinkProgram: "Official program",
+    calendarLinkEligibility: "Eligibility list",
+    calendarLinkTechnical: "Technical package",
+    calendarLinkDetails: "Details",
     calendarView: "View",
     calendarViewList: "List",
     calendarViewMonth: "Month",
@@ -1041,6 +1056,52 @@ export function boardLabel(apparatus: EventTable["apparatus"], lang: Lang): stri
     case null:
       return lang === "fr" ? "Autres" : "Other";
   }
+}
+
+/** A calendar document link's kind: the leading words of its label, folded as `calendarLinkKind`
+ * folds it, and the text it shows. `prefix`: a longer label that starts with the words and a space
+ * matches too; without it only the whole label does, so "Résultats finaux" stays as printed. The
+ * iOS app keeps the same table (`CalendarLinks` in `Presentation.swift`). */
+export interface CalendarLinkKind {
+  words: string;
+  prefix: boolean;
+  key: AppKey;
+}
+
+const CALENDAR_LINK_KINDS: readonly CalendarLinkKind[] = [
+  { words: "invitation", prefix: false, key: "calendarLinkInvitation" },
+  { words: "formulaire d'inscription", prefix: false, key: "calendarLinkRegistration" },
+  { words: "resultats", prefix: false, key: "calendarLinkResults" },
+  { words: "horaire", prefix: true, key: "calendarLinkSchedule" },
+  { words: "programme officiel", prefix: true, key: "calendarLinkProgram" },
+  { words: "liste d'eligibilite", prefix: true, key: "calendarLinkEligibility" },
+  { words: "devis technique", prefix: true, key: "calendarLinkTechnical" },
+  { words: "details", prefix: true, key: "calendarLinkDetails" },
+];
+
+/** A link label's kind, and whether the label is the kind's words alone; null for any other label.
+ * The label is folded first: trimmed, inner spaces collapsed, lower case, ’ as ', accents dropped. */
+export function calendarLinkKind(label: string): { kind: CalendarLinkKind; exact: boolean } | null {
+  const folded = label
+    .trim()
+    .replace(/\s+/g, " ")
+    .toLowerCase()
+    .replaceAll("’", "'")
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "");
+  for (const kind of CALENDAR_LINK_KINDS) {
+    if (folded === kind.words) return { kind, exact: true };
+    if (kind.prefix && folded.startsWith(`${kind.words} `)) return { kind, exact: false };
+  }
+  return null;
+}
+
+/** What a calendar link shows in `lang`: its kind's text, except that French keeps a label longer
+ * than its kind's words ("Horaire préliminaire des épreuves"); any other label shows as printed. */
+export function calendarLinkLabel(label: string, lang: Lang): string {
+  const match = calendarLinkKind(label);
+  if (match === null || (lang === "fr" && !match.exact)) return label;
+  return APP_TEXT[lang][match.kind.key];
 }
 
 /** An age group as event labels print it: no "- Groupe", Other/Autre in the page language. */

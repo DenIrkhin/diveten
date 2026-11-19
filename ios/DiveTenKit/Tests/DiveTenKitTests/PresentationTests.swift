@@ -95,11 +95,24 @@ import Testing
     }
 
     @Test func calendarLinksFollowTheWeb() {
-        #expect(CalendarLinks.kind(" Invitation ") == .invitation)
-        #expect(CalendarLinks.kind("Formulaire d’inscription") == .registration)
-        #expect(CalendarLinks.kind("Résultats") == .results)
-        #expect(CalendarLinks.kind(" RESULTATS ") == .results)
-        #expect(CalendarLinks.kind("Résultats finaux") == .other)
+        for lang in Lang.allCases {
+            #expect(CalendarLinks.kind(" Invitation ", lang: lang) == .invitation)
+            #expect(CalendarLinks.kind("Formulaire d’inscription", lang: lang) == .registration)
+            #expect(CalendarLinks.kind("Résultats", lang: lang) == .results)
+            #expect(CalendarLinks.kind(" RESULTATS ", lang: lang) == .results)
+            #expect(CalendarLinks.kind("Résultats finaux", lang: lang) == .other)
+            #expect(CalendarLinks.kind("HORAIRE", lang: lang) == .schedule)
+            #expect(CalendarLinks.kind("Programme  officiel", lang: lang) == .program)
+            #expect(CalendarLinks.kind("Liste d’éligibilité", lang: lang) == .eligibility)
+            #expect(CalendarLinks.kind("Devis technique", lang: lang) == .technical)
+            #expect(CalendarLinks.kind("Détails", lang: lang) == .details)
+            #expect(CalendarLinks.kind("Horairement", lang: lang) == .other)
+            #expect(CalendarLinks.kind("Guide des bénévoles", lang: lang) == .other)
+        }
+        #expect(CalendarLinks.kind("Horaire préliminaire des épreuves", lang: .en) == .schedule)
+        #expect(CalendarLinks.kind("Horaire préliminaire des épreuves", lang: .fr) == .other)
+        #expect(CalendarLinks.kind("Devis technique Val-des-Hérons 2026", lang: .en) == .technical)
+        #expect(CalendarLinks.kind("Devis technique Val-des-Hérons 2026", lang: .fr) == .other)
         #expect(CalendarLinks.isSafe("https://example.org/a.pdf"))
         #expect(CalendarLinks.isSafe("http://localhost:8788/a.pdf"))
         #expect(!CalendarLinks.isSafe("http://example.org/a.pdf"))

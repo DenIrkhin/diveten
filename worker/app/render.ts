@@ -5,6 +5,7 @@ import type { EventTable } from "../db.ts";
 import {
   APP_TEXT,
   boardLabel,
+  calendarLinkLabel,
   cleanAgeGroup,
   eventLabel,
   fmt,
@@ -1296,14 +1297,6 @@ function renderBoardView(ctx: AppPageContext, results: DiverResultRow[]): string
   return `${bestHtml}${boardsHtml}`;
 }
 
-function calendarLinkLabel(label: string, t: (typeof APP_TEXT)[Lang]): string {
-  const key = label.trim().toLowerCase().replaceAll("’", "'");
-  if (key === "invitation") return t.calendarLinkInvitation;
-  if (key === "formulaire d'inscription") return t.calendarLinkRegistration;
-  if (key.normalize("NFD").replace(/\p{M}/gu, "") === "resultats") return t.calendarLinkResults;
-  return label;
-}
-
 function isSafeCalendarUrl(url: string): boolean {
   try {
     const parsed = new URL(url);
@@ -1355,7 +1348,7 @@ function renderCalendarEntry(entry: CalendarEntryRow, lang: Lang): string {
       ? `<ul class="calendar-links">${links
           .map(
             (l) =>
-              `<li><a href="${escapeHtml(l.url)}" rel="noreferrer">${escapeHtml(calendarLinkLabel(l.label, t))}</a></li>`,
+              `<li><a href="${escapeHtml(l.url)}" rel="noreferrer">${escapeHtml(calendarLinkLabel(l.label, lang))}</a></li>`,
           )
           .join("")}</ul>`
       : "";
