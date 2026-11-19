@@ -32,6 +32,8 @@ import { normalizeName } from "../match/names.ts";
 // printed `Nom` or `Name` with a total are skipped (`<n> entries without names skipped`).
 // A booklet whose first results page prints no meet line, only the venue, takes its meet line
 // from the first page that prints that venue under one.
+// The venue is left empty when the venue line only repeats the meet name, holds the ISS template
+// text (`Competition, Location`) or holds only a date (`13-14 avril 2013`).
 // A `Combiné` ranking is read as a mixed event only when no girls' or boys' event of its age group
 // and apparatus is printed; otherwise it is dropped with no problem.
 
@@ -574,6 +576,31 @@ function adjacentHeader(page: readonly Line[], headerAt: number, pattern: RegExp
   return -1;
 }
 
+// The ISS template's venue text, printed when the meet's venue was never filled in;
+// `Compétition, Lieu` is read the same way for a French template.
+const VENUE_TEMPLATE = /^comp[ée]tition\s*,\s*(?:location|lieu)$/i;
+// Month names, linking words and French ordinals (`1er`) of a printed date: `13-14 avril 2013`,
+// `30 décembre et 1er décembre`.
+const DATE_WORDS =
+  /(?<!\p{L})(?:janvier|février|fevrier|mars|avril|mai|juin|juillet|août|aout|septembre|octobre|novembre|décembre|decembre|january|february|march|april|may|june|july|august|september|october|november|december|au|à|to|du|de|the|et|and|\d+er)(?!\p{L})/gu;
+
+/**
+ * The venue a page top's venue line names, or "" when the line is not a venue: it only repeats
+ * the meet name (spaces collapsed, case ignored), holds the ISS template text, or holds only a
+ * date or a date range.
+ */
+function venueOf(line: string, meetName: string): string {
+  const text = line.trim().replace(/\s+/g, " ");
+  if (text.toLowerCase() === meetName.trim().replace(/\s+/g, " ").toLowerCase()) return "";
+  if (VENUE_TEMPLATE.test(text)) return "";
+  const rest = text
+    .toLowerCase()
+    .replace(DATE_WORDS, " ")
+    .replace(/[\d\s,./–-]+/g, "");
+  if (/\d/.test(text) && rest === "") return "";
+  return line;
+}
+
 /** Words of a meet line, lower case, years left out. */
 function meetWords(text: string): Set<string> {
   const words = text
@@ -616,6 +643,9 @@ export function parseIssBooklet(text: string): ParsedBooklet {
   const droppedTitles = new Set<string>();
   // Print stamps of the results pages, for a booklet that prints no meet dates.
   const printDates: string[] = [];
+  // The booklet's venue line as printed, before `venueOf`: the first results page's, or the one a
+  // later page's meet line took over (the swap below). It decides the swap and venue-only pages.
+  let printedVenue = "";
 
   for (const page of pages) {
     let headerAt = page.findIndex(
@@ -648,18 +678,20 @@ export function parseIssBooklet(text: string): ParsedBooklet {
     const meetText = meetLine.text.trim().replace(/\s+/g, " ");
     if (meet.name === "") {
       meet.name = meetLine.text.trim();
-      meet.venue = venueLine?.text.trim() ?? "";
+      printedVenue = venueLine?.text.trim() ?? "";
+      meet.venue = venueOf(printedVenue, meet.name);
     } else if (
-      meet.venue === "" &&
+      printedVenue === "" &&
       venueLine?.text.trim().replace(/\s+/g, " ") === meet.name.replace(/\s+/g, " ")
     ) {
       // The first results page printed no meet line, so its venue was read as the meet: this
       // page's meet line is the meet, and pages that print the venue alone stay the booklet's.
-      meet.venue = meet.name;
+      printedVenue = meet.name;
       meet.name = meetLine.text.trim();
+      meet.venue = venueOf(printedVenue, meet.name);
     } else if (
       !sameMeet(meet.name, meetLine.text) &&
-      !(venueLine === undefined && meetText === meet.venue.replace(/\s+/g, " "))
+      !(venueLine === undefined && meetText === printedVenue.replace(/\s+/g, " "))
     ) {
       problems.push({ line: meetLine.no, reason: "page of another meet" });
       previousTitle = null;

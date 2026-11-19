@@ -246,7 +246,9 @@ Parser rules taken from real booklets:
   prints the venue alone reads as the same meet), a DD glued to the dive code by the text extraction
   (`1.6401C` is DD 1.6 and dive 401C), and an entry group printed as a sex and a group letter (`MB`,
   `FA`) with a number in the club column, read as that group with no club; the same two letters with
-  no number after them stay a club. The version is `BOOKLET_PARSER_VERSION` in
+  no number after them stay a club. Version `1.8.0` leaves the venue empty when its line only
+  repeats the meet name, holds the ISS template text (`Competition, Location`) or holds only a date
+  (`13-14 avril 2013`). The version is `BOOKLET_PARSER_VERSION` in
   `src/ingest/booklet.ts`; the CLI stamps it on every parse. Unknown lines stay in `problems`.
 - The nightly run re-reads stored booklets first, then stores new booklets with the rows left, so after
   a reload migration the published meets come back before new, unpublished booklets use the day's

@@ -312,7 +312,7 @@ Stay unread:
 - The rest, each a misprint or a one-booklet word: `unrecognized line` (16 booklets, 53 problems), `entry
   total` (8, 45; 39 of them are the high-diving carry above) and `dive line without an entry` (2, 24).
 
-Edge cases learned (parsers 1.5.0 to 1.7.0):
+Edge cases learned (parsers 1.5.0 to 1.8.0):
 
 - An entry group printed as a bare letter (`1. LAST, First   B   CLUB   424.40`) or `Autre`: read as the
   entry's group; a middle initial stays in the name (14 booklets).
@@ -338,6 +338,9 @@ Edge cases learned (parsers 1.5.0 to 1.7.0):
   (4 booklets, 10 dives; 15 problems gone).
 - An entry group printed `MB` or `FA` with a number in the club column (1.7.0): read as that group,
   with no club (2 booklets; 2 entries and 14 dives in SFEA 2011; 19 problems gone).
+- A venue line that only repeats the meet name (26 booklets), holds the ISS template text
+  `Competition, Location` (7) or holds only a date (`13-14 avril 2013`, 4) (1.8.0): the venue is
+  left empty, so the meet page shows the dates alone instead of that text.
 - A synchro dive line printed with no dive code (2 booklets, 19 lines): left as problems; the pair's
   entry is not stored, since none of its dives can be.
 - High-diving totals over several days, semifinal-to-final carries and the Western Canada Summer Games

@@ -1219,3 +1219,48 @@ describe("parseIssBooklet on ISS shapes fixed in 1.7.0", () => {
     expect(problems).toEqual([]);
   });
 });
+
+describe("parseIssBooklet on venue lines that are not a venue (1.8.0)", () => {
+  const withVenueLine = async (line: string) => {
+    const text = await fixtureText("iss-booklet-meet.txt");
+    return {
+      original: parseIssBooklet(text),
+      changed: parseIssBooklet(text.replaceAll("Piscine Exemple", line)),
+    };
+  };
+
+  test("leaves the venue empty when every page repeats the meet name on the venue line", async () => {
+    const { original, changed } = await withVenueLine("Rencontre  Exemple 2026");
+    expect(changed.meet).toEqual({ ...original.meet, venue: "" });
+    expect(changed.events).toEqual(original.events);
+    expect(changed.problems).toEqual(original.problems);
+  });
+
+  test.each([
+    ["Competition, Location"],
+    ["COMPETITION,LOCATION"],
+    ["Compétition, Lieu"],
+  ])("leaves the venue empty when the venue line is the ISS template text %s", async (line) => {
+    const { original, changed } = await withVenueLine(line);
+    expect(changed.meet).toEqual({ ...original.meet, venue: "" });
+    expect(changed.problems).toEqual(original.problems);
+  });
+
+  test.each([
+    ["13-14 avril 2013"],
+    ["30 décembre et 1er décembre"],
+    ["July 5-7, 2019"],
+  ])("leaves the venue empty when the venue line holds only the date %s", async (line) => {
+    const { original, changed } = await withVenueLine(line);
+    expect(changed.meet).toEqual({ ...original.meet, venue: "" });
+    expect(changed.problems).toEqual(original.problems);
+  });
+
+  test.each([
+    ["Rencontre Exemple 2026, Piscine Exemple"],
+    ["Piscine Exemple 2026"],
+  ])("keeps a real venue that contains the meet name's words: %s", async (line) => {
+    const { changed } = await withVenueLine(line);
+    expect(changed.meet.venue).toBe(line);
+  });
+});
