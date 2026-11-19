@@ -1035,12 +1035,17 @@ table.event-table .col-club {
 /* Phones: the table sizes its columns to their content. The club column is 112 px in a smaller
    font and wraps only at a space; a one-word code wider than that widens the column, and the
    athlete column gives up the room. Athlete names wrap at a space and break inside a word only
-   when the word is wider than the column. Touch screens never show the title tooltip. */
+   when the word is wider than the column, so large text never makes the table wider than the
+   screen. Touch screens never show the title tooltip. */
 @media (max-width: 639px) {
   table.event-table {
     table-layout: auto;
   }
   table.event-table .col-athlete {
+    overflow-wrap: anywhere;
+  }
+  #main table.event-table td.col-athlete a {
+    min-inline-size: 24px;
     overflow-wrap: anywhere;
   }
   table.event-table .col-club {
@@ -1057,6 +1062,7 @@ table.event-table .col-club {
     overflow: visible;
     text-overflow: clip;
     white-space: normal;
+    overflow-wrap: normal;
   }
 }
 
