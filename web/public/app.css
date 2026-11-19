@@ -1032,10 +1032,11 @@ table.event-table .col-club {
   white-space: nowrap;
 }
 
-/* Phones: the club wraps instead of being cut; touch screens never show the title tooltip. */
+/* Phones: the club column is 112 px in a smaller font, so a 10-letter code fits whole; a longer club wraps instead of being cut, and touch screens never show the title tooltip. */
 @media (max-width: 639px) {
   table.event-table .col-club {
-    width: auto;
+    width: 112px;
+    font-size: 0.85rem;
     white-space: normal;
     overflow-wrap: break-word;
   }
