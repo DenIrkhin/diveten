@@ -20,8 +20,12 @@ const ingestFixtureText = readFileSync(
 );
 const adminScript = readFileSync(resolve(__dirname, "../web/public/admin.js"), "utf-8");
 
-/** Runs web/public/admin.js on a stub page in `lang` and returns the value of `last`. */
-const runAdminScript = <T>(lang: "fr" | "en", last: string): T =>
+/** Runs web/public/admin.js on a stub page in `lang`, with `extra` globals, and returns the value of `last`. */
+const runAdminScript = <T>(
+  lang: "fr" | "en",
+  last: string,
+  extra: Record<string, unknown> = {},
+): T =>
   runInNewContext(`${adminScript}\n${last};`, {
     document: {
       documentElement: { lang },
@@ -29,6 +33,7 @@ const runAdminScript = <T>(lang: "fr" | "en", last: string): T =>
         id === "admin-text" ? { textContent: JSON.stringify(ADMIN_TEXT[lang]) } : null,
       addEventListener: () => {},
     },
+    ...extra,
   });
 
 describe("Meet edits in /admin", () => {
@@ -273,6 +278,76 @@ describe("Duplicate cards in /admin/matches", () => {
     const en = runAdminScript<CardText>("en", "({ similarityText, aliasLabel })");
     expect(en.similarityText(0.955)).toBe("Similarity score: 95.5%");
     expect(en.aliasLabel(alias)).toBe("ESSAI, Zoé (F, clubs: CLUBX, CLUBY)");
+  });
+});
+
+describe("Refused admin actions", () => {
+  type Refusal = { message: string; status: number };
+
+  /** Posts through admin.js with a stub fetch that answers `status` and `body`, and returns the rejection. */
+  const refused = async (lang: "fr" | "en", status: number, body: string): Promise<Refusal> => {
+    const { postJson } = runAdminScript<{
+      postJson: (url: string, data?: unknown) => Promise<unknown>;
+    }>(lang, "({ postJson })", {
+      fetch: async () =>
+        new Response(body, { status, headers: { "content-type": "application/json" } }),
+    });
+    try {
+      await postJson("/admin/api/candidates/x/reject", {});
+    } catch (err) {
+      return err as Refusal;
+    }
+    throw new Error("postJson resolved; expected a refusal");
+  };
+
+  const sentences: Record<string, { fr: string; en: string }> = {
+    candidate_merged: {
+      fr: "Ce candidat a déjà été fusionné. La liste a été rechargée.",
+      en: "This candidate was already merged. The list has been reloaded.",
+    },
+    candidate_rejected: {
+      fr: "Ce candidat a déjà été rejeté. La liste a été rechargée.",
+      en: "This candidate was already rejected. The list has been reloaded.",
+    },
+    divers_share_entry: {
+      fr: "Ces deux plongeurs ont plongé ensemble (synchro ou équipe), ce sont donc deux personnes. Rejetez plutôt ce candidat.",
+      en: "These two divers dove together (synchro or team), so they are two people. Reject this candidate instead.",
+    },
+    undo_later_merge: {
+      fr: "Une fusion plus récente touche l’un de ces plongeurs. Annulez-la d’abord, puis celle-ci.",
+      en: "A later merge involves one of these divers. Undo that merge first, then this one.",
+    },
+    undo_kept_gone: {
+      fr: "Le plongeur conservé par cette fusion n’existe plus, donc la fusion ne peut pas être annulée.",
+      en: "The diver this merge kept no longer exists, so the merge cannot be undone.",
+    },
+    changed: {
+      fr: "Ces données ont changé depuis l’ouverture de la page, peut-être dans un autre onglet. La liste a été rechargée\u00A0: vérifiez-la et réessayez.",
+      en: "This changed after the page opened, maybe in another tab. The list has been reloaded: check it and try again.",
+    },
+    not_saved: {
+      fr: "Rien n’a été enregistré. La liste a été rechargée\u00A0: réessayez.",
+      en: "Nothing was saved. The list has been reloaded: try again.",
+    },
+  };
+
+  test("each 409 code reads as a sentence in the page language", async () => {
+    for (const [code, text] of Object.entries(sentences)) {
+      for (const lang of ["fr", "en"] as const) {
+        const err = await refused(lang, 409, JSON.stringify({ error: "Made-up reason", code }));
+        expect(err.message).toBe(text[lang]);
+        expect(err.status).toBe(409);
+      }
+    }
+  });
+
+  test("an unknown code, a body that is not JSON, or another status keeps the HTTP error text", async () => {
+    const unknown = await refused("fr", 409, JSON.stringify({ error: "x", code: "other" }));
+    expect(unknown.message).toBe("Erreur HTTP 409");
+    const html = await refused("en", 409, "<html>");
+    expect(html.message).toBe("HTTP error 409");
+    const other = await refused("en", 500, JSON.stringify({ code: "changed" }));
+    expect(other.message).toBe("HTTP error 500");
   });
 });
 

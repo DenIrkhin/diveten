@@ -318,7 +318,7 @@ Nightly ingestion runs on Formik via `scripts/nightly.ts` from a pinned `omp` ch
 Access the owner-only admin interface across five pages under `https://diveten.i-den.click`:
 
 - **Compétitions / Meets** (`/admin`, also `/admin/`): publish or unpublish stored meets, and edit a meet's name, venue, city, dates and level.
-- **Doublons / Duplicates** (`/admin/matches`): review, merge, or reject open duplicate-diver candidates, and undo one of the 20 newest diver merges.
+- **Doublons / Duplicates** (`/admin/matches`): review, merge, or reject open duplicate-diver candidates, and undo one of the 20 newest diver merges. When an action is refused, for example a candidate already merged in another tab, the page says why in its language and reloads the list.
 - **Clubs** (`/admin/clubs`): merge a source club into a target club, and rename a club.
 - **Plongeurs / Divers** (`/admin/divers`): search divers, rename a diver, and hide or unhide a diver.
 - **État / Status** (`/admin/status`): the last 14 UTC days of ingest requests as the Worker received them, today's rows against the nightly's 90,000, when the calendar last changed and was last checked, and each booklet's parse problems.
@@ -350,5 +350,5 @@ On desktop screens (`1280 px` and wider), a sticky `240 px` left sidebar lists t
   - restores the kept diver's sex and hidden flag;
   - reopens the candidates the merge closed.
 
-  Undo answers 409 once a later merge involves either diver: undo that one first. Merges made
-  before migration `0007` cannot be undone.
+  Undo answers 409 once a later merge involves either diver, and the page says to undo that one
+  first. Merges made before migration `0007` cannot be undone.

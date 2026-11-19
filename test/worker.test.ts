@@ -1479,6 +1479,7 @@ describe("Worker admin API and security", () => {
       body: JSON.stringify({ keepDiverId: diverB }),
     });
     expect(oppositeRetry.status).toBe(409);
+    expect(await oppositeRetry.json()).toMatchObject({ code: "candidate_merged" });
 
     // Retry keeping unrelated diver ID -> 409
     const unrelatedRetry = await worker.fetch(`/admin/api/candidates/${candId}/merge`, {
@@ -1487,6 +1488,7 @@ describe("Worker admin API and security", () => {
       body: JSON.stringify({ keepDiverId: "nonexistent-diver-id" }),
     });
     expect(unrelatedRetry.status).toBe(409);
+    expect(await unrelatedRetry.json()).toMatchObject({ code: "candidate_merged" });
     // Rejecting already merged candidate -> 409
     const rejectMerged = await worker.fetch(`/admin/api/candidates/${candId}/reject`, {
       method: "POST",
@@ -1494,6 +1496,7 @@ describe("Worker admin API and security", () => {
       body: JSON.stringify({}),
     });
     expect(rejectMerged.status).toBe(409);
+    expect(await rejectMerged.json()).toMatchObject({ code: "candidate_merged" });
 
     // 5. Synchro conflict merge rejection:
     // Create candidate between Élodie and Zoé (who are in synchro together)
@@ -1528,6 +1531,7 @@ describe("Worker admin API and security", () => {
     expect(await synchroMergeRes.json()).toEqual({
       error:
         "Divers share an entry (synchro pair or team); cannot merge without dropping a participant",
+      code: "divers_share_entry",
     });
 
     // 6. Rejecting an open candidate
@@ -1553,6 +1557,7 @@ describe("Worker admin API and security", () => {
       body: JSON.stringify({ keepDiverId: elodieAlias.diver_id }),
     });
     expect(mergeRejected.status).toBe(409);
+    expect(await mergeRejected.json()).toMatchObject({ code: "candidate_rejected" });
   });
 
   test("club merge moves aliases and entries and resolves future observations", async () => {
@@ -3197,6 +3202,7 @@ describe("Worker admin API and security", () => {
     // The older merge waits for the newer one
     const refused = await post(`/admin/api/merges/${listed[1].id}/undo`, {});
     expect(refused.status).toBe(409);
+    expect(await refused.json()).toMatchObject({ code: "undo_later_merge" });
     expect((await post("/admin/api/merges/999999/undo", {})).status).toBe(404);
 
     // Newest first, then the older one: every row is as it was before the merges

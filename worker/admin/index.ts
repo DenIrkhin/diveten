@@ -32,6 +32,21 @@ async function readJsonObject(request: Request): Promise<Record<string, unknown>
   return body as Record<string, unknown>;
 }
 
+/** Why an admin action was refused; web/public/admin.js shows each as a French or English sentence. */
+type ConflictCode =
+  | "candidate_merged"
+  | "candidate_rejected"
+  | "divers_share_entry"
+  | "undo_later_merge"
+  | "undo_kept_gone"
+  | "changed"
+  | "not_saved";
+
+/** A 409: `error` is the English reason for logs and API callers, `code` the admin page's key. */
+function conflict(code: ConflictCode, error: string): Response {
+  return Response.json({ error, code }, { status: 409, headers: ADMIN_HEADERS });
+}
+
 /** A trimmed name of 1 to 120 characters, else null. */
 function cleanName(value: unknown): string | null {
   if (typeof value !== "string") return null;
@@ -320,10 +335,7 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
     }
 
     if (candidate.status === "merged") {
-      return Response.json(
-        { error: "Candidate is already merged" },
-        { status: 409, headers: ADMIN_HEADERS },
-      );
+      return conflict("candidate_merged", "Candidate is already merged");
     }
 
     const resKey = crypto.randomUUID();
@@ -348,10 +360,7 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
     if (recheck?.status === "rejected") {
       return Response.json({ status: "rejected" }, { status: 200, headers: ADMIN_HEADERS });
     }
-    return Response.json(
-      { error: "Conflict resolving candidate" },
-      { status: 409, headers: ADMIN_HEADERS },
-    );
+    return conflict("changed", "Conflict resolving candidate");
   }
 
   // 4. POST /admin/api/candidates/<id>/merge
@@ -396,10 +405,7 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
     }
 
     if (candidate.status === "rejected") {
-      return Response.json(
-        { error: "Candidate is already rejected" },
-        { status: 409, headers: ADMIN_HEADERS },
-      );
+      return conflict("candidate_rejected", "Candidate is already rejected");
     }
 
     // Idempotent retry: already merged and both aliases now resolve to requested keepDiverId
@@ -407,18 +413,15 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
       if (candidate.diverA === candidate.diverB && candidate.diverA === keepDiverId) {
         return Response.json({ status: "merged" }, { status: 200, headers: ADMIN_HEADERS });
       }
-      return Response.json(
-        { error: "Candidate is already merged with conflicting resolution" },
-        { status: 409, headers: ADMIN_HEADERS },
+      return conflict(
+        "candidate_merged",
+        "Candidate is already merged with conflicting resolution",
       );
     }
 
     const { diverA, diverB } = candidate;
     if (keepDiverId !== diverA && keepDiverId !== diverB) {
-      return Response.json(
-        { error: "keepDiverId must match one of the candidate divers" },
-        { status: 409, headers: ADMIN_HEADERS },
-      );
+      return conflict("changed", "keepDiverId must match one of the candidate divers");
     }
 
     // Refuse with 409 if the two divers share an entry (synchro pair or team)
@@ -434,12 +437,9 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
       .executeTakeFirst();
 
     if (sharedEntry) {
-      return Response.json(
-        {
-          error:
-            "Divers share an entry (synchro pair or team); cannot merge without dropping a participant",
-        },
-        { status: 409, headers: ADMIN_HEADERS },
+      return conflict(
+        "divers_share_entry",
+        "Divers share an entry (synchro pair or team); cannot merge without dropping a participant",
       );
     }
 
@@ -537,10 +537,7 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
       await executeBatch(env.DB, statements);
     } catch {
       console.error("Batch merge failed");
-      return Response.json(
-        { error: "Conflict resolving merge" },
-        { status: 409, headers: ADMIN_HEADERS },
-      );
+      return conflict("not_saved", "Conflict resolving merge");
     }
 
     // Verify claim succeeded
@@ -571,10 +568,7 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
       return Response.json({ status: "merged" }, { status: 200, headers: ADMIN_HEADERS });
     }
 
-    return Response.json(
-      { error: "Stale or conflicting merge action" },
-      { status: 409, headers: ADMIN_HEADERS },
-    );
+    return conflict("changed", "Stale or conflicting merge action");
   }
 
   // 5. POST /admin/api/clubs/merge
@@ -927,16 +921,13 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
       return Response.json({ error: "Merge not found" }, { status: 404, headers: ADMIN_HEADERS });
     }
     if (snapshot.later_merge === 1) {
-      return Response.json(
-        { error: "A later merge involves one of these divers; undo that merge first" },
-        { status: 409, headers: ADMIN_HEADERS },
+      return conflict(
+        "undo_later_merge",
+        "A later merge involves one of these divers; undo that merge first",
       );
     }
     if (snapshot.kept_exists !== 1) {
-      return Response.json(
-        { error: "The kept diver no longer exists" },
-        { status: 409, headers: ADMIN_HEADERS },
-      );
+      return conflict("undo_kept_gone", "The kept diver no longer exists");
     }
 
     const keptId = snapshot.kept_id;
@@ -1001,10 +992,7 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
       await executeBatch(env.DB, statements);
     } catch {
       console.error("Batch undo failed");
-      return Response.json(
-        { error: "Conflict undoing merge" },
-        { status: 409, headers: ADMIN_HEADERS },
-      );
+      return conflict("not_saved", "Conflict undoing merge");
     }
 
     const remaining = await env.DB.prepare("SELECT id FROM diver_merge_undo WHERE id = ?1")
@@ -1019,10 +1007,7 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
         { status: 200, headers: ADMIN_HEADERS },
       );
     }
-    return Response.json(
-      { error: "Stale or conflicting undo" },
-      { status: 409, headers: ADMIN_HEADERS },
-    );
+    return conflict("changed", "Stale or conflicting undo");
   }
 
   // 14. GET /admin/api/status

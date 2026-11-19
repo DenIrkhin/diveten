@@ -9,11 +9,27 @@ function fmt(template, vars) {
   );
 }
 
-/** A failed admin request; the message is in the page language. */
+/** The admin text key for each 409 reason code the Worker sends (worker/admin/index.ts `conflict`). */
+const CONFLICT_TEXT_KEYS = {
+  candidate_merged: "conflictCandidateMerged",
+  candidate_rejected: "conflictCandidateRejected",
+  divers_share_entry: "conflictDiversShareEntry",
+  undo_later_merge: "conflictUndoLaterMerge",
+  undo_kept_gone: "conflictUndoKeptGone",
+  changed: "conflictChanged",
+  not_saved: "conflictNotSaved",
+};
+
+/** A failed admin request; the message is in the page language, the reason when the code is known. */
 class HttpError extends Error {
-  constructor(status) {
-    super(fmt(T.httpError, { status }));
+  constructor(status, code = null) {
+    const key =
+      typeof code === "string" && Object.hasOwn(CONFLICT_TEXT_KEYS, code)
+        ? CONFLICT_TEXT_KEYS[code]
+        : null;
+    super(key ? T[key] : fmt(T.httpError, { status }));
     this.status = status;
+    this.code = code;
   }
 }
 
@@ -206,10 +222,10 @@ function showNotice(message, isError = false) {
   flushToastQueue();
 }
 
-/** Shows a failed action; a 404 means the row is gone, so the list reloads without it. */
+/** Shows a failed action. A 404 means the row is gone and a 409 that it changed, so the list reloads. */
 async function actionFailed(err, reload) {
   showNotice(err instanceof Error ? err.message : String(err), true);
-  if (err instanceof HttpError && err.status === 404) await reload();
+  if (err instanceof HttpError && (err.status === 404 || err.status === 409)) await reload();
 }
 
 async function postJson(url, data = {}) {
@@ -222,7 +238,18 @@ async function postJson(url, data = {}) {
     body: JSON.stringify(data),
   });
 
-  if (!res.ok) throw new HttpError(res.status);
+  if (!res.ok) {
+    let code = null;
+    if (res.status === 409) {
+      try {
+        const body = await res.json();
+        if (typeof body?.code === "string") code = body.code;
+      } catch {
+        // A body that is not JSON keeps the generic HTTP error text.
+      }
+    }
+    throw new HttpError(res.status, code);
+  }
 
   return res.json();
 }
