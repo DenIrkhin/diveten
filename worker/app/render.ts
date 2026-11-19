@@ -756,11 +756,11 @@ export function renderEventPage(
         .join(" / ");
       const totalHref = `/meets/${encodeURIComponent(meet.slug)}/${event.source_ordinal}/${en.source_ordinal}`;
       const rowClass = en.status === "exhibition" ? ' class="exhibition"' : "";
-      const totalCell = `<td class="num col-total"><a href="${totalHref}">${escapeHtml(en.total.toFixed(2))}</a></td>`;
+      const totalCell = `<td class="num col-total" role="cell" aria-colindex="${team ? 3 : 4}"><a href="${totalHref}">${escapeHtml(en.total.toFixed(2))}</a></td>`;
       if (team) {
-        return `<tr${rowClass}>
-  <td class="col-rank">${rankHtml}</td>
-  <td class="col-athlete"><span class="team-name">${escapeHtml(en.club ?? "")}</span><span class="team-members">${diverLinks}</span></td>
+        return `<tr${rowClass} role="row">
+  <td class="col-rank" role="cell" aria-colindex="1">${rankHtml}</td>
+  <td class="col-athlete" role="cell" aria-colindex="2"><span class="team-name">${escapeHtml(en.club ?? "")}</span><span class="team-members">${diverLinks}</span></td>
   ${totalCell}
 </tr>`;
       }
@@ -769,10 +769,10 @@ export function renderEventPage(
           ? `<a href="/clubs/${encodeURIComponent(en.club_id)}">${escapeHtml(en.club)}</a>`
           : escapeHtml(en.club)
         : "";
-      return `<tr${rowClass}>
-  <td class="col-rank">${rankHtml}</td>
-  <td class="col-athlete">${diverLinks}</td>
-  <td class="col-club"${en.club ? ` title="${escapeHtml(en.club)}"` : ""}>${clubHtml}</td>
+      return `<tr${rowClass} role="row">
+  <td class="col-rank" role="cell" aria-colindex="1">${rankHtml}</td>
+  <td class="col-athlete" role="cell" aria-colindex="2">${diverLinks}</td>
+  <td class="col-club" role="cell" aria-colindex="3"${en.club ? ` title="${escapeHtml(en.club)}"` : ""}>${clubHtml}</td>
   ${totalCell}
 </tr>`;
     })
@@ -782,16 +782,16 @@ export function renderEventPage(
   <h1>${escapeHtml(label)}</h1>
   <p class="meta"><a href="/meets/${encodeURIComponent(meet.slug)}">${escapeHtml(meet.name)}</a></p>
 </header>
-<table class="event-table">
-  <thead>
-    <tr>
-      <th class="col-rank">${escapeHtml(t.colRank)}</th>
-      <th class="col-athlete">${escapeHtml(team ? t.colTeam : t.colAthlete)}</th>
-      ${team ? "" : `<th class="col-club">${escapeHtml(t.colClub)}</th>`}
-      <th class="num col-total">${escapeHtml(t.colTotal)}</th>
+<table class="event-table" role="table" aria-colcount="${team ? 3 : 4}">
+  <thead role="rowgroup">
+    <tr role="row">
+      <th class="col-rank" role="columnheader" aria-colindex="1">${escapeHtml(t.colRank)}</th>
+      <th class="col-athlete" role="columnheader" aria-colindex="2">${escapeHtml(team ? t.colTeam : t.colAthlete)}</th>
+      ${team ? "" : `<th class="col-club" role="columnheader" aria-colindex="3">${escapeHtml(t.colClub)}</th>`}
+      <th class="num col-total" role="columnheader" aria-colindex="${team ? 3 : 4}">${escapeHtml(t.colTotal)}</th>
     </tr>
   </thead>
-  <tbody>
+  <tbody role="rowgroup">
     ${rowsHtml}
   </tbody>
 </table>`;
