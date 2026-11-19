@@ -365,7 +365,7 @@ on a phone and a desktop, offline for pages already opened, within the Lighthous
 
 - [x] The diver name index downloaded once, so diver search works offline.
 - [x] Meets by month, with a level filter (levels set in M6 or read from the meet name).
-- [ ] Events grouped by day, once the parser reads session dates. Still open: the parser stores no date per event, so this needs a parser change, a migration and a re-read of every stored booklet, in a cycle of its own.
+- [ ] Events grouped by day: parked. Only 20 of the 292 booklets from 2010 to 2026 print a timetable page, and the parser's row pattern reads 9 of them; none of the 13 published meets and none of the 35 booklets of 2025-26 has one. Reopen when a published booklet prints a timetable.
 - [x] On the diver page: best total per event type and results by board.
 
 ## M6 — the admin site complete
