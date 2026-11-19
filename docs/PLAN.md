@@ -312,7 +312,7 @@ Stay unread:
 - The rest, each a misprint or a one-booklet word: `unrecognized line` (16 booklets, 53 problems), `entry
   total` (8, 45; 39 of them are the high-diving carry above) and `dive line without an entry` (2, 24).
 
-Edge cases learned (parsers 1.5.0 to 1.8.0):
+Edge cases learned (parsers 1.5.0 to 1.9.0):
 
 - An entry group printed as a bare letter (`1. LAST, First   B   CLUB   424.40`) or `Autre`: read as the
   entry's group; a middle initial stays in the name (14 booklets).
@@ -343,6 +343,10 @@ Edge cases learned (parsers 1.5.0 to 1.8.0):
   left empty, so the meet page shows the dates alone instead of that text.
 - A synchro dive line printed with no dive code (2 booklets, 19 lines): left as problems; the pair's
   entry is not stored, since none of its dives can be.
+- An event printed only as standings, with no dive-by-dive pages (1.9.0): its rows are read as
+  entries with their printed rank, divers, club and total and no dives, and the event page says the
+  booklet prints only the final standings (22 of the 293 reviewed booklets, 258 events; 11 more
+  booklets printed nothing else).
 - High-diving totals over several days, semifinal-to-final carries and the Western Canada Summer Games
   export: left as problems or unsupported (a dialect each).
 - Other pdftotext collisions (a DD glued to a judge's score), void dives, cut codes and one-booklet

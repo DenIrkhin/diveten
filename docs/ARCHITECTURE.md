@@ -141,8 +141,10 @@ Parser rules taken from real booklets:
   dive codes, one per diver; they are stored as one code, `401C/201B`.
 - Platform dives start with the height (`5M`, `7.5M`, `10M`). `pdftotext` glues a `10.0` to the
   score before it (`9.510.0`) and sometimes prints a dot before the dive code.
-- Each event prints twice: dive by dive, then a standings page with only rank, name and total.
-  Only the dive-by-dive pages are read; start lists, dive sheets and competitor lists are skipped.
+- Each event prints twice: dive by dive, then a standings page with only rank, name, club and total.
+  The dive-by-dive pages are read and the standings page is skipped; an event printed only as
+  standings keeps its standings rows as entries with their printed totals and no dives (parser
+  1.9.0). Start lists, dive sheets and competitor lists are skipped.
   A booklet can also print an event's dive-by-dive pages twice: an entry that repeats an earlier
   one of its event exactly is read once.
 - A junior or senior final can start from the diver's prelim compulsory dives: its first running
@@ -248,7 +250,8 @@ Parser rules taken from real booklets:
   `FA`) with a number in the club column, read as that group with no club; the same two letters with
   no number after them stay a club. Version `1.8.0` leaves the venue empty when its line only
   repeats the meet name, holds the ISS template text (`Competition, Location`) or holds only a date
-  (`13-14 avril 2013`). The version is `BOOKLET_PARSER_VERSION` in
+  (`13-14 avril 2013`). Version `1.9.0` reads an event printed only as standings: rank, divers, club
+  and printed total, with no dives. The version is `BOOKLET_PARSER_VERSION` in
   `src/ingest/booklet.ts`; the CLI stamps it on every parse. Unknown lines stay in `problems`.
 - The nightly run re-reads stored booklets first, then stores new booklets with the rows left, so after
   a reload migration the published meets come back before new, unpublished booklets use the day's

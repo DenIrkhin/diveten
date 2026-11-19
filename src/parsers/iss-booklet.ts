@@ -36,6 +36,9 @@ import { normalizeName } from "../match/names.ts";
 // text (`Competition, Location`) or holds only a date (`13-14 avril 2013`).
 // A `Combiné` ranking is read as a mixed event only when no girls' or boys' event of its age group
 // and apparatus is printed; otherwise it is dropped with no problem.
+// An event printed only as standings (no entry has dive lines, and no line under an entry was left
+// unread) keeps its standings rows as entries: rank, divers, club and printed total, with no dives
+// (1.9.0).
 
 const RESULTS_HEADER = /^\s*Ex\.\s+Range\s+Nom\b/;
 // Bilingual booklets print the English column header next to the French one; English-only
@@ -639,6 +642,12 @@ export function parseIssBooklet(text: string): ParsedBooklet {
   // Per event: the dive lines that failed the synchro rule, for the individual-rule switch.
   const synchroMisses = new Map<BookletEvent, SynchroMiss[]>();
   const teamEntries = new Set<BookletEntry>();
+  // Entries under which a line was left unread: such an entry is never taken for a standings row.
+  const unreadUnder = new Set<BookletEntry>();
+  const unread = (no: number): void => {
+    problems.push({ line: no, reason: "unrecognized line" });
+    if (entry !== null) unreadUnder.add(entry);
+  };
   // Individual events whose title names no sex: novelty events whose "divers" are not people.
   const droppedTitles = new Set<string>();
   // Print stamps of the results pages, for a booklet that prints no meet dates.
@@ -783,7 +792,7 @@ export function parseIssBooklet(text: string): ParsedBooklet {
         if (wrapped !== null) {
           const joined = { no: wrapped.no, text: `${wrapped.text} ${line.text.trim()}` };
           if (DIVE.test(joined.text)) line = joined;
-          else problems.push({ line: wrapped.no, reason: "unrecognized line" });
+          else unread(wrapped.no);
           wrapped = null;
         }
         if (LONE_CODE.test(line.text) || LONE_HEIGHT.test(line.text)) {
@@ -808,7 +817,7 @@ export function parseIssBooklet(text: string): ParsedBooklet {
             problems.push({ line: line.no, reason: "dive line without an entry" });
           // Two codes are one per diver of a synchro pair.
           else if (/\s/.test(dive[2]) && !isSynchroEvent(event)) {
-            problems.push({ line: line.no, reason: "unrecognized line" });
+            unread(line.no);
           } else {
             entry.dives.push(readDive(dive, line.no, event, entry, problems, synchroMisses));
           }
@@ -881,9 +890,9 @@ export function parseIssBooklet(text: string): ParsedBooklet {
       }
       // An entry line we cannot read: its dives must not land on the entry before it.
       if (ENTRY_LIKE.test(line.text)) entry = null;
-      problems.push({ line: line.no, reason: "unrecognized line" });
+      unread(line.no);
     }
-    if (wrapped !== null) problems.push({ line: wrapped.no, reason: "unrecognized line" });
+    if (wrapped !== null) unread(wrapped.no);
   }
   if (meet.name === "") problems.push({ line: 1, reason: "no results pages" });
   // No cover dates: the timetable's first and last day, else the results pages' print stamps.
@@ -915,9 +924,11 @@ export function parseIssBooklet(text: string): ParsedBooklet {
   const dropProblems = new Set<BookletProblem>();
   // Pass 1, every event: which entries stay, the synchro rule, the slots printed without names.
   for (const event of events.values()) {
-    // Entries without dive lines are the standings printed after each event. A booklet can also
-    // print an event's dive-by-dive pages twice: an exact repeat of an earlier entry is read once,
-    // and a page of the same divers with every dive not performed is a zero copy of the real one.
+    // Entries without dive lines are the standings printed after each event and are dropped,
+    // unless the event has no entry with dive lines and no entry with an unread line under it:
+    // then they are its entries. A booklet can also print an event's dive-by-dive pages twice: an
+    // exact repeat of an earlier entry is read once, and a page of the same divers with every dive
+    // not performed is a zero copy of the real one.
     const performedDivers = new Set<string>();
     for (const candidate of event.entries) {
       if (!teamEntries.has(candidate) && candidate.dives.some((dive) => dive.performed)) {
@@ -925,8 +936,11 @@ export function parseIssBooklet(text: string): ParsedBooklet {
       }
     }
     const printed = new Set<string>();
+    const standingsOnly =
+      event.entries.length > 0 &&
+      event.entries.every((c) => c.dives.length === 0 && !unreadUnder.has(c));
     event.entries = event.entries.filter((candidate) => {
-      if (candidate.dives.length === 0) return false;
+      if (candidate.dives.length === 0 && !standingsOnly) return false;
       if (
         !teamEntries.has(candidate) &&
         candidate.dives.every((dive) => !dive.performed) &&
@@ -995,6 +1009,7 @@ export function parseIssBooklet(text: string): ParsedBooklet {
     if (event.round === "final" && prelims.length > 0) {
       for (const candidate of event.entries) {
         const { dives } = candidate;
+        if (dives.length === 0) continue;
         const last = dives[dives.length - 1];
         if (
           teamEntries.has(candidate) ||
@@ -1008,7 +1023,10 @@ export function parseIssBooklet(text: string): ParsedBooklet {
         const key = diversKey(candidate);
         let prelim: BookletEntry | undefined;
         for (const other of prelims) {
-          prelim = other.entries.find((found) => diversKey(found) === key);
+          // A standings row is never the source of a carry: a final reads as in 1.8.0.
+          prelim = other.entries.find(
+            (found) => found.dives.length > 0 && diversKey(found) === key,
+          );
           if (prelim !== undefined) break;
         }
         let explained = false;
@@ -1037,7 +1055,7 @@ export function parseIssBooklet(text: string): ParsedBooklet {
       }
     }
     for (const candidate of event.entries) {
-      if (unexplained.has(candidate)) continue;
+      if (unexplained.has(candidate) || candidate.dives.length === 0) continue;
       const { line, total, dives } = candidate;
       const last = dives[dives.length - 1];
       if (hundredths(last.runningTotal) !== hundredths(total)) {
