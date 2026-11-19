@@ -1014,7 +1014,7 @@ table.event-table .col-total {
 }
 
 /* Ranks and club codes never break mid-word. From 640 px a long club is cut with an ellipsis
-   (full name in the cell's title); on phones it wraps. */
+   (full name in the cell's title); on phones it wraps only at a space. */
 table.event-table .col-rank,
 table.event-table .col-club {
   white-space: nowrap;
@@ -1032,13 +1032,23 @@ table.event-table .col-club {
   white-space: nowrap;
 }
 
-/* Phones: the club column is 112 px in a smaller font, so a 10-letter code fits whole; a longer club wraps instead of being cut, and touch screens never show the title tooltip. */
+/* Phones: the table sizes its columns to their content. The club column is 112 px in a smaller
+   font and wraps only at a space; a one-word code wider than that widens the column, and the
+   athlete column gives up the room. Athlete names wrap at a space and break inside a word only
+   when the word is wider than the column. Touch screens never show the title tooltip. */
 @media (max-width: 639px) {
+  table.event-table {
+    table-layout: auto;
+  }
+  table.event-table .col-athlete {
+    overflow-wrap: anywhere;
+  }
   table.event-table .col-club {
     width: 112px;
+    padding-inline: 4px;
     font-size: 0.85rem;
     white-space: normal;
-    overflow-wrap: break-word;
+    overflow-wrap: normal;
   }
   #main table.event-table td.col-club a {
     display: flex;
