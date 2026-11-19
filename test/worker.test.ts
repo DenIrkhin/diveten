@@ -3571,6 +3571,25 @@ describe("Worker results pages behind Cloudflare Access", () => {
     expect(athleteHtml).toContain("210.40");
   });
 
+  test("a booklet with a team event printed only as standings is stored, and a count token on a standings row makes no club", async () => {
+    const sha = "e".repeat(64);
+    await ingest(fixture("standings-edge"), sha);
+    expect(
+      await worker.db.prepare("SELECT COUNT(*) AS n FROM club WHERE code LIKE 'FB%'").first(),
+    ).toEqual({ n: 0 });
+    const rankOne = await worker.db
+      .prepare(
+        `SELECT en.club_id FROM entry en JOIN event e ON e.id = en.event_id
+         WHERE substr(e.id, 1, 64) = ? AND e.title = 'Filles B - Groupe 1 M Finales' AND en.rank = 1`,
+      )
+      .bind(sha)
+      .first<{ club_id: string | null }>();
+    expect(rankOne).toEqual({ club_id: null });
+    expect(
+      await worker.db.prepare("SELECT COUNT(*) AS n FROM club WHERE code = 'CLUBY'").first(),
+    ).toEqual({ n: 1 });
+  });
+
   test("high diving, the rip contest, repechage and mixed-club synchro pairs reach the results pages", async () => {
     const sha = "6".repeat(64);
     const dive = (
