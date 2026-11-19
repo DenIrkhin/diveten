@@ -745,6 +745,7 @@ export function renderEventPage(
     list.push(d);
     diversByEntry.set(d.entry_id, list);
   }
+  const standingsOnly = entries.length > 0 && entries.every((en) => en.has_dives === 0);
 
   const rowsHtml = entries
     .map((en) => {
@@ -757,7 +758,8 @@ export function renderEventPage(
         .join(" / ");
       const totalHref = `/meets/${encodeURIComponent(meet.slug)}/${event.source_ordinal}/${en.source_ordinal}`;
       const rowClass = en.status === "exhibition" ? ' class="exhibition"' : "";
-      const totalCell = `<td class="num col-total" role="cell" aria-colindex="${team ? 3 : 4}"><a href="${totalHref}">${escapeHtml(en.total.toFixed(2))}</a></td>`;
+      const totalText = escapeHtml(en.total.toFixed(2));
+      const totalCell = `<td class="num col-total" role="cell" aria-colindex="${team ? 3 : 4}">${en.has_dives === 1 ? `<a href="${totalHref}">${totalText}</a>` : totalText}</td>`;
       if (team) {
         return `<tr${rowClass} role="row">
   <td class="col-rank" role="cell" aria-colindex="1">${rankHtml}</td>
@@ -782,6 +784,7 @@ export function renderEventPage(
   const body = `<header class="event-header">
   <h1>${escapeHtml(label)}</h1>
   <p class="meta"><a href="/meets/${encodeURIComponent(meet.slug)}">${escapeHtml(meet.name)}</a></p>
+  ${standingsOnly ? `<p class="meta standings-note">${escapeHtml(t.standingsOnlyNote)}</p>` : ""}
 </header>
 <table class="event-table" role="table" aria-colcount="${team ? 3 : 4}">
   <thead role="rowgroup">
@@ -945,7 +948,10 @@ export function renderDivesPage(
   ${carriedHtml}
   ${anyDropped ? `<p class="meta dropped-note">${escapeHtml(t.droppedNote)}</p>` : ""}
 </div>
-<div class="table-wrap">
+${
+  dives.length === 0
+    ? `<p class="meta standings-note">${escapeHtml(t.standingsOnlyNote)}</p>`
+    : `<div class="table-wrap">
   <table class="dives-table${team ? " team-dives" : ""}" role="table" aria-colcount="${columns.length}">
     <thead role="rowgroup">
       <tr role="row">
@@ -956,7 +962,8 @@ export function renderDivesPage(
       ${rowsHtml}
     </tbody>
   </table>
-</div>`;
+</div>`
+}`;
 
   const titleNames = team ? (entry.club ?? "") : divers.map((d) => d.display_name).join(" / ");
   return layout(ctx, {

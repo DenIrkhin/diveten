@@ -97,7 +97,13 @@ function buildResultStatements(
     // A team's name is kept as the entry's printed label, not as a club.
     if (event.apparatus === "team") continue;
     for (const entry of event.entries) {
-      if (isCategoryCountClub(entry.club, entry.group, entry.dives.length)) {
+      if (
+        isCategoryCountClub(
+          entry.club,
+          entry.group,
+          entry.dives.length > 0 ? entry.dives.length : null,
+        )
+      ) {
         continue;
       }
       const rawTrim = entry.club.trim();
@@ -286,7 +292,11 @@ function buildResultStatements(
       const entryId = `${eventId}:entry:${j}`;
 
       const rawClubTrim = entry.club.trim();
-      const isCatCount = isCategoryCountClub(entry.club, entry.group, entry.dives.length);
+      const isCatCount = isCategoryCountClub(
+        entry.club,
+        entry.group,
+        entry.dives.length > 0 ? entry.dives.length : null,
+      );
       const normalizedClub =
         event.apparatus === "team" || isCatCount || !rawClubTrim
           ? null

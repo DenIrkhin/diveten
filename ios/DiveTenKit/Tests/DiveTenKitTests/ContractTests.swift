@@ -37,6 +37,7 @@ let modelByFixture: [String: @Sendable (Data) throws -> Void] = [
     "meet.json": model(MeetReply.self),
     "event.json": model(EventReply.self),
     "entry.json": model(EntryReply.self),
+    "entry-standings.json": model(EntryReply.self),
     "calendar.json": model(CalendarReply.self),
     "calendar-empty.json": model(CalendarReply.self),
     "athletes-search.json": model(AthleteSearchReply.self),
@@ -52,7 +53,7 @@ private let slugB = "b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a
 @Suite struct ContractTests {
     @Test func everyFixtureDecodes() throws {
         let names = try Fixture.names()
-        #expect(names.count == 13)
+        #expect(names.count == 14)
         for name in names {
             guard let decode = modelByFixture[name] else {
                 Issue.record("\(name) has no model in ContractTests: add one")
@@ -107,6 +108,13 @@ private let slugB = "b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a
         #expect(reply.dives[0].scores == [6.5, 7, 6.5, 7, 6.5])
         #expect(reply.dives[1].runningTotal == 78.2)
         #expect(reply.dives[2].performed == false)
+    }
+
+    @Test func standingsEntryFields() throws {
+        let reply = try Fixture.decode(EntryReply.self, "entry-standings.json")
+        #expect(reply.dives.isEmpty)
+        #expect(reply.entry.rank == 2)
+        #expect(reply.entry.total == 200.5)
     }
 
     @Test func calendarFields() throws {

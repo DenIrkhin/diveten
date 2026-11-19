@@ -1264,3 +1264,49 @@ describe("parseIssBooklet on venue lines that are not a venue (1.8.0)", () => {
     expect(changed.meet.venue).toBe(line);
   });
 });
+
+describe("parseIssBooklet on events printed only as standings (1.9.0)", () => {
+  test("an event printed only as standings keeps each row's rank, diver, club and total, with no dives and no problem", async () => {
+    const text = await fixtureText("iss-booklet-standings-only.txt");
+    const { events, problems } = parseIssBooklet(text);
+    const standings = eventTitled(events, "Garçons B - Groupe 3 M Finales");
+    expect(standings.entries.map((entry) => entry.rank)).toEqual([1, 2, 3]);
+    expect(standings.entries.map((entry) => entry.divers)).toEqual([
+      ["MODÈLE, Denis"],
+      ["GABARIT, Émile"],
+      ["CALQUE, Félix"],
+    ]);
+    expect(standings.entries.map((entry) => entry.club)).toEqual(["CLUBX", "CLUBY", ""]);
+    expect(standings.entries.map((entry) => entry.total)).toEqual([210.4, 205, 198.15]);
+    expect(standings.entries.every((entry) => entry.dives.length === 0)).toBe(true);
+    expect(standings.entries.every((entry) => entry.carriedTotal === 0)).toBe(true);
+    const from = lineOf(text, "Garçons B - Groupe 3 M Finales");
+    const to = lineOf(text, "Filles B - Groupe 3 M Finales");
+    expect(problems.filter((problem) => problem.line >= from && problem.line < to)).toEqual([]);
+  });
+
+  test("an event printed dive by dive and as standings keeps only its dive-by-dive entries", async () => {
+    const { events } = await fixture("iss-booklet-standings-only.txt");
+    const both = eventTitled(events, "Filles A - Groupe 1 M Finales");
+    expect(both.entries).toHaveLength(2);
+    expect(both.entries.map((entry) => entry.dives.length)).toEqual([3, 3]);
+  });
+
+  test("an event with a line left unread under its entry is not read as standings", async () => {
+    const text = await fixtureText("iss-booklet-standings-only.txt");
+    const { events, problems } = parseIssBooklet(text);
+    expect(events.map((event) => event.title)).not.toContain("Filles B - Groupe 3 M Finales");
+    expect(problems).toEqual([{ line: lineOf(text, "???? 12"), reason: "unrecognized line" }]);
+  });
+});
+
+describe("parseIssBooklet on standings edge cases (1.9.1)", () => {
+  test("a team event printed only as standings is not read, as in 1.8.0", async () => {
+    const text = await fixtureText("iss-booklet-standings-edge.txt");
+    const { events, problems } = parseIssBooklet(text);
+    expect(events.map((event) => event.title)).toEqual(["Filles B - Groupe 1 M Finales"]);
+    const from = lineOf(text, "Mixed Team Event");
+    const to = lineOf(text, "Filles B - Groupe 1 M Finales");
+    expect(problems.filter((problem) => problem.line >= from && problem.line < to)).toEqual([]);
+  });
+});

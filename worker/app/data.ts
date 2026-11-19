@@ -66,6 +66,8 @@ export interface EntryRow {
   status: EntryTable["status"];
   club: string | null;
   club_id: string | null;
+  /** 1 when the booklet printed this entry's dives; 0 for a row read from a standings page (parser 1.9.0). */
+  has_dives: number;
 }
 
 export interface EntryDiverRow {
@@ -259,7 +261,8 @@ export async function listVisibleEntries(db: D1Database, eventId: string): Promi
     .prepare(
       `SELECT en.id, en.source_ordinal, en.rank, en.total, en.carried_total, en.status,
               COALESCE(c.code, en.raw_club) AS club,
-              c.id AS club_id
+              c.id AS club_id,
+              EXISTS (SELECT 1 FROM dive dv WHERE dv.entry_id = en.id) AS has_dives
        FROM entry en
        LEFT JOIN club c ON c.id = en.club_id
        WHERE en.event_id = ?1 AND ${NOT_HIDDEN}
@@ -289,7 +292,8 @@ export async function getVisibleEntry(
     .prepare(
       `SELECT en.id, en.source_ordinal, en.rank, en.total, en.carried_total, en.status,
               COALESCE(c.code, en.raw_club) AS club,
-              c.id AS club_id
+              c.id AS club_id,
+              EXISTS (SELECT 1 FROM dive dv WHERE dv.entry_id = en.id) AS has_dives
        FROM entry en
        LEFT JOIN club c ON c.id = en.club_id
        WHERE en.event_id = ?1 AND ${NOT_HIDDEN} AND en.source_ordinal = ?2

@@ -3520,6 +3520,76 @@ describe("Worker results pages behind Cloudflare Access", () => {
     expect(handstandEnHtml).toContain("<h1>Boys C Handstand</h1>");
   });
 
+  test("an event printed only as standings shows its ranked rows and the standings note, with no dive links", async () => {
+    const sha = "d".repeat(64);
+    await ingest(fixture("standings-only"), sha);
+    await publish(sha, true);
+    const headers = await viewerHeaders();
+    const noteFr = "Le livret ne donne que le classement final de cette épreuve.";
+    const noteEn = "The booklet prints only the final standings for this event.";
+
+    // Events in booklet order: 0 is the dive-by-dive event, 1 the standings-only one.
+    const rankOne = await worker.db
+      .prepare("SELECT source_ordinal FROM entry WHERE event_id = ? AND rank = 1")
+      .bind(`${sha}:event:1`)
+      .first<{ source_ordinal: number }>();
+    expect(rankOne).toEqual({ source_ordinal: 0 });
+
+    const eventRes = await worker.fetch(`/meets/${sha}/1`, { headers });
+    expect(eventRes.status).toBe(200);
+    const eventHtml = await eventRes.text();
+    expect(eventHtml).toContain("Garçons B");
+    expect(eventHtml).toContain(noteFr);
+    const bodyRows = eventHtml.split("<tbody")[1].match(/<tr[ >]/g) ?? [];
+    expect(bodyRows).toHaveLength(3);
+    for (const total of ["210.40", "205.00", "198.15"])
+      expect(eventHtml).toContain(`>${total}</td>`);
+    expect(eventHtml).not.toContain(`href="/meets/${sha}/1/`);
+    const eventEn = await (await worker.fetch(`/meets/${sha}/1?lang=en`, { headers })).text();
+    expect(eventEn).toContain(noteEn);
+
+    const divesRes = await worker.fetch(`/meets/${sha}/1/0`, { headers });
+    expect(divesRes.status).toBe(200);
+    const divesHtml = await divesRes.text();
+    expect(divesHtml).toContain(noteFr);
+    expect(divesHtml).not.toContain("dives-table");
+
+    // The dive-by-dive event has no note and links each total to its dives page.
+    const byDiveHtml = await (await worker.fetch(`/meets/${sha}/0`, { headers })).text();
+    expect(byDiveHtml).not.toContain(noteFr);
+    expect(byDiveHtml).toContain(`<a href="/meets/${sha}/0/0">94.55</a>`);
+    expect(byDiveHtml).toContain(`<a href="/meets/${sha}/0/1">78.60</a>`);
+
+    const modele = await worker.db
+      .prepare("SELECT diver_id FROM diver_alias WHERE normalized = 'MODELE, DENIS'")
+      .first<{ diver_id: string }>();
+    expect(modele).not.toBeNull();
+    const athleteHtml = await (
+      await worker.fetch(`/athletes/${modele?.diver_id}`, { headers })
+    ).text();
+    expect(athleteHtml).toContain("Garçons B");
+    expect(athleteHtml).toContain("210.40");
+  });
+
+  test("a booklet with a team event printed only as standings is stored, and a count token on a standings row makes no club", async () => {
+    const sha = "e".repeat(64);
+    await ingest(fixture("standings-edge"), sha);
+    expect(
+      await worker.db.prepare("SELECT COUNT(*) AS n FROM club WHERE code LIKE 'FB%'").first(),
+    ).toEqual({ n: 0 });
+    const rankOne = await worker.db
+      .prepare(
+        `SELECT en.club_id FROM entry en JOIN event e ON e.id = en.event_id
+         WHERE substr(e.id, 1, 64) = ? AND e.title = 'Filles B - Groupe 1 M Finales' AND en.rank = 1`,
+      )
+      .bind(sha)
+      .first<{ club_id: string | null }>();
+    expect(rankOne).toEqual({ club_id: null });
+    expect(
+      await worker.db.prepare("SELECT COUNT(*) AS n FROM club WHERE code = 'CLUBY'").first(),
+    ).toEqual({ n: 1 });
+  });
+
   test("high diving, the rip contest, repechage and mixed-club synchro pairs reach the results pages", async () => {
     const sha = "6".repeat(64);
     const dive = (

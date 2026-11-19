@@ -144,6 +144,11 @@ describe("match clubs", () => {
     expect(isCategoryCountClub("FB 5", "B - Groupe", 4)).toBe(false);
     expect(isCategoryCountClub("ME 3", "E - Groupe", 2)).toBe(false);
 
+    // An entry read from a standings page has no dives: the group decides alone
+    expect(isCategoryCountClub("FB 5", "B - Groupe", null)).toBe(true);
+    expect(isCategoryCountClub("FB 5", "C - Groupe", null)).toBe(false);
+    expect(isCategoryCountClub("CLUBX", "B - Groupe", null)).toBe(false);
+
     // Ordinary multi-word club or non-count club
     expect(isCategoryCountClub("CLUBX NORTH", "B - Groupe", 5)).toBe(false);
     expect(isCategoryCountClub("CLUBX", "Senior", 5)).toBe(false);
