@@ -647,6 +647,7 @@ export type AppKey =
   | "notPerformed"
   | "carried"
   | "droppedNote"
+  | "standingsOnlyNote"
   | "finalRank"
   | "searchLabel"
   | "search"
@@ -783,6 +784,7 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     notPerformed: "Non exécuté",
     carried: "Points reportés\u00A0: {points}",
     droppedNote: "Les notes barrées ne comptent pas.",
+    standingsOnlyNote: "Le livret ne donne que le classement final de cette épreuve.",
     finalRank: "Rang final\u00A0: {rank}",
     searchLabel: "Nom de l'athlète",
     search: "Rechercher",
@@ -923,6 +925,7 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     notPerformed: "Not performed",
     carried: "Carried points: {points}",
     droppedNote: "Struck-through scores do not count.",
+    standingsOnlyNote: "The booklet prints only the final standings for this event.",
     finalRank: "Final rank: {rank}",
     searchLabel: "Athlete name",
     search: "Search",
