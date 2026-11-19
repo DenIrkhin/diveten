@@ -169,7 +169,8 @@ Parser rules taken from real booklets:
   trimmed, collapsed spaces) establish identity across booklets; clubs do not partition diver identity.
 - Effective individual sex is derived from preserved event evidence across all ingested booklets (F only => F, M only => M, both => X, neither => X). Mixed and null event sexes contribute neither, preserving a known sex when later events are ungendered. Value X represents either no known gender evidence or conflicting evidence, distinguished by preserved event history.
 - Category/count tokens in the club column (`FB 5`, `ME 3`, `MOpen 5`, `GOpen 5`) are detected by group
-  letter/Open and dive count, preserved as `raw_club` with a null `club_id` rather than inventing bogus clubs.
+  letter/Open and dive count (an entry read from a standings page has no dives and is matched on the group
+  alone), preserved as `raw_club` with a null `club_id` rather than inventing bogus clubs.
 - Matching runs in the Bun ingest job, comparing observations in the same source file, known F/M sex and
   canonical club. Candidates with distance 1 (substitutions, insertions, deletions) are created; transpositions
   count as two edits. Admin decides merges and rejections in `/admin`.
@@ -251,7 +252,8 @@ Parser rules taken from real booklets:
   no number after them stay a club. Version `1.8.0` leaves the venue empty when its line only
   repeats the meet name, holds the ISS template text (`Competition, Location`) or holds only a date
   (`13-14 avril 2013`). Version `1.9.0` reads an event printed only as standings: rank, divers, club
-  and printed total, with no dives. The version is `BOOKLET_PARSER_VERSION` in
+  and printed total, with no dives. Version `1.9.1` leaves a team event printed only as standings
+  unread. The version is `BOOKLET_PARSER_VERSION` in
   `src/ingest/booklet.ts`; the CLI stamps it on every parse. Unknown lines stay in `problems`.
 - The nightly run re-reads stored booklets first, then stores new booklets with the rows left, so after
   a reload migration the published meets come back before new, unpublished booklets use the day's
