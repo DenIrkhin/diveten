@@ -1,0 +1,26 @@
+{
+  "event": {
+    "ordinal": 4,
+    "title": "Filles 13-14 ans 3 m Préliminaire",
+    "sex": "F",
+    "ageGroup": "13-14",
+    "apparatus": "3m",
+    "round": "prelim"
+  },
+  "entry": {
+    "ordinal": 5,
+    "rank": 2,
+    "total": 200.5,
+    "carriedTotal": null,
+    "status": "ranked",
+    "club": "CAVH",
+    "clubId": "00000000-0000-4000-8000-0000000000c1",
+    "divers": [
+      {
+        "id": "00000000-0000-4000-8000-000000000003",
+        "name": "VERVILLE, Chloé"
+      }
+    ]
+  },
+  "dives": []
+}

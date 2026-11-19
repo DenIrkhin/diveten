@@ -77,7 +77,7 @@ decides on that.
 | `GET /api/v1/meets` | | `meets.json` | Published meets, newest start date first, undated last |
 | `GET /api/v1/meets/{slug}` | | `meet.json` | The meet and its events in booklet order |
 | `GET /api/v1/meets/{slug}/events/{ordinal}` | | `event.json` | The event and its visible entries, ranked and visitor by rank, then exhibition |
-| `GET /api/v1/meets/{slug}/events/{ordinal}/entries/{ordinal}` | | `entry.json` | The event, the entry and its dives by round |
+| `GET /api/v1/meets/{slug}/events/{ordinal}/entries/{ordinal}` | | `entry.json`, `entry-standings.json` | The event, the entry and its dives by round; `dives` is `[]` for an entry the booklet prints only in the final standings |
 | `GET /api/v1/calendar` | | `calendar.json`, `calendar-empty.json` | The newest season's calendar in page order; `season: null` and no entries before the first calendar ingest |
 | `GET /api/v1/athletes` | `q` | `athletes-search.json` | At most 50 divers whose name contains `q` after normalizing (accents dropped, upper case); `hasMore` when there are more; `q` under 2 letters gives an empty list |
 | `GET /api/v1/athletes/latest` | `ids`, comma-separated, at most 30 | `athletes-latest.json` | Merged ids mapped to the kept diver (listed in `merged`), then each diver's first result in their newest published meet, in the asked order; divers with no visible result are left out; ids that are not UUIDs are ignored |
