@@ -116,6 +116,32 @@ export type AdminKey =
   | "meetsSearchPlaceholder"
   | "meetsResultCount"
   | "noMatchingMeets"
+  | "colSelect"
+  | "meetsSelectRow"
+  | "meetsSelectAllShown"
+  | "meetsStatusFilterLabel"
+  | "meetsStatusAll"
+  | "meetsSeasonFilterLabel"
+  | "meetsSeasonAll"
+  | "meetsSeasonNone"
+  | "meetsBulkBarLabel"
+  | "meetsSelectedSingle"
+  | "meetsSelectedPlural"
+  | "meetsSelectionTooMany"
+  | "meetsConfirmPublishSingle"
+  | "meetsConfirmPublishPlural"
+  | "meetsConfirmUnpublishSingle"
+  | "meetsConfirmUnpublishPlural"
+  | "meetsYesPublish"
+  | "meetsYesUnpublish"
+  | "meetsPublishedCountSingle"
+  | "meetsPublishedCountPlural"
+  | "meetsUnpublishedCountSingle"
+  | "meetsUnpublishedCountPlural"
+  | "meetsPasteLabel"
+  | "meetsPastePlaceholder"
+  | "meetsPasteApply"
+  | "meetsPasteResult"
   | "sortBy"
   | "sortAscending"
   | "sortDescending"
@@ -302,6 +328,34 @@ export const ADMIN_TEXT: Record<Lang, Record<AdminKey, string>> = {
     meetsSearchPlaceholder: "Nom, lieu, ville, source ou dates…",
     meetsResultCount: "{count} sur {total}",
     noMatchingMeets: "Aucune compétition ne correspond à la recherche.",
+    colSelect: "Sélection",
+    meetsSelectRow: "Sélectionner {name}",
+    meetsSelectAllShown: "Sélectionner les compétitions affichées",
+    meetsStatusFilterLabel: "Statut",
+    meetsStatusAll: "Tous",
+    meetsSeasonFilterLabel: "Saison",
+    meetsSeasonAll: "Toutes",
+    meetsSeasonNone: "Sans date",
+    meetsBulkBarLabel: "Compétitions sélectionnées",
+    meetsSelectedSingle: "{count} sélectionnée",
+    meetsSelectedPlural: "{count} sélectionnées",
+    meetsSelectionTooMany:
+      "Plus de 100 compétitions sélectionnées\u00A0: gardez-en 100 au plus pour publier ou retirer.",
+    meetsConfirmPublishSingle: "Publier {count} compétition\u202F?",
+    meetsConfirmPublishPlural: "Publier {count} compétitions\u202F?",
+    meetsConfirmUnpublishSingle: "Retirer {count} compétition\u202F?",
+    meetsConfirmUnpublishPlural: "Retirer {count} compétitions\u202F?",
+    meetsYesPublish: "Oui, publier",
+    meetsYesUnpublish: "Oui, retirer",
+    meetsPublishedCountSingle: "{count} compétition publiée.",
+    meetsPublishedCountPlural: "{count} compétitions publiées.",
+    meetsUnpublishedCountSingle: "{count} compétition retirée.",
+    meetsUnpublishedCountPlural: "{count} compétitions retirées.",
+    meetsPasteLabel: "Sélectionner depuis une liste",
+    meetsPastePlaceholder:
+      "Collez un texte contenant des identifiants de compétition (64 caractères hexadécimaux)",
+    meetsPasteApply: "Sélectionner",
+    meetsPasteResult: "{matched} sélectionnées, {missing} introuvables",
     sortBy: "Trier par",
     sortAscending: "Croissant",
     sortDescending: "Décroissant",
@@ -490,6 +544,33 @@ export const ADMIN_TEXT: Record<Lang, Record<AdminKey, string>> = {
     meetsSearchPlaceholder: "Name, venue, city, source, or dates…",
     meetsResultCount: "{count} of {total}",
     noMatchingMeets: "No meets match your search.",
+    colSelect: "Select",
+    meetsSelectRow: "Select {name}",
+    meetsSelectAllShown: "Select all shown",
+    meetsStatusFilterLabel: "Status",
+    meetsStatusAll: "All",
+    meetsSeasonFilterLabel: "Season",
+    meetsSeasonAll: "All",
+    meetsSeasonNone: "No date",
+    meetsBulkBarLabel: "Selected meets",
+    meetsSelectedSingle: "{count} selected",
+    meetsSelectedPlural: "{count} selected",
+    meetsSelectionTooMany:
+      "More than 100 meets selected: keep 100 or fewer to publish or unpublish.",
+    meetsConfirmPublishSingle: "Publish {count} meet?",
+    meetsConfirmPublishPlural: "Publish {count} meets?",
+    meetsConfirmUnpublishSingle: "Unpublish {count} meet?",
+    meetsConfirmUnpublishPlural: "Unpublish {count} meets?",
+    meetsYesPublish: "Yes, publish",
+    meetsYesUnpublish: "Yes, unpublish",
+    meetsPublishedCountSingle: "{count} meet published.",
+    meetsPublishedCountPlural: "{count} meets published.",
+    meetsUnpublishedCountSingle: "{count} meet unpublished.",
+    meetsUnpublishedCountPlural: "{count} meets unpublished.",
+    meetsPasteLabel: "Select from list",
+    meetsPastePlaceholder: "Paste text that holds meet slugs (64 hex characters)",
+    meetsPasteApply: "Select",
+    meetsPasteResult: "{matched} selected, {missing} not found",
     sortBy: "Sort by",
     sortAscending: "Ascending",
     sortDescending: "Descending",

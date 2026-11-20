@@ -60,6 +60,24 @@ function isIsoDate(value: string): boolean {
   return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
 }
 
+const MAX_BULK_SLUGS = 100;
+
+/** 1 to 100 distinct meet slugs, or why they are refused. */
+function parseSlugList(value: unknown): string[] | string {
+  if (!Array.isArray(value) || value.length < 1 || value.length > MAX_BULK_SLUGS) {
+    return `slugs must be an array of 1 to ${MAX_BULK_SLUGS} meet slugs`;
+  }
+  const seen = new Set<string>();
+  for (const slug of value) {
+    if (typeof slug !== "string" || !/^[0-9a-f]{64}$/.test(slug)) {
+      return "each slug must be 64 lowercase hex characters";
+    }
+    if (seen.has(slug)) return "slugs must not repeat";
+    seen.add(slug);
+  }
+  return [...seen];
+}
+
 interface MeetEdit {
   name: string;
   venue: string | null;
@@ -725,6 +743,47 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
     });
 
     return Response.json({ meets }, { status: 200, headers: ADMIN_HEADERS });
+  }
+
+  // 7b. POST /admin/api/meets/publish: publish or unpublish up to 100 meets in one batch
+  if (pathname === "/admin/api/meets/publish") {
+    const originErr = verifyMutationOrigin(request);
+    if (originErr) return originErr;
+
+    const body = await readJsonObject(request);
+    if (!body) {
+      return Response.json({ error: "Invalid JSON body" }, { status: 400, headers: ADMIN_HEADERS });
+    }
+    const slugs = parseSlugList(body.slugs);
+    if (typeof slugs === "string") {
+      return Response.json({ error: slugs }, { status: 400, headers: ADMIN_HEADERS });
+    }
+    const published = body.published;
+    if (typeof published !== "boolean") {
+      return Response.json(
+        { error: "published must be a boolean" },
+        { status: 400, headers: ADMIN_HEADERS },
+      );
+    }
+
+    const list = JSON.stringify(slugs);
+    const value = published ? 1 : 0;
+    const results = await executeBatch(env.DB, [
+      sql`SELECT value FROM json_each(${list})
+          WHERE value NOT IN (SELECT slug FROM meet) ORDER BY key`.compile(db),
+      sql`UPDATE meet SET published = ${value}
+          WHERE published <> ${value} AND slug IN (SELECT value FROM json_each(${list}))`.compile(
+        db,
+      ),
+      bumpDataVersion(db),
+    ]);
+    const notFound = ((results[0]?.results ?? []) as Array<{ value: string }>).map(
+      (row) => row.value,
+    );
+    return Response.json(
+      { changed: results[1]?.meta.changes ?? 0, notFound },
+      { status: 200, headers: ADMIN_HEADERS },
+    );
   }
 
   // 8. POST /admin/api/meets/<slug>/publish

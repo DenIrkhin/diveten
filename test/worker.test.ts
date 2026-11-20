@@ -2928,6 +2928,198 @@ describe("Worker admin API and security", () => {
     expect(enHtml).toContain('<html lang="en">');
   });
 
+  // POST /admin/api/meets/publish: one test per case, so the test run names each one.
+  const bulkSlug = (code: string) => code.repeat(32);
+  const unknownSlug = (i: number) => i.toString(16).padStart(64, "0");
+  const seedBulkMeet = async (code: string, name: string, published: number) => {
+    const slug = bulkSlug(code);
+    await worker.db
+      .prepare(
+        "INSERT INTO source_file (id, url, sha256, fetched_at, kind, parser_version, status, raw_key, problems) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      )
+      .bind(
+        `sf-${code}`,
+        `https://results.example.invalid/${slug}.pdf`,
+        slug,
+        "2026-03-01T00:00:00Z",
+        "iss_booklet",
+        "1.0.0",
+        "ingested",
+        `iss_booklet/${slug}.pdf`,
+        "[]",
+      )
+      .run();
+    await worker.db
+      .prepare(
+        "INSERT INTO meet (id, slug, name, venue, start_date, end_date, published, source_file_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+      )
+      .bind(
+        `m-${code}`,
+        slug,
+        name,
+        "Bassin Fictif",
+        "2026-06-01",
+        "2026-06-02",
+        published,
+        `sf-${code}`,
+      )
+      .run();
+    return slug;
+  };
+  const dataVersion = async () =>
+    (
+      await worker.db
+        .prepare("SELECT version FROM data_version WHERE id = 1")
+        .first<{ version: number }>()
+    )?.version ?? -1;
+  const publishedBySlug = async () =>
+    Object.fromEntries(
+      (
+        await worker.db.prepare("SELECT slug, published FROM meet").all<{
+          slug: string;
+          published: number;
+        }>()
+      ).results.map((row) => [row.slug, row.published]),
+    );
+  const postBulk = async (body: unknown) =>
+    worker.fetch("/admin/api/meets/publish", {
+      method: "POST",
+      headers: await ownerHeaders(),
+      body: JSON.stringify(body),
+    });
+
+  test("bulk publish of 3 slugs changes the 2 known meets in the other state and names the unknown one", async () => {
+    const d1 = await seedBulkMeet("d1", "Coupe Fictive Un", 0);
+    const d2 = await seedBulkMeet("d2", "Coupe Fictive Deux", 0);
+    const d3 = await seedBulkMeet("d3", "Coupe Fictive Trois", 1);
+    const unknown = bulkSlug("ee");
+    const v0 = await dataVersion();
+    const res = await postBulk({ slugs: [d1, d2, unknown], published: true });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ changed: 2, notFound: [unknown] });
+    expect(await publishedBySlug()).toEqual({ [d1]: 1, [d2]: 1, [d3]: 1 });
+    expect(await dataVersion()).toBe(v0 + 1);
+  });
+
+  test("bulk publish leaves a meet already in the asked state unchanged and still bumps the data version", async () => {
+    const d1 = await seedBulkMeet("d1", "Coupe Fictive Un", 1);
+    const v0 = await dataVersion();
+    const res = await postBulk({ slugs: [d1], published: true });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ changed: 0, notFound: [] });
+    expect(await publishedBySlug()).toEqual({ [d1]: 1 });
+    expect(await dataVersion()).toBe(v0 + 1);
+  });
+
+  test("bulk publish accepts exactly 100 slugs (200) and names the 99 unknown ones in order", async () => {
+    const d3 = await seedBulkMeet("d3", "Coupe Fictive Trois", 1);
+    const missing = Array.from({ length: 99 }, (_, i) => unknownSlug(i + 1));
+    const v0 = await dataVersion();
+    const res = await postBulk({ slugs: [d3, ...missing], published: false });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ changed: 1, notFound: missing });
+    expect(await publishedBySlug()).toEqual({ [d3]: 0 });
+    expect(await dataVersion()).toBe(v0 + 1);
+  });
+
+  const refusedSlug = bulkSlug("d1");
+  const rangeError = "slugs must be an array of 1 to 100 meet slugs";
+  const hexError = "each slug must be 64 lowercase hex characters";
+  const refusals: Array<{
+    name: string;
+    method?: "GET";
+    origin?: string;
+    rawBody?: string;
+    body?: unknown;
+    status: number;
+    error?: string;
+  }> = [
+    {
+      name: "a wrong Origin with 403",
+      origin: "https://evil.example.invalid",
+      body: { slugs: [refusedSlug], published: true },
+      status: 403,
+      error: "Forbidden: cross-origin mutations not allowed",
+    },
+    { name: "a GET with 405", method: "GET", status: 405 },
+    {
+      name: "a body that is not JSON with 400",
+      rawBody: "not json",
+      status: 400,
+      error: "Invalid JSON body",
+    },
+    {
+      name: "0 slugs with 400",
+      body: { slugs: [], published: true },
+      status: 400,
+      error: rangeError,
+    },
+    {
+      name: "101 slugs with 400",
+      body: { slugs: Array.from({ length: 101 }, (_, i) => unknownSlug(i + 1)), published: true },
+      status: 400,
+      error: rangeError,
+    },
+    {
+      name: "slugs that are not a list with 400",
+      body: { slugs: "abc", published: true },
+      status: 400,
+      error: rangeError,
+    },
+    {
+      name: "a slug that is not 64 hex characters with 400",
+      body: { slugs: ["not-a-slug"], published: true },
+      status: 400,
+      error: hexError,
+    },
+    {
+      name: "an uppercase hex slug with 400",
+      body: { slugs: ["AB".repeat(32)], published: true },
+      status: 400,
+      error: hexError,
+    },
+    {
+      name: "a duplicate slug with 400",
+      body: { slugs: [refusedSlug, refusedSlug], published: true },
+      status: 400,
+      error: "slugs must not repeat",
+    },
+    {
+      name: "published sent as the text yes with 400",
+      body: { slugs: [refusedSlug], published: "yes" },
+      status: 400,
+      error: "published must be a boolean",
+    },
+    {
+      name: "a missing published with 400",
+      body: { slugs: [refusedSlug] },
+      status: 400,
+      error: "published must be a boolean",
+    },
+  ];
+  for (const c of refusals) {
+    test(`bulk publish refuses ${c.name} and changes nothing`, async () => {
+      await seedBulkMeet("d1", "Coupe Fictive Un", 0);
+      const v0 = await dataVersion();
+      const headers = await ownerHeaders();
+      const res = await worker.fetch(
+        "/admin/api/meets/publish",
+        c.method === "GET"
+          ? { method: "GET", headers }
+          : {
+              method: "POST",
+              headers: c.origin === undefined ? headers : { ...headers, origin: c.origin },
+              body: c.rawBody ?? JSON.stringify(c.body),
+            },
+      );
+      expect(res.status).toBe(c.status);
+      if (c.error !== undefined) expect(await res.json()).toEqual({ error: c.error });
+      else await res.body?.cancel();
+      expect(await publishedBySlug()).toEqual({ [refusedSlug]: 0 });
+      expect(await dataVersion()).toBe(v0);
+    });
+  }
+
   const ownerHeaders = async () => ({
     "cf-access-jwt-assertion": await jwtIssuer.signToken({ email: "owner@example.com" }),
     "content-type": "application/json",
@@ -7231,5 +7423,41 @@ describe("Admin status counts take the singular or the plural", () => {
       "1 of 100 rows (UTC day 2026-11-15)",
       "2 of 100 rows (UTC day 2026-11-15)",
     ]);
+  });
+});
+
+describe("Admin meets season and pasted slugs", () => {
+  const adminScript = readFileSync(resolve(__dirname, "../web/public/admin.js"), "utf-8");
+  const helpers: {
+    meetSeason: (startDate: string | null) => string;
+    slugsInText: (text: string) => string[];
+  } = runInNewContext(`${adminScript}\n({ meetSeason, slugsInText });`, {
+    document: {
+      documentElement: { lang: "fr" },
+      getElementById: (id: string) =>
+        id === "admin-text" ? { textContent: JSON.stringify(ADMIN_TEXT.fr) } : null,
+      addEventListener: () => {},
+    },
+  });
+
+  test("a meet starting in September opens the next season", () => {
+    expect(helpers.meetSeason("2025-08-31")).toBe("2024-2025");
+    expect(helpers.meetSeason("2025-09-01")).toBe("2025-2026");
+    expect(helpers.meetSeason("2026-01-10")).toBe("2025-2026");
+    expect(helpers.meetSeason(null)).toBe("none");
+    expect(helpers.meetSeason("")).toBe("none");
+  });
+
+  test("pasted text gives each 64-hex slug once", () => {
+    const a = "a1".repeat(32);
+    const b = "b2".repeat(32);
+    const text = [
+      `2024-25\t${a}\tCoupe Fictive`,
+      `2023-24\t${b.toUpperCase()}\tDéfi Fictif`,
+      a,
+      "c3".repeat(32) + "c",
+      "d4".repeat(31) + "d",
+    ].join("\n");
+    expect([...helpers.slugsInText(text)]).toEqual([a, b]);
   });
 });
