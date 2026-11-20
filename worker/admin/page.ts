@@ -331,12 +331,41 @@ function renderSection(t: (typeof ADMIN_TEXT)[Lang], page: AdminPage): string {
               <label for="meets-search-input">${escapeHtml(t.meetsSearchLabel)}</label>
               <input type="search" id="meets-search-input" placeholder="${escapeHtml(t.meetsSearchPlaceholder)}" autocomplete="off">
             </div>
+            <div class="table-filter-field">
+              <label for="meets-status-filter">${escapeHtml(t.meetsStatusFilterLabel)}</label>
+              <select id="meets-status-filter">
+                <option value="">${escapeHtml(t.meetsStatusAll)}</option>
+                <option value="published">${escapeHtml(t.published)}</option>
+                <option value="unpublished">${escapeHtml(t.unpublished)}</option>
+              </select>
+            </div>
+            <div class="table-filter-field">
+              <label for="meets-season-filter">${escapeHtml(t.meetsSeasonFilterLabel)}</label>
+              <select id="meets-season-filter"><option value="">${escapeHtml(t.meetsSeasonAll)}</option></select>
+            </div>
             <div class="table-toolbar-meta">
+              <label class="select-all-field"><input type="checkbox" id="meets-select-all" disabled> <span>${escapeHtml(t.meetsSelectAllShown)}</span></label>
               <p id="meets-result-count" class="result-count" aria-live="polite"></p>
               <div id="meets-mobile-sort" class="mobile-sort-slot"></div>
             </div>
           </div>
           <div id="meets-list"><p class="loading-state">${escapeHtml(t.loading)}</p></div>
+          <div id="meets-bulk-bar" class="bulk-bar" role="region" aria-label="${escapeHtml(t.meetsBulkBarLabel)}" hidden>
+            <div class="bulk-bar-row">
+              <p id="meets-selected-count" class="bulk-count" aria-live="polite"></p>
+              <div id="meets-bulk-actions" class="bulk-actions">
+                <button type="button" id="meets-bulk-publish" class="btn btn-primary btn-sm" disabled>${escapeHtml(t.publish)}</button>
+                <button type="button" id="meets-bulk-unpublish" class="btn btn-secondary btn-sm" disabled>${escapeHtml(t.unpublish)}</button>
+              </div>
+            </div>
+            <p id="meets-too-many" class="form-error" hidden>${escapeHtml(t.meetsSelectionTooMany)}</p>
+            <p id="meets-paste-result" class="result-count" aria-live="polite"></p>
+            <details id="meets-paste" class="bulk-paste">
+              <summary>${escapeHtml(t.meetsPasteLabel)}</summary>
+              <textarea id="meets-paste-input" rows="3" aria-label="${escapeHtml(t.meetsPasteLabel)}" placeholder="${escapeHtml(t.meetsPastePlaceholder)}" spellcheck="false" autocomplete="off"></textarea>
+              <button type="button" id="meets-paste-apply" class="btn btn-secondary btn-sm">${escapeHtml(t.meetsPasteApply)}</button>
+            </details>
+          </div>
           ${renderMeetEditDialog(t)}
         </section>`;
     case "matches":

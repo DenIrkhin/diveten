@@ -7475,3 +7475,39 @@ describe("Admin status counts take the singular or the plural", () => {
     ]);
   });
 });
+
+describe("Admin meets season and pasted slugs", () => {
+  const adminScript = readFileSync(resolve(__dirname, "../web/public/admin.js"), "utf-8");
+  const helpers: {
+    meetSeason: (startDate: string | null) => string;
+    slugsInText: (text: string) => string[];
+  } = runInNewContext(`${adminScript}\n({ meetSeason, slugsInText });`, {
+    document: {
+      documentElement: { lang: "fr" },
+      getElementById: (id: string) =>
+        id === "admin-text" ? { textContent: JSON.stringify(ADMIN_TEXT.fr) } : null,
+      addEventListener: () => {},
+    },
+  });
+
+  test("a meet starting in September opens the next season", () => {
+    expect(helpers.meetSeason("2025-08-31")).toBe("2024-2025");
+    expect(helpers.meetSeason("2025-09-01")).toBe("2025-2026");
+    expect(helpers.meetSeason("2026-01-10")).toBe("2025-2026");
+    expect(helpers.meetSeason(null)).toBe("none");
+    expect(helpers.meetSeason("")).toBe("none");
+  });
+
+  test("pasted text gives each 64-hex slug once", () => {
+    const a = "a1".repeat(32);
+    const b = "b2".repeat(32);
+    const text = [
+      `2024-25\t${a}\tCoupe Fictive`,
+      `2023-24\t${b.toUpperCase()}\tDéfi Fictif`,
+      a,
+      "c3".repeat(32) + "c",
+      "d4".repeat(31) + "d",
+    ].join("\n");
+    expect([...helpers.slugsInText(text)]).toEqual([a, b]);
+  });
+});

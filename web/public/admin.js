@@ -72,6 +72,23 @@ function foldSearchText(value) {
     .toLowerCase();
 }
 
+/** The season `YYYY-YYYY` of a meet starting on `startDate` (September opens a season), or "none". */
+function meetSeason(startDate) {
+  const match = /^(\d{4})-(\d{2})-\d{2}$/.exec(startDate ?? "");
+  if (!match) return "none";
+  const year = Number(match[1]);
+  return Number(match[2]) >= 9 ? `${year}-${year + 1}` : `${year - 1}-${year}`;
+}
+
+/** Each 64-hex string in `text`, lowercased, once, in the order first seen. */
+function slugsInText(text) {
+  const found =
+    String(text ?? "")
+      .toLowerCase()
+      .match(/(?<![0-9a-f])[0-9a-f]{64}(?![0-9a-f])/g) ?? [];
+  return [...new Set(found)];
+}
+
 const TOAST_MAX_VISIBLE = 3;
 const TOAST_DURATION_MS = 10000;
 const pendingToasts = [];
@@ -1051,6 +1068,11 @@ function syncTableUrl(state) {
     url.searchParams.delete("sort");
     url.searchParams.delete("dir");
   }
+  for (const key of ["status", "season"]) {
+    if (!(key in state)) continue;
+    if (state[key]) url.searchParams.set(key, state[key]);
+    else url.searchParams.delete(key);
+  }
   history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
   updateLangSwitchLinks();
 }
@@ -1208,6 +1230,7 @@ function handleMobileDirToggle(state, syncMobile, render) {
 const MEETS_DEFAULTS = { sort: "dates", dir: "desc" };
 
 const MEET_COLUMNS = [
+  { key: "select", label: T.colSelect, sortable: false },
   {
     key: "meet",
     label: T.colMeet,
@@ -1263,6 +1286,9 @@ const MEET_COLUMNS = [
   },
 ];
 
+const MAX_BULK_MEETS = 100;
+const meetsBulk = { publish: null, unpublish: null };
+
 const meetsState = {
   q: "",
   sort: MEETS_DEFAULTS.sort,
@@ -1270,6 +1296,10 @@ const meetsState = {
   explicitSort: false,
   records: [],
   loaded: false,
+  status: "",
+  season: "",
+  selected: new Set(),
+  shown: [],
   syncMobile: null,
 };
 
@@ -1284,6 +1314,27 @@ function buildMeetRow(m, formattedDates) {
   const tr = document.createElement("tr");
   tr.setAttribute("role", "row");
   tr.setAttribute("data-slug", m.slug);
+
+  const tdSelect = document.createElement("td");
+  tdSelect.className = "cell-select";
+  tdSelect.setAttribute("role", "cell");
+  tdSelect.setAttribute("data-label", T.colSelect);
+  const target = document.createElement("label");
+  target.className = "select-target";
+  const box = document.createElement("input");
+  box.type = "checkbox";
+  box.className = "meet-select";
+  box.checked = meetsState.selected.has(m.slug);
+  box.setAttribute("aria-label", fmt(T.meetsSelectRow, { name: m.name }));
+  box.addEventListener("change", () => {
+    if (box.checked) meetsState.selected.add(m.slug);
+    else meetsState.selected.delete(m.slug);
+    clearPasteResult();
+    updateBulkBar();
+  });
+  target.appendChild(box);
+  tdSelect.appendChild(target);
+  tr.appendChild(tdSelect);
 
   const tdMeet = document.createElement("td");
   tdMeet.className = "cell-primary";
@@ -1398,16 +1449,28 @@ function renderMeets() {
     emptyMsg.className = "empty-state";
     emptyMsg.textContent = T.noMeets;
     listEl.appendChild(emptyMsg);
+    meetsState.shown = [];
+    meetsState.selected.clear();
+    updateBulkBar();
     return;
   }
 
   const foldedQuery = foldSearchText(meetsState.q.trim());
-  const filtered = foldedQuery
-    ? meetsState.records.filter((m) => {
-        const formattedDates = formatMeetDates(m.startDate, m.endDate);
-        return meetSearchText(m, formattedDates).includes(foldedQuery);
-      })
-    : meetsState.records;
+  const filtered = meetsState.records.filter((m) => {
+    if (meetsState.status === "published" && !m.published) return false;
+    if (meetsState.status === "unpublished" && m.published) return false;
+    if (meetsState.season && meetSeason(m.startDate) !== meetsState.season) return false;
+    if (!foldedQuery) return true;
+    const formattedDates = formatMeetDates(m.startDate, m.endDate);
+    return meetSearchText(m, formattedDates).includes(foldedQuery);
+  });
+
+  const shownSlugs = new Set(filtered.map((m) => m.slug));
+  for (const slug of meetsState.selected) {
+    if (!shownSlugs.has(slug)) meetsState.selected.delete(slug);
+  }
+  meetsState.shown = filtered;
+  updateBulkBar();
 
   if (countEl) {
     countEl.textContent = fmt(T.meetsResultCount, { count: filtered.length, total });
@@ -1467,11 +1530,187 @@ async function loadMeets() {
     const data = await res.json();
     meetsState.records = Array.isArray(data.meets) ? data.meets : [];
     meetsState.loaded = true;
+    fillMeetSeasonOptions();
     renderMeets();
   } catch (err) {
     meetsState.loaded = false;
     listEl.textContent = "";
     showNotice(err instanceof Error ? err.message : String(err), true);
+  }
+}
+
+function clearPasteResult() {
+  const el = document.getElementById("meets-paste-result");
+  if (el) el.textContent = "";
+}
+
+function setMeetsFilterInputs() {
+  const search = document.getElementById("meets-search-input");
+  const status = document.getElementById("meets-status-filter");
+  const season = document.getElementById("meets-season-filter");
+  if (search) search.value = meetsState.q;
+  if (status) status.value = meetsState.status;
+  if (season) season.value = meetsState.season;
+}
+
+/** Fills the season list from the loaded meets: newest first, then "no date" when one has none. */
+function fillMeetSeasonOptions() {
+  const select = document.getElementById("meets-season-filter");
+  if (!select) return;
+  const seasons = new Set(meetsState.records.map((m) => meetSeason(m.startDate)));
+  const values = [...seasons]
+    .filter((s) => s !== "none")
+    .sort()
+    .reverse();
+  if (seasons.has("none")) values.push("none");
+  while (select.options.length > 1) select.remove(1);
+  for (const value of values) {
+    const opt = document.createElement("option");
+    opt.value = value;
+    opt.textContent = value === "none" ? T.meetsSeasonNone : value;
+    select.appendChild(opt);
+  }
+  if (meetsState.season && !values.includes(meetsState.season)) {
+    meetsState.season = "";
+    syncTableUrl(meetsState);
+  }
+  select.value = meetsState.season;
+}
+
+function closeBulkConfirm() {
+  const actions = document.getElementById("meets-bulk-actions");
+  const open = actions?.querySelector(".confirm-group");
+  if (!actions || !open) return;
+  open.remove();
+  actions.append(meetsBulk.publish, meetsBulk.unpublish);
+}
+
+/** Shows the count, enables Publish / Unpublish for 1 to 100, and sets "Select all shown". */
+function updateBulkBar() {
+  const bar = document.getElementById("meets-bulk-bar");
+  if (!bar || !meetsBulk.publish) return;
+  closeBulkConfirm();
+  const n = meetsState.selected.size;
+  const tooMany = n > MAX_BULK_MEETS;
+  bar.hidden = meetsState.records.length === 0;
+  document.getElementById("meets-selected-count").textContent = countText("meetsSelected", n);
+  document.getElementById("meets-too-many").hidden = !tooMany;
+  meetsBulk.publish.disabled = n === 0 || tooMany;
+  meetsBulk.unpublish.disabled = n === 0 || tooMany;
+  const selectAll = document.getElementById("meets-select-all");
+  if (selectAll) {
+    const shown = meetsState.shown.length;
+    const picked = meetsState.shown.filter((m) => meetsState.selected.has(m.slug)).length;
+    selectAll.disabled = shown === 0;
+    selectAll.checked = shown > 0 && picked === shown;
+    selectAll.indeterminate = picked > 0 && picked < shown;
+  }
+}
+
+function openBulkConfirm(published) {
+  const actions = document.getElementById("meets-bulk-actions");
+  const slugs = [...meetsState.selected];
+  if (!actions || slugs.length === 0 || slugs.length > MAX_BULK_MEETS) return;
+  meetsBulk.publish.remove();
+  meetsBulk.unpublish.remove();
+
+  const confirmSpan = document.createElement("span");
+  confirmSpan.className = "confirm-group";
+  const promptText = document.createElement("span");
+  promptText.textContent = `${countText(published ? "meetsConfirmPublish" : "meetsConfirmUnpublish", slugs.length)} `;
+
+  const yesBtn = document.createElement("button");
+  yesBtn.type = "button";
+  yesBtn.id = "meets-bulk-confirm-yes";
+  yesBtn.className = published ? "btn btn-primary btn-sm" : "btn btn-danger btn-sm";
+  yesBtn.textContent = published ? T.meetsYesPublish : T.meetsYesUnpublish;
+  yesBtn.addEventListener("click", async () => {
+    yesBtn.disabled = true;
+    try {
+      const result = await postJson("/admin/api/meets/publish", { slugs, published });
+      meetsState.selected.clear();
+      showNotice(
+        countText(
+          published ? "meetsPublishedCount" : "meetsUnpublishedCount",
+          Number(result?.changed ?? 0),
+        ),
+      );
+      await loadMeets();
+    } catch (err) {
+      yesBtn.disabled = false;
+      await actionFailed(err, loadMeets);
+    }
+  });
+
+  const cancelBtn = document.createElement("button");
+  cancelBtn.type = "button";
+  cancelBtn.id = "meets-bulk-confirm-cancel";
+  cancelBtn.className = "btn btn-secondary btn-sm";
+  cancelBtn.textContent = T.cancel;
+  cancelBtn.addEventListener("click", () => closeBulkConfirm());
+
+  confirmSpan.appendChild(promptText);
+  confirmSpan.appendChild(yesBtn);
+  confirmSpan.appendChild(cancelBtn);
+  actions.appendChild(confirmSpan);
+}
+
+/** Selects every listed meet whose slug the pasted text holds, after showing all meets. */
+function applyPastedSlugs() {
+  const input = document.getElementById("meets-paste-input");
+  const resultEl = document.getElementById("meets-paste-result");
+  if (!input || !resultEl || !meetsState.loaded) return;
+  const pasted = slugsInText(input.value);
+  const known = new Set(meetsState.records.map((m) => m.slug));
+  const matched = pasted.filter((slug) => known.has(slug));
+  meetsState.status = "";
+  meetsState.season = "";
+  meetsState.q = "";
+  setMeetsFilterInputs();
+  syncTableUrl(meetsState);
+  meetsState.selected = new Set(matched);
+  renderMeets();
+  resultEl.textContent = fmt(T.meetsPasteResult, {
+    matched: NUMBER_FORMATTER.format(matched.length),
+    missing: NUMBER_FORMATTER.format(pasted.length - matched.length),
+  });
+}
+
+function initMeetsBulk() {
+  meetsBulk.publish = document.getElementById("meets-bulk-publish");
+  meetsBulk.unpublish = document.getElementById("meets-bulk-unpublish");
+  const bar = document.getElementById("meets-bulk-bar");
+  const status = document.getElementById("meets-status-filter");
+  const season = document.getElementById("meets-season-filter");
+  const selectAll = document.getElementById("meets-select-all");
+  const pasteApply = document.getElementById("meets-paste-apply");
+  if (!bar || !meetsBulk.publish || !meetsBulk.unpublish) return;
+
+  meetsBulk.publish.addEventListener("click", () => openBulkConfirm(true));
+  meetsBulk.unpublish.addEventListener("click", () => openBulkConfirm(false));
+  status?.addEventListener("change", () => {
+    meetsState.status = status.value;
+    syncTableUrl(meetsState);
+    renderMeets();
+  });
+  season?.addEventListener("change", () => {
+    meetsState.season = season.value;
+    syncTableUrl(meetsState);
+    renderMeets();
+  });
+  selectAll?.addEventListener("change", () => {
+    for (const m of meetsState.shown) {
+      if (selectAll.checked) meetsState.selected.add(m.slug);
+      else meetsState.selected.delete(m.slug);
+    }
+    clearPasteResult();
+    renderMeets();
+  });
+  pasteApply?.addEventListener("click", applyPastedSlugs);
+  if (typeof ResizeObserver === "function") {
+    new ResizeObserver(() => {
+      document.documentElement.style.setProperty("--bulk-bar-height", `${bar.offsetHeight}px`);
+    }).observe(bar);
   }
 }
 
@@ -1746,10 +1985,17 @@ function reconcileMeetsFromLocation() {
   meetsState.sort = restored.sort;
   meetsState.dir = restored.dir;
   meetsState.explicitSort = restored.explicitSort;
-  input.value = restored.q;
+  const params = new URL(location.href).searchParams;
+  const status = params.get("status");
+  const season = params.get("season");
+  meetsState.status = status === "published" || status === "unpublished" ? status : "";
+  meetsState.season =
+    season !== null && (/^\d{4}-\d{4}$/.test(season) || season === "none") ? season : "";
+  setMeetsFilterInputs();
   meetsState.syncMobile?.();
   updateLangSwitchLinks();
   if (meetsState.loaded) {
+    fillMeetSeasonOptions();
     renderMeets();
   }
 }
@@ -1849,6 +2095,7 @@ document.addEventListener("DOMContentLoaded", () => {
         renderMeets();
       });
     }
+    initMeetsBulk();
     loadMeets();
   }
 

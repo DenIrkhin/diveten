@@ -415,6 +415,10 @@ body:has(#admin-menu:popover-open) {
   pointer-events: none;
 }
 
+body:has(#meets-bulk-bar:not([hidden])) .toast-stack {
+  bottom: calc(var(--bulk-bar-height, 0px) + 16px);
+}
+
 .toast {
   position: relative;
   overflow: hidden;
@@ -691,6 +695,99 @@ input:focus-visible {
   white-space: nowrap;
 }
 
+.table-filter-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  flex: 0 1 180px;
+  min-width: 0;
+}
+
+.select-all-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 44px;
+  font-size: 0.875rem;
+  cursor: pointer;
+}
+
+.select-all-field input,
+.select-target input {
+  width: 18px;
+  height: 18px;
+}
+
+.select-target {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.bulk-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin-top: 1rem;
+  padding: 0.75rem 1rem;
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 -2px 8px rgba(0, 0, 0, 0.08);
+}
+
+.bulk-bar[hidden] {
+  display: none;
+}
+
+.bulk-bar-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+}
+
+.bulk-count {
+  font-weight: 600;
+}
+
+.bulk-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.bulk-paste summary {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.bulk-paste textarea {
+  display: block;
+  width: 100%;
+  margin-bottom: 0.5rem;
+  padding: 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font: inherit;
+  font-size: 0.85rem;
+}
+
+.meets-table th[data-col-key="select"],
+.meets-table td.cell-select {
+  width: 52px;
+  padding: 0 0.25rem;
+}
+
 .mobile-sort-slot:empty {
   display: none;
 }
@@ -915,6 +1012,10 @@ input:focus-visible {
     width: auto;
   }
 
+  .table-filter-field {
+    flex: 1 1 140px;
+  }
+
   .meets-table thead,
   .divers-table thead {
     display: none;
@@ -959,6 +1060,11 @@ input:focus-visible {
     font-weight: 500;
     text-align: left;
     flex-shrink: 0;
+  }
+
+  .meets-table td.cell-select {
+    align-items: center;
+    padding: 0;
   }
 
   .meets-table td.cell-primary,
