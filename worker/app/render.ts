@@ -1016,7 +1016,7 @@ export function renderAthletesPage(
       if (r.apparatus === "team" && r.club) latest.push(escapeHtml(r.club));
       return `<li><a class="followed-name" href="/athletes/${encodeURIComponent(r.diver_id)}">${escapeHtml(r.display_name)}</a>
         <span class="followed-latest">${latest.filter((part) => part !== "").join(" · ")}</span>
-        <a class="followed-total" href="${divesHref}">${escapeHtml(r.total.toFixed(2))}</a></li>`;
+        ${r.has_dives === 1 ? `<a class="followed-total" href="${divesHref}">${escapeHtml(r.total.toFixed(2))}</a>` : `<span class="followed-total">${escapeHtml(r.total.toFixed(2))}</span>`}</li>`;
     })
     .join("");
   const followedHtml =
@@ -1119,7 +1119,7 @@ export function renderAthletePage(
           return `<tr${rowClass}>
   <td><a href="${eventHref}">${escapeHtml(eventLabel(r, ctx.lang))}</a>${r.apparatus === "team" && r.club ? ` <span class="result-team">· ${escapeHtml(r.club)}</span>` : ""}</td>
   <td class="col-rank">${rankHtml}</td>
-  <td class="num"><a href="${divesHref}">${escapeHtml(r.total.toFixed(2))}</a></td>
+  <td class="num">${r.has_dives === 1 ? `<a href="${divesHref}">${escapeHtml(r.total.toFixed(2))}</a>` : escapeHtml(r.total.toFixed(2))}</td>
 </tr>`;
         })
         .join("");
@@ -1253,7 +1253,7 @@ function renderBoardView(ctx: AppPageContext, results: DiverResultRow[]): string
           .map(
             (b) => `<tr>
   <td>${escapeHtml(b.label)}${roundBadge(b.result)}</td>
-  <td class="num"><a href="${meetHref(b.result)}/${b.result.event_ordinal}/${b.result.entry_ordinal}">${escapeHtml(b.result.total.toFixed(2))}</a></td>
+  <td class="num">${b.result.has_dives === 1 ? `<a href="${meetHref(b.result)}/${b.result.event_ordinal}/${b.result.entry_ordinal}">${escapeHtml(b.result.total.toFixed(2))}</a>` : escapeHtml(b.result.total.toFixed(2))}</td>
   ${meetCell(b.result)}
 </tr>`,
           )
@@ -1290,7 +1290,7 @@ function renderBoardView(ctx: AppPageContext, results: DiverResultRow[]): string
   ${meetCell(r)}
   <td><a href="${eventHref}">${escapeHtml(eventLabel(r, ctx.lang))}</a>${r.apparatus === "team" && r.club ? ` <span class="result-team">· ${escapeHtml(r.club)}</span>` : ""}</td>
   <td class="col-rank">${rankBadge(r.rank, r.status, t)}</td>
-  <td class="num"><a href="${eventHref}/${r.entry_ordinal}">${escapeHtml(r.total.toFixed(2))}</a></td>
+  <td class="num">${r.has_dives === 1 ? `<a href="${eventHref}/${r.entry_ordinal}">${escapeHtml(r.total.toFixed(2))}</a>` : escapeHtml(r.total.toFixed(2))}</td>
 </tr>`;
           })
           .join("")}

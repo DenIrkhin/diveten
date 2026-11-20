@@ -3763,6 +3763,46 @@ describe("Worker results pages behind Cloudflare Access", () => {
     expect(athleteHtml).toContain("210.40");
   });
 
+  test("athlete pages and the followed list link a total only when its entry has dives", async () => {
+    const sha = "d".repeat(64);
+    await ingest(fixture("standings-only"), sha);
+    await publish(sha, true);
+    const aliceId = await diverIdOf("EXEMPLE, ALICE");
+    const denisId = await diverIdOf("MODELE, DENIS");
+
+    const followedHeaders = await viewerHeaders({ cookie: `diveten-follow=${aliceId}.${denisId}` });
+    const athletesHtml = await (
+      await worker.fetch("/athletes", { headers: followedHeaders })
+    ).text();
+    const section = athletesHtml.split('class="followed"')[1]?.split("</section>")[0] ?? "";
+    expect(section).toContain(`<a class="followed-total" href="/meets/${sha}/0/0">94.55</a>`);
+    expect(section).toContain('<span class="followed-total">210.40</span>');
+    expect(section).not.toContain(`href="/meets/${sha}/1/0"`);
+
+    // Give Denis an entry with dives, so his page has one linked and one plain total.
+    await worker.db
+      .prepare(
+        "INSERT INTO entry_diver (entry_id, position, diver_id, alias_id, raw_name) SELECT ?1, 1, diver_id, id, raw_name FROM diver_alias WHERE normalized = 'MODELE, DENIS'",
+      )
+      .bind(`${sha}:event:0:entry:0`)
+      .run();
+    const linked = `<td class="num"><a href="/meets/${sha}/0/0">94.55</a></td>`;
+    const plain = '<td class="num">210.40</td>';
+    const headers = await viewerHeaders();
+
+    const pageHtml = await (await worker.fetch(`/athletes/${denisId}`, { headers })).text();
+    expect(pageHtml).toContain(linked);
+    expect(pageHtml).toContain(plain);
+    expect(pageHtml).not.toContain(`href="/meets/${sha}/1/0"`);
+
+    const boardHtml = await (
+      await worker.fetch(`/athletes/${denisId}?view=board`, { headers })
+    ).text();
+    expect(boardHtml.split(linked)).toHaveLength(3);
+    expect(boardHtml.split(plain)).toHaveLength(3);
+    expect(boardHtml).not.toContain(`href="/meets/${sha}/1/0"`);
+  });
+
   test("a booklet with a team event printed only as standings is stored, and a count token on a standings row makes no club", async () => {
     const sha = "e".repeat(64);
     await ingest(fixture("standings-edge"), sha);
@@ -5828,6 +5868,7 @@ describe("Meet levels and best totals on the results pages", () => {
       status: "ranked",
       club: "CLUBX",
       club_id: null,
+      has_dives: 1,
       ...over,
     });
     const best = bestTotals(
