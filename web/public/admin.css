@@ -1194,6 +1194,10 @@ input:focus-visible {
     overflow-x: auto;
   }
 
+  .meets-table td.cell-primary {
+    min-width: 10rem;
+  }
+
   .mobile-sort-slot {
     display: none;
   }

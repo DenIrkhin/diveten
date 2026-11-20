@@ -1614,10 +1614,10 @@ function setMeetsFilterInputs() {
   const search = document.getElementById("meets-search-input");
   const status = document.getElementById("meets-status-filter");
   const season = document.getElementById("meets-season-filter");
+  const checks = document.getElementById("meets-checks-filter");
   if (search) search.value = meetsState.q;
   if (status) status.value = meetsState.status;
   if (season) season.value = meetsState.season;
-  const checks = document.getElementById("meets-checks-filter");
   if (checks) checks.value = meetsState.checks;
 }
 
@@ -2063,10 +2063,10 @@ function reconcileMeetsFromLocation() {
   const params = new URL(location.href).searchParams;
   const status = params.get("status");
   const season = params.get("season");
+  const checks = params.get("checks");
   meetsState.status = status === "published" || status === "unpublished" ? status : "";
   meetsState.season =
     season !== null && (/^\d{4}-\d{4}$/.test(season) || season === "none") ? season : "";
-  const checks = params.get("checks");
   meetsState.checks = checks === "clean" || checks === "review" ? checks : "";
   setMeetsFilterInputs();
   meetsState.syncMobile?.();

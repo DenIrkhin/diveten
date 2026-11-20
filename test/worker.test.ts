@@ -3016,6 +3016,7 @@ describe("Worker admin API and security", () => {
     const a1 = await seedMeet("a1", "Rencontre Qualite Propre", {});
     const a1Ev = await seedEvent(a1, "ev-a1-1m", "1m");
     await seedEntry(a1Ev, "en-a1-1", { club: true, total: 110, dives: [50, 60] });
+    await seedEntry(a1Ev, "en-a1-2", { club: true, total: 95, dives: [45, 50] });
     await seedEntry(a1Ev, "en-a1-carry", { club: true, total: 70, dives: [40], carried: 30 });
     await seedEntry(a1Ev, "en-a1-cent", { club: true, total: 33.34, dives: [33.33] });
     for (const [apparatus, label] of [
@@ -3106,7 +3107,7 @@ describe("Worker admin API and security", () => {
         checks: meet?.checks,
       }).toEqual({ ...expected, checks: { ...zero, ...expected.checks } });
     };
-    expectMeet("a1", { events: 4, dives: 7, problems: 0, published: false, checks: {} });
+    expectMeet("a1", { events: 4, dives: 9, problems: 0, published: false, checks: {} });
     expectMeet("a2", {
       events: 2,
       dives: 2,
@@ -7695,6 +7696,7 @@ describe("Admin meets season and pasted slugs", () => {
   const adminScript = readFileSync(resolve(__dirname, "../web/public/admin.js"), "utf-8");
   type MeetRecord = {
     slug: string;
+    name: string;
     problems: number;
     checks: Record<string, number>;
   };
@@ -7724,8 +7726,14 @@ describe("Admin meets season and pasted slugs", () => {
     noStartDate: 0,
     venueIsName: 0,
   };
-  const cleanMeet: MeetRecord = { slug: "a1".repeat(32), problems: 0, checks: zeroChecks };
+  const cleanMeet: MeetRecord = {
+    slug: "a1".repeat(32),
+    name: "Rencontre Propre",
+    problems: 0,
+    checks: zeroChecks,
+  };
   const mixedMeet: MeetRecord = {
+    name: "Rencontre Mixte",
     slug: "a2".repeat(32),
     problems: 3,
     checks: { ...zeroChecks, emptyEvents: 2, totalMismatch: 1, noStartDate: 1 },
@@ -7775,12 +7783,10 @@ describe("Admin meets season and pasted slugs", () => {
 
   test("the checks filter keeps all, clean or review meets", () => {
     const names = (checks: string) =>
-      [cleanMeet, mixedMeet]
-        .filter((m) => helpers.meetPassesChecks(m, checks))
-        .map((m) => m.slug.slice(0, 2));
-    expect(names("")).toEqual(["a1", "a2"]);
-    expect(names("clean")).toEqual(["a1"]);
-    expect(names("review")).toEqual(["a2"]);
+      [cleanMeet, mixedMeet].filter((m) => helpers.meetPassesChecks(m, checks)).map((m) => m.name);
+    expect(names("")).toEqual(["Rencontre Propre", "Rencontre Mixte"]);
+    expect(names("clean")).toEqual(["Rencontre Propre"]);
+    expect(names("review")).toEqual(["Rencontre Mixte"]);
   });
 
   test("the checks URL parameter accepts clean and review only", () => {
@@ -7816,6 +7822,7 @@ describe("Admin meets season and pasted slugs", () => {
     client.meetsState.checks = "review";
     client.applyPastedSlugs();
     expect(client.meetsState.checks).toBe("");
+    expect(last).toBe("/admin/meets");
     expect(last).not.toContain("checks");
   });
 
