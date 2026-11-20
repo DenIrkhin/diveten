@@ -80,6 +80,34 @@ function meetSeason(startDate) {
   return Number(match[2]) >= 9 ? `${year}-${year + 1}` : `${year - 1}-${year}`;
 }
 
+/** How many checks a meet fails: each non-zero count of `checks`, plus 1 for parse problems. */
+function meetReviewCount(m) {
+  let n = m.problems > 0 ? 1 : 0;
+  for (const count of Object.values(m.checks ?? {})) if (count > 0) n++;
+  return n;
+}
+
+/** One localized line per failing check of a meet, parse problems last. */
+function meetCheckLines(m) {
+  const c = m.checks ?? {};
+  const lines = [];
+  if (c.emptyEvents > 0) lines.push(countText("checkEmptyEvents", c.emptyEvents));
+  if (c.standingsOnlyEvents > 0) lines.push(countText("checkStandingsOnly", c.standingsOnlyEvents));
+  if (c.totalMismatch > 0) lines.push(countText("checkTotalMismatch", c.totalMismatch));
+  if (c.noClub > 0) lines.push(countText("checkNoClub", c.noClub));
+  if (c.noStartDate > 0) lines.push(T.checkNoStartDate);
+  if (c.venueIsName > 0) lines.push(T.checkVenueIsName);
+  if (m.problems > 0) lines.push(countText("checkParseProblems", m.problems));
+  return lines;
+}
+
+/** True when the meet passes the checks filter: "" shows all, "clean" no failing check, "review" some. */
+function meetPassesChecks(m, checks) {
+  if (checks === "clean") return meetReviewCount(m) === 0;
+  if (checks === "review") return meetReviewCount(m) > 0;
+  return true;
+}
+
 /** Each 64-hex string in `text`, lowercased, once, in the order first seen. */
 function slugsInText(text) {
   const found =
@@ -1068,7 +1096,7 @@ function syncTableUrl(state) {
     url.searchParams.delete("sort");
     url.searchParams.delete("dir");
   }
-  for (const key of ["status", "season"]) {
+  for (const key of ["status", "season", "checks"]) {
     if (!(key in state)) continue;
     if (state[key]) url.searchParams.set(key, state[key]);
     else url.searchParams.delete(key);
@@ -1270,6 +1298,12 @@ const MEET_COLUMNS = [
     compare: (a, b) => a.problems - b.problems,
   },
   {
+    key: "checks",
+    label: T.colChecks,
+    sortable: true,
+    compare: (a, b) => meetReviewCount(a) - meetReviewCount(b),
+  },
+  {
     key: "status",
     label: T.colStatus,
     sortable: true,
@@ -1298,6 +1332,7 @@ const meetsState = {
   loaded: false,
   status: "",
   season: "",
+  checks: "",
   selected: new Set(),
   shown: [],
   syncMobile: null,
@@ -1389,6 +1424,36 @@ function buildMeetRow(m, formattedDates) {
   tdProblems.textContent = String(m.problems);
   tr.appendChild(tdProblems);
 
+  const tdChecks = document.createElement("td");
+  tdChecks.setAttribute("role", "cell");
+  tdChecks.setAttribute("data-label", T.colChecks);
+  const checksBox = document.createElement("div");
+  checksBox.className = "meet-checks";
+  const checksBadge = document.createElement("span");
+  const reviewCount = meetReviewCount(m);
+  const checkLines = meetCheckLines(m);
+  if (reviewCount === 0) {
+    checksBadge.className = "badge badge-clean";
+    checksBadge.textContent = T.meetsChecksClean;
+  } else {
+    checksBadge.className = "badge badge-review";
+    checksBadge.textContent = countText("meetsChecksReview", reviewCount);
+    checksBadge.title = checkLines.join("\n");
+  }
+  checksBox.appendChild(checksBadge);
+  if (reviewCount > 0) {
+    const detail = document.createElement("div");
+    detail.className = "meet-checks-detail";
+    for (const line of checkLines) {
+      const lineEl = document.createElement("div");
+      lineEl.textContent = line;
+      detail.appendChild(lineEl);
+    }
+    checksBox.appendChild(detail);
+  }
+  tdChecks.appendChild(checksBox);
+  tr.appendChild(tdChecks);
+
   const tdStatus = document.createElement("td");
   tdStatus.setAttribute("role", "cell");
   tdStatus.setAttribute("data-label", T.colStatus);
@@ -1460,6 +1525,7 @@ function renderMeets() {
     if (meetsState.status === "published" && !m.published) return false;
     if (meetsState.status === "unpublished" && m.published) return false;
     if (meetsState.season && meetSeason(m.startDate) !== meetsState.season) return false;
+    if (!meetPassesChecks(m, meetsState.checks)) return false;
     if (!foldedQuery) return true;
     const formattedDates = formatMeetDates(m.startDate, m.endDate);
     return meetSearchText(m, formattedDates).includes(foldedQuery);
@@ -1548,9 +1614,11 @@ function setMeetsFilterInputs() {
   const search = document.getElementById("meets-search-input");
   const status = document.getElementById("meets-status-filter");
   const season = document.getElementById("meets-season-filter");
+  const checks = document.getElementById("meets-checks-filter");
   if (search) search.value = meetsState.q;
   if (status) status.value = meetsState.status;
   if (season) season.value = meetsState.season;
+  if (checks) checks.value = meetsState.checks;
 }
 
 /** Fills the season list from the loaded meets: newest first, then "no date" when one has none. */
@@ -1665,6 +1733,7 @@ function applyPastedSlugs() {
   const matched = pasted.filter((slug) => known.has(slug));
   meetsState.status = "";
   meetsState.season = "";
+  meetsState.checks = "";
   meetsState.q = "";
   setMeetsFilterInputs();
   syncTableUrl(meetsState);
@@ -1682,6 +1751,7 @@ function initMeetsBulk() {
   const bar = document.getElementById("meets-bulk-bar");
   const status = document.getElementById("meets-status-filter");
   const season = document.getElementById("meets-season-filter");
+  const checks = document.getElementById("meets-checks-filter");
   const selectAll = document.getElementById("meets-select-all");
   const pasteApply = document.getElementById("meets-paste-apply");
   if (!bar || !meetsBulk.publish || !meetsBulk.unpublish) return;
@@ -1695,6 +1765,11 @@ function initMeetsBulk() {
   });
   season?.addEventListener("change", () => {
     meetsState.season = season.value;
+    syncTableUrl(meetsState);
+    renderMeets();
+  });
+  checks?.addEventListener("change", () => {
+    meetsState.checks = checks.value;
     syncTableUrl(meetsState);
     renderMeets();
   });
@@ -1988,9 +2063,11 @@ function reconcileMeetsFromLocation() {
   const params = new URL(location.href).searchParams;
   const status = params.get("status");
   const season = params.get("season");
+  const checks = params.get("checks");
   meetsState.status = status === "published" || status === "unpublished" ? status : "";
   meetsState.season =
     season !== null && (/^\d{4}-\d{4}$/.test(season) || season === "none") ? season : "";
+  meetsState.checks = checks === "clean" || checks === "review" ? checks : "";
   setMeetsFilterInputs();
   meetsState.syncMobile?.();
   updateLangSwitchLinks();

@@ -2928,6 +2928,231 @@ describe("Worker admin API and security", () => {
     expect(enHtml).toContain('<html lang="en">');
   });
 
+  test("owner meets list reports quality checks for each meet", async () => {
+    const ownerToken = await jwtIssuer.signToken({ email: "owner@example.com" });
+    const run = (sql: string, ...values: unknown[]) =>
+      worker.db
+        .prepare(sql)
+        .bind(...values)
+        .run();
+
+    await run("INSERT INTO club (id, code, name) VALUES ('c-q', 'QCLUB', 'Club Fictif')");
+
+    let ordinal = 0;
+    const seedMeet = async (
+      code: string,
+      name: string,
+      opts: { venue?: string | null; start?: string | null; problems?: string; published?: number },
+    ) => {
+      const slug = code.repeat(32);
+      await run(
+        "INSERT INTO source_file (id, url, sha256, fetched_at, kind, parser_version, status, raw_key, problems) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        `sf-${code}`,
+        `https://results.example.invalid/${slug}.pdf`,
+        slug,
+        "2026-03-01T00:00:00Z",
+        "iss_booklet",
+        "1.0.0",
+        "ingested",
+        `iss_booklet/${slug}.pdf`,
+        opts.problems ?? "[]",
+      );
+      await run(
+        "INSERT INTO meet (id, slug, name, venue, start_date, end_date, published, source_file_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        `m-${code}`,
+        slug,
+        name,
+        opts.venue === undefined ? "Bassin Fictif" : opts.venue,
+        opts.start === undefined ? "2026-04-01" : opts.start,
+        opts.start === undefined ? "2026-04-02" : opts.start,
+        opts.published ?? 0,
+        `sf-${code}`,
+      );
+      return `m-${code}`;
+    };
+    const seedEvent = async (meetId: string, id: string, apparatus: string | null) => {
+      await run(
+        "INSERT INTO event (id, meet_id, source_ordinal, source_line, title, sex, age_group, apparatus, round) VALUES (?, ?, ?, 1, 'Epreuve fictive', 'M', 'Open', ?, 'final')",
+        id,
+        meetId,
+        ordinal++,
+        apparatus,
+      );
+      return id;
+    };
+    // dives: one point value per dive; `carried` is the entry's carried_total.
+    const seedEntry = async (
+      eventId: string,
+      id: string,
+      opts: { club: boolean; total: number; dives: number[]; carried?: number },
+    ) => {
+      await run(
+        "INSERT INTO entry (id, event_id, source_ordinal, source_line, group_name, club_id, carried_total, total, status) VALUES (?, ?, ?, 2, 'Open', ?, ?, ?, 'ranked')",
+        id,
+        eventId,
+        ordinal++,
+        opts.club ? "c-q" : null,
+        opts.carried ?? null,
+        opts.total,
+      );
+      let round = 1;
+      for (const points of opts.dives) {
+        await run(
+          "INSERT INTO dive (entry_id, round_no, code, dd, scores, points, running_total, performed, check_status) VALUES (?, ?, '101C', 1.5, '[7,7,7]', ?, ?, 1, 'ok')",
+          id,
+          round++,
+          points,
+          points,
+        );
+      }
+    };
+    // Every meet other than the one under test holds this good event.
+    const seedGoodEvent = async (code: string, meetId: string) => {
+      const ev = await seedEvent(meetId, `ev-${code}-ok`, "1m");
+      await seedEntry(ev, `en-${code}-ok`, { club: true, total: 110, dives: [50, 60] });
+    };
+
+    // a1: clean. Holds the cases that must not count.
+    const a1 = await seedMeet("a1", "Rencontre Qualite Propre", {});
+    const a1Ev = await seedEvent(a1, "ev-a1-1m", "1m");
+    await seedEntry(a1Ev, "en-a1-1", { club: true, total: 110, dives: [50, 60] });
+    await seedEntry(a1Ev, "en-a1-2", { club: true, total: 95, dives: [45, 50] });
+    await seedEntry(a1Ev, "en-a1-carry", { club: true, total: 70, dives: [40], carried: 30 });
+    await seedEntry(a1Ev, "en-a1-cent", { club: true, total: 33.34, dives: [33.33] });
+    for (const [apparatus, label] of [
+      ["team", "team"],
+      ["synchro_3m", "synchro"],
+      [null, "none"],
+    ] as const) {
+      const ev = await seedEvent(a1, `ev-a1-${label}`, apparatus);
+      await seedEntry(ev, `en-a1-${label}`, { club: false, total: 80, dives: [80] });
+    }
+
+    // a2: one event without any entry.
+    const a2 = await seedMeet("a2", "Rencontre Epreuve Vide", { published: 1 });
+    await seedGoodEvent("a2", a2);
+    await seedEvent(a2, "ev-a2-empty", "3m");
+
+    // a3: an event whose entries have no dive.
+    const a3 = await seedMeet("a3", "Rencontre Classement Seul", {});
+    const a3Ev = await seedEvent(a3, "ev-a3-standings", "1m");
+    await seedEntry(a3Ev, "en-a3-1", { club: true, total: 200, dives: [] });
+    await seedEntry(a3Ev, "en-a3-2", { club: true, total: 190, dives: [] });
+
+    // a4: one entry total 10 above its dive sum.
+    const a4 = await seedMeet("a4", "Rencontre Total Faux", {});
+    const a4Ev = await seedEvent(a4, "ev-a4", "platform");
+    await seedEntry(a4Ev, "en-a4", { club: true, total: 120, dives: [50, 60] });
+
+    // a5: a 1m entry with no club.
+    const a5 = await seedMeet("a5", "Rencontre Sans Club", {});
+    const a5Ev = await seedEvent(a5, "ev-a5", "1m");
+    await seedEntry(a5Ev, "en-a5", { club: false, total: 110, dives: [50, 60] });
+
+    // a6: no start date.
+    const a6 = await seedMeet("a6", "Rencontre Sans Date", { start: null });
+    await seedGoodEvent("a6", a6);
+
+    // a7: venue repeats the name, other case and padded.
+    const a7 = await seedMeet("a7", "Rencontre Lieu Nom", { venue: "  RENCONTRE LIEU NOM " });
+    await seedGoodEvent("a7", a7);
+
+    // a8: two parse problems.
+    const a8 = await seedMeet("a8", "Rencontre Problemes", {
+      problems: '[{"message":"un"},{"message":"deux"}]',
+    });
+    await seedGoodEvent("a8", a8);
+
+    const res = await worker.fetch("/admin/api/meets", {
+      headers: { "cf-access-jwt-assertion": ownerToken },
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      meets: Array<{
+        slug: string;
+        events: number;
+        dives: number;
+        problems: number;
+        published: boolean;
+        checks: Record<string, number>;
+      }>;
+    };
+    expect(body.meets).toHaveLength(8);
+    const bySlug = new Map(body.meets.map((m) => [m.slug, m]));
+    const zero = {
+      emptyEvents: 0,
+      standingsOnlyEvents: 0,
+      totalMismatch: 0,
+      noClub: 0,
+      noStartDate: 0,
+      venueIsName: 0,
+    };
+    const expectMeet = (
+      code: string,
+      expected: {
+        events: number;
+        dives: number;
+        problems: number;
+        published: boolean;
+        checks: Partial<typeof zero>;
+      },
+    ) => {
+      const meet = bySlug.get(code.repeat(32));
+      expect(meet).toBeDefined();
+      expect({
+        events: meet?.events,
+        dives: meet?.dives,
+        problems: meet?.problems,
+        published: meet?.published,
+        checks: meet?.checks,
+      }).toEqual({ ...expected, checks: { ...zero, ...expected.checks } });
+    };
+    expectMeet("a1", { events: 4, dives: 9, problems: 0, published: false, checks: {} });
+    expectMeet("a2", {
+      events: 2,
+      dives: 2,
+      problems: 0,
+      published: true,
+      checks: { emptyEvents: 1 },
+    });
+    expectMeet("a3", {
+      events: 1,
+      dives: 0,
+      problems: 0,
+      published: false,
+      checks: { standingsOnlyEvents: 1 },
+    });
+    expectMeet("a4", {
+      events: 1,
+      dives: 2,
+      problems: 0,
+      published: false,
+      checks: { totalMismatch: 1 },
+    });
+    expectMeet("a5", {
+      events: 1,
+      dives: 2,
+      problems: 0,
+      published: false,
+      checks: { noClub: 1 },
+    });
+    expectMeet("a6", {
+      events: 1,
+      dives: 2,
+      problems: 0,
+      published: false,
+      checks: { noStartDate: 1 },
+    });
+    expectMeet("a7", {
+      events: 1,
+      dives: 2,
+      problems: 0,
+      published: false,
+      checks: { venueIsName: 1 },
+    });
+    expectMeet("a8", { events: 1, dives: 2, problems: 2, published: false, checks: {} });
+  });
+
   // POST /admin/api/meets/publish: one test per case, so the test run names each one.
   const bulkSlug = (code: string) => code.repeat(32);
   const unknownSlug = (i: number) => i.toString(16).padStart(64, "0");
@@ -7469,16 +7694,136 @@ describe("Admin status counts take the singular or the plural", () => {
 
 describe("Admin meets season and pasted slugs", () => {
   const adminScript = readFileSync(resolve(__dirname, "../web/public/admin.js"), "utf-8");
+  type MeetRecord = {
+    slug: string;
+    name: string;
+    problems: number;
+    checks: Record<string, number>;
+  };
   const helpers: {
     meetSeason: (startDate: string | null) => string;
     slugsInText: (text: string) => string[];
-  } = runInNewContext(`${adminScript}\n({ meetSeason, slugsInText });`, {
-    document: {
-      documentElement: { lang: "fr" },
-      getElementById: (id: string) =>
-        id === "admin-text" ? { textContent: JSON.stringify(ADMIN_TEXT.fr) } : null,
-      addEventListener: () => {},
+    meetReviewCount: (m: MeetRecord) => number;
+    meetCheckLines: (m: MeetRecord) => string[];
+    meetPassesChecks: (m: MeetRecord, checks: string) => boolean;
+  } = runInNewContext(
+    `${adminScript}\n({ meetSeason, slugsInText, meetReviewCount, meetCheckLines, meetPassesChecks });`,
+    {
+      document: {
+        documentElement: { lang: "fr" },
+        getElementById: (id: string) =>
+          id === "admin-text" ? { textContent: JSON.stringify(ADMIN_TEXT.fr) } : null,
+        addEventListener: () => {},
+      },
     },
+  );
+
+  const zeroChecks = {
+    emptyEvents: 0,
+    standingsOnlyEvents: 0,
+    totalMismatch: 0,
+    noClub: 0,
+    noStartDate: 0,
+    venueIsName: 0,
+  };
+  const cleanMeet: MeetRecord = {
+    slug: "a1".repeat(32),
+    name: "Rencontre Propre",
+    problems: 0,
+    checks: zeroChecks,
+  };
+  const mixedMeet: MeetRecord = {
+    slug: "a2".repeat(32),
+    name: "Rencontre Mixte",
+    problems: 3,
+    checks: { ...zeroChecks, emptyEvents: 2, totalMismatch: 1, noStartDate: 1 },
+  };
+
+  // A fresh script context whose `document` answers only the ids in `elements`.
+  const loadMeetsClient = (
+    elements: Record<string, unknown>,
+    href: string,
+    onReplace: (url: string) => void,
+  ) => {
+    type MeetsClient = {
+      meetsState: { checks: string; loaded: boolean; records: MeetRecord[] };
+      reconcileMeetsFromLocation: () => void;
+      applyPastedSlugs: () => void;
+    };
+    return runInNewContext(
+      `${adminScript}\n({ meetsState, reconcileMeetsFromLocation, applyPastedSlugs });`,
+      {
+        URL,
+        location: { href },
+        history: { replaceState: (_: unknown, __: unknown, url: string) => onReplace(url) },
+        document: {
+          documentElement: { lang: "fr" },
+          getElementById: (id: string) =>
+            id === "admin-text"
+              ? { textContent: JSON.stringify(ADMIN_TEXT.fr) }
+              : (elements[id] ?? null),
+          querySelectorAll: () => [],
+          addEventListener: () => {},
+        },
+      },
+    ) as MeetsClient;
+  };
+
+  test("a clean meet has no check to review, a mixed one counts each failing check", () => {
+    expect(helpers.meetReviewCount(cleanMeet)).toBe(0);
+    expect(helpers.meetCheckLines(cleanMeet)).toEqual([]);
+    expect(helpers.meetReviewCount(mixedMeet)).toBe(4);
+    expect(helpers.meetCheckLines(mixedMeet)).toEqual([
+      "2 épreuves sans résultat",
+      "1 total différent des plongeons",
+      "Pas de date de début",
+      "3 problèmes de lecture",
+    ]);
+  });
+
+  test("the checks filter keeps all, clean or review meets", () => {
+    const names = (checks: string) =>
+      [cleanMeet, mixedMeet].filter((m) => helpers.meetPassesChecks(m, checks)).map((m) => m.name);
+    expect(names("")).toEqual(["Rencontre Propre", "Rencontre Mixte"]);
+    expect(names("clean")).toEqual(["Rencontre Propre"]);
+    expect(names("review")).toEqual(["Rencontre Mixte"]);
+  });
+
+  test("the checks URL parameter accepts clean and review only", () => {
+    const read = (query: string) => {
+      const client = loadMeetsClient(
+        { "meets-search-input": {} },
+        `http://127.0.0.1/admin/meets${query}`,
+        () => {},
+      );
+      client.reconcileMeetsFromLocation();
+      return client.meetsState.checks;
+    };
+    expect(read("?checks=review")).toBe("review");
+    expect(read("?checks=clean")).toBe("clean");
+    expect(read("?checks=bogus")).toBe("");
+    expect(read("")).toBe("");
+  });
+
+  test("pasting slugs clears the checks filter and its URL parameter", () => {
+    let last = "";
+    const client = loadMeetsClient(
+      {
+        "meets-paste-input": { value: cleanMeet.slug },
+        "meets-paste-result": { textContent: "" },
+      },
+      "http://127.0.0.1/admin/meets?checks=review",
+      (url) => {
+        last = url;
+      },
+    );
+    client.meetsState.loaded = true;
+    client.meetsState.records = [cleanMeet];
+    client.meetsState.checks = "review";
+    client.applyPastedSlugs();
+    expect(client.meetsState.checks).toBe("");
+    expect(last).toBe("/admin/meets");
+    expect(last).not.toContain("checks");
   });
 
   test("a meet starting in September opens the next season", () => {

@@ -706,15 +706,48 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
       problems: number | null;
       events: number;
       dives: number;
+      empty_events: number;
+      standings_only_events: number;
+      total_mismatch: number;
+      no_club: number;
+      venue_is_name: number;
     }
 
     const result = await env.DB.prepare(
-      `SELECT m.slug, m.name, m.venue, m.city, m.level, m.edited, m.start_date, m.end_date, m.published, sf.url,
+      `WITH entry_rows AS (
+         SELECT ev.meet_id AS meet_id, en.event_id AS event_id, count(d.entry_id) AS dives,
+                CASE WHEN count(d.entry_id) > 0
+                      AND abs(round(en.total * 100) - round((sum(d.points) + coalesce(en.carried_total, 0)) * 100)) > 1
+                     THEN 1 ELSE 0 END AS mismatch,
+                CASE WHEN en.club_id IS NULL AND ev.apparatus IN ('1m', '3m', 'platform', 'handstand', 'high_diving', 'rip')
+                     THEN 1 ELSE 0 END AS no_club
+         FROM entry en JOIN event ev ON ev.id = en.event_id
+         LEFT JOIN dive d ON d.entry_id = en.id
+         GROUP BY en.id
+       ),
+       event_rows AS (
+         SELECT meet_id, sum(dives) AS dives, sum(mismatch) AS mismatch, sum(no_club) AS no_club
+         FROM entry_rows GROUP BY event_id
+       ),
+       meet_checks AS (
+         SELECT meet_id, count(*) AS events_with_entries, sum(dives) AS dives,
+                sum(CASE WHEN dives = 0 THEN 1 ELSE 0 END) AS standings_only_events,
+                sum(mismatch) AS total_mismatch, sum(no_club) AS no_club
+         FROM event_rows GROUP BY meet_id
+       ),
+       meet_events AS (SELECT meet_id, count(*) AS events FROM event GROUP BY meet_id)
+       SELECT m.slug, m.name, m.venue, m.city, m.level, m.edited, m.start_date, m.end_date, m.published, sf.url,
               json_array_length(sf.problems) AS problems,
-              (SELECT count(*) FROM event e WHERE e.meet_id = m.id) AS events,
-              (SELECT count(*) FROM dive dv JOIN entry en ON en.id = dv.entry_id
-                 JOIN event e ON e.id = en.event_id WHERE e.meet_id = m.id) AS dives
+              coalesce(me.events, 0) AS events,
+              coalesce(mc.dives, 0) AS dives,
+              coalesce(me.events, 0) - coalesce(mc.events_with_entries, 0) AS empty_events,
+              coalesce(mc.standings_only_events, 0) AS standings_only_events,
+              coalesce(mc.total_mismatch, 0) AS total_mismatch,
+              coalesce(mc.no_club, 0) AS no_club,
+              CASE WHEN m.venue IS NOT NULL AND lower(trim(m.venue)) = lower(trim(m.name)) THEN 1 ELSE 0 END AS venue_is_name
        FROM meet m JOIN source_file sf ON sf.id = m.source_file_id
+       LEFT JOIN meet_events me ON me.meet_id = m.id
+       LEFT JOIN meet_checks mc ON mc.meet_id = m.id
        ORDER BY m.start_date IS NULL, m.start_date DESC, m.name`,
     ).all<MeetRow>();
 
@@ -739,6 +772,14 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
         dives: Number(row.dives),
         problems: Number(row.problems ?? 0),
         published: row.published === 1,
+        checks: {
+          emptyEvents: Number(row.empty_events),
+          standingsOnlyEvents: Number(row.standings_only_events),
+          totalMismatch: Number(row.total_mismatch),
+          noClub: Number(row.no_club),
+          noStartDate: row.start_date === null ? 1 : 0,
+          venueIsName: Number(row.venue_is_name),
+        },
       };
     });
 

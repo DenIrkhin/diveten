@@ -384,6 +384,8 @@ Done when Den makes every data fix in `/admin`, on a phone or a desktop, without
 - [x] Publish or unpublish a meet; merge or reject candidates; merge clubs; hide a diver.
 - [x] Publish or unpublish up to 100 meets at once, picked by status, season or a pasted list of
   slugs.
+- [x] See each meet's quality checks (empty events, standings-only events, totals, missing clubs,
+  start date, venue) and filter the Meets list by them.
 - [x] Edit a meet's name, dates, city and level.
 - [x] Rename a diver or a club; unhide a diver; undo a diver merge.
 - [x] See each booklet's parse problems, the nightly's last runs and its row budget, and when the

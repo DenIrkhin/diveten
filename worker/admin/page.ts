@@ -343,6 +343,14 @@ function renderSection(t: (typeof ADMIN_TEXT)[Lang], page: AdminPage): string {
               <label for="meets-season-filter">${escapeHtml(t.meetsSeasonFilterLabel)}</label>
               <select id="meets-season-filter"><option value="">${escapeHtml(t.meetsSeasonAll)}</option></select>
             </div>
+            <div class="table-filter-field">
+              <label for="meets-checks-filter">${escapeHtml(t.meetsChecksLabel)}</label>
+              <select id="meets-checks-filter">
+                <option value="">${escapeHtml(t.meetsChecksAll)}</option>
+                <option value="clean">${escapeHtml(t.meetsChecksFilterClean)}</option>
+                <option value="review">${escapeHtml(t.meetsChecksFilterReview)}</option>
+              </select>
+            </div>
             <div class="table-toolbar-meta">
               <label class="select-all-field"><input type="checkbox" id="meets-select-all" disabled> <span>${escapeHtml(t.meetsSelectAllShown)}</span></label>
               <p id="meets-result-count" class="result-count" aria-live="polite"></p>
