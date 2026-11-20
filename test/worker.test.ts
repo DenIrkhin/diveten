@@ -7693,16 +7693,130 @@ describe("Admin status counts take the singular or the plural", () => {
 
 describe("Admin meets season and pasted slugs", () => {
   const adminScript = readFileSync(resolve(__dirname, "../web/public/admin.js"), "utf-8");
+  type MeetRecord = {
+    slug: string;
+    problems: number;
+    checks: Record<string, number>;
+  };
   const helpers: {
     meetSeason: (startDate: string | null) => string;
     slugsInText: (text: string) => string[];
-  } = runInNewContext(`${adminScript}\n({ meetSeason, slugsInText });`, {
-    document: {
-      documentElement: { lang: "fr" },
-      getElementById: (id: string) =>
-        id === "admin-text" ? { textContent: JSON.stringify(ADMIN_TEXT.fr) } : null,
-      addEventListener: () => {},
+    meetReviewCount: (m: MeetRecord) => number;
+    meetCheckLines: (m: MeetRecord) => string[];
+    meetPassesChecks: (m: MeetRecord, checks: string) => boolean;
+  } = runInNewContext(
+    `${adminScript}\n({ meetSeason, slugsInText, meetReviewCount, meetCheckLines, meetPassesChecks });`,
+    {
+      document: {
+        documentElement: { lang: "fr" },
+        getElementById: (id: string) =>
+          id === "admin-text" ? { textContent: JSON.stringify(ADMIN_TEXT.fr) } : null,
+        addEventListener: () => {},
+      },
     },
+  );
+
+  const zeroChecks = {
+    emptyEvents: 0,
+    standingsOnlyEvents: 0,
+    totalMismatch: 0,
+    noClub: 0,
+    noStartDate: 0,
+    venueIsName: 0,
+  };
+  const cleanMeet: MeetRecord = { slug: "a1".repeat(32), problems: 0, checks: zeroChecks };
+  const mixedMeet: MeetRecord = {
+    slug: "a2".repeat(32),
+    problems: 3,
+    checks: { ...zeroChecks, emptyEvents: 2, totalMismatch: 1, noStartDate: 1 },
+  };
+
+  // A fresh script context whose `document` answers only the ids in `elements`.
+  const loadMeetsClient = (
+    elements: Record<string, unknown>,
+    href: string,
+    onReplace: (url: string) => void,
+  ) => {
+    type MeetsClient = {
+      meetsState: { checks: string; loaded: boolean; records: MeetRecord[] };
+      reconcileMeetsFromLocation: () => void;
+      applyPastedSlugs: () => void;
+    };
+    return runInNewContext(
+      `${adminScript}\n({ meetsState, reconcileMeetsFromLocation, applyPastedSlugs });`,
+      {
+        URL,
+        location: { href },
+        history: { replaceState: (_: unknown, __: unknown, url: string) => onReplace(url) },
+        document: {
+          documentElement: { lang: "fr" },
+          getElementById: (id: string) =>
+            id === "admin-text"
+              ? { textContent: JSON.stringify(ADMIN_TEXT.fr) }
+              : (elements[id] ?? null),
+          querySelectorAll: () => [],
+          addEventListener: () => {},
+        },
+      },
+    ) as MeetsClient;
+  };
+
+  test("a clean meet has no check to review, a mixed one counts each failing check", () => {
+    expect(helpers.meetReviewCount(cleanMeet)).toBe(0);
+    expect(helpers.meetCheckLines(cleanMeet)).toEqual([]);
+    expect(helpers.meetReviewCount(mixedMeet)).toBe(4);
+    expect(helpers.meetCheckLines(mixedMeet)).toEqual([
+      "2 épreuves sans résultat",
+      "1 total différent des plongeons",
+      "Pas de date de début",
+      "3 problèmes de lecture",
+    ]);
+  });
+
+  test("the checks filter keeps all, clean or review meets", () => {
+    const names = (checks: string) =>
+      [cleanMeet, mixedMeet]
+        .filter((m) => helpers.meetPassesChecks(m, checks))
+        .map((m) => m.slug.slice(0, 2));
+    expect(names("")).toEqual(["a1", "a2"]);
+    expect(names("clean")).toEqual(["a1"]);
+    expect(names("review")).toEqual(["a2"]);
+  });
+
+  test("the checks URL parameter accepts clean and review only", () => {
+    const read = (query: string) => {
+      const client = loadMeetsClient(
+        { "meets-search-input": {} },
+        `http://127.0.0.1/admin/meets${query}`,
+        () => {},
+      );
+      client.reconcileMeetsFromLocation();
+      return client.meetsState.checks;
+    };
+    expect(read("?checks=review")).toBe("review");
+    expect(read("?checks=clean")).toBe("clean");
+    expect(read("?checks=bogus")).toBe("");
+    expect(read("")).toBe("");
+  });
+
+  test("pasting slugs clears the checks filter and its URL parameter", () => {
+    let last = "";
+    const client = loadMeetsClient(
+      {
+        "meets-paste-input": { value: cleanMeet.slug },
+        "meets-paste-result": { textContent: "" },
+      },
+      "http://127.0.0.1/admin/meets?checks=review",
+      (url) => {
+        last = url;
+      },
+    );
+    client.meetsState.loaded = true;
+    client.meetsState.records = [cleanMeet];
+    client.meetsState.checks = "review";
+    client.applyPastedSlugs();
+    expect(client.meetsState.checks).toBe("");
+    expect(last).not.toContain("checks");
   });
 
   test("a meet starting in September opens the next season", () => {

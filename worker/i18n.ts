@@ -54,6 +54,7 @@ export type AdminKey =
   | "colEvents"
   | "colDives"
   | "colProblems"
+  | "colChecks"
   | "colStatus"
   | "colAction"
   | "colName"
@@ -228,6 +229,25 @@ export type AdminKey =
   | "statusNoProblems"
   | "statusProblemCountSingle"
   | "statusProblemCountPlural"
+  | "meetsChecksLabel"
+  | "meetsChecksAll"
+  | "meetsChecksFilterClean"
+  | "meetsChecksFilterReview"
+  | "meetsChecksClean"
+  | "meetsChecksReviewSingle"
+  | "meetsChecksReviewPlural"
+  | "checkEmptyEventsSingle"
+  | "checkEmptyEventsPlural"
+  | "checkStandingsOnlySingle"
+  | "checkStandingsOnlyPlural"
+  | "checkTotalMismatchSingle"
+  | "checkTotalMismatchPlural"
+  | "checkNoClubSingle"
+  | "checkNoClubPlural"
+  | "checkNoStartDate"
+  | "checkVenueIsName"
+  | "checkParseProblemsSingle"
+  | "checkParseProblemsPlural"
   | "statusUnlinked"
   | "statusOriginal"
   | "statusParser"
@@ -259,6 +279,7 @@ export const ADMIN_TEXT: Record<Lang, Record<AdminKey, string>> = {
     colEvents: "Épreuves",
     colDives: "Plongeons",
     colProblems: "Problèmes",
+    colChecks: "Contrôles",
     colStatus: "Statut",
     colAction: "Action",
     colName: "Nom",
@@ -446,6 +467,25 @@ export const ADMIN_TEXT: Record<Lang, Record<AdminKey, string>> = {
     statusNoProblems: "Aucun problème de lecture.",
     statusProblemCountSingle: "{count} problème",
     statusProblemCountPlural: "{count} problèmes",
+    meetsChecksLabel: "Contrôles",
+    meetsChecksAll: "Tous",
+    meetsChecksFilterClean: "Propres",
+    meetsChecksFilterReview: "À vérifier",
+    meetsChecksClean: "Propre",
+    meetsChecksReviewSingle: "{count} à vérifier",
+    meetsChecksReviewPlural: "{count} à vérifier",
+    checkEmptyEventsSingle: "{count} épreuve sans résultat",
+    checkEmptyEventsPlural: "{count} épreuves sans résultat",
+    checkStandingsOnlySingle: "{count} épreuve en classement seul",
+    checkStandingsOnlyPlural: "{count} épreuves en classement seul",
+    checkTotalMismatchSingle: "{count} total différent des plongeons",
+    checkTotalMismatchPlural: "{count} totaux différents des plongeons",
+    checkNoClubSingle: "{count} résultat sans club",
+    checkNoClubPlural: "{count} résultats sans club",
+    checkNoStartDate: "Pas de date de début",
+    checkVenueIsName: "Lieu identique au nom",
+    checkParseProblemsSingle: "{count} problème de lecture",
+    checkParseProblemsPlural: "{count} problèmes de lecture",
     statusUnlinked: "(sans compétition)",
     statusOriginal: "Livret original",
     statusParser: "Lecteur {version} · lu le {date} · {sha}",
@@ -476,6 +516,7 @@ export const ADMIN_TEXT: Record<Lang, Record<AdminKey, string>> = {
     colEvents: "Events",
     colDives: "Dives",
     colProblems: "Problems",
+    colChecks: "Checks",
     colStatus: "Status",
     colAction: "Action",
     colName: "Name",
@@ -661,6 +702,25 @@ export const ADMIN_TEXT: Record<Lang, Record<AdminKey, string>> = {
     statusNoProblems: "No parse problems.",
     statusProblemCountSingle: "{count} problem",
     statusProblemCountPlural: "{count} problems",
+    meetsChecksLabel: "Checks",
+    meetsChecksAll: "All",
+    meetsChecksFilterClean: "Clean",
+    meetsChecksFilterReview: "To review",
+    meetsChecksClean: "Clean",
+    meetsChecksReviewSingle: "{count} to review",
+    meetsChecksReviewPlural: "{count} to review",
+    checkEmptyEventsSingle: "{count} event with no results",
+    checkEmptyEventsPlural: "{count} events with no results",
+    checkStandingsOnlySingle: "{count} standings-only event",
+    checkStandingsOnlyPlural: "{count} standings-only events",
+    checkTotalMismatchSingle: "{count} total not matching the dives",
+    checkTotalMismatchPlural: "{count} totals not matching the dives",
+    checkNoClubSingle: "{count} result with no club",
+    checkNoClubPlural: "{count} results with no club",
+    checkNoStartDate: "No start date",
+    checkVenueIsName: "Venue repeats the name",
+    checkParseProblemsSingle: "{count} parse problem",
+    checkParseProblemsPlural: "{count} parse problems",
     statusUnlinked: "(no meet)",
     statusOriginal: "Original booklet",
     statusParser: "Parser {version} · read {date} · {sha}",
