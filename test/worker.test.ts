@@ -2928,6 +2928,248 @@ describe("Worker admin API and security", () => {
     expect(enHtml).toContain('<html lang="en">');
   });
 
+  test("owner publishes or unpublishes many meets in one request", async () => {
+    const headers = await ownerHeaders();
+    const seedSource = async (id: string, sha: string) => {
+      await worker.db
+        .prepare(
+          "INSERT INTO source_file (id, url, sha256, fetched_at, kind, parser_version, status, raw_key, problems) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(
+          id,
+          `https://results.example.invalid/${sha}.pdf`,
+          sha,
+          "2026-03-01T00:00:00Z",
+          "iss_booklet",
+          "1.0.0",
+          "ingested",
+          `iss_booklet/${sha}.pdf`,
+          "[]",
+        )
+        .run();
+    };
+    const seedMeet = async (code: string, slug: string, name: string, published: number) => {
+      await seedSource(`sf-${code}`, slug);
+      await worker.db
+        .prepare(
+          "INSERT INTO meet (id, slug, name, venue, start_date, end_date, published, source_file_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(
+          `m-${code}`,
+          slug,
+          name,
+          "Bassin Fictif",
+          "2026-06-01",
+          "2026-06-02",
+          published,
+          `sf-${code}`,
+        )
+        .run();
+    };
+    const d1 = "d1".repeat(32);
+    const d2 = "d2".repeat(32);
+    const d3 = "d3".repeat(32);
+    const unknown = "ee".repeat(32);
+    await seedMeet("d1", d1, "Coupe Fictive Un", 0);
+    await seedMeet("d2", d2, "Coupe Fictive Deux", 0);
+    await seedMeet("d3", d3, "Coupe Fictive Trois", 1);
+
+    const version = async () =>
+      (
+        await worker.db
+          .prepare("SELECT version FROM data_version WHERE id = 1")
+          .first<{ version: number }>()
+      )?.version ?? -1;
+    const state = async () =>
+      Object.fromEntries(
+        (
+          await worker.db.prepare("SELECT slug, published FROM meet").all<{
+            slug: string;
+            published: number;
+          }>()
+        ).results.map((row) => [row.slug, row.published]),
+      );
+    const post = (slugs: string[], published: boolean) =>
+      worker.fetch("/admin/api/meets/publish", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ slugs, published }),
+      });
+
+    const v0 = await version();
+    const first = await post([d1, d2, unknown], true);
+    expect(first.status).toBe(200);
+    expect(await first.json()).toEqual({ changed: 2, notFound: [unknown] });
+    expect(await state()).toEqual({ [d1]: 1, [d2]: 1, [d3]: 1 });
+    expect(await version()).toBe(v0 + 1);
+
+    const second = await post([d1, d2, unknown], true);
+    expect(second.status).toBe(200);
+    expect(await second.json()).toEqual({ changed: 0, notFound: [unknown] });
+    expect(await version()).toBe(v0 + 2);
+
+    const missing = Array.from({ length: 99 }, (_, i) => (i + 1).toString(16).padStart(64, "0"));
+    const third = await post([d3, ...missing], false);
+    expect(third.status).toBe(200);
+    expect(await third.json()).toEqual({ changed: 1, notFound: missing });
+    expect(await state()).toEqual({ [d1]: 1, [d2]: 1, [d3]: 0 });
+    expect(await version()).toBe(v0 + 3);
+  });
+
+  test("bulk publish refuses bad input and changes nothing", async () => {
+    const headers = await ownerHeaders();
+    const slug = "d1".repeat(32);
+    await worker.db
+      .prepare(
+        "INSERT INTO source_file (id, url, sha256, fetched_at, kind, parser_version, status, raw_key, problems) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      )
+      .bind(
+        "sf-d1",
+        `https://results.example.invalid/${slug}.pdf`,
+        slug,
+        "2026-03-01T00:00:00Z",
+        "iss_booklet",
+        "1.0.0",
+        "ingested",
+        `iss_booklet/${slug}.pdf`,
+        "[]",
+      )
+      .run();
+    await worker.db
+      .prepare(
+        "INSERT INTO meet (id, slug, name, venue, start_date, end_date, published, source_file_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+      )
+      .bind(
+        "m-d1",
+        slug,
+        "Coupe Fictive Un",
+        "Bassin Fictif",
+        "2026-06-01",
+        "2026-06-02",
+        0,
+        "sf-d1",
+      )
+      .run();
+
+    const version = async () =>
+      (
+        await worker.db
+          .prepare("SELECT version FROM data_version WHERE id = 1")
+          .first<{ version: number }>()
+      )?.version ?? -1;
+    const v0 = await version();
+    const rangeError = { error: "slugs must be an array of 1 to 100 meet slugs" };
+    const hexError = { error: "each slug must be 64 lowercase hex characters" };
+    const cases: Array<{
+      name: string;
+      init: { method?: string; headers?: Record<string, string>; body?: string };
+      status: number;
+      body?: unknown;
+    }> = [
+      {
+        name: "cross-origin",
+        init: {
+          method: "POST",
+          headers: { ...headers, origin: "https://evil.example.invalid" },
+          body: JSON.stringify({ slugs: [slug], published: true }),
+        },
+        status: 403,
+        body: { error: "Forbidden: cross-origin mutations not allowed" },
+      },
+      { name: "GET", init: { method: "GET", headers }, status: 405 },
+      {
+        name: "not json",
+        init: { method: "POST", headers, body: JSON.stringify("not json") },
+        status: 400,
+        body: { error: "Invalid JSON body" },
+      },
+      {
+        name: "empty list",
+        init: { method: "POST", headers, body: JSON.stringify({ slugs: [], published: true }) },
+        status: 400,
+        body: rangeError,
+      },
+      {
+        name: "101 slugs",
+        init: {
+          method: "POST",
+          headers,
+          body: JSON.stringify({
+            slugs: Array.from({ length: 101 }, (_, i) => (i + 1).toString(16).padStart(64, "0")),
+            published: true,
+          }),
+        },
+        status: 400,
+        body: rangeError,
+      },
+      {
+        name: "slugs not an array",
+        init: { method: "POST", headers, body: JSON.stringify({ slugs: "abc", published: true }) },
+        status: 400,
+        body: rangeError,
+      },
+      {
+        name: "not a slug",
+        init: {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ slugs: ["not-a-slug"], published: true }),
+        },
+        status: 400,
+        body: hexError,
+      },
+      {
+        name: "uppercase hex",
+        init: {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ slugs: ["AB".repeat(32)], published: true }),
+        },
+        status: 400,
+        body: hexError,
+      },
+      {
+        name: "repeated slug",
+        init: {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ slugs: [slug, slug], published: true }),
+        },
+        status: 400,
+        body: { error: "slugs must not repeat" },
+      },
+      {
+        name: "published is a string",
+        init: {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ slugs: [slug], published: "yes" }),
+        },
+        status: 400,
+        body: { error: "published must be a boolean" },
+      },
+      {
+        name: "published missing",
+        init: { method: "POST", headers, body: JSON.stringify({ slugs: [slug] }) },
+        status: 400,
+        body: { error: "published must be a boolean" },
+      },
+    ];
+
+    for (const c of cases) {
+      const res = await worker.fetch("/admin/api/meets/publish", c.init);
+      expect(res.status, c.name).toBe(c.status);
+      if (c.body !== undefined) expect(await res.json(), c.name).toEqual(c.body);
+      else await res.body?.cancel();
+      const row = await worker.db
+        .prepare("SELECT published FROM meet WHERE slug = ?")
+        .bind(slug)
+        .first<{ published: number }>();
+      expect(row?.published, c.name).toBe(0);
+      expect(await version(), c.name).toBe(v0);
+    }
+  });
+
   const ownerHeaders = async () => ({
     "cf-access-jwt-assertion": await jwtIssuer.signToken({ email: "owner@example.com" }),
     "content-type": "application/json",
