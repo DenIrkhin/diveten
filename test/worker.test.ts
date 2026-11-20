@@ -7733,8 +7733,8 @@ describe("Admin meets season and pasted slugs", () => {
     checks: zeroChecks,
   };
   const mixedMeet: MeetRecord = {
-    name: "Rencontre Mixte",
     slug: "a2".repeat(32),
+    name: "Rencontre Mixte",
     problems: 3,
     checks: { ...zeroChecks, emptyEvents: 2, totalMismatch: 1, noStartDate: 1 },
   };
