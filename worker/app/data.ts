@@ -124,6 +124,8 @@ export interface DiverResultRow {
   status: EntryTable["status"];
   club: string | null;
   club_id: string | null;
+  /** 1 when the booklet printed this entry's dives; 0 for a row read from a standings page (parser 1.9.0). */
+  has_dives: number;
 }
 
 export interface ClubRow {
@@ -495,7 +497,8 @@ export async function listDiverResults(db: D1Database, diverId: string): Promise
               e.source_ordinal AS event_ordinal, e.title, e.sex, e.age_group, e.apparatus, e.round,
               en.source_ordinal AS entry_ordinal, en.rank, en.total, en.status,
               COALESCE(c.code, en.raw_club) AS club,
-              c.id AS club_id
+              c.id AS club_id,
+              EXISTS (SELECT 1 FROM dive dv WHERE dv.entry_id = en.id) AS has_dives
        FROM entry_diver ed
        JOIN entry en ON en.id = ed.entry_id
        JOIN event e ON e.id = en.event_id
@@ -594,6 +597,7 @@ export async function listFollowedResults(
                 en.source_ordinal AS entry_ordinal, en.rank, en.total, en.status,
                 COALESCE(c.code, en.raw_club) AS club,
                 c.id AS club_id,
+                EXISTS (SELECT 1 FROM dive dv WHERE dv.entry_id = en.id) AS has_dives,
                 d.id AS diver_id, d.display_name,
                 ROW_NUMBER() OVER (
                   PARTITION BY d.id
@@ -609,7 +613,7 @@ export async function listFollowedResults(
            AND d.hidden = 0 AND m.published = 1 AND ${NOT_HIDDEN}
        )
        SELECT slug, name, start_date, end_date, event_ordinal, title, sex, age_group, apparatus, round,
-              entry_ordinal, rank, total, status, club, club_id, diver_id, display_name
+              entry_ordinal, rank, total, status, club, club_id, has_dives, diver_id, display_name
        FROM ranked
        WHERE rn = 1`,
     )
