@@ -317,7 +317,7 @@ Nightly ingestion runs on Formik via `scripts/nightly.ts` from a pinned `omp` ch
 
 Access the owner-only admin interface across five pages under `https://diveten.i-den.click`:
 
-- **Compétitions / Meets** (`/admin`, also `/admin/`): publish or unpublish stored meets, and edit a meet's name, venue, city, dates and level.
+- **Compétitions / Meets** (`/admin`, also `/admin/`): publish or unpublish stored meets one at a time or up to 100 at once (filter by status and season, tick rows or paste a list of slugs), and edit a meet's name, venue, city, dates and level.
 - **Doublons / Duplicates** (`/admin/matches`): review, merge, or reject open duplicate-diver candidates, and undo one of the 20 newest diver merges. When an action is refused, for example a candidate already merged in another tab, the page says why in its language and reloads the list.
 - **Clubs** (`/admin/clubs`): merge a source club into a target club, and rename a club.
 - **Plongeurs / Divers** (`/admin/divers`): search divers, rename a diver, and hide or unhide a diver.
@@ -332,7 +332,7 @@ On desktop screens (`1280 px` and wider), a sticky `240 px` left sidebar lists t
 - **Conflict and retry semantics**: Retrying a completed merge returns 200 only if both aliases currently resolve to the requested `keepDiverId`. A retry with a discarded, unrelated, or stale diver ID returns 409 Conflict. Concurrent opposite merge choices resolve with one winner (200) and one conflict (409); identical concurrent choices both return 200 with a single committed resolution.
 - **Reject action**: Marks candidate `rejected`. Preserved across all future nightly ingestion runs.
 - **Hide diver**: Idempotently sets `hidden = 1` for a diver. The public view excludes hidden divers.
-- **Publish a meet**: New meets arrive with `published = 0` and remain hidden from the results pages until published. On Compétitions / Meets (`/admin`), each stored meet lists its source, dates, event/dive/problem counts, status, and a Publish / Unpublish toggle (`POST /admin/api/meets/<slug>/publish`).
+- **Publish a meet**: New meets arrive with `published = 0` and remain hidden from the results pages until published. On Compétitions / Meets (`/admin`), each stored meet lists its source, dates, event/dive/problem counts, status, and a Publish / Unpublish toggle (`POST /admin/api/meets/<slug>/publish`). Filters for status (all, published, unpublished) and season (September to August, or no date) stay in the URL (`status`, `season`). Ticking rows, **Select all shown**, or **Select from list** (paste any text holding meet slugs, such as a review's pass list) selects up to 100 meets; the bar at the bottom publishes or unpublishes them after an inline confirmation (`POST /admin/api/meets/publish` with `{ "slugs": [...], "published": true | false }`, answering `{ "changed", "notFound" }`; a meet already in the asked state counts in neither).
 - **Edit a meet**: Modifier / Edit on a meet's row opens a form (`POST /admin/api/meets/<slug>/edit`).
   - The name is required.
   - Give both dates or neither; the start comes on or before the end.
