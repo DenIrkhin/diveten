@@ -6,7 +6,7 @@ import { isCategoryCountClub, normalizeClub } from "../src/match/clubs.ts";
 import { normalizeName } from "../src/match/names.ts";
 import {
   buildSexRefreshQuery,
-  bumpDataVersion,
+  bumpResultsVersion,
   createDb,
   type Database,
   executeBatch,
@@ -675,7 +675,7 @@ export async function storeBookletAtomic(
 
   let batch: D1Result[];
   try {
-    batch = await executeBatch(d1, [...queries, bumpDataVersion(db)]);
+    batch = await executeBatch(d1, [...queries, bumpResultsVersion(db)]);
   } catch (error) {
     const fresh = await db
       .selectFrom("source_file as sf")
