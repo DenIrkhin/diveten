@@ -156,6 +156,9 @@ export type AdminKey =
   | "checkDiverTwiceInEventPlural"
   | "checkNoVenue"
   | "checkTwinMeet"
+  | "checkDatesFromPrint"
+  | "checkEventsNotImportedSingle"
+  | "checkEventsNotImportedPlural"
   | "checkParseProblemsSingle"
   | "checkParseProblemsPlural"
   | "meetsBulkBarLabel"
@@ -411,6 +414,9 @@ export const ADMIN_TEXT: Record<Lang, Record<AdminKey, string>> = {
     checkDiverTwiceInEventPlural: "{count} épreuves avec un plongeur inscrit deux fois",
     checkNoVenue: "Pas de lieu",
     checkTwinMeet: "Une autre compétition a le même nom et la même date",
+    checkDatesFromPrint: "Date de début tirée de la date d’impression",
+    checkEventsNotImportedSingle: "{count} épreuve imprimée mais pas importée",
+    checkEventsNotImportedPlural: "{count} épreuves imprimées mais pas importées",
     checkParseProblemsSingle: "{count} problème de lecture",
     checkParseProblemsPlural: "{count} problèmes de lecture",
     meetsBulkBarLabel: "Compétitions sélectionnées",
@@ -670,6 +676,9 @@ export const ADMIN_TEXT: Record<Lang, Record<AdminKey, string>> = {
     checkDiverTwiceInEventPlural: "{count} events with a diver entered twice",
     checkNoVenue: "No venue",
     checkTwinMeet: "Another meet has the same name and date",
+    checkDatesFromPrint: "Start date taken from the print date",
+    checkEventsNotImportedSingle: "{count} event printed but not imported",
+    checkEventsNotImportedPlural: "{count} events printed but not imported",
     checkParseProblemsSingle: "{count} parse problem",
     checkParseProblemsPlural: "{count} parse problems",
     meetsBulkBarLabel: "Selected meets",

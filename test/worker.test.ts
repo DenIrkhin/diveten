@@ -3094,6 +3094,8 @@ describe("Worker admin API and security", () => {
       diverTwiceInEvent: 0,
       noVenue: 0,
       twinMeet: 0,
+      datesFromPrint: 0,
+      eventsNotImported: 0,
     };
     const expectMeet = (
       code: string,
@@ -3183,7 +3185,12 @@ describe("Worker admin API and security", () => {
     const seedMeet = async (
       code: string,
       name: string,
-      opts: { venue?: string | null; start?: string | null },
+      opts: {
+        venue?: string | null;
+        start?: string | null;
+        printDates?: boolean;
+        problems?: string;
+      },
     ) => {
       const slug = code.repeat(32);
       await run(
@@ -3196,10 +3203,10 @@ describe("Worker admin API and security", () => {
         "1.0.0",
         "ingested",
         `iss_booklet/${slug}.pdf`,
-        "[]",
+        opts.problems ?? "[]",
       );
       await run(
-        "INSERT INTO meet (id, slug, name, venue, start_date, end_date, published, source_file_id) VALUES (?, ?, ?, ?, ?, ?, 0, ?)",
+        "INSERT INTO meet (id, slug, name, venue, start_date, end_date, published, source_file_id, dates_from_print) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)",
         `m-${code}`,
         slug,
         name,
@@ -3207,6 +3214,7 @@ describe("Worker admin API and security", () => {
         opts.start === undefined ? "2026-04-01" : opts.start,
         opts.start === undefined ? "2026-04-02" : opts.start,
         `sf-${code}`,
+        opts.printDates === true ? 1 : 0,
       );
       return `m-${code}`;
     };
@@ -3386,6 +3394,19 @@ describe("Worker admin API and security", () => {
     await seedDiver("dv-douze", "BASE, Douze");
     await seedResult(await seedEvent(dc, "ev-dc-1m", "1m", "M"), "en-dc-1", "k-a", ["dv-douze"]);
 
+    // dd: dates taken from the results pages' print stamps.
+    const dd = await seedMeet("dd", "Rencontre Fictive Imprimée", { printDates: true });
+    await seedDiver("dv-treize", "BASE, Treize");
+    await seedResult(await seedEvent(dd, "ev-dd-1m", "1m", "M"), "en-dd-1", "k-a", ["dv-treize"]);
+
+    // de: two events printed but not imported, and one other parse problem.
+    const de = await seedMeet("de", "Rencontre Fictive Incomplète", {
+      problems:
+        '[{"line":7,"reason":"unrecognized line"},{"line":40,"reason":"event printed, not imported: Garçons A - Groupe 3 M Finales"},{"line":80,"reason":"event printed, not imported: Filles A - Groupe Plate-forme Finales"}]',
+    });
+    await seedDiver("dv-quatorze", "BASE, Quatorze");
+    await seedResult(await seedEvent(de, "ev-de-1m", "1m", "M"), "en-de-1", "k-a", ["dv-quatorze"]);
+
     const headers = {
       "cf-access-jwt-assertion": ownerToken,
       origin: worker.url.origin,
@@ -3411,7 +3432,7 @@ describe("Worker admin API and security", () => {
     const body = (await res.json()) as {
       meets: Array<{ slug: string; checks: Record<string, number> }>;
     };
-    expect(body.meets).toHaveLength(12);
+    expect(body.meets).toHaveLength(14);
     const bySlug = new Map(body.meets.map((m) => [m.slug, m]));
     const zero = {
       emptyEvents: 0,
@@ -3428,6 +3449,8 @@ describe("Worker admin API and security", () => {
       diverTwiceInEvent: 0,
       noVenue: 0,
       twinMeet: 0,
+      datesFromPrint: 0,
+      eventsNotImported: 0,
     };
     const expected: Record<string, Partial<typeof zero>> = {
       d1: {},
@@ -3442,6 +3465,8 @@ describe("Worker admin API and security", () => {
       da: { twinMeet: 1 },
       db: { noStartDate: 1 },
       dc: { noStartDate: 1 },
+      dd: { datesFromPrint: 1 },
+      de: { eventsNotImported: 2 },
     };
     for (const [code, checks] of Object.entries(expected)) {
       expect(bySlug.get(code.repeat(32))?.checks, code).toEqual({ ...zero, ...checks });
@@ -7283,13 +7308,14 @@ describe("Worker re-read of stored booklets and one meet per set of results", ()
     });
     // 0006, 0007 and 0008 only add tables and a column, but the merge and the diver page below
     // read diver_merge, the merge writes diver_merge_undo, the re-read reads meet.edited, and
-    // every ingest request writes ingest_log. 0011 only adds `data_version.results_version`, which
-    // every ingest and merge writes.
+    // every ingest request writes ingest_log. 0011 only adds `data_version.results_version` and 0012
+    // `meet.dates_from_print`, which every ingest and merge writes.
     await applyMigration(worker.db, "0006_calendar_diver_merge.sql");
     await applyMigration(worker.db, "0007_admin_edits.sql");
     await applyMigration(worker.db, "0008_ingest_log.sql");
     await applyMigration(worker.db, "0009_data_version.sql");
     await applyMigration(worker.db, "0011_results_version.sql");
+    await applyMigration(worker.db, "0012_dates_from_print.sql");
     const eventSql = async () =>
       (
         await worker.db
@@ -7437,8 +7463,10 @@ describe("Worker re-read of stored booklets and one meet per set of results", ()
       ownerEmail: "owner@example.com",
       migrationsThrough: "0009_data_version.sql",
     });
-    // 0011 only adds a column to data_version; the ingest and merge below write it.
+    // 0011 only adds a column to data_version and 0012 one to meet; the ingest and merge below
+    // write both.
     await applyMigration(worker.db, "0011_results_version.sql");
+    await applyMigration(worker.db, "0012_dates_from_print.sql");
     expect((await post(SHA_A, fresh(), { version: "1.2.0" })).status).toBe(201);
     const zoe = await aliasOf("CALQUE, ZOE");
     const zo = await aliasOf("CALQUE, ZO");
@@ -7754,6 +7782,110 @@ describe("Worker re-read of stored booklets and one meet per set of results", ()
     const rows = await meetRows();
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ ...EDITED, id: `${SHA_A}:meet`, source_file_id: SHA_B });
+  });
+
+  const printed = (booklet: ParsedBooklet): ParsedBooklet => ({
+    ...booklet,
+    meet: { ...booklet.meet, datesFromPrintStamps: true },
+  });
+  const flag = async (id: string) =>
+    (
+      await worker.db
+        .prepare("SELECT dates_from_print AS f FROM meet WHERE id = ?")
+        .bind(id)
+        .first<{ f: number }>()
+    )?.f;
+
+  test("the print-date flag follows the dates through insert and a re-read with new results", async () => {
+    expect((await post(SHA_A, printed(legacy()), { version: "1.0.0" })).status).toBe(201);
+    expect(await flag(`${SHA_A}:meet`)).toBe(1);
+    expect((await post(SHA_A, fresh(), { version: "1.1.0", reread: true })).status).toBe(201);
+    expect(await flag(`${SHA_A}:meet`)).toBe(0);
+  });
+
+  test("a re-read with unchanged results sets the flag once and then writes no meet row", async () => {
+    // Dates read from print stamps hash as null, so the file is first stored with no dates: the
+    // print-stamp re-reads below then hold the same results.
+    const undated = { ...fresh(), meet: { ...fresh().meet, startDate: null, endDate: null } };
+    expect((await post(SHA_A, undated, { version: "1.0.0" })).status).toBe(201);
+    expect(await flag(`${SHA_A}:meet`)).toBe(0);
+
+    const first = await post(SHA_A, printed(fresh()), { version: "1.1.0", reread: true });
+    expect(first.status).toBe(201);
+    const firstBody = (await first.json()) as { operation: string; rowsWritten: number };
+    expect(firstBody.operation).toBe("reread");
+    expect(await flag(`${SHA_A}:meet`)).toBe(1);
+
+    const second = await post(SHA_A, printed(fresh()), { version: "1.2.0", reread: true });
+    expect(second.status).toBe(201);
+    const secondBody = (await second.json()) as { operation: string; rowsWritten: number };
+    expect(await flag(`${SHA_A}:meet`)).toBe(1);
+    expect(firstBody.rowsWritten).toBe(secondBody.rowsWritten + 1);
+  });
+
+  test("a linked booklet's re-read leaves the flag its meet's own booklet set", async () => {
+    const own = { ...fresh(), meet: { ...fresh().meet, startDate: null, endDate: null } };
+    expect((await post(SHA_A, own, { version: "1.0.0" })).status).toBe(201);
+    expect(await flag(`${SHA_A}:meet`)).toBe(0);
+    const linked = await post(SHA_B, printed(shifted(fresh())), { version: "1.0.0" });
+    expect(linked.status).toBe(201);
+    expect(await linked.json()).toMatchObject({ operation: "linked" });
+
+    const reread = await post(SHA_B, printed(shifted(fresh())), { version: "1.1.0", reread: true });
+    expect(reread.status).toBe(201);
+    expect(await flag(`${SHA_A}:meet`)).toBe(0);
+  });
+
+  test("an edited meet's re-read keeps its flag", async () => {
+    expect((await post(SHA_A, legacy(), { version: "1.0.0" })).status).toBe(201);
+    expect((await editMeet(SHA_A)).status).toBe(200);
+    await worker.db
+      .prepare("UPDATE meet SET dates_from_print = 1 WHERE id = ?")
+      .bind(`${SHA_A}:meet`)
+      .run();
+
+    const reread = await post(SHA_A, fresh(), { version: "1.1.0", reread: true });
+    expect(reread.status).toBe(201);
+    expect(await reread.json()).toMatchObject({ operation: "reread" });
+    expect(await flag(`${SHA_A}:meet`)).toBe(1);
+    expect((await meetRows())[0]).toMatchObject(EDITED);
+  });
+
+  test("when a re-read merges two meets, the kept meet takes the edited meet's flag", async () => {
+    await seedLegacyPair();
+    expect((await editMeet(SHA_B)).status).toBe(200);
+
+    expect((await post(SHA_A, printed(fresh()), { version: "1.1.0", reread: true })).status).toBe(
+      201,
+    );
+    expect(await flag(`${SHA_A}:meet`)).toBe(1);
+
+    expect(
+      (await post(SHA_B, printed(shifted(fresh())), { version: "1.1.0", reread: true })).status,
+    ).toBe(201);
+    const rows = await meetRows();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ ...EDITED, id: `${SHA_A}:meet` });
+    expect(await flag(`${SHA_A}:meet`)).toBe(0);
+  });
+
+  test("any save of the edit form clears the flag and marks a flagged meet edited", async () => {
+    expect((await post(SHA_A, printed(fresh()), { version: "1.0.0" })).status).toBe(201);
+    expect(await flag(`${SHA_A}:meet`)).toBe(1);
+    const [row] = await meetRows();
+    expect(row.edited).toBe(0);
+
+    const save = await adminPost(`/admin/api/meets/${SHA_A}/edit`, {
+      name: row.name,
+      venue: row.venue ?? "",
+      city: "",
+      startDate: row.start_date ?? "",
+      endDate: row.end_date ?? "",
+      level: "",
+    });
+    expect(save.status).toBe(200);
+    expect(await flag(`${SHA_A}:meet`)).toBe(0);
+    expect((await meetRows())[0].edited).toBe(1);
   });
 
   test("a failing replacement rolls back version, links, fingerprint, results and publication", async () => {
@@ -8387,6 +8519,8 @@ describe("Admin meets season and pasted slugs", () => {
     diverTwiceInEvent: 0,
     noVenue: 0,
     twinMeet: 0,
+    datesFromPrint: 0,
+    eventsNotImported: 0,
   };
   const cleanMeet: MeetRecord = {
     slug: "a1".repeat(32),
@@ -8405,6 +8539,8 @@ describe("Admin meets season and pasted slugs", () => {
       noStartDate: 1,
       nameNoComma: 2,
       twinMeet: 1,
+      datesFromPrint: 1,
+      eventsNotImported: 2,
     },
   };
 
@@ -8441,13 +8577,15 @@ describe("Admin meets season and pasted slugs", () => {
   test("a clean meet has no check to review, a mixed one counts each failing check", () => {
     expect(helpers.meetReviewCount(cleanMeet)).toBe(0);
     expect(helpers.meetCheckLines(cleanMeet)).toEqual([]);
-    expect(helpers.meetReviewCount(mixedMeet)).toBe(6);
+    expect(helpers.meetReviewCount(mixedMeet)).toBe(8);
     expect(helpers.meetCheckLines(mixedMeet)).toEqual([
       "2 épreuves sans résultat",
       "1 total différent des plongeons",
       "Pas de date de début",
       "2 résultats dont le nom n’est pas écrit «\u00A0NOM, Prénom\u00A0»",
       "Une autre compétition a le même nom et la même date",
+      "Date de début tirée de la date d’impression",
+      "2 épreuves imprimées mais pas importées",
       "3 problèmes de lecture",
     ]);
   });

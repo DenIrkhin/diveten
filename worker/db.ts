@@ -26,6 +26,7 @@ export interface MeetTable {
   published: Generated<number>; // 0 | 1
   results_fingerprint: Generated<string | null>;
   edited: Generated<number>; // 0 | 1: set by an /admin edit
+  dates_from_print: Generated<number>; // 0 | 1: the dates are the results pages' print stamps
 }
 
 export interface MeetSourceTable {

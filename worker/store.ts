@@ -456,6 +456,7 @@ export async function storeBookletAtomic(
   }
 
   const fingerprint = await resultsFingerprint(booklet);
+  const datesFromPrint = booklet.meet.datesFromPrintStamps === true ? 1 : 0;
   const stored = await db
     .selectFrom("source_file")
     .select("parser_version")
@@ -539,6 +540,7 @@ export async function storeBookletAtomic(
           level: null,
           source_file_id: sha256,
           results_fingerprint: fingerprint,
+          dates_from_print: datesFromPrint,
         })
         .compile(),
       db.insertInto("meet_source").values({ meet_id: meetId, source_file_id: sha256 }).compile(),
@@ -569,7 +571,13 @@ export async function storeBookletAtomic(
     queries.push(guard);
 
     if (matching?.id === own.id) {
-      // 5. The meet already holds this exact result set: only the file's parse record changes.
+      // 5. The meet already holds this exact result set: only the file's parse record changes, and the
+      // print-date flag when this file is the one the meet takes its dates from and it was not edited.
+      queries.push(
+        sql`UPDATE meet SET dates_from_print = ${datesFromPrint}
+            WHERE id = ${own.id} AND source_file_id = ${sha256} AND edited = 0
+              AND dates_from_print <> ${datesFromPrint}`.compile(db),
+      );
     } else {
       let survivor = own;
       let loser: MeetState | undefined;
@@ -613,13 +621,13 @@ export async function storeBookletAtomic(
       if (loser !== undefined) {
         queries.push(
           // Publication and an /admin edit are read here, inside the batch, so a concurrent admin
-          // change is not lost. The edited meet's name, venue and dates win; when both or neither
+          // change is not lost. The edited meet's name, venue, dates and print-date flag win; when both or neither
           // were edited, the survivor keeps its own. City and level are set only in /admin (ingest
           // writes neither), so a value on either meet survives, the edited meet's first.
           sql`UPDATE meet
               SET published = (SELECT MAX(published) FROM meet WHERE id IN (${survivor.id}, ${loser.id})),
-                  (name, venue, start_date, end_date, edited) = (
-                    SELECT name, venue, start_date, end_date, edited FROM meet
+                  (name, venue, start_date, end_date, edited, dates_from_print) = (
+                    SELECT name, venue, start_date, end_date, edited, dates_from_print FROM meet
                     WHERE id IN (${survivor.id}, ${loser.id})
                     ORDER BY edited DESC, id = ${survivor.id} DESC
                     LIMIT 1),
@@ -641,12 +649,14 @@ export async function storeBookletAtomic(
         );
       }
       queries.push(
-        // An edited meet keeps the name, venue and dates set in /admin; its results still change.
+        // An edited meet keeps the name, venue, dates and print-date flag set in /admin; its results
+        // still change.
         sql`UPDATE meet
             SET name = CASE WHEN edited = 1 THEN name ELSE ${booklet.meet.name} END,
                 venue = CASE WHEN edited = 1 THEN venue ELSE ${booklet.meet.venue || null} END,
                 start_date = CASE WHEN edited = 1 THEN start_date ELSE ${booklet.meet.startDate || null} END,
                 end_date = CASE WHEN edited = 1 THEN end_date ELSE ${booklet.meet.endDate || null} END,
+                dates_from_print = CASE WHEN edited = 1 THEN dates_from_print ELSE ${datesFromPrint} END,
                 results_fingerprint = ${fingerprint}, source_file_id = ${sha256}
             WHERE id = ${survivor.id}`.compile(db),
       );

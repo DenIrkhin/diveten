@@ -912,9 +912,11 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
           start_date: edit.startDate,
           end_date: edit.endDate,
           level: edit.level,
+          dates_from_print: 0,
           // Only a change to what a booklet re-read writes (name, venue, dates) protects the meet
-          // from that re-read; level and city are /admin's alone.
-          edited: sql<number>`CASE WHEN name IS ${edit.name} AND venue IS ${edit.venue}
+          // from that re-read; level and city are /admin's alone. Any save confirms the dates: it
+          // clears the print-date flag and, on a meet that had it, protects those dates too.
+          edited: sql<number>`CASE WHEN dates_from_print = 0 AND name IS ${edit.name} AND venue IS ${edit.venue}
           AND start_date IS ${edit.startDate} AND end_date IS ${edit.endDate}
           THEN edited ELSE 1 END`,
         })
