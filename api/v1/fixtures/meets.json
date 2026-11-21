@@ -8,7 +8,8 @@
       "startDate": "2026-02-12",
       "endDate": "2026-02-15",
       "eventCount": 2,
-      "athleteCount": 4
+      "athleteCount": 4,
+      "level": null
     },
     {
       "slug": "b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2",
@@ -18,7 +19,8 @@
       "startDate": "2025-11-21",
       "endDate": "2025-11-23",
       "eventCount": 1,
-      "athleteCount": 2
+      "athleteCount": 2,
+      "level": null
     },
     {
       "slug": "c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4",
@@ -28,7 +30,8 @@
       "startDate": null,
       "endDate": null,
       "eventCount": 1,
-      "athleteCount": 1
+      "athleteCount": 1,
+      "level": "regional"
     }
   ]
 }

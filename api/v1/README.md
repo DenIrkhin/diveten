@@ -53,6 +53,9 @@ decides on that.
   `null`.
 - `apparatus` is `1m`, `3m`, `platform`, `synchro_3m`, `synchro_10m`, `team`, `handstand`,
   `high_diving`, `rip` or `null`, and new values may appear (`worker/db.ts:43-54`).
+- Meet `level` is `regional`, `provincial`, `national`, `international` or `null`: the level set in
+  /admin, else the one read from the meet's name (`worker/app/level.ts`); new values may appear, as
+  for `apparatus`.
 - `sex` is `F`, `M`, `X` or `null`.
 - Entry `status` is `ranked`, `exhibition` or `visitor`.
 - An entry's `hasDives` is `false` when the booklet prints the entry only in the final
@@ -77,12 +80,12 @@ decides on that.
 |---|---|---|---|
 | `GET /api/v1/info` | | `info.json` | `apiVersion` (1) and `signedInAs`, the Access email or `null` |
 | `GET /api/v1/app-sign-in` | `state`, 64 lower-case hex | | `302` to `diveten://signed-in?state=…&token=…` (App sign-in); `400` `bad_state` |
-| `GET /api/v1/meets` | | `meets.json` | Published meets, newest start date first, undated last |
+| `GET /api/v1/meets` | | `meets.json` | Published meets, newest start date first, undated last, each with its `level` |
 | `GET /api/v1/meets/{slug}` | | `meet.json` | The meet and its events in booklet order |
 | `GET /api/v1/meets/{slug}/events/{ordinal}` | | `event.json`, `event-standings.json` | The event and its visible entries, ranked and visitor by rank, then exhibition |
 | `GET /api/v1/meets/{slug}/events/{ordinal}/entries/{ordinal}` | | `entry.json`, `entry-standings.json` | The event, the entry and its dives by round; `dives` is `[]` for an entry the booklet prints only in the final standings |
 | `GET /api/v1/calendar` | | `calendar.json`, `calendar-empty.json` | The newest season's calendar in page order; `season: null` and no entries before the first calendar ingest |
-| `GET /api/v1/athletes` | `q` | `athletes-search.json` | At most 50 divers whose name contains `q` after normalizing (accents dropped, upper case); `hasMore` when there are more; `q` under 2 letters gives an empty list |
+| `GET /api/v1/athletes` | `q` | `athletes-search.json` | At most 50 divers whose name contains `q` after normalizing (accents dropped, upper case); `hasMore` when there are more; `q` under 2 letters gives an empty list; each with `club`, the code of the diver's newest visible result outside team events that names a club, or `null`, as the web's search shows |
 | `GET /api/v1/athletes/latest` | `ids`, comma-separated, at most 30 | `athletes-latest.json` | Merged ids mapped to the kept diver (listed in `merged`), then each diver's first result in their newest published meet, in the asked order; divers with no visible result are left out; ids that are not UUIDs are ignored |
 | `GET /api/v1/athletes/{id}` | | `athlete.json` | The diver and every visible result, newest meet first; a diver with no visible result is not found |
 | `GET /api/v1/clubs` | | `clubs.json` | Clubs with at least one visible athlete, by code |

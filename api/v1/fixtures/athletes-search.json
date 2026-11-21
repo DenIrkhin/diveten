@@ -2,11 +2,13 @@
   "athletes": [
     {
       "id": "00000000-0000-4000-8000-000000000001",
-      "name": "COURVILLE, Alice"
+      "name": "COURVILLE, Alice",
+      "club": "CAVH"
     },
     {
       "id": "00000000-0000-4000-8000-000000000003",
-      "name": "VERVILLE, Chloé"
+      "name": "VERVILLE, Chloé",
+      "club": "PLPM"
     }
   ],
   "hasMore": false
