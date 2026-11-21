@@ -1,5 +1,6 @@
 import { normalizeName } from "../../src/match/names.ts";
 import { formatTag } from "../app/data.ts";
+import type { ResultsTouched } from "../db.ts";
 
 const RESULTS_VERSION_SQL = "SELECT results_version FROM data_version WHERE id = 1";
 
@@ -14,19 +15,9 @@ const MEET_ROWS_SQL = `SELECT m.id, m.slug, m.name, m.venue, m.city, m.level, m.
 FROM meet m JOIN source_file sf ON sf.id = m.source_file_id
 ORDER BY m.start_date IS NULL, m.start_date DESC, m.name`;
 
-// The result-based checks, one row per meet (meets with no results included).
-const MEET_CHECKS_SQL = `WITH entry_rows AS (
-         SELECT ev.meet_id AS meet_id, en.event_id AS event_id, count(d.entry_id) AS dives,
-                CASE WHEN count(d.entry_id) > 0
-                      AND abs(round(en.total * 100) - round((sum(d.points) + coalesce(en.carried_total, 0)) * 100)) > 1
-                     THEN 1 ELSE 0 END AS mismatch,
-                CASE WHEN en.club_id IS NULL AND ev.apparatus IN ('1m', '3m', 'platform', 'handstand', 'high_diving', 'rip')
-                     THEN 1 ELSE 0 END AS no_club
-         FROM entry en JOIN event ev ON ev.id = en.event_id
-         LEFT JOIN dive d ON d.entry_id = en.id
-         GROUP BY en.id
-       ),
-       event_rows AS (
+// The CTEs both checks statements share. They read only entry_rows, club_divers and the tables
+// they name; each statement defines those two (and meet_events) over its own set of events.
+const CHECKS_SHARED_CTES = `       event_rows AS (
          SELECT meet_id, sum(dives) AS dives, sum(mismatch) AS mismatch, sum(no_club) AS no_club
          FROM entry_rows GROUP BY event_id
        ),
@@ -35,17 +26,6 @@ const MEET_CHECKS_SQL = `WITH entry_rows AS (
                 sum(CASE WHEN dives = 0 THEN 1 ELSE 0 END) AS standings_only_events,
                 sum(mismatch) AS total_mismatch, sum(no_club) AS no_club
          FROM event_rows GROUP BY meet_id
-       ),
-       meet_events AS (SELECT meet_id, count(*) AS events FROM event GROUP BY meet_id),
-       club_divers AS MATERIALIZED (
-         SELECT ev.meet_id AS meet_id, ed.diver_id AS diver_id, en.club_id AS club_id,
-                count(*) AS results, count(DISTINCT ev.id) AS events,
-                max(ev.sex = 'F') AS has_f, max(ev.sex = 'M') AS has_m
-         FROM event ev
-         JOIN entry en ON en.event_id = ev.id
-         JOIN entry_diver ed ON ed.entry_id = en.id
-         WHERE ev.apparatus IS NOT 'team'
-         GROUP BY ev.meet_id, ed.diver_id, en.club_id
        ),
        diver_rows AS MATERIALIZED (
          SELECT meet_id, diver_id, sum(results) AS results,
@@ -61,11 +41,68 @@ const MEET_CHECKS_SQL = `WITH entry_rows AS (
          FROM diver_rows r JOIN diver dv ON dv.id = r.diver_id
          GROUP BY r.meet_id
        ),
-       lone_clubs AS (
-         SELECT min(meet_id) AS meet_id FROM club_divers WHERE club_id IS NOT NULL
-         GROUP BY club_id HAVING count(DISTINCT meet_id) = 1
+       meet_clubs AS (
+         SELECT meet_id, json_group_array(club_id) AS clubs
+         FROM (SELECT DISTINCT meet_id, club_id FROM club_divers WHERE club_id IS NOT NULL)
+         GROUP BY meet_id
+       ),`;
+
+// Follows each statement's own twice_events.
+const TWICE_CHECKS_CTE = `       twice_checks AS (
+         SELECT meet_id, count(*) AS diver_twice_in_event FROM twice_events GROUP BY meet_id
+       ),`;
+
+const CANDIDATE_CHECKS_CTE = `       candidate_checks AS (
+         SELECT meet_id, count(*) AS open_candidates FROM candidate_meets GROUP BY meet_id
+       )`;
+
+// One row per meet: the check columns, with the meet's club ids (`clubs`, JSON or NULL) in place of
+// club_only_here, which the Worker counts across all meets.
+const CHECKS_SELECT = `SELECT m.id AS meet_id,
+       coalesce(me.events, 0) AS events,
+       coalesce(mc.dives, 0) AS dives,
+       coalesce(me.events, 0) - coalesce(mc.events_with_entries, 0) AS empty_events,
+       coalesce(mc.standings_only_events, 0) AS standings_only_events,
+       coalesce(mc.total_mismatch, 0) AS total_mismatch,
+       coalesce(mc.no_club, 0) AS no_club,
+       coalesce(rc.name_no_comma, 0) AS name_no_comma,
+       coalesce(rc.diver_two_clubs, 0) AS diver_two_clubs,
+       mcl.clubs AS clubs,
+       coalesce(cc.open_candidates, 0) AS open_candidates,
+       coalesce(rc.diver_both_sexes, 0) AS diver_both_sexes,
+       coalesce(tc.diver_twice_in_event, 0) AS diver_twice_in_event
+FROM meet m
+LEFT JOIN meet_events me ON me.meet_id = m.id
+LEFT JOIN meet_checks mc ON mc.meet_id = m.id
+LEFT JOIN result_checks rc ON rc.meet_id = m.id
+LEFT JOIN meet_clubs mcl ON mcl.meet_id = m.id
+LEFT JOIN twice_checks tc ON tc.meet_id = m.id
+LEFT JOIN candidate_checks cc ON cc.meet_id = m.id`;
+
+// The result-based checks of every meet (meets with no results included).
+export const MEET_CHECKS_SQL = `WITH entry_rows AS (
+         SELECT ev.meet_id AS meet_id, en.event_id AS event_id, count(d.entry_id) AS dives,
+                CASE WHEN count(d.entry_id) > 0
+                      AND abs(round(en.total * 100) - round((sum(d.points) + coalesce(en.carried_total, 0)) * 100)) > 1
+                     THEN 1 ELSE 0 END AS mismatch,
+                CASE WHEN en.club_id IS NULL AND ev.apparatus IN ('1m', '3m', 'platform', 'handstand', 'high_diving', 'rip')
+                     THEN 1 ELSE 0 END AS no_club
+         FROM entry en JOIN event ev ON ev.id = en.event_id
+         LEFT JOIN dive d ON d.entry_id = en.id
+         GROUP BY en.id
        ),
-       club_checks AS (SELECT meet_id, count(*) AS club_only_here FROM lone_clubs GROUP BY meet_id),
+       meet_events AS (SELECT meet_id, count(*) AS events FROM event GROUP BY meet_id),
+       club_divers AS MATERIALIZED (
+         SELECT ev.meet_id AS meet_id, ed.diver_id AS diver_id, en.club_id AS club_id,
+                count(*) AS results, count(DISTINCT ev.id) AS events,
+                max(ev.sex = 'F') AS has_f, max(ev.sex = 'M') AS has_m
+         FROM event ev
+         JOIN entry en ON en.event_id = ev.id
+         JOIN entry_diver ed ON ed.entry_id = en.id
+         WHERE ev.apparatus IS NOT 'team'
+         GROUP BY ev.meet_id, ed.diver_id, en.club_id
+       ),
+${CHECKS_SHARED_CTES}
        twice_events AS (
          SELECT DISTINCT ev.meet_id AS meet_id, ev.id AS event_id
          FROM diver_rows r
@@ -75,9 +112,7 @@ const MEET_CHECKS_SQL = `WITH entry_rows AS (
          WHERE r.maybe_twice = 1 AND ev.meet_id = r.meet_id AND ev.apparatus IS NOT 'team'
          GROUP BY ev.id, ed.diver_id HAVING count(*) > 1
        ),
-       twice_checks AS (
-         SELECT meet_id, count(*) AS diver_twice_in_event FROM twice_events GROUP BY meet_id
-       ),
+${TWICE_CHECKS_CTE}
        candidate_aliases AS (
          SELECT id AS candidate_id, alias_a AS alias_id FROM merge_candidate WHERE status = 'open'
          UNION ALL
@@ -93,35 +128,123 @@ const MEET_CHECKS_SQL = `WITH entry_rows AS (
          GROUP BY ca.candidate_id, ev.meet_id
          HAVING count(DISTINCT ca.alias_id) = 2
        ),
-       candidate_checks AS (
-         SELECT meet_id, count(*) AS open_candidates FROM candidate_meets GROUP BY meet_id
-       )
-SELECT m.id AS meet_id,
-       coalesce(me.events, 0) AS events,
-       coalesce(mc.dives, 0) AS dives,
-       coalesce(me.events, 0) - coalesce(mc.events_with_entries, 0) AS empty_events,
-       coalesce(mc.standings_only_events, 0) AS standings_only_events,
-       coalesce(mc.total_mismatch, 0) AS total_mismatch,
-       coalesce(mc.no_club, 0) AS no_club,
-       coalesce(rc.name_no_comma, 0) AS name_no_comma,
-       coalesce(rc.diver_two_clubs, 0) AS diver_two_clubs,
-       coalesce(cl.club_only_here, 0) AS club_only_here,
-       coalesce(cc.open_candidates, 0) AS open_candidates,
-       coalesce(rc.diver_both_sexes, 0) AS diver_both_sexes,
-       coalesce(tc.diver_twice_in_event, 0) AS diver_twice_in_event
-FROM meet m
-LEFT JOIN meet_events me ON me.meet_id = m.id
-LEFT JOIN meet_checks mc ON mc.meet_id = m.id
-LEFT JOIN result_checks rc ON rc.meet_id = m.id
-LEFT JOIN club_checks cl ON cl.meet_id = m.id
-LEFT JOIN twice_checks tc ON tc.meet_id = m.id
-LEFT JOIN candidate_checks cc ON cc.meet_id = m.id`;
+${CANDIDATE_CHECKS_CTE}
+${CHECKS_SELECT}`;
 
-// Raise only when the stored checks' encoding changes. A change to MEET_CHECKS_SQL changes
+// The same checks for the meets whose ids ?1 lists (a JSON array). Their non-team results are
+// read once (some_results) and every result-based check works from that list; no step reads a
+// diver's or an alias's results in other meets. Open candidates are found from those results'
+// aliases through the alias indexes.
+export const MEET_CHECKS_SOME_SQL = `WITH some_meets AS MATERIALIZED (
+         SELECT id AS meet_id FROM meet WHERE id IN (SELECT value FROM json_each(?1))
+       ),
+       some_events AS MATERIALIZED (
+         SELECT ev.id AS id, ev.meet_id AS meet_id, ev.apparatus AS apparatus, ev.sex AS sex
+         FROM some_meets sm CROSS JOIN event ev ON ev.meet_id = sm.meet_id
+       ),
+       entry_rows AS (
+         SELECT ev.meet_id AS meet_id, en.event_id AS event_id, count(d.entry_id) AS dives,
+                CASE WHEN count(d.entry_id) > 0
+                      AND abs(round(en.total * 100) - round((sum(d.points) + coalesce(en.carried_total, 0)) * 100)) > 1
+                     THEN 1 ELSE 0 END AS mismatch,
+                CASE WHEN en.club_id IS NULL AND ev.apparatus IN ('1m', '3m', 'platform', 'handstand', 'high_diving', 'rip')
+                     THEN 1 ELSE 0 END AS no_club
+         FROM some_events ev CROSS JOIN entry en ON en.event_id = ev.id
+         LEFT JOIN dive d ON d.entry_id = en.id
+         GROUP BY en.id
+       ),
+       meet_events AS (SELECT meet_id, count(*) AS events FROM some_events GROUP BY meet_id),
+       some_results AS MATERIALIZED (
+         SELECT ev.meet_id AS meet_id, ev.id AS event_id, ev.sex AS sex, en.club_id AS club_id,
+                ed.diver_id AS diver_id, ed.alias_id AS alias_id
+         FROM some_events ev
+         CROSS JOIN entry en ON en.event_id = ev.id
+         CROSS JOIN entry_diver ed ON ed.entry_id = en.id
+         WHERE ev.apparatus IS NOT 'team'
+       ),
+       club_divers AS MATERIALIZED (
+         SELECT meet_id, diver_id, club_id, count(*) AS results, count(DISTINCT event_id) AS events,
+                max(sex = 'F') AS has_f, max(sex = 'M') AS has_m
+         FROM some_results
+         GROUP BY meet_id, diver_id, club_id
+       ),
+${CHECKS_SHARED_CTES}
+       twice_events AS (
+         SELECT DISTINCT meet_id, event_id FROM some_results
+         GROUP BY event_id, diver_id HAVING count(*) > 1
+       ),
+${TWICE_CHECKS_CTE}
+       meet_aliases AS MATERIALIZED (SELECT DISTINCT meet_id, alias_id FROM some_results),
+       some_candidates AS MATERIALIZED (
+         SELECT cand.id AS id, cand.alias_a AS alias_a, cand.alias_b AS alias_b
+         FROM (SELECT DISTINCT alias_id FROM meet_aliases) sa
+         CROSS JOIN merge_candidate cand INDEXED BY idx_merge_candidate_alias_a ON cand.alias_a = sa.alias_id
+         WHERE cand.status = 'open'
+         UNION
+         SELECT cand.id, cand.alias_a, cand.alias_b
+         FROM (SELECT DISTINCT alias_id FROM meet_aliases) sa
+         CROSS JOIN merge_candidate cand INDEXED BY idx_merge_candidate_alias_b ON cand.alias_b = sa.alias_id
+         WHERE cand.status = 'open'
+       ),
+       candidate_aliases AS (
+         SELECT id AS candidate_id, alias_a AS alias_id FROM some_candidates
+         UNION ALL
+         SELECT id, alias_b FROM some_candidates
+       ),
+       candidate_meets AS (
+         SELECT ma.meet_id AS meet_id
+         FROM candidate_aliases ca
+         CROSS JOIN meet_aliases ma ON ma.alias_id = ca.alias_id
+         GROUP BY ca.candidate_id, ma.meet_id
+         HAVING count(DISTINCT ca.alias_id) = 2
+       ),
+${CANDIDATE_CHECKS_CTE}
+${CHECKS_SELECT}
+WHERE m.id IN (SELECT meet_id FROM some_meets)`;
+
+// The change rows a stored copy at version ?1 lacks, up to version ?2.
+export const CHANGE_ROWS_SQL =
+  "SELECT version, touched FROM results_change WHERE version > ?1 AND version <= ?2";
+
+// The meets the logged ids reach on current data: listed meets (?1); meets where a listed diver
+// (?2) has a result; where a listed club (?3) has an entry; where both aliases of a listed
+// candidate (?4, any status) have a non-team result. Each list is a JSON array.
+const TOUCHED_MEETS_SQL = `SELECT value AS meet_id FROM json_each(?1)
+UNION
+SELECT ev.meet_id FROM json_each(?2) j
+  CROSS JOIN entry_diver ed ON ed.diver_id = j.value
+  CROSS JOIN entry en ON en.id = ed.entry_id
+  CROSS JOIN event ev ON ev.id = en.event_id
+UNION
+SELECT ev.meet_id FROM json_each(?3) j
+  CROSS JOIN entry en ON en.club_id = j.value
+  CROSS JOIN event ev ON ev.id = en.event_id
+UNION
+SELECT meet_id FROM (
+  SELECT ev.meet_id AS meet_id
+  FROM json_each(?4) j
+  CROSS JOIN merge_candidate cand ON cand.id = j.value
+  CROSS JOIN entry_diver ed ON ed.alias_id IN (cand.alias_a, cand.alias_b)
+  CROSS JOIN entry en ON en.id = ed.entry_id
+  CROSS JOIN event ev ON ev.id = en.event_id
+  WHERE ev.apparatus IS NOT 'team'
+  GROUP BY cand.id, ev.meet_id
+  HAVING count(DISTINCT ed.alias_id) = 2
+)`;
+
+const DELETE_CHANGES_SQL = "DELETE FROM results_change WHERE version <= ?1";
+
+// A stored copy more than this many results writes behind is rebuilt in full.
+const MAX_PARTIAL_GAP = 1000;
+
+// Raise only when the stored checks' encoding changes. A change to either checks statement changes
 // ADMIN_MEET_CHECKS_FORMAT by itself.
-const ADMIN_MEET_CHECKS_ENCODING = "1";
+const ADMIN_MEET_CHECKS_ENCODING = "2";
 
-export const ADMIN_MEET_CHECKS_FORMAT = formatTag(ADMIN_MEET_CHECKS_ENCODING, MEET_CHECKS_SQL);
+export const ADMIN_MEET_CHECKS_FORMAT = formatTag(
+  ADMIN_MEET_CHECKS_ENCODING,
+  MEET_CHECKS_SQL + MEET_CHECKS_SOME_SQL,
+);
 export const ADMIN_MEET_CHECKS_KEY = "derived/admin-meet-checks.json";
 
 export interface StoredMeetChecks {
@@ -137,6 +260,8 @@ export interface StoredMeetChecks {
   openCandidates: number;
   diverBothSexes: number;
   diverTwiceInEvent: number;
+  /** Ids of the clubs on this meet's non-team results with a diver; clubOnlyHere is counted from all meets' lists. */
+  clubs: string[];
 }
 
 export interface AdminMeet {
@@ -202,7 +327,7 @@ interface CheckRow {
   no_club: number;
   name_no_comma: number;
   diver_two_clubs: number;
-  club_only_here: number;
+  clubs: string | null;
   open_candidates: number;
   diver_both_sexes: number;
   diver_twice_in_event: number;
@@ -212,15 +337,152 @@ interface VersionRow {
   results_version: number;
 }
 
+interface ChangeRow {
+  version: number;
+  touched: string;
+}
+
+const EMPTY_CHECKS: StoredMeetChecks = {
+  events: 0,
+  dives: 0,
+  emptyEvents: 0,
+  standingsOnlyEvents: 0,
+  totalMismatch: 0,
+  noClub: 0,
+  nameNoComma: 0,
+  diverTwoClubs: 0,
+  clubOnlyHere: 0,
+  openCandidates: 0,
+  diverBothSexes: 0,
+  diverTwiceInEvent: 0,
+  clubs: [],
+};
+
+function checksOf(row: CheckRow): StoredMeetChecks {
+  return {
+    events: Number(row.events),
+    dives: Number(row.dives),
+    emptyEvents: Number(row.empty_events),
+    standingsOnlyEvents: Number(row.standings_only_events),
+    totalMismatch: Number(row.total_mismatch),
+    noClub: Number(row.no_club),
+    nameNoComma: Number(row.name_no_comma),
+    diverTwoClubs: Number(row.diver_two_clubs),
+    clubOnlyHere: 0,
+    openCandidates: Number(row.open_candidates),
+    diverBothSexes: Number(row.diver_both_sexes),
+    diverTwiceInEvent: Number(row.diver_twice_in_event),
+    clubs: row.clubs === null ? [] : (JSON.parse(row.clubs) as string[]).sort(),
+  };
+}
+
+// "Club printed in no other meet": for each meet, its clubs that no other meet's list holds.
+function countLoneClubs(entries: Map<string, StoredMeetChecks>): void {
+  const meetsOfClub = new Map<string, number>();
+  for (const entry of entries.values()) {
+    for (const club of entry.clubs) meetsOfClub.set(club, (meetsOfClub.get(club) ?? 0) + 1);
+  }
+  for (const entry of entries.values()) {
+    entry.clubOnlyHere = entry.clubs.filter((club) => meetsOfClub.get(club) === 1).length;
+  }
+}
+
+// The stored copy at `older.version` brought to `current` by recomputing only the meets the change
+// rows reach. Null when the full rebuild must run: a change row is missing, or the touched meets
+// are more than half of the meet rows.
+async function rebuildTouched(
+  db: D1Database,
+  rows: MeetRow[],
+  older: { version: number; entries: Map<string, StoredMeetChecks> },
+  current: number,
+): Promise<Map<string, StoredMeetChecks> | null> {
+  const changes = await db.prepare(CHANGE_ROWS_SQL).bind(older.version, current).all<ChangeRow>();
+  if (changes.results.length !== current - older.version) return null;
+  const lists = {
+    meets: new Set<string>(),
+    divers: new Set<string>(),
+    clubs: new Set<string>(),
+    candidates: new Set<string>(),
+  };
+  for (const change of changes.results) {
+    const touched = JSON.parse(change.touched) as ResultsTouched;
+    for (const key of ["meets", "divers", "clubs", "candidates"] as const) {
+      for (const id of touched[key] ?? []) lists[key].add(id);
+    }
+  }
+  for (const row of rows) if (!older.entries.has(row.id)) lists.meets.add(row.id);
+  const reached = await db
+    .prepare(TOUCHED_MEETS_SQL)
+    .bind(
+      JSON.stringify([...lists.meets]),
+      JSON.stringify([...lists.divers]),
+      JSON.stringify([...lists.clubs]),
+      JSON.stringify([...lists.candidates]),
+    )
+    .all<{ meet_id: string }>();
+  const touched = reached.results.map((row) => row.meet_id);
+  if (touched.length > rows.length / 2) return null;
+  const fresh = new Map<string, StoredMeetChecks>();
+  if (touched.length > 0) {
+    const computed = await db
+      .prepare(MEET_CHECKS_SOME_SQL)
+      .bind(JSON.stringify(touched))
+      .all<CheckRow>();
+    for (const row of computed.results) fresh.set(row.meet_id, checksOf(row));
+  }
+  // Entries of meets that no longer exist are dropped.
+  const entries = new Map<string, StoredMeetChecks>();
+  for (const row of rows) {
+    entries.set(
+      row.id,
+      fresh.get(row.id) ?? older.entries.get(row.id) ?? { ...EMPTY_CHECKS, clubs: [] },
+    );
+  }
+  countLoneClubs(entries);
+  return entries;
+}
+
+// Stores the copy tagged `version`; once R2 has it, deletes the change rows it includes. A failed
+// put deletes nothing, so the next load can still recompute only the touched meets.
+async function storeChecks(
+  db: D1Database,
+  raw: R2Bucket,
+  entries: Map<string, StoredMeetChecks>,
+  version: number | null,
+): Promise<void> {
+  try {
+    await raw.put(ADMIN_MEET_CHECKS_KEY, JSON.stringify(Object.fromEntries(entries)), {
+      httpMetadata: { contentType: "application/json; charset=utf-8" },
+      customMetadata: { version: String(version), format: ADMIN_MEET_CHECKS_FORMAT },
+    });
+  } catch (error) {
+    console.error(
+      `Stored copy ${ADMIN_MEET_CHECKS_KEY}: R2 write failed, serving the built copy`,
+      error,
+    );
+    return;
+  }
+  if (version === null) return;
+  try {
+    await db.prepare(DELETE_CHANGES_SQL).bind(version).run();
+  } catch (error) {
+    console.error("Change log results_change: delete failed, kept for the next load", error);
+  }
+}
+
 /**
  * The admin Meets list. The live meet rows (`meet` and `source_file` only) are read on every
- * load, together with `data_version.results_version`, so publishing, hiding and editing a meet
- * show at once. The result-based checks (counts, mismatches, names, clubs, candidates) are read
- * from the stored copy `derived/admin-meet-checks.json` in R2 when its `version` tag equals
- * `results_version`, its `format` tag equals ADMIN_MEET_CHECKS_FORMAT and it has an entry for
- * every meet row. Otherwise one D1 batch reads the version, the meet rows and the checks, the
- * checks are stored tagged with that version, and the reply uses that batch's rows. An R2 failure
- * is logged and the list is answered from D1.
+ * load, together with `data_version.results_version` C, so publishing, hiding and editing a meet
+ * show at once. The result-based checks (counts, mismatches, names, clubs, candidates) come from
+ * the stored copy `derived/admin-meet-checks.json` in R2. The copy is used as is when its `version`
+ * tag is C, its `format` tag equals ADMIN_MEET_CHECKS_FORMAT and it has an entry for every meet
+ * row. When its version S is older by at most 1,000 and the change log (`results_change`) holds
+ * every version in (S, C], only the meets those rows reach are recomputed (MEET_CHECKS_SOME_SQL)
+ * and the copy is stored tagged C. Otherwise one D1 batch reads the version, the meet rows and the
+ * checks of every meet (MEET_CHECKS_SQL); touched meets over half of the meet rows also rebuild in
+ * full. `clubOnlyHere` is counted in the Worker from every meet's club list. After a successful put
+ * the change rows up to the stored version are deleted. An R2 failure is logged and the list is
+ * answered from D1.
  */
 export async function listAdminMeets(db: D1Database, raw: R2Bucket): Promise<AdminMeet[]> {
   const [versionRes, rowsRes] = await db.batch([
@@ -230,6 +492,7 @@ export async function listAdminMeets(db: D1Database, raw: R2Bucket): Promise<Adm
   const current = (versionRes as D1Result<VersionRow>).results[0]?.results_version ?? null;
   let rows = (rowsRes as D1Result<MeetRow>).results;
   let checks: Map<string, StoredMeetChecks> | null = null;
+  let older: { version: number; entries: Map<string, StoredMeetChecks> } | null = null;
 
   try {
     const stored = await raw.get(ADMIN_MEET_CHECKS_KEY);
@@ -243,12 +506,27 @@ export async function listAdminMeets(db: D1Database, raw: R2Bucket): Promise<Adm
         const parsed = JSON.parse(await stored.text()) as Record<string, StoredMeetChecks>;
         const map = new Map(Object.entries(parsed));
         if (rows.every((row) => map.has(row.id))) checks = map;
+      } else if (
+        current !== null &&
+        meta?.format === ADMIN_MEET_CHECKS_FORMAT &&
+        Number.isSafeInteger(Number(meta.version)) &&
+        Number(meta.version) < current &&
+        current - Number(meta.version) <= MAX_PARTIAL_GAP
+      ) {
+        const parsed = JSON.parse(await stored.text()) as Record<string, StoredMeetChecks>;
+        older = { version: Number(meta.version), entries: new Map(Object.entries(parsed)) };
       } else {
         await stored.body.cancel();
       }
     }
   } catch (error) {
     console.error(`Stored copy ${ADMIN_MEET_CHECKS_KEY}: R2 read failed, building from D1`, error);
+  }
+
+  if (checks === null && older !== null && current !== null) {
+    checks = await rebuildTouched(db, rows, older, current);
+    // Tagged with the version read with the meet rows: change rows above it stay for the next load.
+    if (checks !== null) await storeChecks(db, raw, checks, current);
   }
 
   if (checks === null) {
@@ -258,38 +536,18 @@ export async function listAdminMeets(db: D1Database, raw: R2Bucket): Promise<Adm
       db.prepare(MEET_CHECKS_SQL),
     ]);
     rows = (builtRows as D1Result<MeetRow>).results;
-    const built: Record<string, StoredMeetChecks> = {};
+    const built = new Map<string, StoredMeetChecks>();
     for (const row of (builtChecks as D1Result<CheckRow>).results) {
-      built[row.meet_id] = {
-        events: Number(row.events),
-        dives: Number(row.dives),
-        emptyEvents: Number(row.empty_events),
-        standingsOnlyEvents: Number(row.standings_only_events),
-        totalMismatch: Number(row.total_mismatch),
-        noClub: Number(row.no_club),
-        nameNoComma: Number(row.name_no_comma),
-        diverTwoClubs: Number(row.diver_two_clubs),
-        clubOnlyHere: Number(row.club_only_here),
-        openCandidates: Number(row.open_candidates),
-        diverBothSexes: Number(row.diver_both_sexes),
-        diverTwiceInEvent: Number(row.diver_twice_in_event),
-      };
+      built.set(row.meet_id, checksOf(row));
     }
-    checks = new Map(Object.entries(built));
-    const version = String(
+    countLoneClubs(built);
+    checks = built;
+    await storeChecks(
+      db,
+      raw,
+      built,
       (builtVersion as D1Result<VersionRow>).results[0]?.results_version ?? null,
     );
-    try {
-      await raw.put(ADMIN_MEET_CHECKS_KEY, JSON.stringify(built), {
-        httpMetadata: { contentType: "application/json; charset=utf-8" },
-        customMetadata: { version, format: ADMIN_MEET_CHECKS_FORMAT },
-      });
-    } catch (error) {
-      console.error(
-        `Stored copy ${ADMIN_MEET_CHECKS_KEY}: R2 write failed, serving the built copy`,
-        error,
-      );
-    }
   }
 
   // Same non-NULL start date and same normalized name as another meet row: twin booklets of one meet.
@@ -301,24 +559,10 @@ export async function listAdminMeets(db: D1Database, raw: R2Bucket): Promise<Adm
     if (key !== null) twinCounts.set(key, (twinCounts.get(key) ?? 0) + 1);
   }
 
-  const emptyChecks: StoredMeetChecks = {
-    events: 0,
-    dives: 0,
-    emptyEvents: 0,
-    standingsOnlyEvents: 0,
-    totalMismatch: 0,
-    noClub: 0,
-    nameNoComma: 0,
-    diverTwoClubs: 0,
-    clubOnlyHere: 0,
-    openCandidates: 0,
-    diverBothSexes: 0,
-    diverTwiceInEvent: 0,
-  };
   const stored = checks;
   return rows.map((row) => {
     const twin = twinKey(row);
-    const own = stored.get(row.id) ?? emptyChecks;
+    const own = stored.get(row.id) ?? EMPTY_CHECKS;
     let source = "";
     try {
       source = new URL(row.url).hostname.replace(/^www\./, "");

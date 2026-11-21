@@ -4215,7 +4215,7 @@ describe("Worker admin API and security", () => {
     });
   }
 
-  test("each write that can change a Meets result check adds 1 to the results version; publish, edit, hide, unhide and club rename add 0", async () => {
+  test("each write that can change a Meets result check adds 1 to the results version; publish, edit, hide, unhide and club rename add 0; each 1 leaves one change row with the ids it touched", async () => {
     const versions = async () =>
       (await worker.db
         .prepare("SELECT version, results_version FROM data_version WHERE id = 1")
@@ -4227,6 +4227,7 @@ describe("Worker admin API and security", () => {
       label: string,
       action: () => Promise<void>,
       [dVersion, dResults]: [number, number],
+      touched?: () => Promise<object>,
     ) => {
       const before = await versions();
       await action();
@@ -4236,6 +4237,17 @@ describe("Worker admin API and security", () => {
         after.version - before.version,
         after.results_version - before.results_version,
       ]).toEqual([label, dVersion, dResults]);
+      const changes = await worker.db
+        .prepare("SELECT version, touched FROM results_change WHERE version > ? ORDER BY version")
+        .bind(before.results_version)
+        .all<{ version: number; touched: string }>();
+      if (dResults === 1 && touched === undefined) throw new Error(`${label}: touched is required`);
+      expect([label, changes.results.map((r) => [r.version, JSON.parse(r.touched)])]).toEqual([
+        label,
+        dResults === 1 && touched !== undefined
+          ? [[before.results_version + 1, await touched()]]
+          : [],
+      ]);
     };
     const sha = "e1".repeat(32);
     const post = async (parserVersion: string, reread: boolean) => {
@@ -4292,18 +4304,34 @@ describe("Worker admin API and security", () => {
           .first<{ club_id: string }>()
       )?.club_id ?? "";
 
-    await step("ingest", async () => expect((await post("1.0.0", false)).status).toBe(201), [1, 1]);
+    await step(
+      "ingest",
+      async () => expect((await post("1.0.0", false)).status).toBe(201),
+      [1, 1],
+      async () => ({ meets: [`${sha}:meet`] }),
+    );
     await step("same ingest again", async () => {
       const res = await post("1.0.0", false);
       expect(res.status).toBe(200);
       expect(((await res.json()) as { status: string }).status).toBe("skipped");
     }, [0, 0]);
-    await step("re-read", async () => expect((await post("1.1.0", true)).status).toBe(201), [1, 1]);
+    // The results did not change, so no meet is listed.
+    await step(
+      "re-read",
+      async () => expect((await post("1.1.0", true)).status).toBe(201),
+      [1, 1],
+      async () => ({ meets: [] }),
+    );
 
     let zoPair = { a: "", b: "" };
-    await step("candidate ZOE/ZO added", async () => {
-      zoPair = await postCandidates("CALQUE, ZOE", "CALQUE, ZO", 1);
-    }, [0, 1]);
+    await step(
+      "candidate ZOE/ZO added",
+      async () => {
+        zoPair = await postCandidates("CALQUE, ZOE", "CALQUE, ZO", 1);
+      },
+      [0, 1],
+      async () => ({ candidates: [await candidateOf(zoPair.a, zoPair.b)] }),
+    );
     await step("same candidate again", async () => {
       await postCandidates("CALQUE, ZOE", "CALQUE, ZO", 0);
     }, [0, 0]);
@@ -4312,13 +4340,20 @@ describe("Worker admin API and security", () => {
       async () =>
         route(`/admin/api/candidates/${await candidateOf(zoPair.a, zoPair.b)}/reject`, {}),
       [0, 1],
+      async () => ({ candidates: [await candidateOf(zoPair.a, zoPair.b)] }),
     );
 
     let elodiePair = { a: "", b: "" };
-    await step("candidate ELODIE/ELODI added", async () => {
-      elodiePair = await postCandidates("FICTIF, ELODIE", "FICTIF, ELODI", 1);
-    }, [0, 1]);
+    await step(
+      "candidate ELODIE/ELODI added",
+      async () => {
+        elodiePair = await postCandidates("FICTIF, ELODIE", "FICTIF, ELODI", 1);
+      },
+      [0, 1],
+      async () => ({ candidates: [await candidateOf(elodiePair.a, elodiePair.b)] }),
+    );
     const elodie = (await aliasRow("FICTIF, ELODIE")).diver_id;
+    const elodi = (await aliasRow("FICTIF, ELODI")).diver_id;
     await step(
       "candidate merge",
       async () =>
@@ -4326,6 +4361,7 @@ describe("Worker admin API and security", () => {
           keepDiverId: elodie,
         }),
       [1, 1],
+      async () => ({ divers: [elodie, elodi] }),
     );
 
     const zoe = (await aliasRow("CALQUE, ZOE")).diver_id;
@@ -4334,14 +4370,20 @@ describe("Worker admin API and security", () => {
       "hand merge",
       async () => route(`/admin/api/divers/${zo}/merge`, { keepDiverId: zoe }),
       [1, 1],
+      async () => ({ divers: [zoe, zo] }),
     );
-    await step("undo", async () => {
-      const undo = await worker.db
-        .prepare("SELECT id FROM diver_merge_undo WHERE discarded_id = ?")
-        .bind(zo)
-        .first<{ id: number }>();
-      await route(`/admin/api/merges/${undo?.id}/undo`, {});
-    }, [1, 1]);
+    await step(
+      "undo",
+      async () => {
+        const undo = await worker.db
+          .prepare("SELECT id FROM diver_merge_undo WHERE discarded_id = ?")
+          .bind(zo)
+          .first<{ id: number }>();
+        await route(`/admin/api/merges/${undo?.id}/undo`, {});
+      },
+      [1, 1],
+      async () => ({ divers: [zoe, zo] }),
+    );
 
     const clubX = await clubOf("CLUBX");
     await step(
@@ -4349,11 +4391,13 @@ describe("Worker admin API and security", () => {
       async () =>
         route("/admin/api/clubs/merge", { fromClubId: await clubOf("ESPCLUBX"), toClubId: clubX }),
       [1, 1],
+      async () => ({ clubs: [clubX] }),
     );
     await step(
       "diver rename",
       async () => route(`/admin/api/divers/${elodie}/rename`, { displayName: "FICTIF, Élodie B" }),
       [1, 1],
+      async () => ({ divers: [elodie] }),
     );
 
     await step(
@@ -7845,13 +7889,15 @@ describe("Worker re-read of stored booklets and one meet per set of results", ()
     // 0006, 0007 and 0008 only add tables and a column, but the merge and the diver page below
     // read diver_merge, the merge writes diver_merge_undo, the re-read reads meet.edited, and
     // every ingest request writes ingest_log. 0011 only adds `data_version.results_version` and 0012
-    // `meet.dates_from_print`, which every ingest and merge writes.
+    // `meet.dates_from_print`, which every ingest and merge writes. 0013 only adds the
+    // `results_change` table, which every ingest and merge fills.
     await applyMigration(worker.db, "0006_calendar_diver_merge.sql");
     await applyMigration(worker.db, "0007_admin_edits.sql");
     await applyMigration(worker.db, "0008_ingest_log.sql");
     await applyMigration(worker.db, "0009_data_version.sql");
     await applyMigration(worker.db, "0011_results_version.sql");
     await applyMigration(worker.db, "0012_dates_from_print.sql");
+    await applyMigration(worker.db, "0013_results_change.sql");
     const eventSql = async () =>
       (
         await worker.db
@@ -7999,10 +8045,11 @@ describe("Worker re-read of stored booklets and one meet per set of results", ()
       ownerEmail: "owner@example.com",
       migrationsThrough: "0009_data_version.sql",
     });
-    // 0011 only adds a column to data_version and 0012 one to meet; the ingest and merge below
-    // write both.
+    // 0011 only adds a column to data_version, 0012 one to meet and 0013 the `results_change` table;
+    // the ingest and merge below write all three.
     await applyMigration(worker.db, "0011_results_version.sql");
     await applyMigration(worker.db, "0012_dates_from_print.sql");
+    await applyMigration(worker.db, "0013_results_change.sql");
     expect((await post(SHA_A, fresh(), { version: "1.2.0" })).status).toBe(201);
     const zoe = await aliasOf("CALQUE, ZOE");
     const zo = await aliasOf("CALQUE, ZO");

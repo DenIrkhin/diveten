@@ -13,7 +13,13 @@ import {
   type IngestStateResponse,
 } from "../src/ingest/types.ts";
 import { normalizeName } from "../src/match/names.ts";
-import { createDb, executeBatch, type IngestLogKind, sumRowsWritten } from "./db.ts";
+import {
+  createDb,
+  executeBatch,
+  type IngestLogKind,
+  resultsChanged,
+  sumRowsWritten,
+} from "./db.ts";
 import type { Bindings } from "./index.ts";
 import {
   chunkJsonArray,
@@ -820,20 +826,28 @@ async function routeIngest(request: Request, env: Bindings): Promise<Response> {
          ON CONFLICT (alias_a, alias_b) DO NOTHING`.compile(db),
     );
 
-    // Raises the results version only when this request inserted a row (the ids are new per request).
+    // Raises the results version only when this request inserted a row (the ids are new per
+    // request), and logs the ids of the candidates it inserted. Pairs already stored are not
+    // listed: their ids in this request are new and match no row.
     const insertedHere = chunks.map(
       (chunk) =>
         sql`EXISTS (SELECT 1 FROM json_each(${chunk}) j JOIN merge_candidate mc ON mc.id = json_extract(j.value, '$.id'))`,
     );
+    const insertedIds = chunks.map(
+      (chunk) => sql`mc.id IN (SELECT json_extract(value, '$.id') FROM json_each(${chunk}))`,
+    );
     queries.push(
-      sql`UPDATE data_version SET results_version = results_version + 1
-         WHERE id = 1 AND (${sql.join(insertedHere, sql` OR `)})`.compile(db),
+      ...resultsChanged(
+        db,
+        sql`json_object('candidates', json((SELECT json_group_array(mc.id) FROM merge_candidate mc WHERE ${sql.join(insertedIds, sql` OR `)})))`,
+        { alsoVersion: false, onlyIf: sql.join(insertedHere, sql` OR `) },
+      ),
     );
 
     try {
       const results = await executeBatch(env.DB, queries);
-      // The last result is the results-version bump, not the candidates.
-      const inserts = results.slice(0, -1);
+      // The last two results are the results-version bump and its change row, not the candidates.
+      const inserts = results.slice(0, -2);
       let inserted = 0;
       for (const res of inserts) {
         inserted += res.meta.changes ?? 0;

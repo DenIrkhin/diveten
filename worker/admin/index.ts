@@ -4,10 +4,10 @@ import { isMeetLevel } from "../app/level.ts";
 import {
   buildSexRefreshQuery,
   bumpDataVersion,
-  bumpResultsVersion,
   createDb,
   type Database,
   executeBatch,
+  resultsChanged,
 } from "../db.ts";
 import { resolveLang } from "../i18n.ts";
 import type { Bindings } from "../index.ts";
@@ -229,8 +229,8 @@ function buildDiverMergeStatements(db: Kysely<Database>, merge: DiverMerge): Com
        WHERE id = ${discardDiverId}
          AND ${held}`.compile(db),
 
-    // 10. The diver index and the Meets list's result checks are stale
-    bumpResultsVersion(db),
+    // 10. The diver index and the Meets list's result checks are stale; the log names both divers
+    ...resultsChanged(db, { divers: [keepDiverId, discardDiverId] }, { alsoVersion: true }),
   ];
 }
 
@@ -474,7 +474,7 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
         .where("status", "=", "open")
         .compile(),
       // An open candidate counts in the Meets list's result checks.
-      sql`UPDATE data_version SET results_version = results_version + 1 WHERE id = 1`.compile(db),
+      ...resultsChanged(db, { candidates: [candidateId] }, { alsoVersion: false }),
     ]);
 
     if ((updateRes?.meta.changes ?? 0) > 0) {
@@ -746,7 +746,7 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
         .where("club_id", "=", fromClubId)
         .compile(),
       db.deleteFrom("club").where("id", "=", fromClubId).compile(),
-      bumpResultsVersion(db),
+      ...resultsChanged(db, { clubs: [toClubId] }, { alsoVersion: true }),
     ];
 
     try {
@@ -972,7 +972,7 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
         .set({ display_name: displayName })
         .where("id", "=", diverId)
         .compile(),
-      bumpResultsVersion(db),
+      ...resultsChanged(db, { divers: [diverId] }, { alsoVersion: true }),
     ]);
     if ((results[0]?.meta.changes ?? 0) === 0) {
       return Response.json({ error: "Diver not found" }, { status: 404, headers: ADMIN_HEADERS });
@@ -1123,8 +1123,8 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
       // 8. The snapshot goes last
       sql`DELETE FROM diver_merge_undo WHERE id = ${undoId} AND ${restored}`.compile(db),
 
-      // 9. The diver index and the Meets list's result checks are stale
-      bumpResultsVersion(db),
+      // 9. The diver index and the Meets list's result checks are stale; the log names both divers
+      ...resultsChanged(db, { divers: [keptId, discardedId] }, { alsoVersion: true }),
     ];
 
     try {
