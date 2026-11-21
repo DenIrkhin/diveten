@@ -68,9 +68,16 @@ private struct EntryDives: View {
                 }
             }
             Section {
-                ForEach(Array(reply.dives.enumerated()), id: \.offset) { index, dive in
-                    DiveRow(t: t, dive: dive, dropped: dropped[index], divers: reply.entry.divers, team: team)
-                        .accessibilityIdentifier("entry.dive")
+                if reply.dives.isEmpty {
+                    Text(t(.standingsOnlyNote))
+                        .font(Theme.TypeScale.note)
+                        .foregroundStyle(Theme.Palette.textSecondary)
+                        .accessibilityIdentifier("entry.standingsNote")
+                } else {
+                    ForEach(Array(reply.dives.enumerated()), id: \.offset) { index, dive in
+                        DiveRow(t: t, dive: dive, dropped: dropped[index], divers: reply.entry.divers, team: team)
+                            .accessibilityIdentifier("entry.dive")
+                    }
                 }
             }
             .surfaceRow()

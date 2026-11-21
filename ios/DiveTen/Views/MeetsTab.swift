@@ -42,13 +42,24 @@ private struct MeetsList: View {
                     .foregroundStyle(Theme.Palette.textSecondary)
                     .surfaceRow()
             }
-            ForEach(shown, id: \.slug) { meet in
-                NavigationLink(value: Destination.meet(slug: meet.slug)) {
-                    MeetRow(t: t, meet: meet)
+            if sort == .dates {
+                ForEach(Array(MeetList.months(shown, lang: t.lang).enumerated()), id: \.offset) { _, month in
+                    Section {
+                        ForEach(month.meets, id: \.slug) { meet in
+                            meetLink(meet)
+                        }
+                    } header: {
+                        SectionTitle(text: month.label ?? t(.noDate))
+                            .accessibilityIdentifier("meets.month")
+                    }
+                    .surfaceRow()
                 }
-                .accessibilityIdentifier("meets.row")
+            } else {
+                ForEach(shown, id: \.slug) { meet in
+                    meetLink(meet)
+                }
+                .surfaceRow()
             }
-            .surfaceRow()
         }
         .themedList()
         .accessibilityIdentifier("meets.list")
@@ -75,6 +86,13 @@ private struct MeetsList: View {
                 .accessibilityIdentifier("meets.sort")
             }
         }
+    }
+
+    private func meetLink(_ meet: MeetListItem) -> some View {
+        NavigationLink(value: Destination.meet(slug: meet.slug)) {
+            MeetRow(t: t, meet: meet)
+        }
+        .accessibilityIdentifier("meets.row")
     }
 }
 
@@ -142,6 +160,7 @@ private struct MeetEvents: View {
                 }
                 .padding(.vertical, Theme.Space.s)
                 .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("meet.header")
                 .heroRow()
                 if let url = Self.bookletURL(meet.sourceUrl) {
                     Link(t(.originalPdf), destination: url)
@@ -185,11 +204,12 @@ private struct MeetEvents: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
-    /// Dates, then the pool when the booklet names it.
+    /// Dates, then the pool and city when the booklet names them.
     private var meta: String {
         let dates = t.dates(reply.meet.startDate, reply.meet.endDate)
-        guard let venue = reply.meet.venue else { return dates }
-        return "\(dates) · \(venue)"
+        let place = [reply.meet.venue, reply.meet.city].compactMap { $0 }.filter { !$0.isEmpty }
+            .joined(separator: ", ")
+        return place.isEmpty ? dates : "\(dates) · \(place)"
     }
 
     /// The booklet's address when it is http or https, as the web checks it (`render.ts:581-589`).
