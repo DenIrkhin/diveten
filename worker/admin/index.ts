@@ -12,7 +12,7 @@ import {
 import { resolveLang } from "../i18n.ts";
 import type { Bindings } from "../index.ts";
 import { ADMIN_HEADERS, verifyAdminAuth, verifyMutationOrigin } from "./auth.ts";
-import { listAdminMeets } from "./meets.ts";
+import { listAdminMeets, meetCheckDetails } from "./meets.ts";
 import { adminPageForPath, renderAdminPage } from "./page.ts";
 import { buildAdminStatus } from "./status.ts";
 
@@ -804,6 +804,23 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
       { meets: await listAdminMeets(env.DB, env.RAW) },
       { status: 200, headers: ADMIN_HEADERS },
     );
+  }
+
+  // 7a. GET /admin/api/meets/<slug>/checks: the names behind one meet's checks
+  const meetChecksMatch = pathname.match(/^\/admin\/api\/meets\/([0-9a-f]{64})\/checks$/);
+  if (meetChecksMatch) {
+    if (request.method !== "GET") {
+      return Response.json(
+        { error: "Method Not Allowed" },
+        { status: 405, headers: { allow: "GET", ...ADMIN_HEADERS } },
+      );
+    }
+
+    const details = await meetCheckDetails(env.DB, meetChecksMatch[1] as string);
+    if (!details) {
+      return Response.json({ error: "Meet not found" }, { status: 404, headers: ADMIN_HEADERS });
+    }
+    return Response.json(details, { status: 200, headers: ADMIN_HEADERS });
   }
 
   // 7b. POST /admin/api/meets/publish: publish or unpublish up to 100 meets in one batch

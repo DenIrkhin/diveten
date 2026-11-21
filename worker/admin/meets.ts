@@ -360,3 +360,373 @@ export async function listAdminMeets(db: D1Database, raw: R2Bucket): Promise<Adm
     };
   });
 }
+
+// One meet's lists for the Meets checks. Each statement applies, to the meet whose slug is `?1`, the
+// rule of the check it lists in MEET_ROWS_SQL / MEET_CHECKS_SQL; a rule changed there must change
+// here (the test 'owner meet check detail …' compares both).
+const NOT_IMPORTED_PREFIX = "event printed, not imported:";
+
+const MEET_DETAIL_SQL = "SELECT m.id, m.name, m.start_date FROM meet m WHERE m.slug = ?1";
+
+const DETAIL_RESULTS_SQL = `SELECT r.*,
+       CASE WHEN r.mismatch = 1 OR r.no_club = 1 THEN
+         (SELECT json_group_array(json_array(ed.position, dv.display_name))
+          FROM entry_diver ed JOIN diver dv ON dv.id = ed.diver_id
+          WHERE ed.entry_id = r.entry_id) END AS names
+FROM (
+  SELECT ev.id AS event_id, ev.source_ordinal AS event_ordinal, ev.title AS title,
+         en.id AS entry_id, en.source_ordinal AS entry_ordinal, en.rank AS rank,
+         en.raw_club AS raw_club, en.total AS total,
+         count(d.entry_id) AS dives,
+         sum(d.points) + coalesce(en.carried_total, 0) AS dive_total,
+         CASE WHEN count(d.entry_id) > 0
+               AND abs(round(en.total * 100) - round((sum(d.points) + coalesce(en.carried_total, 0)) * 100)) > 1
+              THEN 1 ELSE 0 END AS mismatch,
+         CASE WHEN en.id IS NOT NULL AND en.club_id IS NULL
+               AND ev.apparatus IN ('1m', '3m', 'platform', 'handstand', 'high_diving', 'rip')
+              THEN 1 ELSE 0 END AS no_club
+  FROM meet m
+  JOIN event ev ON ev.meet_id = m.id
+  LEFT JOIN entry en ON en.event_id = ev.id
+  LEFT JOIN dive d ON d.entry_id = en.id
+  WHERE m.slug = ?1
+  GROUP BY ev.id, en.id
+) r
+ORDER BY r.event_ordinal, r.entry_ordinal`;
+
+const DETAIL_DIVERS_SQL = `WITH club_divers AS MATERIALIZED (
+       SELECT ed.diver_id AS diver_id, en.club_id AS club_id, count(*) AS results,
+              max(ev.sex = 'F') AS has_f, max(ev.sex = 'M') AS has_m
+       FROM meet m
+       JOIN event ev ON ev.meet_id = m.id
+       JOIN entry en ON en.event_id = ev.id
+       JOIN entry_diver ed ON ed.entry_id = en.id
+       WHERE m.slug = ?1 AND ev.apparatus IS NOT 'team'
+       GROUP BY ed.diver_id, en.club_id
+     ),
+     diver_rows AS (
+       SELECT diver_id, sum(results) AS results, count(club_id) AS clubs,
+              CASE WHEN max(has_f) = 1 AND max(has_m) = 1 THEN 1 ELSE 0 END AS both_sexes
+       FROM club_divers GROUP BY diver_id
+     ),
+     named AS (
+       SELECT r.diver_id, dv.display_name AS name, r.results, r.clubs, r.both_sexes,
+              CASE WHEN trim(dv.display_name) LIKE '_%,%_' THEN 0 ELSE 1 END AS no_comma
+       FROM diver_rows r JOIN diver dv ON dv.id = r.diver_id
+     )
+SELECT n.diver_id, n.name, n.results, n.no_comma,
+       CASE WHEN n.clubs > 1 THEN 1 ELSE 0 END AS two_clubs, n.both_sexes,
+       c.id AS club_id, c.code AS club_code, c.name AS club_name
+FROM named n
+LEFT JOIN club_divers cd ON n.clubs > 1 AND cd.diver_id = n.diver_id AND cd.club_id IS NOT NULL
+LEFT JOIN club c ON c.id = cd.club_id
+WHERE n.no_comma = 1 OR n.clubs > 1 OR n.both_sexes = 1
+ORDER BY n.name, n.diver_id, c.name, c.id`;
+
+const DETAIL_LONE_CLUBS_SQL = `WITH meet_clubs AS MATERIALIZED (
+       SELECT DISTINCT en.club_id AS club_id
+       FROM meet m
+       JOIN event ev ON ev.meet_id = m.id
+       JOIN entry en ON en.event_id = ev.id
+       WHERE m.slug = ?1 AND ev.apparatus IS NOT 'team' AND en.club_id IS NOT NULL
+         AND EXISTS (SELECT 1 FROM entry_diver ed WHERE ed.entry_id = en.id)
+     ),
+     lone AS (
+       SELECT mc.club_id FROM meet_clubs mc
+       WHERE NOT EXISTS (
+         SELECT 1 FROM entry en2 JOIN event ev2 ON ev2.id = en2.event_id
+         WHERE en2.club_id = mc.club_id
+           AND ev2.meet_id <> (SELECT id FROM meet WHERE slug = ?1)
+           AND ev2.apparatus IS NOT 'team'
+           AND EXISTS (SELECT 1 FROM entry_diver ed2 WHERE ed2.entry_id = en2.id))
+     )
+SELECT c.id, c.code, c.name FROM club c WHERE c.id IN (SELECT club_id FROM lone)
+ORDER BY c.name, c.id`;
+
+const DETAIL_CANDIDATES_SQL = `WITH meet_aliases AS MATERIALIZED (
+       SELECT DISTINCT ed.alias_id AS alias_id
+       FROM meet m
+       JOIN event ev ON ev.meet_id = m.id
+       JOIN entry en ON en.event_id = ev.id
+       JOIN entry_diver ed ON ed.entry_id = en.id
+       WHERE m.slug = ?1 AND ev.apparatus IS NOT 'team'
+     )
+SELECT mc.id, da.raw_name AS name_a, db.raw_name AS name_b
+FROM merge_candidate mc
+JOIN diver_alias da ON da.id = mc.alias_a
+JOIN diver_alias db ON db.id = mc.alias_b
+WHERE mc.status = 'open'
+  AND mc.alias_a IN (SELECT alias_id FROM meet_aliases)
+  AND mc.alias_b IN (SELECT alias_id FROM meet_aliases)
+ORDER BY da.raw_name, db.raw_name, mc.id`;
+
+const DETAIL_TWICE_SQL = `WITH twice AS (
+       SELECT ev.id AS event_id, ev.title AS title, ev.source_ordinal AS ordinal, ed.diver_id AS diver_id
+       FROM meet m
+       JOIN event ev ON ev.meet_id = m.id
+       JOIN entry en ON en.event_id = ev.id
+       JOIN entry_diver ed ON ed.entry_id = en.id
+       WHERE m.slug = ?1 AND ev.apparatus IS NOT 'team'
+       GROUP BY ev.id, ed.diver_id HAVING count(*) > 1
+     )
+SELECT t.event_id, t.title, t.diver_id, dv.display_name AS name
+FROM twice t JOIN diver dv ON dv.id = t.diver_id
+ORDER BY t.ordinal, t.event_id, dv.display_name, t.diver_id`;
+
+const DETAIL_TWINS_SQL = `SELECT slug, name, start_date, published FROM meet
+WHERE start_date = (SELECT start_date FROM meet WHERE slug = ?1) AND slug <> ?1
+ORDER BY name, slug`;
+
+const DETAIL_PROBLEMS_SQL = `SELECT json_extract(j.value, '$.line') AS line, json_extract(j.value, '$.reason') AS reason,
+       CASE WHEN instr(sf.problems, 'event printed, not imported:') > 0
+             AND json_extract(j.value, '$.reason') LIKE 'event printed, not imported:%'
+            THEN 1 ELSE 0 END AS not_imported
+FROM meet m
+JOIN source_file sf ON sf.id = m.source_file_id
+JOIN json_each(sf.problems) j
+WHERE m.slug = ?1
+ORDER BY j.key`;
+
+export interface MeetCheckLists {
+  emptyEvents: Array<{ title: string }>;
+  standingsOnlyEvents: Array<{ title: string }>;
+  totalMismatch: Array<{
+    event: string;
+    rank: number | null;
+    names: string[];
+    printedTotal: number;
+    diveTotal: number;
+  }>;
+  noClub: Array<{
+    event: string;
+    rank: number | null;
+    names: string[];
+    printedClub: string | null;
+  }>;
+  nameNoComma: Array<{ id: string; name: string; results: number }>;
+  diverTwoClubs: Array<{
+    id: string;
+    name: string;
+    clubs: Array<{ id: string; code: string; name: string }>;
+  }>;
+  clubOnlyHere: Array<{ id: string; code: string; name: string }>;
+  openCandidates: Array<{ id: string; nameA: string; nameB: string }>;
+  diverBothSexes: Array<{ id: string; name: string }>;
+  diverTwiceInEvent: Array<{ title: string; divers: Array<{ id: string; name: string }> }>;
+  twinMeet: Array<{ slug: string; name: string; startDate: string; published: boolean }>;
+  eventsNotImported: Array<{ title: string }>;
+  problems: Array<{ line: number | null; reason: string }>;
+}
+
+export interface MeetCheckDetails {
+  slug: string;
+  name: string;
+  checks: Partial<MeetCheckLists>; // only the non-empty lists
+}
+
+interface DetailResultRow {
+  event_id: string;
+  title: string;
+  entry_id: string | null;
+  rank: number | null;
+  raw_club: string | null;
+  total: number | null;
+  dives: number;
+  dive_total: number | null;
+  mismatch: number;
+  no_club: number;
+  names: string | null;
+}
+
+interface DetailDiverRow {
+  diver_id: string;
+  name: string;
+  results: number;
+  no_comma: number;
+  two_clubs: number;
+  both_sexes: number;
+  club_id: string | null;
+  club_code: string | null;
+  club_name: string | null;
+}
+
+function detailNames(json: string | null): string[] {
+  if (json === null) return [];
+  const pairs = JSON.parse(json) as Array<[number, string]>;
+  return pairs.sort((a, b) => a[0] - b[0]).map((pair) => pair[1]);
+}
+
+/**
+ * The names behind one meet's checks, read live from D1 in one batch of 8 statements. `null` when
+ * no meet has this slug. The four meet-row checks (no start date, venue is the name, no venue,
+ * dates from the print) have no list.
+ */
+export async function meetCheckDetails(
+  db: D1Database,
+  slug: string,
+): Promise<MeetCheckDetails | null> {
+  const [meetRes, resultsRes, diversRes, loneRes, candRes, twiceRes, twinsRes, problemsRes] =
+    await db.batch(
+      [
+        MEET_DETAIL_SQL,
+        DETAIL_RESULTS_SQL,
+        DETAIL_DIVERS_SQL,
+        DETAIL_LONE_CLUBS_SQL,
+        DETAIL_CANDIDATES_SQL,
+        DETAIL_TWICE_SQL,
+        DETAIL_TWINS_SQL,
+        DETAIL_PROBLEMS_SQL,
+      ].map((sql) => db.prepare(sql).bind(slug)),
+    );
+  const meet = (
+    meetRes.results as Array<{ id: string; name: string; start_date: string | null }>
+  )[0];
+  if (meet === undefined) return null;
+
+  const checks: Partial<MeetCheckLists> = {};
+  const emptyEvents: MeetCheckLists["emptyEvents"] = [];
+  const standingsOnlyEvents: MeetCheckLists["standingsOnlyEvents"] = [];
+  const totalMismatch: MeetCheckLists["totalMismatch"] = [];
+  const noClub: MeetCheckLists["noClub"] = [];
+  const eventRows = new Map<string, DetailResultRow[]>();
+  for (const row of resultsRes.results as unknown as DetailResultRow[]) {
+    const list = eventRows.get(row.event_id);
+    if (list === undefined) eventRows.set(row.event_id, [row]);
+    else list.push(row);
+  }
+  for (const rows of eventRows.values()) {
+    const first = rows[0] as DetailResultRow;
+    if (rows.length === 1 && first.entry_id === null) {
+      emptyEvents.push({ title: first.title });
+      continue;
+    }
+    if (rows.reduce((sum, row) => sum + Number(row.dives), 0) === 0) {
+      standingsOnlyEvents.push({ title: first.title });
+    }
+    for (const row of rows) {
+      if (row.mismatch === 1) {
+        totalMismatch.push({
+          event: row.title,
+          rank: row.rank ?? null,
+          names: detailNames(row.names),
+          printedTotal: Number(row.total),
+          diveTotal: Math.round(Number(row.dive_total) * 100) / 100,
+        });
+      }
+      if (row.no_club === 1) {
+        noClub.push({
+          event: row.title,
+          rank: row.rank ?? null,
+          names: detailNames(row.names),
+          printedClub: row.raw_club ?? null,
+        });
+      }
+    }
+  }
+
+  const nameNoComma: MeetCheckLists["nameNoComma"] = [];
+  const diverTwoClubs: MeetCheckLists["diverTwoClubs"] = [];
+  const diverBothSexes: MeetCheckLists["diverBothSexes"] = [];
+  const diverRows = new Map<string, DetailDiverRow[]>();
+  for (const row of diversRes.results as unknown as DetailDiverRow[]) {
+    const list = diverRows.get(row.diver_id);
+    if (list === undefined) diverRows.set(row.diver_id, [row]);
+    else list.push(row);
+  }
+  for (const rows of diverRows.values()) {
+    const first = rows[0] as DetailDiverRow;
+    if (first.no_comma === 1) {
+      nameNoComma.push({ id: first.diver_id, name: first.name, results: Number(first.results) });
+    }
+    if (first.two_clubs === 1) {
+      diverTwoClubs.push({
+        id: first.diver_id,
+        name: first.name,
+        clubs: rows.flatMap((row) =>
+          row.club_id === null
+            ? []
+            : [{ id: row.club_id, code: row.club_code ?? "", name: row.club_name ?? "" }],
+        ),
+      });
+    }
+    if (first.both_sexes === 1) diverBothSexes.push({ id: first.diver_id, name: first.name });
+  }
+
+  const clubOnlyHere = (loneRes.results as Array<{ id: string; code: string; name: string }>).map(
+    (row) => ({ id: row.id, code: row.code, name: row.name }),
+  );
+  const openCandidates = (
+    candRes.results as Array<{ id: string; name_a: string; name_b: string }>
+  ).map((row) => ({ id: row.id, nameA: row.name_a, nameB: row.name_b }));
+
+  const diverTwiceInEvent: MeetCheckLists["diverTwiceInEvent"] = [];
+  const twiceByEvent = new Map<string, MeetCheckLists["diverTwiceInEvent"][number]>();
+  for (const row of twiceRes.results as Array<{
+    event_id: string;
+    title: string;
+    diver_id: string;
+    name: string;
+  }>) {
+    let item = twiceByEvent.get(row.event_id);
+    if (item === undefined) {
+      item = { title: row.title, divers: [] };
+      twiceByEvent.set(row.event_id, item);
+      diverTwiceInEvent.push(item);
+    }
+    item.divers.push({ id: row.diver_id, name: row.name });
+  }
+
+  const twinMeet = (
+    twinsRes.results as Array<{
+      slug: string;
+      name: string;
+      start_date: string;
+      published: number;
+    }>
+  )
+    .filter((row) => normalizeName(row.name) === normalizeName(meet.name))
+    .map((row) => ({
+      slug: row.slug,
+      name: row.name,
+      startDate: row.start_date,
+      published: row.published === 1,
+    }));
+
+  const problems: MeetCheckLists["problems"] = [];
+  const eventsNotImported: MeetCheckLists["eventsNotImported"] = [];
+  for (const row of problemsRes.results as Array<{
+    line: unknown;
+    reason: unknown;
+    not_imported: number;
+  }>) {
+    const reason = typeof row.reason === "string" ? row.reason : "";
+    const line = row.line;
+    problems.push({
+      line: typeof line === "number" && Number.isInteger(line) && line > 0 ? line : null,
+      reason,
+    });
+    if (row.not_imported === 1) {
+      eventsNotImported.push({ title: reason.slice(NOT_IMPORTED_PREFIX.length).trim() });
+    }
+  }
+
+  const lists: MeetCheckLists = {
+    emptyEvents,
+    standingsOnlyEvents,
+    totalMismatch,
+    noClub,
+    nameNoComma,
+    diverTwoClubs,
+    clubOnlyHere,
+    openCandidates,
+    diverBothSexes,
+    diverTwiceInEvent,
+    twinMeet,
+    eventsNotImported,
+    problems,
+  };
+  for (const key of Object.keys(lists) as Array<keyof MeetCheckLists>) {
+    if (lists[key].length > 0) (checks as Record<string, unknown>)[key] = lists[key];
+  }
+  return { slug, name: meet.name, checks };
+}

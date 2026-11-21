@@ -304,6 +304,18 @@ function renderMeetEditDialog(t: (typeof ADMIN_TEXT)[Lang]): string {
         </dialog>`;
 }
 
+function renderMeetChecksDialog(t: (typeof ADMIN_TEXT)[Lang]): string {
+  return `<dialog id="meet-checks-dialog" class="edit-dialog meet-checks-dialog" aria-labelledby="meet-checks-title">
+          <div class="edit-form">
+            <h2 id="meet-checks-title"></h2>
+            <div id="meet-checks-body" class="meet-checks-body"></div>
+            <div class="dialog-actions">
+              <button type="button" id="meet-checks-close" class="btn btn-secondary">${escapeHtml(t.close)}</button>
+            </div>
+          </div>
+        </dialog>`;
+}
+
 function renderRenameDialog(t: (typeof ADMIN_TEXT)[Lang]): string {
   return `<dialog id="rename-dialog" class="edit-dialog" aria-labelledby="rename-dialog-title">
           <form id="rename-form" class="edit-form" novalidate>
@@ -375,6 +387,7 @@ function renderSection(t: (typeof ADMIN_TEXT)[Lang], page: AdminPage): string {
             </details>
           </div>
           ${renderMeetEditDialog(t)}
+          ${renderMeetChecksDialog(t)}
         </section>`;
     case "matches":
       return `<section class="admin-card" id="candidates-section">

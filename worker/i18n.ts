@@ -161,6 +161,18 @@ export type AdminKey =
   | "checkEventsNotImportedPlural"
   | "checkParseProblemsSingle"
   | "checkParseProblemsPlural"
+  | "meetChecksButton"
+  | "meetChecksButtonLabel"
+  | "meetChecksTitle"
+  | "meetChecksClubGone"
+  | "meetChecksCandidateGone"
+  | "meetChecksResultsSingle"
+  | "meetChecksResultsPlural"
+  | "meetChecksTotals"
+  | "meetChecksPrintedClub"
+  | "meetChecksRank"
+  | "meetChecksProblemLine"
+  | "meetChecksNothing"
   | "meetsBulkBarLabel"
   | "meetsSelectedSingle"
   | "meetsSelectedPlural"
@@ -419,6 +431,18 @@ export const ADMIN_TEXT: Record<Lang, Record<AdminKey, string>> = {
     checkEventsNotImportedPlural: "{count} épreuves imprimées mais pas importées",
     checkParseProblemsSingle: "{count} problème de lecture",
     checkParseProblemsPlural: "{count} problèmes de lecture",
+    meetChecksButton: "Voir le détail",
+    meetChecksButtonLabel: "Voir le détail\u00A0: {name}",
+    meetChecksTitle: "Vérifications\u00A0: {meet}",
+    meetChecksClubGone: "Ce club n’existe plus.",
+    meetChecksCandidateGone: "Ce doublon n’est plus ouvert.",
+    meetChecksResultsSingle: "{count} résultat",
+    meetChecksResultsPlural: "{count} résultats",
+    meetChecksTotals: "Total imprimé {printed}, total des plongeons {dives}",
+    meetChecksPrintedClub: "Club imprimé\u00A0: {club}",
+    meetChecksRank: "Rang {rank}",
+    meetChecksProblemLine: "Ligne {line}\u00A0: {reason}",
+    meetChecksNothing: "Rien à lister.",
     meetsBulkBarLabel: "Compétitions sélectionnées",
     meetsSelectedSingle: "{count} sélectionnée",
     meetsSelectedPlural: "{count} sélectionnées",
@@ -681,6 +705,18 @@ export const ADMIN_TEXT: Record<Lang, Record<AdminKey, string>> = {
     checkEventsNotImportedPlural: "{count} events printed but not imported",
     checkParseProblemsSingle: "{count} parse problem",
     checkParseProblemsPlural: "{count} parse problems",
+    meetChecksButton: "Show details",
+    meetChecksButtonLabel: "Show details: {name}",
+    meetChecksTitle: "Checks: {meet}",
+    meetChecksClubGone: "This club no longer exists.",
+    meetChecksCandidateGone: "This duplicate is no longer open.",
+    meetChecksResultsSingle: "{count} result",
+    meetChecksResultsPlural: "{count} results",
+    meetChecksTotals: "Printed total {printed}, dive total {dives}",
+    meetChecksPrintedClub: "Printed club: {club}",
+    meetChecksRank: "Rank {rank}",
+    meetChecksProblemLine: "Line {line}: {reason}",
+    meetChecksNothing: "Nothing to list.",
     meetsBulkBarLabel: "Selected meets",
     meetsSelectedSingle: "{count} selected",
     meetsSelectedPlural: "{count} selected",
