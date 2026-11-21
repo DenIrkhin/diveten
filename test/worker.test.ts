@@ -3492,6 +3492,12 @@ describe("Worker admin API and security", () => {
         .prepare("SELECT version FROM data_version WHERE id = 1")
         .first<{ version: number }>()
     )?.version ?? -1;
+  const resultsVersion = async () =>
+    (
+      await worker.db
+        .prepare("SELECT results_version FROM data_version WHERE id = 1")
+        .first<{ results_version: number }>()
+    )?.results_version ?? -1;
   const publishedBySlug = async () =>
     Object.fromEntries(
       (
@@ -3514,32 +3520,38 @@ describe("Worker admin API and security", () => {
     const d3 = await seedBulkMeet("d3", "Coupe Fictive Trois", 1);
     const unknown = bulkSlug("ee");
     const v0 = await dataVersion();
+    const r0 = await resultsVersion();
     const res = await postBulk({ slugs: [d1, d2, unknown], published: true });
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ changed: 2, notFound: [unknown] });
     expect(await publishedBySlug()).toEqual({ [d1]: 1, [d2]: 1, [d3]: 1 });
     expect(await dataVersion()).toBe(v0 + 1);
+    expect(await resultsVersion()).toBe(r0);
   });
 
   test("bulk publish leaves a meet already in the asked state unchanged and still bumps the data version", async () => {
     const d1 = await seedBulkMeet("d1", "Coupe Fictive Un", 1);
     const v0 = await dataVersion();
+    const r0 = await resultsVersion();
     const res = await postBulk({ slugs: [d1], published: true });
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ changed: 0, notFound: [] });
     expect(await publishedBySlug()).toEqual({ [d1]: 1 });
     expect(await dataVersion()).toBe(v0 + 1);
+    expect(await resultsVersion()).toBe(r0);
   });
 
   test("bulk publish accepts exactly 100 slugs (200) and names the 99 unknown ones in order", async () => {
     const d3 = await seedBulkMeet("d3", "Coupe Fictive Trois", 1);
     const missing = Array.from({ length: 99 }, (_, i) => unknownSlug(i + 1));
     const v0 = await dataVersion();
+    const r0 = await resultsVersion();
     const res = await postBulk({ slugs: [d3, ...missing], published: false });
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ changed: 1, notFound: missing });
     expect(await publishedBySlug()).toEqual({ [d3]: 0 });
     expect(await dataVersion()).toBe(v0 + 1);
+    expect(await resultsVersion()).toBe(r0);
   });
 
   const refusedSlug = bulkSlug("d1");
@@ -3621,6 +3633,7 @@ describe("Worker admin API and security", () => {
     test(`bulk publish refuses ${c.name} and changes nothing`, async () => {
       await seedBulkMeet("d1", "Coupe Fictive Un", 0);
       const v0 = await dataVersion();
+      const r0 = await resultsVersion();
       const headers = await ownerHeaders();
       const res = await worker.fetch(
         "/admin/api/meets/publish",
@@ -3637,8 +3650,177 @@ describe("Worker admin API and security", () => {
       else await res.body?.cancel();
       expect(await publishedBySlug()).toEqual({ [refusedSlug]: 0 });
       expect(await dataVersion()).toBe(v0);
+      expect(await resultsVersion()).toBe(r0);
     });
   }
+
+  test("each write that can change a Meets result check adds 1 to the results version; publish, edit, hide, unhide and club rename add 0", async () => {
+    const versions = async () =>
+      (await worker.db
+        .prepare("SELECT version, results_version FROM data_version WHERE id = 1")
+        .first<{ version: number; results_version: number }>()) ?? {
+        version: -1,
+        results_version: -1,
+      };
+    const step = async (
+      label: string,
+      action: () => Promise<void>,
+      [dVersion, dResults]: [number, number],
+    ) => {
+      const before = await versions();
+      await action();
+      const after = await versions();
+      expect([
+        label,
+        after.version - before.version,
+        after.results_version - before.results_version,
+      ]).toEqual([label, dVersion, dResults]);
+    };
+    const sha = "e1".repeat(32);
+    const post = async (parserVersion: string, reread: boolean) => {
+      await worker.raw.put(`iss_booklet/${sha}.pdf`, "bytes");
+      return worker.fetch("/api/ingest", {
+        method: "POST",
+        headers: { authorization: "Bearer valid-secret-token", "content-type": "application/json" },
+        body: JSON.stringify({
+          source: {
+            url: `https://diving.ca/${sha.slice(0, 8)}.pdf`,
+            sha256: sha,
+            fetchedAt: "2026-03-02T16:00:00Z",
+            parserVersion,
+          },
+          booklet: parseIssBooklet(fixtureText),
+          ...(reread ? { reread: true } : {}),
+        }),
+      });
+    };
+    const postCandidates = async (nameA: string, nameB: string, inserted: number) => {
+      const [a, b] = [(await aliasRow(nameA)).id, (await aliasRow(nameB)).id].sort() as [
+        string,
+        string,
+      ];
+      const res = await worker.fetch("/api/ingest/candidates", {
+        method: "POST",
+        headers: { authorization: "Bearer valid-secret-token", "content-type": "application/json" },
+        body: JSON.stringify({ candidates: [{ aliasA: a, aliasB: b, score: 1 }] }),
+      });
+      expect(res.status).toBe(200);
+      expect(((await res.json()) as { inserted: number }).inserted).toBe(inserted);
+      return { a, b };
+    };
+    const candidateOf = async (a: string, b: string) =>
+      (
+        await worker.db
+          .prepare("SELECT id FROM merge_candidate WHERE alias_a = ? AND alias_b = ?")
+          .bind(a, b)
+          .first<{ id: string }>()
+      )?.id;
+    const route = async (path: string, body: unknown, status = 200) => {
+      const res = await worker.fetch(path, {
+        method: "POST",
+        headers: await ownerHeaders(),
+        body: JSON.stringify(body),
+      });
+      expect(res.status).toBe(status);
+    };
+    const clubOf = async (rawCode: string) =>
+      (
+        await worker.db
+          .prepare("SELECT club_id FROM club_alias WHERE raw_code = ?")
+          .bind(rawCode)
+          .first<{ club_id: string }>()
+      )?.club_id ?? "";
+
+    await step("ingest", async () => expect((await post("1.0.0", false)).status).toBe(201), [1, 1]);
+    await step("same ingest again", async () => {
+      const res = await post("1.0.0", false);
+      expect(res.status).toBe(200);
+      expect(((await res.json()) as { status: string }).status).toBe("skipped");
+    }, [0, 0]);
+    await step("re-read", async () => expect((await post("1.1.0", true)).status).toBe(201), [1, 1]);
+
+    let zoPair = { a: "", b: "" };
+    await step("candidate ZOE/ZO added", async () => {
+      zoPair = await postCandidates("CALQUE, ZOE", "CALQUE, ZO", 1);
+    }, [0, 1]);
+    await step("same candidate again", async () => {
+      await postCandidates("CALQUE, ZOE", "CALQUE, ZO", 0);
+    }, [0, 0]);
+    await step(
+      "candidate rejected",
+      async () =>
+        route(`/admin/api/candidates/${await candidateOf(zoPair.a, zoPair.b)}/reject`, {}),
+      [0, 1],
+    );
+
+    let elodiePair = { a: "", b: "" };
+    await step("candidate ELODIE/ELODI added", async () => {
+      elodiePair = await postCandidates("FICTIF, ELODIE", "FICTIF, ELODI", 1);
+    }, [0, 1]);
+    const elodie = (await aliasRow("FICTIF, ELODIE")).diver_id;
+    await step(
+      "candidate merge",
+      async () =>
+        route(`/admin/api/candidates/${await candidateOf(elodiePair.a, elodiePair.b)}/merge`, {
+          keepDiverId: elodie,
+        }),
+      [1, 1],
+    );
+
+    const zoe = (await aliasRow("CALQUE, ZOE")).diver_id;
+    const zo = (await aliasRow("CALQUE, ZO")).diver_id;
+    await step(
+      "hand merge",
+      async () => route(`/admin/api/divers/${zo}/merge`, { keepDiverId: zoe }),
+      [1, 1],
+    );
+    await step("undo", async () => {
+      const undo = await worker.db
+        .prepare("SELECT id FROM diver_merge_undo WHERE discarded_id = ?")
+        .bind(zo)
+        .first<{ id: number }>();
+      await route(`/admin/api/merges/${undo?.id}/undo`, {});
+    }, [1, 1]);
+
+    const clubX = await clubOf("CLUBX");
+    await step(
+      "club merge",
+      async () =>
+        route("/admin/api/clubs/merge", { fromClubId: await clubOf("ESPCLUBX"), toClubId: clubX }),
+      [1, 1],
+    );
+    await step(
+      "diver rename",
+      async () => route(`/admin/api/divers/${elodie}/rename`, { displayName: "FICTIF, Élodie B" }),
+      [1, 1],
+    );
+
+    await step(
+      "publish",
+      async () => route(`/admin/api/meets/${sha}/publish`, { published: true }),
+      [1, 0],
+    );
+    await step(
+      "edit",
+      async () =>
+        route(`/admin/api/meets/${sha}/edit`, {
+          name: "  Rencontre Démo 2026  ",
+          venue: "Piscine Exemple",
+          city: "Ville-Exemple",
+          startDate: "2026-03-07",
+          endDate: "2026-03-08",
+          level: "provincial",
+        }),
+      [1, 0],
+    );
+    await step("hide", async () => route(`/admin/api/divers/${elodie}/hide`, {}), [1, 0]);
+    await step("unhide", async () => route(`/admin/api/divers/${elodie}/unhide`, {}), [1, 0]);
+    await step(
+      "club rename",
+      async () => route(`/admin/api/clubs/${clubX}/rename`, { name: "Club Fictif X" }),
+      [1, 0],
+    );
+  });
 
   const ownerHeaders = async () => ({
     "cf-access-jwt-assertion": await jwtIssuer.signToken({ email: "owner@example.com" }),
@@ -7101,11 +7283,13 @@ describe("Worker re-read of stored booklets and one meet per set of results", ()
     });
     // 0006, 0007 and 0008 only add tables and a column, but the merge and the diver page below
     // read diver_merge, the merge writes diver_merge_undo, the re-read reads meet.edited, and
-    // every ingest request writes ingest_log.
+    // every ingest request writes ingest_log. 0011 only adds `data_version.results_version`, which
+    // every ingest and merge writes.
     await applyMigration(worker.db, "0006_calendar_diver_merge.sql");
     await applyMigration(worker.db, "0007_admin_edits.sql");
     await applyMigration(worker.db, "0008_ingest_log.sql");
     await applyMigration(worker.db, "0009_data_version.sql");
+    await applyMigration(worker.db, "0011_results_version.sql");
     const eventSql = async () =>
       (
         await worker.db
@@ -7253,6 +7437,8 @@ describe("Worker re-read of stored booklets and one meet per set of results", ()
       ownerEmail: "owner@example.com",
       migrationsThrough: "0009_data_version.sql",
     });
+    // 0011 only adds a column to data_version; the ingest and merge below write it.
+    await applyMigration(worker.db, "0011_results_version.sql");
     expect((await post(SHA_A, fresh(), { version: "1.2.0" })).status).toBe(201);
     const zoe = await aliasOf("CALQUE, ZOE");
     const zo = await aliasOf("CALQUE, ZO");

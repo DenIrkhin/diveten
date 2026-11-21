@@ -3,6 +3,12 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { ParsedBooklet } from "../src/domain/types.ts";
 import { parseIssBooklet } from "../src/parsers/iss-booklet.ts";
+import { handleAdmin } from "../worker/admin/index.ts";
+import {
+  ADMIN_MEET_CHECKS_FORMAT,
+  ADMIN_MEET_CHECKS_KEY,
+  type AdminMeet,
+} from "../worker/admin/meets.ts";
 import {
   DIVER_INDEX_FORMAT,
   diverIndexJson,
@@ -11,6 +17,7 @@ import {
   MEETS_LIST_FORMAT,
   searchVisibleDivers,
 } from "../worker/app/data.ts";
+import type { Bindings } from "../worker/index.ts";
 import {
   createTestJwtIssuer,
   createTestWorker,
@@ -464,6 +471,453 @@ describe("Pages read from stored copies", () => {
     expect((await postIngest(reread, SHA_A, { version: "1.1.0", reread: true })).status).toBe(201);
     expect((await meetOf(SHA_A))?.eventCount).toBe(base.eventCount - 1);
   });
+
+  // ---- the admin Meets list's stored result checks ----
+
+  const ADMIN_OWNER = "owner@example.com";
+
+  const adminMeets = async (): Promise<AdminMeet[]> => {
+    const token = await jwtIssuer.signToken({ email: ADMIN_OWNER });
+    const res = await worker.fetch("/admin/api/meets", {
+      headers: { "cf-access-jwt-assertion": token },
+    });
+    expect(res.status).toBe(200);
+    return ((await res.json()) as { meets: AdminMeet[] }).meets;
+  };
+
+  const resultsVersion = async () =>
+    (
+      await worker.db
+        .prepare("SELECT results_version FROM data_version")
+        .first<{ results_version: number }>()
+    )?.results_version ?? -1;
+
+  const storedChecks = async () => {
+    const stored = await worker.raw.get(ADMIN_MEET_CHECKS_KEY);
+    expect(stored).not.toBeNull();
+    return JSON.parse((await stored?.text()) ?? "{}") as Record<string, Record<string, number>>;
+  };
+
+  const storedMeta = async () => (await worker.raw.head(ADMIN_MEET_CHECKS_KEY))?.customMetadata;
+
+  const putStored = async (
+    body: Record<string, unknown>,
+    meta: { version: string; format: string },
+  ) => {
+    await worker.raw.put(ADMIN_MEET_CHECKS_KEY, JSON.stringify(body), { customMetadata: meta });
+  };
+
+  const meetIdOf = async (slug: string) =>
+    (
+      await worker.db
+        .prepare("SELECT id FROM meet WHERE slug = ?")
+        .bind(slug)
+        .first<{ id: string }>()
+    )?.id ?? "";
+
+  const rebuilt = async () => {
+    await worker.raw.delete(ADMIN_MEET_CHECKS_KEY);
+    return adminMeets();
+  };
+
+  const run = (query: string, ...values: unknown[]) =>
+    worker.db
+      .prepare(query)
+      .bind(...values)
+      .run();
+
+  let ordinal = 0;
+  const seedMeet = async (code: string, name: string) => {
+    const slug = code.repeat(32);
+    await run(
+      "INSERT INTO source_file (id, url, sha256, fetched_at, kind, parser_version, status, raw_key, problems) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      `sf-${code}`,
+      `https://results.example.invalid/${slug}.pdf`,
+      slug,
+      "2026-03-01T00:00:00Z",
+      "iss_booklet",
+      "1.0.0",
+      "ingested",
+      `iss_booklet/${slug}.pdf`,
+      "[]",
+    );
+    await run(
+      "INSERT INTO meet (id, slug, name, venue, start_date, end_date, published, source_file_id) VALUES (?, ?, ?, ?, ?, ?, 0, ?)",
+      `m-${code}`,
+      slug,
+      name,
+      "Bassin Fictif",
+      "2026-04-01",
+      "2026-04-02",
+      `sf-${code}`,
+    );
+    return `m-${code}`;
+  };
+  const seedEvent = async (meetId: string, eventId: string, apparatus: string) => {
+    await run(
+      "INSERT INTO event (id, meet_id, source_ordinal, source_line, title, sex, age_group, apparatus, round) VALUES (?, ?, ?, 1, 'Epreuve fictive', 'M', 'Open', ?, 'final')",
+      eventId,
+      meetId,
+      ordinal++,
+      apparatus,
+    );
+    return eventId;
+  };
+  const diverNames = new Map<string, string>();
+  const seedDiver = async (diverId: string, name: string) => {
+    diverNames.set(diverId, name);
+    await run("INSERT INTO diver (id, display_name, sex) VALUES (?, ?, 'M')", diverId, name);
+    await run(
+      "INSERT INTO diver_alias (id, diver_id, raw_name, normalized) VALUES (?, ?, ?, ?)",
+      `al-${diverId}`,
+      diverId,
+      name,
+      `norm-${diverId}`,
+    );
+  };
+  const seedResult = async (eventId: string, entryId: string, clubId: string, diverId: string) => {
+    await run(
+      "INSERT INTO entry (id, event_id, source_ordinal, source_line, group_name, club_id, carried_total, total, status) VALUES (?, ?, ?, 2, 'Open', ?, NULL, 110, 'ranked')",
+      entryId,
+      eventId,
+      ordinal++,
+      clubId,
+    );
+    let round = 1;
+    for (const points of [50, 60]) {
+      await run(
+        "INSERT INTO dive (entry_id, round_no, code, dd, scores, points, running_total, performed, check_status) VALUES (?, ?, '101C', 1.5, '[7,7,7]', ?, ?, 1, 'ok')",
+        entryId,
+        round++,
+        points,
+        points,
+      );
+    }
+    await run(
+      "INSERT INTO entry_diver (entry_id, position, diver_id, alias_id, raw_name) VALUES (?, 1, ?, ?, ?)",
+      entryId,
+      diverId,
+      `al-${diverId}`,
+      diverNames.get(diverId) ?? diverId,
+    );
+  };
+
+  const madeUpBooklet = (meet: Partial<ParsedBooklet["meet"]>, eventIndexes: number[]) => {
+    const base = parseIssBooklet(meetFixtureText);
+    const events = eventIndexes.map((index) => {
+      const event = base.events[index];
+      if (event === undefined) throw new Error(`The meet fixture has no event ${index}`);
+      return { ...event, entries: event.entries.map((entry) => ({ ...entry, club: "CLUBQ" })) };
+    });
+    return { meet: { ...base.meet, ...meet }, events, problems: [] } satisfies ParsedBooklet;
+  };
+  const bookletX = madeUpBooklet(
+    {
+      name: "Rencontre Fictive Ancienne",
+      venue: "Piscine Fictive",
+      startDate: "2026-01-10",
+      endDate: "2026-01-10",
+    },
+    [2],
+  );
+  const bookletX2 = madeUpBooklet(
+    {
+      name: "Rencontre Fictive Ancienne",
+      venue: "Piscine Fictive",
+      startDate: "2026-01-10",
+      endDate: "2026-01-10",
+    },
+    [2, 3],
+  );
+  const bookletY = madeUpBooklet(
+    {
+      name: "Rencontre Fictive Nouvelle",
+      venue: "Piscine Fictive",
+      startDate: "2026-06-20",
+      endDate: "2026-06-21",
+    },
+    [0, 1],
+  );
+
+  test("a repeat admin meets list serves the stored result checks; a stale, older-format or incomplete copy is rebuilt", async () => {
+    await ingestBooklet(parseIssBooklet(meetFixtureText), SHA_A);
+    const first = await adminMeets();
+    expect(first.map((m) => m.slug)).toEqual([SHA_A]);
+    const current = { version: String(await resultsVersion()), format: ADMIN_MEET_CHECKS_FORMAT };
+    expect(await storedMeta()).toEqual(current);
+
+    const id = await meetIdOf(SHA_A);
+    const stored = await storedChecks();
+    expect(Object.keys(stored)).toEqual([id]);
+    const forged = { [id]: { ...stored[id], events: 99 } };
+
+    await putStored(forged, current);
+    expect(await adminMeets()).toEqual(first.map((m) => ({ ...m, events: 99 })));
+
+    await putStored(forged, { ...current, version: "-1" });
+    expect(await adminMeets()).toEqual(first);
+    expect(await storedMeta()).toEqual(current);
+
+    await putStored(forged, { ...current, format: "0" });
+    expect(await adminMeets()).toEqual(first);
+    expect(await storedMeta()).toEqual(current);
+
+    await putStored({}, current);
+    expect(await adminMeets()).toEqual(first);
+    expect(Object.keys(await storedChecks())).toEqual([id]);
+    expect(await storedMeta()).toEqual(current);
+  });
+
+  test("each results write makes the next admin meets list show the new count", async () => {
+    for (const [clubId, code, name] of [
+      ["k-a", "KA", "Club Fictif A"],
+      ["k-y", "KY", "Club Fictif Y"],
+    ]) {
+      await run("INSERT INTO club (id, code, name) VALUES (?, ?, ?)", clubId, code, name);
+    }
+    const c1 = await seedMeet("c1", "Rencontre Fictive Noms");
+    const c2 = await seedMeet("c2", "Rencontre Fictive Doublon");
+    const c3 = await seedMeet("c3", "Rencontre Fictive Fusion");
+    const c4 = await seedMeet("c4", "Rencontre Fictive Deux Clubs");
+    const e1 = await seedEvent(c1, "ev-c1", "1m");
+    const e2 = await seedEvent(c2, "ev-c2", "1m");
+    const e3 = await seedEvent(c3, "ev-c3", "1m");
+    const e4 = await seedEvent(c4, "ev-c4", "1m");
+    const e4b = await seedEvent(c4, "ev-c4b", "3m");
+    for (const [diverId, name] of [
+      ["dv-deux", "BASE, Deux"],
+      ["dv-marc", "SANSVIRGULE Marc"],
+      ["dv-ana", "DOUBLON, Ana"],
+      ["dv-anna", "DOUBLON, Anna"],
+      ["dv-rita", "REJET, Rita"],
+      ["dv-rina", "REJET, Rina"],
+      ["dv-tom", "FUSION, Tom"],
+      ["dv-theo", "FUSION, Theo"],
+      ["dv-dan", "DEUXCLUBS, Dan"],
+    ] as const) {
+      await seedDiver(diverId, name);
+    }
+    await seedResult(e1, "en-deux", "k-a", "dv-deux");
+    await seedResult(e1, "en-marc", "k-a", "dv-marc");
+    await seedResult(e2, "en-ana", "k-a", "dv-ana");
+    await seedResult(e2, "en-anna", "k-a", "dv-anna");
+    await seedResult(e2, "en-rita", "k-a", "dv-rita");
+    await seedResult(e2, "en-rina", "k-a", "dv-rina");
+    await seedResult(e3, "en-tom", "k-a", "dv-tom");
+    await seedResult(e3, "en-theo", "k-a", "dv-theo");
+    await seedResult(e4, "en-dan-a", "k-a", "dv-dan");
+    await seedResult(e4b, "en-dan-y", "k-y", "dv-dan");
+
+    const slug = (code: string) => code.repeat(32);
+    const pick = (meets: AdminMeet[], meetSlug: string) => {
+      const found = meets.find((m) => m.slug === meetSlug);
+      expect(found).toBeDefined();
+      return found as AdminMeet;
+    };
+    // The load after a write: it equals a load rebuilt from D1, and the stored copy is tagged
+    // with the current results version.
+    const load = async () => {
+      const meets = await adminMeets();
+      expect(meets).toEqual(await rebuilt());
+      expect((await storedMeta())?.version).toBe(String(await resultsVersion()));
+      return meets;
+    };
+    const ingestCandidate = async (aliasA: string, aliasB: string) => {
+      const res = await worker.fetch("/api/ingest/candidates", {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${INGEST_TOKEN}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ candidates: [{ aliasA, aliasB, score: 1 }] }),
+      });
+      expect(res.status).toBe(200);
+      expect(((await res.json()) as { inserted: number }).inserted).toBe(1);
+    };
+    const candidateIdOf = async (aliasA: string, aliasB: string) =>
+      (
+        await worker.db
+          .prepare("SELECT id FROM merge_candidate WHERE alias_a = ? AND alias_b = ?")
+          .bind(aliasA, aliasB)
+          .first<{ id: string }>()
+      )?.id ?? "";
+
+    let meets = await load();
+    expect(pick(meets, slug("c1")).checks.nameNoComma).toBe(1);
+    expect(pick(meets, slug("c2")).checks.openCandidates).toBe(0);
+    expect(pick(meets, slug("c3")).checks.diverTwiceInEvent).toBe(0);
+    expect(pick(meets, slug("c4")).checks.diverTwoClubs).toBe(1);
+
+    // 1. rename
+    expect(
+      (await adminPost("/admin/api/divers/dv-marc/rename", { displayName: "SANSVIRGULE, Marc" }))
+        .status,
+    ).toBe(200);
+    meets = await load();
+    expect(pick(meets, slug("c1")).checks.nameNoComma).toBe(0);
+
+    // 2. a candidate is added
+    await ingestCandidate("al-dv-rina", "al-dv-rita");
+    meets = await load();
+    expect(pick(meets, slug("c2")).checks.openCandidates).toBe(1);
+
+    // 3. and rejected
+    const rejectId = await candidateIdOf("al-dv-rina", "al-dv-rita");
+    expect((await adminPost(`/admin/api/candidates/${rejectId}/reject`, {})).status).toBe(200);
+    meets = await load();
+    expect(pick(meets, slug("c2")).checks.openCandidates).toBe(0);
+
+    // 4. another one is added
+    await ingestCandidate("al-dv-ana", "al-dv-anna");
+    meets = await load();
+    expect(pick(meets, slug("c2")).checks.openCandidates).toBe(1);
+
+    // 5. and merged
+    const mergeId = await candidateIdOf("al-dv-ana", "al-dv-anna");
+    expect(
+      (await adminPost(`/admin/api/candidates/${mergeId}/merge`, { keepDiverId: "dv-ana" })).status,
+    ).toBe(200);
+    meets = await load();
+    expect(pick(meets, slug("c2")).checks.openCandidates).toBe(0);
+    expect(pick(meets, slug("c2")).checks.diverTwiceInEvent).toBe(1);
+
+    // 6. hand merge
+    expect(
+      (await adminPost("/admin/api/divers/dv-theo/merge", { keepDiverId: "dv-tom" })).status,
+    ).toBe(200);
+    meets = await load();
+    expect(pick(meets, slug("c3")).checks.diverTwiceInEvent).toBe(1);
+
+    // 7. undo
+    const undoId = (
+      await worker.db
+        .prepare("SELECT id FROM diver_merge_undo WHERE discarded_id = 'dv-theo'")
+        .first<{ id: number }>()
+    )?.id;
+    expect((await adminPost(`/admin/api/merges/${undoId}/undo`, {})).status).toBe(200);
+    meets = await load();
+    expect(pick(meets, slug("c3")).checks.diverTwiceInEvent).toBe(0);
+
+    // 8. club merge
+    expect(
+      (await adminPost("/admin/api/clubs/merge", { fromClubId: "k-y", toClubId: "k-a" })).status,
+    ).toBe(200);
+    meets = await load();
+    expect(pick(meets, slug("c4")).checks.diverTwoClubs).toBe(0);
+
+    // 9. a booklet is ingested
+    const shaX = "c5".repeat(32);
+    const shaY = "c6".repeat(32);
+    await ingestBooklet(bookletX, shaX);
+    meets = await load();
+    expect(pick(meets, shaX).events).toBe(1);
+    expect(pick(meets, shaX).checks.clubOnlyHere).toBe(1);
+
+    // 10. a second booklet shares its club
+    await ingestBooklet(bookletY, shaY);
+    meets = await load();
+    const y = pick(meets, shaY);
+    expect(y.events).toBe(2);
+    expect(Object.values(y.checks)).toEqual(new Array(14).fill(0));
+    expect(pick(meets, shaX).checks.clubOnlyHere).toBe(0);
+
+    // 11. the first booklet is read again with one more event
+    expect((await postIngest(bookletX2, shaX, { version: "1.1.0", reread: true })).status).toBe(
+      201,
+    );
+    meets = await load();
+    expect(pick(meets, shaX).events).toBe(2);
+  });
+
+  test("publish, bulk publish and edit keep the stored result checks and show at once", async () => {
+    await ingestBooklet(parseIssBooklet(meetFixtureText), SHA_A);
+    await adminMeets();
+    const current = { version: String(await resultsVersion()), format: ADMIN_MEET_CHECKS_FORMAT };
+    const id = await meetIdOf(SHA_A);
+    await putStored({ [id]: { ...(await storedChecks())[id], events: 99 } }, current);
+    const version = await resultsVersion();
+    const only = async () => {
+      const meets = await adminMeets();
+      expect(meets).toHaveLength(1);
+      expect(await resultsVersion()).toBe(version);
+      expect(await storedMeta()).toEqual(current);
+      return meets[0] as AdminMeet;
+    };
+
+    await publish(SHA_A, true);
+    let meet = await only();
+    expect(meet.published).toBe(true);
+    expect(meet.events).toBe(99);
+
+    const bulk = await adminPost("/admin/api/meets/publish", { slugs: [SHA_A], published: false });
+    expect(bulk.status).toBe(200);
+    meet = await only();
+    expect(meet.published).toBe(false);
+    expect(meet.events).toBe(99);
+
+    const edit = await adminPost(`/admin/api/meets/${SHA_A}/edit`, {
+      name: "Rencontre Exemple 2026",
+      venue: "",
+      city: "",
+      startDate: "2026-02-20",
+      endDate: "2026-02-21",
+      level: "",
+    });
+    expect(edit.status).toBe(200);
+    meet = await only();
+    expect(meet.events).toBe(99);
+    expect(meet.checks.noVenue).toBe(1);
+    expect(meet.startDate).toBe("2026-02-20");
+  });
+
+  for (const mode of ["read", "write"] as const) {
+    test(`admin meets list answers from D1 when R2 refuses the ${mode} of the stored checks`, async () => {
+      await ingestBooklet(parseIssBooklet(meetFixtureText), SHA_A);
+      const expected = await adminMeets();
+      const down = new Error("R2 unavailable");
+      const bucket = (mode === "read"
+        ? {
+            get: async () => {
+              throw down;
+            },
+            put: async () => {},
+          }
+        : {
+            get: async () => null,
+            put: async () => {
+              throw down;
+            },
+          }) as unknown as R2Bucket;
+      const token = await jwtIssuer.signToken({ email: ADMIN_OWNER });
+
+      const errSpy = spyOn(console, "error").mockImplementation(() => {});
+      try {
+        const res = await handleAdmin(
+          new Request("http://admin.test/admin/api/meets", {
+            headers: { "cf-access-jwt-assertion": token },
+          }),
+          {
+            DB: worker.db,
+            RAW: bucket,
+            ACCESS_ISSUER: jwtIssuer.issuer,
+            ACCESS_AUD: jwtIssuer.audience,
+            OWNER_EMAIL: ADMIN_OWNER,
+          } as unknown as Bindings,
+        );
+        expect(res.status).toBe(200);
+        expect(((await res.json()) as { meets: AdminMeet[] }).meets).toEqual(expected);
+        expect(errSpy).toHaveBeenCalledTimes(1);
+        expect(errSpy).toHaveBeenCalledWith(
+          mode === "read"
+            ? `Stored copy ${ADMIN_MEET_CHECKS_KEY}: R2 read failed, building from D1`
+            : `Stored copy ${ADMIN_MEET_CHECKS_KEY}: R2 write failed, serving the built copy`,
+          down,
+        );
+      } finally {
+        errSpy.mockRestore();
+      }
+    });
+  }
 });
 
 test("a stored copy's format follows its SQL text", () => {

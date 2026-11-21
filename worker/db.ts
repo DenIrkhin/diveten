@@ -219,3 +219,14 @@ WHERE diver.id IN (${targetDiverSelect})`.compile(db);
 export function bumpDataVersion(db: Kysely<Database>): CompiledQuery {
   return sql`UPDATE data_version SET version = version + 1 WHERE id = 1`.compile(db);
 }
+
+/**
+ * Bumps the data version and the results version (which the admin Meets list's stored result
+ * checks are checked against) in one statement. Goes last in the same batch as every write that
+ * can change a result row, a diver's name, a club id or a merge candidate.
+ */
+export function bumpResultsVersion(db: Kysely<Database>): CompiledQuery {
+  return sql`UPDATE data_version SET version = version + 1, results_version = results_version + 1 WHERE id = 1`.compile(
+    db,
+  );
+}

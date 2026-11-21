@@ -820,14 +820,26 @@ async function routeIngest(request: Request, env: Bindings): Promise<Response> {
          ON CONFLICT (alias_a, alias_b) DO NOTHING`.compile(db),
     );
 
+    // Raises the results version only when this request inserted a row (the ids are new per request).
+    const insertedHere = chunks.map(
+      (chunk) =>
+        sql`EXISTS (SELECT 1 FROM json_each(${chunk}) j JOIN merge_candidate mc ON mc.id = json_extract(j.value, '$.id'))`,
+    );
+    queries.push(
+      sql`UPDATE data_version SET results_version = results_version + 1
+         WHERE id = 1 AND (${sql.join(insertedHere, sql` OR `)})`.compile(db),
+    );
+
     try {
       const results = await executeBatch(env.DB, queries);
+      // The last result is the results-version bump, not the candidates.
+      const inserts = results.slice(0, -1);
       let inserted = 0;
-      for (const res of results) {
+      for (const res of inserts) {
         inserted += res.meta.changes ?? 0;
       }
       return Response.json(
-        { inserted, rowsWritten: sumRowsWritten(results) },
+        { inserted, rowsWritten: sumRowsWritten(inserts) },
         { status: 200, headers: COMMON_HEADERS },
       );
     } catch (err) {
