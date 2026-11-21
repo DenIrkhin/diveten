@@ -97,6 +97,14 @@ function meetCheckLines(m) {
   if (c.noClub > 0) lines.push(countText("checkNoClub", c.noClub));
   if (c.noStartDate > 0) lines.push(T.checkNoStartDate);
   if (c.venueIsName > 0) lines.push(T.checkVenueIsName);
+  if (c.nameNoComma > 0) lines.push(countText("checkNameNoComma", c.nameNoComma));
+  if (c.diverTwoClubs > 0) lines.push(countText("checkDiverTwoClubs", c.diverTwoClubs));
+  if (c.clubOnlyHere > 0) lines.push(countText("checkClubOnlyHere", c.clubOnlyHere));
+  if (c.openCandidates > 0) lines.push(countText("checkOpenCandidates", c.openCandidates));
+  if (c.diverBothSexes > 0) lines.push(countText("checkDiverBothSexes", c.diverBothSexes));
+  if (c.diverTwiceInEvent > 0) lines.push(countText("checkDiverTwiceInEvent", c.diverTwiceInEvent));
+  if (c.noVenue > 0) lines.push(T.checkNoVenue);
+  if (c.twinMeet > 0) lines.push(T.checkTwinMeet);
   if (m.problems > 0) lines.push(countText("checkParseProblems", m.problems));
   return lines;
 }
