@@ -1046,6 +1046,46 @@ input:focus-visible {
     flex: 1 1 140px;
   }
 
+  .tab-strip {
+    display: none;
+  }
+
+  .admin-main,
+  .page-title {
+    scroll-margin-top: 68px;
+  }
+
+  .filters-toggle {
+    flex: 1 1 100%;
+  }
+
+  .toolbar-filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 0.75rem 1rem;
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+
+  .toolbar-filters:not(.is-open) {
+    display: none;
+  }
+
+  .toolbar-filters .mobile-sort-slot {
+    flex: 1 1 100%;
+  }
+
+  .table-toolbar-meta {
+    flex: 1 1 100%;
+    flex-wrap: nowrap;
+  }
+
+  #meets-result-count {
+    flex-shrink: 0;
+    margin-left: auto;
+  }
+
   .meets-table thead,
   .divers-table thead {
     display: none;
@@ -1209,6 +1249,14 @@ input:focus-visible {
 
   .mobile-sort-slot {
     display: none;
+  }
+
+  .filters-toggle {
+    display: none;
+  }
+
+  .toolbar-filters {
+    display: contents;
   }
 
   .meets-table td.empty-match-cell {

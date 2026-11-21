@@ -129,6 +129,8 @@ export type AdminKey =
   | "meetsChecksAll"
   | "meetsChecksFilterClean"
   | "meetsChecksFilterReview"
+  | "meetsFiltersToggle"
+  | "meetsFiltersToggleCount"
   | "meetsChecksClean"
   | "meetsChecksReviewSingle"
   | "meetsChecksReviewPlural"
@@ -397,6 +399,8 @@ export const ADMIN_TEXT: Record<Lang, Record<AdminKey, string>> = {
     meetsChecksAll: "Tous",
     meetsChecksFilterClean: "Propres",
     meetsChecksFilterReview: "À vérifier",
+    meetsFiltersToggle: "Filtres et tri",
+    meetsFiltersToggleCount: "Filtres et tri ({count})",
     meetsChecksClean: "Propre",
     meetsChecksReviewSingle: "{count} à vérifier",
     meetsChecksReviewPlural: "{count} à vérifier",
@@ -673,6 +677,8 @@ export const ADMIN_TEXT: Record<Lang, Record<AdminKey, string>> = {
     meetsChecksAll: "All",
     meetsChecksFilterClean: "Clean",
     meetsChecksFilterReview: "To review",
+    meetsFiltersToggle: "Filters and sort",
+    meetsFiltersToggleCount: "Filters and sort ({count})",
     meetsChecksClean: "Clean",
     meetsChecksReviewSingle: "{count} to review",
     meetsChecksReviewPlural: "{count} to review",

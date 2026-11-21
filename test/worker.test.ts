@@ -9153,14 +9153,23 @@ describe("Admin meets season and pasted slugs", () => {
     onReplace: (url: string) => void,
   ) => {
     type MeetsClient = {
-      meetsState: { checks: string; loaded: boolean; records: MeetRecord[]; selected: Set<string> };
+      meetsState: {
+        checks: string;
+        loaded: boolean;
+        records: MeetRecord[];
+        selected: Set<string>;
+        status: string;
+        season: string;
+      };
       meetsBulk: { publish: { disabled: boolean } | null; unpublish: { disabled: boolean } | null };
       reconcileMeetsFromLocation: () => void;
       applyPastedSlugs: () => void;
       updateBulkBar: () => void;
+      initMeetsFiltersToggle: () => void;
+      renderMeets: () => void;
     };
     return runInNewContext(
-      `${adminScript}\n({ meetsState, meetsBulk, reconcileMeetsFromLocation, applyPastedSlugs, updateBulkBar });`,
+      `${adminScript}\n({ meetsState, meetsBulk, reconcileMeetsFromLocation, applyPastedSlugs, updateBulkBar, initMeetsFiltersToggle, renderMeets });`,
       {
         URL,
         location: { href },
@@ -9333,6 +9342,50 @@ describe("Admin meets season and pasted slugs", () => {
     expect(client.meetsState.checks).toBe("");
     expect(last).toBe("/admin/meets");
     expect(last).not.toContain("checks");
+  });
+
+  test("the filters button counts the filters set and opens and closes the fields", () => {
+    const attrs: Record<string, string> = {};
+    const clicks: Array<() => void> = [];
+    const toggle = {
+      textContent: "",
+      setAttribute: (name: string, value: string) => {
+        attrs[name] = value;
+      },
+      addEventListener: (type: string, fn: () => void) => {
+        if (type === "click") clicks.push(fn);
+      },
+    };
+    const classes = new Set<string>();
+    const filters = {
+      classList: {
+        contains: (name: string) => classes.has(name),
+        toggle: (name: string, force: boolean) => {
+          if (force) classes.add(name);
+          else classes.delete(name);
+          return force;
+        },
+      },
+    };
+    const client = loadMeetsClient(
+      { "meets-search-input": {}, "meets-filters-toggle": toggle, "meets-filters": filters },
+      "http://127.0.0.1/admin?status=unpublished&checks=review",
+      () => {},
+    );
+    client.reconcileMeetsFromLocation();
+    expect(toggle.textContent).toBe("Filtres et tri (2)");
+    client.meetsState.status = "";
+    client.meetsState.checks = "";
+    client.renderMeets();
+    expect(toggle.textContent).toBe("Filtres et tri");
+    client.initMeetsFiltersToggle();
+    expect(clicks).toHaveLength(1);
+    clicks[0]();
+    expect(attrs["aria-expanded"]).toBe("true");
+    expect(classes.has("is-open")).toBe(true);
+    clicks[0]();
+    expect(attrs["aria-expanded"]).toBe("false");
+    expect(classes.has("is-open")).toBe(false);
   });
 
   test("the selection bar shows only while a meet is selected", () => {
