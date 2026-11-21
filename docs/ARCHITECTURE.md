@@ -77,7 +77,7 @@ D1 (SQLite). Migrations in `db/migrations/*.sql`, applied with `wrangler d1 migr
 
 ```text
 source_file      id (sha256), url, sha256, fetched_at, kind, parser_version, status, raw_key, problems
-meet             id, slug (sha256), name, city, venue, start_date, end_date, level, source_file_id (the file whose result rows are shown), published (0|1), results_fingerprint (sha256 of the parsed results, NULL until a parse supplies it), edited (0|1, 1 once an /admin edit changes name, venue, start_date or end_date: a re-read then keeps name, venue and dates; a save that changes nothing, or only level or city, leaves it as it was)
+meet             id, slug (sha256), name, city, venue, start_date, end_date, level, source_file_id (the file whose result rows are shown), published (0|1), results_fingerprint (sha256 of the parsed results, NULL until a parse supplies it), edited (0|1, 1 once an /admin edit changes name, venue, start_date or end_date: a re-read then keeps name, venue and dates; a save that changes nothing, or only level or city, leaves it as it was), dates_from_print (0|1, 1 when the dates are the shown file's print stamps; a re-read writes it with the dates, never on an edited meet; any /admin save sets it to 0 and marks a meet that had it edited)
 meet_source      meet_id, source_file_id (every file that printed the meet's results; source_file_id is unique)
 event            id, meet_id, source_ordinal, source_line, title, sex, age_group, apparatus (1m | 3m | platform | synchro_3m | synchro_10m | team | handstand | high_diving | rip), round (prelim | semi | final | repechage), judges
 club             id, code, name
@@ -258,7 +258,9 @@ Parser rules taken from real booklets:
   repeats the meet name, holds the ISS template text (`Competition, Location`) or holds only a date
   (`13-14 avril 2013`). Version `1.9.0` reads an event printed only as standings: rank, divers, club
   and printed total, with no dives. Version `1.9.1` leaves a team event printed only as standings
-  unread. The version is `BOOKLET_PARSER_VERSION` in
+  unread. Version `1.10.0` adds the problem `event printed, not imported: <title>` on the
+  first title line of each own-meet results page whose title no returned event carries (a
+  `Combiné` dropped for its girls' and boys' events excepted). The version is `BOOKLET_PARSER_VERSION` in
   `src/ingest/booklet.ts`; the CLI stamps it on every parse. Unknown lines stay in `problems`.
 - The nightly run re-reads stored booklets first, then stores new booklets with the rows left, so after
   a reload migration the published meets come back before new, unpublished booklets use the day's
