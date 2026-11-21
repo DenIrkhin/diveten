@@ -402,6 +402,8 @@ describe("parseEventTitle on bilingual titles", () => {
     ["Boys-Garçons B 3M", "M", "B", "3m", null],
     ["Girls-Filles High Diving Haut Vol", "F", "", "high_diving", null],
     ["Boys-Garçons A High Diving Haut Vol", "M", "A", "high_diving", null],
+    ["Womens High Dive Platform Prelims", "F", "", "high_diving", "prelim"],
+    ["Womens High Dive Platform Finals", "F", "", "high_diving", "final"],
     ["Men`s-Hommes 1m springboard - 1m tremplin Prelim", "M", "", "1m", "prelim"],
     ["Women`s-Femmes Platform - Plateforme Final", "F", "", "platform", "final"],
     [
@@ -820,6 +822,51 @@ describe("parseIssBooklet on a high diving event", () => {
     expect(dives.every((dive) => dive.check === "ok")).toBe(true);
     expect(events[0].entries.map((entry) => entry.dives.at(-1)?.runningTotal)).toEqual([
       224.25, 182.2,
+    ]);
+  });
+
+  test("reads the Nations Challenge high dive event: group High Dive, 3 judges (1.11.0)", async () => {
+    const { events, problems } = await fixture("iss-booklet-high-dive.txt");
+    expect(problems).toEqual([]);
+    expect(
+      events.map((event) => [
+        event.sex,
+        event.ageGroup,
+        event.apparatus,
+        event.round,
+        event.judges,
+      ]),
+    ).toEqual([
+      ["F", "", "high_diving", "prelim", 3],
+      ["F", "", "high_diving", "final", 3],
+    ]);
+    for (const event of events) {
+      expect(event.entries.map((entry) => [entry.divers, entry.group, entry.club])).toEqual([
+        [["EXEMPLE, Alice"], "High Dive", "CAN"],
+        [["FICTIF, Béatrice"], "High Dive", "RSA"],
+      ]);
+    }
+    expect(events.map((event) => event.entries.map((entry) => entry.total))).toEqual([
+      [134.6, 128.3],
+      [338.6, 271.6],
+    ]);
+    expect(events[1].entries.map((entry) => entry.carriedTotal)).toEqual([0, 0]);
+    const dives = events.flatMap((event) => event.entries.flatMap((entry) => entry.dives));
+    expect(dives).toHaveLength(16);
+    expect(dives.every((dive) => dive.height === "20M" && dive.check === "ok")).toBe(true);
+    expect(
+      events.map((event) =>
+        event.entries.map((entry) => entry.dives.map((dive) => dive.performed)),
+      ),
+    ).toEqual([
+      [
+        [true, true, false, false],
+        [true, true, false, false],
+      ],
+      [
+        [true, true, true, true],
+        [true, true, true, true],
+      ],
     ]);
   });
 });
