@@ -1481,6 +1481,39 @@ input:focus-visible {
   gap: 0.5rem;
 }
 
+.row-actions[hidden] {
+  display: none;
+}
+
+.merge-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  max-width: 500px;
+}
+
+.merge-picker .search-row {
+  margin-bottom: 0;
+}
+
+.merge-picker-results .item-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.merge-pick,
+.merge-confirm-text {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+
+.merge-confirm-text {
+  flex: 1 1 100%;
+  margin: 0;
+}
+
 .badge-edited {
   margin-left: 0.4rem;
   vertical-align: middle;

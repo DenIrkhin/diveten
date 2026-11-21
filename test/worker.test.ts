@@ -3637,6 +3637,115 @@ describe("Worker admin API and security", () => {
     expect((await post(`/admin/api/merges/${listed[1].id}/undo`, {})).status).toBe(404);
   });
 
+  test("owner merges one diver into another by hand, and the merge can be undone", async () => {
+    await ingestFixture("e5".repeat(32));
+    const headers = await ownerHeaders();
+    const read = { "cf-access-jwt-assertion": headers["cf-access-jwt-assertion"] };
+    const post = (path: string, body: unknown) =>
+      worker.fetch(path, { method: "POST", headers, body: JSON.stringify(body) });
+    const zoe = await aliasRow("CALQUE, ZOE");
+    const zo = await aliasRow("CALQUE, ZO");
+    const elodie = await aliasRow("FICTIF, ELODIE");
+    const [aliasA, aliasB] = [zoe.id, zo.id].sort();
+    const candidateId = crypto.randomUUID();
+    await worker.db
+      .prepare(
+        "INSERT INTO merge_candidate (id, alias_a, alias_b, score, status) VALUES (?, ?, ?, 0.9, 'open')",
+      )
+      .bind(candidateId, aliasA, aliasB)
+      .run();
+
+    expect(
+      (await post(`/admin/api/divers/${zo.diver_id}/merge`, { keepDiverId: zo.diver_id })).status,
+    ).toBe(400);
+    expect((await post(`/admin/api/divers/${zo.diver_id}/merge`, {})).status).toBe(400);
+    const shared = await post(`/admin/api/divers/${zoe.diver_id}/merge`, {
+      keepDiverId: elodie.diver_id,
+    });
+    expect(shared.status).toBe(409);
+    expect(await shared.json()).toMatchObject({ code: "divers_share_entry" });
+
+    const merged = await post(`/admin/api/divers/${zo.diver_id}/merge`, {
+      keepDiverId: zoe.diver_id,
+    });
+    expect(merged.status).toBe(200);
+    expect(await merged.json()).toEqual({
+      status: "merged",
+      keptId: zoe.diver_id,
+      discardedId: zo.diver_id,
+    });
+    const one = async (query: string, ...binds: string[]) =>
+      worker.db
+        .prepare(query)
+        .bind(...binds)
+        .first<Record<string, unknown>>();
+    expect(await one("SELECT id FROM diver WHERE id = ?", zo.diver_id)).toBeNull();
+    expect((await aliasRow("CALQUE, ZO")).diver_id).toBe(zoe.diver_id);
+    expect(
+      await one("SELECT kept_id FROM diver_merge WHERE discarded_id = ?", zo.diver_id),
+    ).toEqual({ kept_id: zoe.diver_id });
+    const undoRows = (await worker.db.prepare("SELECT * FROM diver_merge_undo").all())
+      .results as Array<{
+      id: number;
+      candidate_id: string | null;
+      resolution_key: string;
+    }>;
+    expect(undoRows).toHaveLength(1);
+    expect(undoRows[0].candidate_id).toBeNull();
+    expect(
+      await one("SELECT status, resolution_key FROM merge_candidate WHERE id = ?", candidateId),
+    ).toEqual({ status: "merged", resolution_key: undoRows[0].resolution_key });
+
+    const again = await post(`/admin/api/divers/${zo.diver_id}/merge`, {
+      keepDiverId: zoe.diver_id,
+    });
+    expect(again.status).toBe(409);
+    expect(await again.json()).toMatchObject({ code: "changed" });
+
+    const state = (await (await worker.fetch("/admin/api/state", { headers: read })).json()) as {
+      merges: Array<{ id: number; keptId: string; discardedName: string }>;
+    };
+    expect(state.merges[0]).toMatchObject({
+      id: undoRows[0].id,
+      discardedName: "CALQUE, Zo",
+      keptId: zoe.diver_id,
+    });
+
+    const undone = await post(`/admin/api/merges/${undoRows[0].id}/undo`, {});
+    expect(undone.status).toBe(200);
+    expect(await undone.json()).toMatchObject({ status: "undone" });
+    expect(await one("SELECT id FROM diver WHERE id = ?", zo.diver_id)).not.toBeNull();
+    expect((await aliasRow("CALQUE, ZO")).diver_id).toBe(zo.diver_id);
+    expect(
+      await one("SELECT status, resolution_key FROM merge_candidate WHERE id = ?", candidateId),
+    ).toEqual({ status: "open", resolution_key: null });
+  });
+
+  test("concurrent hand merges of two divers into each other answer one 200 and one 409", async () => {
+    await ingestFixture("f6".repeat(32));
+    const headers = await ownerHeaders();
+    const post = (path: string, body: unknown) =>
+      worker.fetch(path, { method: "POST", headers, body: JSON.stringify(body) });
+    const elodie = await aliasRow("FICTIF, ELODIE");
+    const elodi = await aliasRow("FICTIF, ELODI");
+    const count = async () =>
+      (await worker.db.prepare("SELECT count(*) AS n FROM diver").first<{ n: number }>())?.n ?? 0;
+    const diversBefore = await count();
+
+    const [first, second] = await Promise.all([
+      post(`/admin/api/divers/${elodie.diver_id}/merge`, { keepDiverId: elodi.diver_id }),
+      post(`/admin/api/divers/${elodi.diver_id}/merge`, { keepDiverId: elodie.diver_id }),
+    ]);
+    expect([first.status, second.status].sort()).toEqual([200, 409]);
+    const refused = first.status === 409 ? first : second;
+    expect(await refused.json()).toMatchObject({ code: "changed" });
+    expect(
+      (await worker.db.prepare("SELECT count(*) AS n FROM diver_merge_undo").first<{ n: number }>())
+        ?.n,
+    ).toBe(1);
+    expect(await count()).toBe(diversBefore - 1);
+  });
+
   test("the edit routes accept only the owner's same-origin JSON POST", async () => {
     const owner = await jwtIssuer.signToken({ email: "owner@example.com" });
     const viewer = await jwtIssuer.signToken({ email: "viewer@example.com" });
@@ -6837,6 +6946,70 @@ describe("Worker re-read of stored booklets and one meet per set of results", ()
     expect(
       (await worker.fetch(`/athletes/${zo.diver_id}`, { headers: await viewer() })).status,
     ).toBe(404);
+  });
+
+  test("migration 0010 keeps every merge snapshot, and a merge made before it can still be undone", async () => {
+    // A database at schema 0009, the shape production has before 0010.
+    await worker.dispose();
+    worker = await createTestWorker({
+      ingestToken: "r2-ingest-token",
+      accessIssuer: jwtIssuer.issuer,
+      accessAud: jwtIssuer.audience,
+      ownerEmail: "owner@example.com",
+      migrationsThrough: "0009_data_version.sql",
+    });
+    expect((await post(SHA_A, fresh(), { version: "1.2.0" })).status).toBe(201);
+    const zoe = await aliasOf("CALQUE, ZOE");
+    const zo = await aliasOf("CALQUE, ZO");
+    const [aliasA, aliasB] = zoe.id < zo.id ? [zoe.id, zo.id] : [zo.id, zoe.id];
+    const candRes = await worker.fetch("/api/ingest/candidates", {
+      method: "POST",
+      headers: ingestHeaders,
+      body: JSON.stringify({ candidates: [{ aliasA, aliasB, score: 1 }] }),
+    });
+    expect(((await candRes.json()) as { inserted: number }).inserted).toBe(1);
+    const candidate = await worker.db
+      .prepare("SELECT id FROM merge_candidate WHERE alias_a = ? AND alias_b = ?")
+      .bind(aliasA, aliasB)
+      .first<{ id: string }>();
+    expect(
+      (
+        await adminPost(`/admin/api/candidates/${candidate?.id}/merge`, {
+          keepDiverId: zoe.diver_id,
+        })
+      ).status,
+    ).toBe(200);
+    const undoRows = async () =>
+      (await worker.db.prepare("SELECT id, candidate_id FROM diver_merge_undo").all()).results;
+    const before = await undoRows();
+    expect(before).toHaveLength(1);
+
+    await applyMigration(worker.db, "0010_hand_merge_undo.sql");
+
+    expect(await undoRows()).toEqual(before);
+    expect(
+      (
+        await worker.db
+          .prepare(
+            "SELECT \"notnull\" AS n FROM pragma_table_info('diver_merge_undo') WHERE name = 'candidate_id'",
+          )
+          .first<{ n: number }>()
+      )?.n,
+    ).toBe(0);
+    const stored = await worker.db
+      .prepare("SELECT id FROM diver_merge_undo")
+      .first<{ id: number }>();
+    const id = stored?.id;
+    const ownerRead = {
+      "cf-access-jwt-assertion": await jwtIssuer.signToken({ email: "owner@example.com" }),
+    };
+    const state = (await (
+      await worker.fetch("/admin/api/state", { headers: ownerRead })
+    ).json()) as { merges: Array<{ id: number }> };
+    expect(state.merges.map((m) => m.id)).toContain(id);
+    const undone = await adminPost(`/admin/api/merges/${id}/undo`, {});
+    expect(undone.status).toBe(200);
+    expect(await undone.json()).toMatchObject({ status: "undone" });
   });
 
   test("a re-read of an unknown hash or with malformed fields is refused", async () => {
