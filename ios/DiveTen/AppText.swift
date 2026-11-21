@@ -28,6 +28,7 @@ nonisolated enum Word: String, CaseIterable, Sendable {
     // Compétitions
     case noMeets, noMeetsFound, noDate, originalPdf
     case filterEvents, filterAll, filterGirls, filterBoys, filterMixed, noEventsMatching
+    case filterLevel, levelRegional, levelProvincial, levelNational, levelInternational
     case exhibition, exhibitionTitle, visitor, visitorTitle
     case scoreRound, scoreDd, scorePenalty, scorePoints, scoreTotal, scoreRank
     case notPerformed, carried, droppedNote, droppedScore, finalRank, standingsOnlyNote

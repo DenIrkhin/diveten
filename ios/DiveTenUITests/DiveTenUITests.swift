@@ -520,6 +520,100 @@ final class DiveTenUITests: XCTestCase {
         shot(english, "en", "meets-month-desc")
     }
 
+    /// Sample mode: the level chips under the search field, Toutes first and chosen; Régional keeps
+    /// only Championnat régional d'hiver under "Date inconnue", Provincial shows the empty text, and
+    /// Toutes brings the three meets back. In English the chips and the tag read the web's words.
+    @MainActor
+    func testSampleMeetLevels() throws {
+        let ids = ["all", "regional", "provincial", "national", "international"]
+        func checkChips(_ app: XCUIApplication, _ labels: [String], selected: String, _ message: String) {
+            let chips = ids.map { app.buttons["meets.level.\($0)"] }
+            XCTAssertTrue(chips.allSatisfy { $0.waitForExistence(timeout: 10) }, "\(message): chips")
+            XCTAssertEqual(chips.map(\.label), labels, "\(message): labels")
+            let xs = chips.map { $0.frame.minX }
+            XCTAssertEqual(xs, xs.sorted(), "\(message): left to right")
+            XCTAssertTrue(
+                eventually { chips.map(\.isSelected) == ids.map { $0 == selected } },
+                "\(message): only \(selected) selected, got \(chips.map(\.isSelected))")
+        }
+        func headings(_ app: XCUIApplication) -> [String] {
+            app.staticTexts.matching(identifier: "meets.month").allElementsBoundByIndex
+                .sorted { $0.frame.minY < $1.frame.minY }
+                .map { $0.label.lowercased() }
+        }
+        let allHeadings = ["février 2026", "novembre 2025", "date inconnue"]
+
+        let app = launchSample()
+        let levels = element(app, "meets.levels")
+        XCTAssertTrue(levels.waitForExistence(timeout: 10), "meets.levels")
+        XCTAssertEqual(levels.label, "Filtrer par niveau")
+        checkChips(app, ["Toutes", "Régional", "Provincial", "National", "International"], selected: "all", "fr")
+        let omnium = row(app, "meets.row", Self.omnium)
+        let val = row(app, "meets.row", Self.valDesHerons)
+        let champ = row(app, "meets.row", Self.championnat)
+        XCTAssertTrue(champ.waitForExistence(timeout: 10) && omnium.exists && val.exists, "three meets")
+        XCTAssertEqual(headings(app), allHeadings)
+        XCTAssertTrue(champ.label.contains("Régional"), champ.label)
+        XCTAssertFalse(omnium.label.contains("Régional"), omnium.label)
+        XCTAssertFalse(val.label.contains("Régional"), val.label)
+        shot(app, "fr", "levels-all")
+
+        app.buttons["meets.level.regional"].tap()
+        checkChips(app, ["Toutes", "Régional", "Provincial", "National", "International"], selected: "regional", "fr régional")
+        XCTAssertTrue(eventually { !omnium.exists && !val.exists }, "only the regional meet")
+        XCTAssertTrue(champ.exists, "championnat stays")
+        XCTAssertEqual(headings(app), ["date inconnue"])
+        shot(app, "fr", "levels-regional")
+
+        app.buttons["meets.level.provincial"].tap()
+        checkChips(app, ["Toutes", "Régional", "Provincial", "National", "International"], selected: "provincial", "fr provincial")
+        XCTAssertTrue(text(app, "Aucune compétition trouvée.").waitForExistence(timeout: 10), "empty text")
+        XCTAssertFalse(element(app, "meets.row").exists, "no meet")
+        XCTAssertEqual(headings(app), [])
+        shot(app, "fr", "levels-provincial")
+
+        app.buttons["meets.level.all"].tap()
+        checkChips(app, ["Toutes", "Régional", "Provincial", "National", "International"], selected: "all", "fr toutes")
+        XCTAssertTrue(eventually { omnium.exists && val.exists && champ.exists }, "three meets again")
+        XCTAssertEqual(headings(app), allHeadings)
+        app.terminate()
+
+        let english = launchSample(language: "en")
+        let enLevels = element(english, "meets.levels")
+        XCTAssertTrue(enLevels.waitForExistence(timeout: 10), "en meets.levels")
+        XCTAssertEqual(enLevels.label, "Filter by level")
+        checkChips(english, ["All", "Regional", "Provincial", "National", "International"], selected: "all", "en")
+        let enChamp = row(english, "meets.row", Self.championnat)
+        XCTAssertTrue(enChamp.waitForExistence(timeout: 10))
+        XCTAssertTrue(enChamp.label.contains("Regional"), enChamp.label)
+        XCTAssertFalse(row(english, "meets.row", Self.omnium).label.contains("Regional"))
+        XCTAssertFalse(row(english, "meets.row", Self.valDesHerons).label.contains("Regional"))
+        shot(english, "en", "levels-all")
+    }
+
+    /// Sample mode: searching "le" lists each diver with their club, as the web's search does; a row
+    /// still opens the diver.
+    @MainActor
+    func testSampleSearchShowsClubs() throws {
+        let app = launchSample()
+        openTab(app, "tab.athletes")
+        let search = app.textFields["athletes.search"]
+        XCTAssertTrue(search.waitForExistence(timeout: 10))
+        search.tap()
+        search.typeText("le\n")
+        let alice = row(app, "athletes.result", "COURVILLE")
+        let chloe = row(app, "athletes.result", "VERVILLE")
+        XCTAssertTrue(alice.waitForExistence(timeout: 10), "alice")
+        XCTAssertTrue(chloe.waitForExistence(timeout: 10), "chloe")
+        XCTAssertEqual(alice.label, "COURVILLE, Alice · CAVH")
+        XCTAssertEqual(chloe.label, "VERVILLE, Chloé · PLPM")
+        XCTAssertLessThan(alice.frame.minY, chloe.frame.minY, "Alice first")
+        shot(app, "fr", "search-clubs")
+        alice.tap()
+        XCTAssertTrue(app.buttons["athlete.follow"].waitForExistence(timeout: 10), "athlete.follow")
+        XCTAssertTrue(text(app, "COURVILLE, Alice").exists, "header")
+    }
+
     /// Sample mode: a meet's header reads "dates · pool, city"; a meet with no pool, city or dates
     /// shows only "Date inconnue".
     @MainActor

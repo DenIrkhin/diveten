@@ -1,8 +1,8 @@
 import DiveTenKit
 import SwiftUI
 
-/// Compétitions: the published meets with a search box and a sort menu, using the web's rules
-/// (`MeetList`; `worker/app/render.ts:308-409`). A row opens the meet.
+/// Compétitions: the published meets with a search box, level chips and a sort menu, using the web's
+/// rules (`MeetList`; `worker/app/render.ts:308-409`). A row opens the meet.
 struct MeetsTab: View {
     let t: AppText
 
@@ -24,6 +24,7 @@ private struct MeetsList: View {
     @State private var query = ""
     @State private var sort: MeetSort = .dates
     @State private var direction: SortDirection = MeetSort.dates.defaultDirection
+    @State private var level: MeetLevel?
 
     init(t: AppText, meets: [MeetListItem]) {
         self.t = t
@@ -32,13 +33,14 @@ private struct MeetsList: View {
 
     var body: some View {
         let shown = MeetList.sort(
-            MeetList.filter(meets, query: query), by: sort, direction: direction, lang: t.lang)
+            MeetList.filter(meets, query: query, level: level), by: sort, direction: direction, lang: t.lang)
         List {
             SearchField(
                 prompt: t(.searchPlaceholder), text: $query, id: "meets.search", clearLabel: t(.clearSearch))
                 .surfaceRow()
+            LevelChips(t: t, selection: $level).surfaceRow()
             if shown.isEmpty {
-                Text(query.isEmpty ? t(.noMeets) : t(.noMeetsFound))
+                Text(query.isEmpty && level == nil ? t(.noMeets) : t(.noMeetsFound))
                     .foregroundStyle(Theme.Palette.textSecondary)
                     .surfaceRow()
             }
@@ -103,8 +105,13 @@ private struct MeetRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Space.xs) {
-            Text(meet.name)
-                .font(Theme.TypeScale.rowTitle)
+            HStack(alignment: .firstTextBaseline, spacing: Theme.Space.s) {
+                Text(meet.name)
+                    .font(Theme.TypeScale.rowTitle)
+                if let level = meet.level, let label = levelLabel(level, t) {
+                    CapsuleTag(text: label)
+                }
+            }
             if let venue = meet.venue {
                 Text(venue)
                     .font(Theme.TypeScale.meta)
@@ -120,6 +127,59 @@ private struct MeetRow: View {
         }
         .padding(.vertical, Theme.Space.xs)
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// The web's label of a known level (`LEVEL_LABELS`, `worker/i18n.ts:1118-1121`); `nil` for `unknown`.
+private func levelLabel(_ level: MeetLevel, _ t: AppText) -> String? {
+    switch level {
+    case .regional: t(.levelRegional)
+    case .provincial: t(.levelProvincial)
+    case .national: t(.levelNational)
+    case .international: t(.levelInternational)
+    case .unknown: nil
+    }
+}
+
+/// The web's level chips (`worker/app/render.ts:434-443`): Toutes, then the levels in the web's
+/// order (`worker/app/level.ts:4`). A plain `HStack`, not lazy, so every chip is in the
+/// accessibility tree.
+private struct LevelChips: View {
+    let t: AppText
+    @Binding var selection: MeetLevel?
+    private static let levels: [MeetLevel] = [.regional, .provincial, .national, .international]
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: Theme.Space.s) {
+                chip(nil, label: t(.filterAll), id: "all")
+                ForEach(Self.levels, id: \.self) { level in
+                    chip(level, label: levelLabel(level, t) ?? level.rawValue, id: level.rawValue)
+                }
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(t(.filterLevel))
+        .accessibilityIdentifier("meets.levels")
+    }
+
+    private func chip(_ level: MeetLevel?, label: String, id: String) -> some View {
+        let isSelected = selection == level
+        return Button {
+            selection = level
+        } label: {
+            Text(label)
+                .font(Theme.TypeScale.tag)
+                .foregroundStyle(isSelected ? Theme.Palette.onFill : Theme.Palette.brand)
+                .padding(.horizontal, Theme.Space.m)
+                .padding(.vertical, Theme.Space.xs)
+                .background(isSelected ? Theme.Palette.brand : Theme.Palette.surfaceRaised, in: Capsule())
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityIdentifier("meets.level.\(id)")
     }
 }
 

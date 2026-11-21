@@ -84,6 +84,7 @@ private let slugB = "b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a
         #expect(reply.meets[0].city == "Sainte-Ondine")
         #expect(reply.meets[0].athleteCount == 4)
         #expect(reply.meets[2].startDate == nil)
+        #expect(reply.meets.map(\.level) == [nil, nil, .regional])
     }
 
     @Test func meetFields() throws {
@@ -167,6 +168,22 @@ private let slugB = "b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a
         #expect(try DiveTenJSON.decoder.decode(ResultEntry.self, from: result).hasDives == nil)
     }
 
+    @Test func athleteSearchFields() throws {
+        let reply = try Fixture.decode(AthleteSearchReply.self, "athletes-search.json")
+        #expect(reply.athletes.map(\.name) == ["COURVILLE, Alice", "VERVILLE, Chloé"])
+        #expect(reply.athletes.map(\.club) == ["CAVH", "PLPM"])
+        #expect(reply.hasMore == false)
+    }
+
+    @Test func missingLevelAndClubDecodeToNil() throws {
+        let meet = Data(
+            #"{"slug":"s","name":"N","venue":null,"city":null,"startDate":null,"endDate":null,"eventCount":0,"athleteCount":0}"#
+                .utf8)
+        let athlete = Data(#"{"id":"i","name":"N"}"#.utf8)
+        #expect(try DiveTenJSON.decoder.decode(MeetListItem.self, from: meet).level == nil)
+        #expect(try DiveTenJSON.decoder.decode(AthleteSearchItem.self, from: athlete).club == nil)
+    }
+
     @Test func clubFields() throws {
         let reply = try Fixture.decode(ClubReply.self, "club.json")
         #expect(reply.athletes[2].latestMeet.slug == slugB)
@@ -182,6 +199,15 @@ private let slugB = "b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a
         let item = try DiveTenJSON.decoder.decode(EventItem.self, from: Data(json.utf8))
         #expect(item.sex == .unknown)
         #expect(item.apparatus == nil)
+    }
+
+    @Test func unknownMeetLevelFallsBack() throws {
+        let base =
+            #"{"slug":"s","name":"N","venue":null,"city":null,"startDate":null,"endDate":null,"eventCount":0,"athleteCount":0"#
+        let unknown = Data((base + #","level":"olympic"}"#).utf8)
+        let none = Data((base + #","level":null}"#).utf8)
+        #expect(try DiveTenJSON.decoder.decode(MeetListItem.self, from: unknown).level == .unknown)
+        #expect(try DiveTenJSON.decoder.decode(MeetListItem.self, from: none).level == nil)
     }
 
     @Test func teamDiveDecodes() throws {
