@@ -818,7 +818,7 @@ describe("Pages read from stored copies", () => {
     meets = await load();
     const y = pick(meets, shaY);
     expect(y.events).toBe(2);
-    expect(Object.values(y.checks)).toEqual(new Array(14).fill(0));
+    expect(Object.values(y.checks)).toEqual(new Array(16).fill(0));
     expect(pick(meets, shaX).checks.clubOnlyHere).toBe(0);
 
     // 11. the first booklet is read again with one more event
@@ -867,6 +867,8 @@ describe("Pages read from stored copies", () => {
     meet = await only();
     expect(meet.events).toBe(99);
     expect(meet.checks.noVenue).toBe(1);
+    expect(meet.checks.datesFromPrint).toBe(0);
+    expect(meet.checks.eventsNotImported).toBe(0);
     expect(meet.startDate).toBe("2026-02-20");
   });
 

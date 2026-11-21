@@ -30,6 +30,9 @@ import { normalizeName } from "../match/names.ts";
 // another meet is skipped (`page of another meet`; that meet's own booklet reads it); a relay of
 // teams printed as entries under the group `Mixed`/`Mixe` is skipped (`team event skipped`); slots
 // printed `Nom` or `Name` with a total are skipped (`<n> entries without names skipped`).
+// Each title of an own-meet results page that no returned event carries adds
+// `event printed, not imported: <title>` on its first title line, besides any problem
+// above; a `Combiné` dropped for its girls' and boys' events is not reported (1.10.0).
 // A booklet whose first results page prints no meet line, only the venue, takes its meet line
 // from the first page that prints that venue under one.
 // The venue is left empty when the venue line only repeats the meet name, holds the ISS template
@@ -650,6 +653,9 @@ export function parseIssBooklet(text: string): ParsedBooklet {
   };
   // Individual events whose title names no sex: novelty events whose "divers" are not people.
   const droppedTitles = new Set<string>();
+  // The title line of the first own-meet results page of each title: a title no returned event
+  // carries is reported as printed, not imported.
+  const printedTitles = new Map<string, number>();
   // Print stamps of the results pages, for a booklet that prints no meet dates.
   const printDates: string[] = [];
   // The booklet's venue line as printed, before `venueOf`: the first results page's, or the one a
@@ -712,6 +718,7 @@ export function parseIssBooklet(text: string): ParsedBooklet {
     if (printed !== null) printDates.push(printed);
     for (const line of extra) problems.push({ line: line.no, reason: "unrecognized line" });
     const title = titleLine.text.trim();
+    if (!printedTitles.has(title)) printedTitles.set(title, titleLine.no);
     if (title !== previousTitle) {
       entry = null;
       partnerFor = null;
@@ -1071,6 +1078,23 @@ export function parseIssBooklet(text: string): ParsedBooklet {
       }
     }
     parsed.push(event);
+  }
+  // A results page whose title no returned event carries: the meet is missing that event. A
+  // `Combiné` dropped for its girls' and boys' events above is not missing.
+  const carried = new Set(parsed.map((event) => event.title));
+  for (const [title, line] of printedTitles) {
+    if (carried.has(title)) continue;
+    if (COMBINED_TITLE.test(title)) {
+      const { ageGroup, apparatus } = parseEventTitle(title);
+      const perSex = parsed.some(
+        (event) =>
+          (event.sex === "F" || event.sex === "M") &&
+          event.ageGroup === ageGroup &&
+          event.apparatus === apparatus,
+      );
+      if (perSex) continue;
+    }
+    problems.push({ line, reason: `event printed, not imported: ${title}` });
   }
   const reported = problems.filter((problem) => !dropProblems.has(problem));
   reported.sort((a, b) => a.line - b.line);

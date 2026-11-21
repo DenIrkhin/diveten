@@ -4,10 +4,13 @@ import { formatTag } from "../app/data.ts";
 const RESULTS_VERSION_SQL = "SELECT results_version FROM data_version WHERE id = 1";
 
 // The live meet rows: no event or dive row is read.
-const MEET_ROWS_SQL = `SELECT m.id, m.slug, m.name, m.venue, m.city, m.level, m.edited, m.start_date, m.end_date, m.published, sf.url,
+const MEET_ROWS_SQL = `SELECT m.id, m.slug, m.name, m.venue, m.city, m.level, m.edited, m.start_date, m.end_date, m.published, m.dates_from_print, sf.url,
        json_array_length(sf.problems) AS problems,
        CASE WHEN m.venue IS NOT NULL AND lower(trim(m.venue)) = lower(trim(m.name)) THEN 1 ELSE 0 END AS venue_is_name,
-       CASE WHEN m.venue IS NULL OR trim(m.venue) = '' THEN 1 ELSE 0 END AS no_venue
+       CASE WHEN m.venue IS NULL OR trim(m.venue) = '' THEN 1 ELSE 0 END AS no_venue,
+       CASE WHEN instr(sf.problems, 'event printed, not imported:') = 0 THEN 0
+            ELSE (SELECT count(*) FROM json_each(sf.problems)
+                  WHERE json_extract(value, '$.reason') LIKE 'event printed, not imported:%') END AS events_not_imported
 FROM meet m JOIN source_file sf ON sf.id = m.source_file_id
 ORDER BY m.start_date IS NULL, m.start_date DESC, m.name`;
 
@@ -165,6 +168,8 @@ export interface AdminMeet {
     diverTwiceInEvent: number;
     noVenue: number;
     twinMeet: number;
+    datesFromPrint: number;
+    eventsNotImported: number;
   };
 }
 
@@ -183,6 +188,8 @@ interface MeetRow {
   problems: number | null;
   venue_is_name: number;
   no_venue: number;
+  dates_from_print: number;
+  events_not_imported: number;
 }
 
 interface CheckRow {
@@ -347,6 +354,8 @@ export async function listAdminMeets(db: D1Database, raw: R2Bucket): Promise<Adm
         diverTwiceInEvent: own.diverTwiceInEvent,
         noVenue: Number(row.no_venue),
         twinMeet: twin !== null && (twinCounts.get(twin) ?? 0) > 1 ? 1 : 0,
+        datesFromPrint: Number(row.dates_from_print),
+        eventsNotImported: Number(row.events_not_imported),
       },
     };
   });

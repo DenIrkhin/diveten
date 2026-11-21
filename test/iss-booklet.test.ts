@@ -131,6 +131,7 @@ describe("parseIssBooklet on a booklet with errors", () => {
       { line: 14, reason: "dive line without an entry" },
       { line: 15, reason: "unrecognized line" },
       { line: 18, reason: "event title names no sex" },
+      { line: 18, reason: "event printed, not imported: Relais Exemple Finales" },
     ]);
   });
 
@@ -466,14 +467,18 @@ describe("parseIssBooklet on a bilingual booklet", () => {
     expect(events.every((event) => event.entries.length === 1)).toBe(true);
     const lines = text.split("\n");
     const surprise = lines.findIndex((line) => line.startsWith("SURPRISE")) + 1;
-    // The unknown body line, and an English header away from the header block, stay problems.
+    // The unknown body line, an English header away from the header block, and the empty team page.
     expect(problems).toEqual([
+      {
+        line: lineOf(text, "Mixed Team Event"),
+        reason: "event printed, not imported: Mixed Team Event",
+      },
       { line: surprise, reason: "unrecognized line" },
       { line: surprise + 1, reason: "unrecognized line" },
     ]);
   });
 
-  test("reads an English-only page; a team page with no entries adds nothing", async () => {
+  test("reads an English-only page; a team page with no entries is reported as printed, not imported", async () => {
     const { events } = await fixture("iss-booklet-bilingual.txt");
     const english = eventTitled(events, "Mens-Hommes B - Group 3 M Finals");
     expect(english.entries.map((entry) => entry.divers)).toEqual([["ANGLAIS, Aaron"]]);
@@ -514,9 +519,13 @@ describe("parseIssBooklet on an English-only booklet", () => {
       ["Womens A - Group 1 M Prelims", "F", "A", "1m", "prelim", 5],
       ["Mens Open Platform Finals", "M", "Open", "platform", "final", 5],
     ]);
-    // The only problems: the event with no sex and the page of another meet, one line each.
+    // The event with no sex (two problems on its title line) and the page of another meet.
     expect(problems).toEqual([
       { line: lineOf(text, "Open Other Tier II"), reason: "event title names no sex" },
+      {
+        line: lineOf(text, "Open Other Tier II"),
+        reason: "event printed, not imported: Open Other Tier II 1 M Prelims",
+      },
       { line: lineOf(text, "2025 Other Summer Provincials"), reason: "page of another meet" },
     ]);
     const names = events.flatMap((event) => event.entries.flatMap((entry) => entry.divers));
@@ -949,6 +958,10 @@ describe("parseIssBooklet on open, mixed and team events", () => {
         line: lineOf(text, "Garçons Mixe Plate-forme Prélims"),
         reason: "team event skipped: Garçons Mixe Plate-forme Prélims",
       },
+      {
+        line: lineOf(text, "Garçons Mixe Plate-forme Prélims"),
+        reason: "event printed, not imported: Garçons Mixe Plate-forme Prélims",
+      },
     ]);
   });
 
@@ -1296,17 +1309,102 @@ describe("parseIssBooklet on events printed only as standings (1.9.0)", () => {
     const text = await fixtureText("iss-booklet-standings-only.txt");
     const { events, problems } = parseIssBooklet(text);
     expect(events.map((event) => event.title)).not.toContain("Filles B - Groupe 3 M Finales");
-    expect(problems).toEqual([{ line: lineOf(text, "???? 12"), reason: "unrecognized line" }]);
+    expect(problems).toEqual([
+      {
+        line: lineOf(text, "Filles B - Groupe 3 M Finales"),
+        reason: "event printed, not imported: Filles B - Groupe 3 M Finales",
+      },
+      { line: lineOf(text, "???? 12"), reason: "unrecognized line" },
+    ]);
   });
 });
 
 describe("parseIssBooklet on standings edge cases (1.9.1)", () => {
-  test("a team event printed only as standings is not read, as in 1.8.0", async () => {
+  test("a team event printed only as standings is not read, as in 1.8.0, and is reported as printed, not imported", async () => {
     const text = await fixtureText("iss-booklet-standings-edge.txt");
     const { events, problems } = parseIssBooklet(text);
     expect(events.map((event) => event.title)).toEqual(["Filles B - Groupe 1 M Finales"]);
     const from = lineOf(text, "Mixed Team Event");
     const to = lineOf(text, "Filles B - Groupe 1 M Finales");
-    expect(problems.filter((problem) => problem.line >= from && problem.line < to)).toEqual([]);
+    expect(problems.filter((problem) => problem.line >= from && problem.line < to)).toEqual([
+      { line: from, reason: "event printed, not imported: Mixed Team Event" },
+    ]);
+  });
+});
+
+describe("parseIssBooklet on events printed but not imported (1.10.0)", () => {
+  const notImported = (problems: { line: number; reason: string }[]) =>
+    problems.filter((problem) => problem.reason.startsWith("event printed, not imported"));
+  const UNREADABLE = "SURPRISE LINE THE PARSER CANNOT READ";
+
+  /** The print-dates fixture with the entry line of its `Filles A - Groupe 3 M Finales` page unreadable. */
+  async function unreadableText(): Promise<string> {
+    const lines = (await fixtureText("iss-booklet-print-dates.txt")).split("\n");
+    expect(lines[43]).toContain("FICTIF, Béatrice");
+    lines[43] = UNREADABLE;
+    return lines.join("\n");
+  }
+
+  test("a title whose entry lines cannot be read is reported once, on its title line", async () => {
+    const text = await unreadableText();
+    const { problems } = parseIssBooklet(text);
+    expect(notImported(problems)).toEqual([
+      {
+        line: lineOf(text, "Filles A - Groupe 3 M Finales"),
+        reason: "event printed, not imported: Filles A - Groupe 3 M Finales",
+      },
+    ]);
+  });
+
+  test("a title printed on two pages is reported once, on the first page's title line", async () => {
+    const base = await unreadableText();
+    const lines = base.split("\n");
+    const from = lines.findIndex((line) => line.includes("Filles A - Groupe 3 M Finales"));
+    const to = lines.findIndex((line, at) => at > from && line.includes("Licensed to"));
+    const text = `${base}\f${lines.slice(from, to + 1).join("\n")}`;
+    const { problems } = parseIssBooklet(text);
+    expect(notImported(problems)).toEqual([
+      {
+        line: from + 1,
+        reason: "event printed, not imported: Filles A - Groupe 3 M Finales",
+      },
+    ]);
+  });
+
+  test("a title on a page of another meet is not reported", async () => {
+    const other = [
+      "                                   Garçons A - Groupe 1 M Finales",
+      "                                          Autre Rencontre 2025",
+      "                                            Piscine Ailleurs",
+      "",
+      " Ex. Range Nom                                    Groupe           Club                                Total",
+      "",
+      UNREADABLE,
+      "Créé avec le ISS Meet Management Suite integratedsports.net                  Imprimé: 15/03/2026 6:54:36 PM",
+      "                                            Licensed to Plongeon Québec                            Page: 9",
+    ].join("\n");
+    const text = `${await fixtureText("iss-booklet-print-dates.txt")}\f${other}`;
+    const { problems } = parseIssBooklet(text);
+    expect(problems).toContainEqual({
+      line: lineOf(text, "Autre Rencontre 2025"),
+      reason: "page of another meet",
+    });
+    expect(notImported(problems)).toEqual([]);
+  });
+
+  test("a `Combiné` dropped for its girls' and boys' events is not reported", async () => {
+    const { problems } = await fixture("iss-booklet-combine.txt");
+    expect(notImported(problems)).toEqual([]);
+  });
+
+  test("a title with no sex keeps its problem and adds this one", async () => {
+    const text = await fixtureText("iss-booklet-english.txt");
+    const { problems } = parseIssBooklet(text);
+    expect(
+      problems.filter((p) => p.line === lineOf(text, "Open Other Tier II")).map((p) => p.reason),
+    ).toEqual([
+      "event title names no sex",
+      "event printed, not imported: Open Other Tier II 1 M Prelims",
+    ]);
   });
 });

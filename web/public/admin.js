@@ -105,6 +105,8 @@ function meetCheckLines(m) {
   if (c.diverTwiceInEvent > 0) lines.push(countText("checkDiverTwiceInEvent", c.diverTwiceInEvent));
   if (c.noVenue > 0) lines.push(T.checkNoVenue);
   if (c.twinMeet > 0) lines.push(T.checkTwinMeet);
+  if (c.datesFromPrint > 0) lines.push(T.checkDatesFromPrint);
+  if (c.eventsNotImported > 0) lines.push(countText("checkEventsNotImported", c.eventsNotImported));
   if (m.problems > 0) lines.push(countText("checkParseProblems", m.problems));
   return lines;
 }
