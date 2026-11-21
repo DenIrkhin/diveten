@@ -94,6 +94,8 @@ public struct EntryItem: Decodable, Sendable, Equatable {
     public let status: EntryStatus
     public let club: String?
     public let clubId: String?
+    /// `false`: the booklet prints this entry only in the final standings, so it has no dives. `nil` in a reply saved before the key existed counts as `true`.
+    public let hasDives: Bool?
     public let divers: [AthleteRef]
 }
 
@@ -169,6 +171,8 @@ public struct ResultEntry: Decodable, Sendable, Equatable {
     public let status: EntryStatus
     public let club: String?
     public let clubId: String?
+    /// `false`: the booklet prints this entry only in the final standings, so it has no dives. `nil` in a reply saved before the key existed counts as `true`.
+    public let hasDives: Bool?
 }
 
 public struct AthleteResult: Decodable, Sendable, Equatable {

@@ -1,8 +1,10 @@
 import Foundation
 
 /// The sample replies: one JSON file for each `/api/v1` route, plus files only the app's copies hold:
-/// one for each meet, athlete and club past the first, so each row opens its own page, and the
-/// latest result of every sample diver, so following any of them lists them. The app's sample-data
+/// one for each meet, athlete and club past the first, so each row opens its own page, one for each
+/// event that must show its own ranking (`event-<slug>-<ordinal>.json`, today the two
+/// standings-only events), and the latest result of every sample diver, so following any of them
+/// lists them. The app's sample-data
 /// mode reads the copies bundled from `ios/DiveTen/SampleData/`; the UI tests read the repo's
 /// `api/v1/fixtures/`, which holds only the route files. The route files are the same in both
 /// folders (`SampleDataTests`).
@@ -40,15 +42,17 @@ public enum SampleData {
 
     /// The file only the app's copies hold for a path, which the transport reads before the route's
     /// file: a meet, athlete or club's own page (`meet-<slug>.json`, `athlete-<id>.json`,
-    /// `club-<id>.json`), or every sample diver's latest result for `athletes/latest`
-    /// (`athletes-latest-all.json`); `nil` for every other path.
+    /// `club-<id>.json`), an event's own ranking (`event-<slug>-<ordinal>.json`), or every sample
+    /// diver's latest result for `athletes/latest` (`athletes-latest-all.json`); `nil` for every
+    /// other path.
     static func appFileName(for path: String) -> String? {
         let parts = path.split(separator: "/").map(String.init)
-        guard parts.count == 4, parts[0] == "api", parts[1] == "v1" else { return nil }
-        switch parts[2] {
-        case "meets": return "meet-\(parts[3]).json"
-        case "athletes": return parts[3] == "latest" ? "athletes-latest-all.json" : "athlete-\(parts[3]).json"
-        case "clubs": return "club-\(parts[3]).json"
+        guard parts.count >= 4, parts[0] == "api", parts[1] == "v1" else { return nil }
+        switch (parts[2], parts.count) {
+        case ("meets", 4): return "meet-\(parts[3]).json"
+        case ("meets", 6) where parts[4] == "events": return "event-\(parts[3])-\(parts[5]).json"
+        case ("athletes", 4): return parts[3] == "latest" ? "athletes-latest-all.json" : "athlete-\(parts[3]).json"
+        case ("clubs", 4): return "club-\(parts[3]).json"
         default: return nil
         }
     }

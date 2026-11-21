@@ -105,6 +105,13 @@ private struct SampleWorld {
         #expect(SampleData.fileName(for: "/other/v1/meets") == nil)
     }
 
+    @Test func appFilesByPath() {
+        #expect(SampleData.appFileName(for: "/api/v1/meets/s/events/4") == "event-s-4.json")
+        #expect(SampleData.appFileName(for: "/api/v1/meets/s/events/4/entries/5") == nil)
+        #expect(SampleData.appFileName(for: "/api/v1/meets/s") == "meet-s.json")
+        #expect(SampleData.appFileName(for: "/api/v1/athletes/latest") == "athletes-latest-all.json")
+    }
+
     /// The app bundles every route's file, byte for byte the API fixture of the same name.
     @Test func bundledCopiesMatchTheFixtures() throws {
         for name in SampleData.fileNames {
@@ -141,6 +148,7 @@ private struct SampleWorld {
         let client = APIClient(
             baseURL: URL(string: "https://diveten.i-den.click")!, token: "sample-data", transport: transport)
         var world = SampleWorld()
+        var eventPaths: [String] = []
         for meet in try await client.meets().value.meets { world.see(.meet, meet.slug, meet.name) }
         for athlete in try await client.searchAthletes("le").value.athletes {
             world.see(.athlete, athlete.id, athlete.name)
@@ -158,6 +166,7 @@ private struct SampleWorld {
                 let reply = try await client.meet(slug: row.id).value
                 world.check(row, id: reply.meet.slug, name: reply.meet.name)
                 for event in reply.events {
+                    eventPaths.append("/" + Route.event(row.id, event.ordinal).path)
                     let entries = try await client.event(meet: row.id, ordinal: event.ordinal).value.entries
                     for entry in entries {
                         world.see(entry)
@@ -193,11 +202,50 @@ private struct SampleWorld {
 
         let counts = Dictionary(grouping: world.opened, by: \.kind).mapValues(\.count)
         #expect(counts == [.meet: 3, .athlete: 4, .club: 2])
-        let asked = world.opened.map(\.path) + ["/" + Route.latest(["a"]).path]
+        let asked = world.opened.map(\.path) + eventPaths + ["/" + Route.latest(["a"]).path]
         let appFiles = Set(asked.compactMap { SampleData.appFileName(for: $0) })
         let bundled = try FileManager.default.contentsOfDirectory(atPath: bundledFolder.path(percentEncoded: false))
             .filter { !$0.hasPrefix(".") }
         let extra = Set(bundled).subtracting(SampleData.fileNames)
         #expect(extra.isSubset(of: appFiles), "not the app's file of an asked path: \(extra.subtracting(appFiles).sorted())")
+    }
+
+    /// The events with their own sample file list the same entries as their divers' pages.
+    @Test func eventFilesMatchTheirDivers() async throws {
+        let slugB = String(repeating: "b0a2", count: 16)
+        let slugC = String(repeating: "c3d4", count: 16)
+        #expect(
+            try Data(contentsOf: bundledFolder.appending(path: "event-\(slugB)-4.json"))
+                == Fixture.data("event-standings.json"))
+        let bundled = try FileManager.default.contentsOfDirectory(atPath: bundledFolder.path(percentEncoded: false))
+        let eventFiles = bundled.filter { $0.hasPrefix("event-") }.sorted()
+        #expect(eventFiles == ["event-\(slugB)-4.json", "event-\(slugC)-1.json"])
+
+        let transport = SampleData.transport { try Data(contentsOf: bundledFolder.appending(path: $0)) }
+        let client = APIClient(
+            baseURL: URL(string: "https://diveten.i-den.click")!, token: "sample-data", transport: transport)
+        for file in eventFiles {
+            let stem = String(file.dropFirst("event-".count).dropLast(".json".count))
+            let cut = try #require(stem.lastIndex(of: "-"))
+            let slug = String(stem[..<cut])
+            let ordinal = try #require(Int(stem[stem.index(after: cut)...]))
+            let reply = try DiveTenJSON.decoder.decode(
+                EventReply.self, from: Data(contentsOf: bundledFolder.appending(path: file)))
+            for entry in reply.entries {
+                for diver in entry.divers {
+                    let athlete = try await client.athlete(id: diver.id).value
+                    let found = try #require(
+                        athlete.results.first { $0.meet.slug == slug && $0.event.ordinal == ordinal },
+                        "\(file): \(diver.name) has no such result")
+                    #expect(found.entry.ordinal == entry.ordinal, "\(file) \(diver.name)")
+                    #expect(found.entry.rank == entry.rank, "\(file) \(diver.name)")
+                    #expect(found.entry.total == entry.total, "\(file) \(diver.name)")
+                    #expect(found.entry.status == entry.status, "\(file) \(diver.name)")
+                    #expect(found.entry.club == entry.club, "\(file) \(diver.name)")
+                    #expect(found.entry.clubId == entry.clubId, "\(file) \(diver.name)")
+                    #expect(found.entry.hasDives == entry.hasDives, "\(file) \(diver.name)")
+                }
+            }
+        }
     }
 }

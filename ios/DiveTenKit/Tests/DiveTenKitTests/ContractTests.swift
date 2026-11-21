@@ -101,6 +101,15 @@ private let slugB = "b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a
         #expect(reply.entries[2].rank == nil)
         #expect(reply.entries[2].status == .exhibition)
         #expect(reply.entries[0].divers[0].name == "COURVILLE, Alice")
+        #expect(reply.entries.map(\.hasDives) == [true, false, false])
+    }
+
+    @Test func standingsEventFields() throws {
+        let reply = try Fixture.decode(EventReply.self, "event-standings.json")
+        #expect(reply.entries.map(\.ordinal) == [5, 6])
+        #expect(reply.entries.map(\.total) == [200.5, 190.15])
+        #expect(reply.entries.map(\.hasDives) == [false, false])
+        #expect(reply.event.round == "prelim")
     }
 
     @Test func entryFields() throws {
@@ -109,6 +118,7 @@ private let slugB = "b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a
         #expect(reply.dives[0].scores == [6.5, 7, 6.5, 7, 6.5])
         #expect(reply.dives[1].runningTotal == 78.2)
         #expect(reply.dives[2].performed == false)
+        #expect(reply.entry.hasDives == true)
     }
 
     @Test func standingsEntryFields() throws {
@@ -116,6 +126,7 @@ private let slugB = "b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a
         #expect(reply.dives.isEmpty)
         #expect(reply.entry.rank == 2)
         #expect(reply.entry.total == 200.5)
+        #expect(reply.entry.hasDives == false)
     }
 
     @Test func calendarFields() throws {
@@ -136,12 +147,24 @@ private let slugB = "b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a
             reply.merged["00000000-0000-4000-8000-000000000009"]
                 == "00000000-0000-4000-8000-000000000001")
         #expect(reply.results[1].result.entry.club == nil)
+        #expect(reply.results.map(\.result.entry.hasDives) == [true, true])
     }
 
     @Test func athleteFields() throws {
         let reply = try Fixture.decode(AthleteReply.self, "athlete.json")
         #expect(reply.results.count == 2)
         #expect(reply.results[1].event.round == "prelim")
+        #expect(reply.results.map(\.entry.hasDives) == [true, false])
+    }
+
+    @Test func missingHasDivesDecodesToNil() throws {
+        let entry = Data(
+            #"{"ordinal":1,"rank":1,"total":1.0,"carriedTotal":null,"status":"ranked","club":null,"clubId":null,"divers":[]}"#
+                .utf8)
+        let result = Data(
+            #"{"ordinal":1,"rank":1,"total":1.0,"status":"ranked","club":null,"clubId":null}"#.utf8)
+        #expect(try DiveTenJSON.decoder.decode(EntryItem.self, from: entry).hasDives == nil)
+        #expect(try DiveTenJSON.decoder.decode(ResultEntry.self, from: result).hasDives == nil)
     }
 
     @Test func clubFields() throws {

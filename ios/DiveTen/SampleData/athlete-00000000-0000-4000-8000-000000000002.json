@@ -25,7 +25,8 @@
         "total": 250.08,
         "status": "ranked",
         "club": null,
-        "clubId": null
+        "clubId": null,
+        "hasDives": true
       }
     },
     {
@@ -49,7 +50,8 @@
         "total": 312.45,
         "status": "ranked",
         "club": "CPSO",
-        "clubId": "00000000-0000-4000-8000-0000000000c2"
+        "clubId": "00000000-0000-4000-8000-0000000000c2",
+        "hasDives": false
       }
     }
   ]

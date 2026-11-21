@@ -172,4 +172,24 @@ private func fixtureMeets() throws -> [MeetListItem] {
         #expect(AthleteSearch.canSearch("Al"))
         #expect(AthleteSearch.canSearch("ÉÉ"))
     }
+
+    @Test func meetMonthsFollowTheWeb() throws {
+        let meets = [
+            meetItem("X", slug: "x", start: "2026-02-12"),
+            meetItem("Y", slug: "y", start: "2026-02-01"),
+            meetItem("Z", slug: "z", start: "2025-11-21"),
+            meetItem("U", slug: "u"),
+        ]
+        let desc = MeetList.sort(meets, by: .dates, direction: .desc, lang: .fr)
+        let months = MeetList.months(desc, lang: .fr)
+        #expect(months.map(\.label) == ["Février 2026", "Novembre 2025", nil])
+        #expect(slugs(months[0].meets) == ["x", "y"])
+        let asc = MeetList.sort(meets, by: .dates, direction: .asc, lang: .fr)
+        #expect(MeetList.months(asc, lang: .fr).map(\.label) == ["Novembre 2025", "Février 2026", nil])
+        #expect(MeetList.months(desc, lang: .en).map(\.label) == ["February 2026", "November 2025", nil])
+        let sample = MeetList.sort(try fixtureMeets(), by: .dates, direction: .desc, lang: .fr)
+        let sampleMonths = MeetList.months(sample, lang: .fr)
+        #expect(sampleMonths.map(\.label) == ["Février 2026", "Novembre 2025", nil])
+        #expect(sampleMonths.map(\.meets.count) == [1, 1, 1])
+    }
 }
