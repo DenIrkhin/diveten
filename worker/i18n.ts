@@ -204,6 +204,13 @@ export type AdminKey =
   | "undo"
   | "yesUndo"
   | "mergeUndone"
+  | "diverMergeInto"
+  | "diverMergeKeepLabel"
+  | "diverMergeConfirm"
+  | "diverMergeHiddenNote"
+  | "diverMergeYes"
+  | "diverMerged"
+  | "diverMergeShareEntry"
   | "navStatus"
   | "statusBudgetTitle"
   | "statusBudgetDesc"
@@ -314,7 +321,7 @@ export const ADMIN_TEXT: Record<Lang, Record<AdminKey, string>> = {
     sameClub: "Le club source et le club cible doivent être différents.",
     clubsMerged:
       "Clubs fusionnés avec succès. Les nouvelles correspondances seront calculées au prochain passage.",
-    diversTitle: "Recherche et masquage de plongeurs",
+    diversTitle: "Recherche, masquage et fusion de plongeurs",
     diversDesc:
       "Rechercher un plongeur par nom ou identifiant exact. Un plongeur masqué est exclu de toute diffusion publique.",
     searchLabel: "Rechercher un plongeur\u00A0:",
@@ -432,13 +439,22 @@ export const ADMIN_TEXT: Record<Lang, Record<AdminKey, string>> = {
     noClubs: "Aucun club stocké.",
     mergesTitle: "Fusions récentes",
     mergesDesc:
-      "Les 20 dernières fusions de plongeurs. Annuler une fusion rend au plongeur fusionné son nom, ses résultats et son statut, et rouvre le candidat. Les fusions faites avant cette version n’y figurent pas.",
+      "Les 20 dernières fusions de plongeurs. Annuler une fusion rend au plongeur fusionné son nom, ses résultats et son statut, et rouvre les candidats que la fusion avait fermés. Les fusions faites avant cette version n’y figurent pas.",
     noMerges: "Aucune fusion récente.",
     mergeLine: "{discarded} fusionné dans {kept}",
     diverGone: "(plongeur supprimé)",
     undo: "Annuler la fusion",
     yesUndo: "Oui, annuler",
     mergeUndone: "Fusion annulée.",
+    diverMergeInto: "Fusionner dans…",
+    diverMergeKeepLabel: "Plongeur à garder",
+    diverMergeConfirm:
+      "Fusionner {discarded} dans {kept}\u202F? {kept} garde son nom et reçoit les résultats de {discarded}.",
+    diverMergeHiddenNote: "L’un des deux est masqué\u00A0: {kept} le sera aussi.",
+    diverMergeYes: "Oui, fusionner",
+    diverMerged: "{discarded} fusionné dans {kept}.",
+    diverMergeShareEntry:
+      "Ces deux plongeurs ont plongé ensemble (synchro ou équipe), ce sont donc deux personnes. Ils ne peuvent pas être fusionnés.",
     navStatus: "État",
     statusBudgetTitle: "Écritures D1 aujourd’hui",
     statusBudgetDesc:
@@ -550,7 +566,7 @@ export const ADMIN_TEXT: Record<Lang, Record<AdminKey, string>> = {
     pickTwo: "Select two different clubs.",
     sameClub: "The source and target clubs must differ.",
     clubsMerged: "Clubs merged. New matches are computed on the next run.",
-    diversTitle: "Find and hide divers",
+    diversTitle: "Find, hide and merge divers",
     diversDesc:
       "Search a diver by name or exact ID. A hidden diver is left out of everything the app shows.",
     searchLabel: "Search for a diver:",
@@ -667,13 +683,22 @@ export const ADMIN_TEXT: Record<Lang, Record<AdminKey, string>> = {
     noClubs: "No stored clubs.",
     mergesTitle: "Recent merges",
     mergesDesc:
-      "The last 20 diver merges. Undoing one gives the merged diver back their name, results and status, and reopens the candidate. Merges made before this version are not listed.",
+      "The last 20 diver merges. Undoing one gives the merged diver back their name, results and status, and reopens the candidates the merge closed. Merges made before this version are not listed.",
     noMerges: "No recent merges.",
     mergeLine: "{discarded} merged into {kept}",
     diverGone: "(diver removed)",
     undo: "Undo merge",
     yesUndo: "Yes, undo",
     mergeUndone: "Merge undone.",
+    diverMergeInto: "Merge into…",
+    diverMergeKeepLabel: "Diver to keep",
+    diverMergeConfirm:
+      "Merge {discarded} into {kept}? {kept} keeps its name and gets {discarded}'s results.",
+    diverMergeHiddenNote: "One of them is hidden, so {kept} will be hidden too.",
+    diverMergeYes: "Yes, merge",
+    diverMerged: "{discarded} merged into {kept}.",
+    diverMergeShareEntry:
+      "These two divers dove together (synchro or team), so they are two people and cannot be merged.",
     navStatus: "Status",
     statusBudgetTitle: "D1 writes today",
     statusBudgetDesc:

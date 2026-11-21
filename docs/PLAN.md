@@ -129,7 +129,9 @@ booklet show up as merge candidates.
 - [x] Migrations for the data model in ARCHITECTURE.md.
 - [x] `/api/ingest`: token check; a file already stored (same SHA-256) is skipped.
 - [x] Matching: strip accents, upper-case, collapse spaces. An exact match is the same diver. A close
-  match (one edit apart, same sex, same club after aliases) becomes a `merge_candidate`.
+  match (one edit apart, same sex, same club after aliases) becomes a `merge_candidate`. Across
+  booklets, a name printed without a comma that equals another diver's `LAST, First` name at a word
+  break (words in place or turned around) is also a candidate, unless one is F and the other M.
 - [x] `/admin`: list candidates, merge or reject, hide a diver.
 - [x] Migrations on a local D1 in `ci.yml`; remote migrations before `wrangler deploy`
   in `deploy.yml`.
@@ -381,13 +383,13 @@ on a phone and a desktop, offline for pages already opened, within the Lighthous
 
 Done when Den makes every data fix in `/admin`, on a phone or a desktop, without SQL or `wrangler`:
 
-- [x] Publish or unpublish a meet; merge or reject candidates; merge clubs; hide a diver.
+- [x] Publish or unpublish a meet; merge or reject candidates; merge any two divers by hand; merge clubs; hide a diver.
 - [x] Publish or unpublish up to 100 meets at once, picked by status, season or a pasted list of
   slugs.
 - [x] See each meet's quality checks (empty events, standings-only events, totals, missing clubs,
   start date, venue) and filter the Meets list by them.
 - [x] Edit a meet's name, dates, city and level.
-- [x] Rename a diver or a club; unhide a diver; undo a diver merge.
+- [x] Rename a diver or a club; unhide a diver; undo a diver merge, from a candidate or by hand.
 - [x] See each booklet's parse problems, the nightly's last runs and its row budget, and when the
   calendar was last refreshed.
 

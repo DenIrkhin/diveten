@@ -1,7 +1,13 @@
-import { type CompiledQuery, sql } from "kysely";
+import { type CompiledQuery, type Kysely, type RawBuilder, sql } from "kysely";
 import { normalizeName } from "../../src/match/names.ts";
 import { isMeetLevel } from "../app/level.ts";
-import { buildSexRefreshQuery, bumpDataVersion, createDb, executeBatch } from "../db.ts";
+import {
+  buildSexRefreshQuery,
+  bumpDataVersion,
+  createDb,
+  type Database,
+  executeBatch,
+} from "../db.ts";
 import { resolveLang } from "../i18n.ts";
 import type { Bindings } from "../index.ts";
 import { ADMIN_HEADERS, verifyAdminAuth, verifyMutationOrigin } from "./auth.ts";
@@ -123,6 +129,107 @@ function parseMeetEdit(body: Record<string, unknown>): MeetEdit | string {
     endDate: end || null,
     level: trimmedLevel || null,
   };
+}
+
+/** True when the two divers appear in one entry (a synchro pair or a team). */
+async function diversShareEntry(db: Kysely<Database>, a: string, b: string): Promise<boolean> {
+  const sharedEntry = await db
+    .selectFrom("entry_diver as ed1")
+    .innerJoin("entry_diver as ed2", (join) =>
+      join.onRef("ed1.entry_id", "=", "ed2.entry_id").onRef("ed1.position", "!=", "ed2.position"),
+    )
+    .where("ed1.diver_id", "=", a)
+    .where("ed2.diver_id", "=", b)
+    .select(sql<number>`1`.as("val"))
+    .limit(1)
+    .executeTakeFirst();
+  return sharedEntry !== undefined;
+}
+
+/** One diver merge, from a candidate or picked by hand on the Divers page. */
+interface DiverMerge {
+  resolutionKey: string;
+  /** NULL in the undo snapshot when the merge was picked by hand. */
+  candidateId: string | null;
+  mergedAt: string;
+  keepDiverId: string;
+  discardDiverId: string;
+  /** Gates the snapshot insert; null when its join on both divers is the whole claim. */
+  claim: RawBuilder<unknown> | null;
+}
+
+/**
+ * Statements 1b-10 of a diver merge, shared by the candidate and the hand merge. The snapshot
+ * insert runs only when `claim` holds and both divers exist; every later write runs only while
+ * the snapshot row with this resolution key exists, so a merge that lost a race writes nothing.
+ */
+function buildDiverMergeStatements(db: Kysely<Database>, merge: DiverMerge): CompiledQuery[] {
+  const { resolutionKey: resKey, candidateId, mergedAt, keepDiverId, discardDiverId } = merge;
+  const held = sql`EXISTS (SELECT 1 FROM diver_merge_undo WHERE resolution_key = ${resKey})`;
+  const claim = merge.claim ?? sql`1`;
+  return [
+    // 1b. Keep what this merge removes, so /admin can undo it (written before anything moves)
+    sql`INSERT INTO diver_merge_undo (candidate_id, resolution_key, merged_at, kept_id, discarded_id,
+         discarded_name, discarded_sex, discarded_hidden, kept_sex, kept_hidden, alias_ids, redirected_ids)
+       SELECT ${candidateId}, ${resKey}, ${mergedAt}, k.id, d.id, d.display_name, d.sex, d.hidden,
+              k.sex, k.hidden,
+              (SELECT json_group_array(id) FROM diver_alias WHERE diver_id = d.id),
+              (SELECT json_group_array(discarded_id) FROM diver_merge WHERE kept_id = d.id)
+       FROM diver k JOIN diver d ON d.id = ${discardDiverId}
+       WHERE k.id = ${keepDiverId}
+         AND ${claim}`.compile(db),
+
+    // 2. Auto-close other open candidates that point between aliases of keepDiverId and discardDiverId
+    sql`UPDATE merge_candidate
+       SET status = 'merged', resolution_key = ${resKey}
+       WHERE status = 'open'
+         AND ${held}
+         AND (
+           ((SELECT diver_id FROM diver_alias WHERE id = alias_a) = ${keepDiverId} AND (SELECT diver_id FROM diver_alias WHERE id = alias_b) = ${discardDiverId})
+           OR ((SELECT diver_id FROM diver_alias WHERE id = alias_a) = ${discardDiverId} AND (SELECT diver_id FROM diver_alias WHERE id = alias_b) = ${keepDiverId})
+         )`.compile(db),
+
+    // 3. Move aliases from discard to keep
+    sql`UPDATE diver_alias
+       SET diver_id = ${keepDiverId}
+       WHERE diver_id = ${discardDiverId}
+         AND ${held}`.compile(db),
+
+    // 4. Move entry_diver links from discard to keep
+    sql`UPDATE entry_diver
+       SET diver_id = ${keepDiverId}
+       WHERE diver_id = ${discardDiverId}
+         AND ${held}`.compile(db),
+
+    // 5. Update keep diver: OR hidden flags
+    sql`UPDATE diver
+       SET hidden = CASE WHEN (SELECT count(*) FROM diver WHERE id IN (${keepDiverId}, ${discardDiverId}) AND hidden = 1) > 0 THEN 1 ELSE 0 END
+       WHERE id = ${keepDiverId}
+         AND ${held}`.compile(db),
+
+    // 6. Refresh sex of keep diver from preserved evidence
+    buildSexRefreshQuery(db, sql`SELECT id FROM diver WHERE id = ${keepDiverId} AND ${held}`),
+
+    // 7. Earlier merges into the discarded diver now point at the kept one
+    sql`UPDATE diver_merge
+       SET kept_id = ${keepDiverId}
+       WHERE kept_id = ${discardDiverId}
+         AND ${held}`.compile(db),
+
+    // 8. Record the discarded id, so follows and old links reach the kept diver
+    sql`INSERT INTO diver_merge (discarded_id, kept_id)
+       SELECT ${discardDiverId}, ${keepDiverId}
+       WHERE ${held}
+       ON CONFLICT (discarded_id) DO UPDATE SET kept_id = excluded.kept_id`.compile(db),
+
+    // 9. Delete discard diver identity
+    sql`DELETE FROM diver
+       WHERE id = ${discardDiverId}
+         AND ${held}`.compile(db),
+
+    // 10. The diver index is stale
+    bumpDataVersion(db),
+  ];
 }
 
 export async function handleAdmin(request: Request, env: Bindings): Promise<Response> {
@@ -443,18 +550,7 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
     }
 
     // Refuse with 409 if the two divers share an entry (synchro pair or team)
-    const sharedEntry = await db
-      .selectFrom("entry_diver as ed1")
-      .innerJoin("entry_diver as ed2", (join) =>
-        join.onRef("ed1.entry_id", "=", "ed2.entry_id").onRef("ed1.position", "!=", "ed2.position"),
-      )
-      .where("ed1.diver_id", "=", diverA)
-      .where("ed2.diver_id", "=", diverB)
-      .select(sql<number>`1`.as("val"))
-      .limit(1)
-      .executeTakeFirst();
-
-    if (sharedEntry) {
+    if (await diversShareEntry(db, diverA, diverB)) {
       return conflict(
         "divers_share_entry",
         "Divers share an entry (synchro pair or team); cannot merge without dropping a participant",
@@ -472,83 +568,14 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
          WHERE id = ${candidateId} AND status = 'open'
            AND (SELECT diver_id FROM diver_alias WHERE id = alias_a) = ${diverA}
            AND (SELECT diver_id FROM diver_alias WHERE id = alias_b) = ${diverB}`.compile(db),
-
-      // 1b. Keep what this merge removes, so /admin can undo it (written before anything moves)
-      sql`INSERT INTO diver_merge_undo (candidate_id, resolution_key, merged_at, kept_id, discarded_id,
-           discarded_name, discarded_sex, discarded_hidden, kept_sex, kept_hidden, alias_ids, redirected_ids)
-         SELECT ${candidateId}, ${resKey}, ${mergedAt}, k.id, d.id, d.display_name, d.sex, d.hidden,
-                k.sex, k.hidden,
-                (SELECT json_group_array(id) FROM diver_alias WHERE diver_id = d.id),
-                (SELECT json_group_array(discarded_id) FROM diver_merge WHERE kept_id = d.id)
-         FROM diver k JOIN diver d ON d.id = ${discardDiverId}
-         WHERE k.id = ${keepDiverId}
-           AND (SELECT resolution_key FROM merge_candidate WHERE id = ${candidateId}) = ${resKey}`.compile(
-        db,
-      ),
-
-      // 2. Auto-close other open candidates that point between aliases of keepDiverId and discardDiverId
-      sql`UPDATE merge_candidate
-         SET status = 'merged', resolution_key = ${resKey}
-         WHERE status = 'open'
-           AND (SELECT resolution_key FROM merge_candidate WHERE id = ${candidateId}) = ${resKey}
-           AND (
-             ((SELECT diver_id FROM diver_alias WHERE id = alias_a) = ${keepDiverId} AND (SELECT diver_id FROM diver_alias WHERE id = alias_b) = ${discardDiverId})
-             OR ((SELECT diver_id FROM diver_alias WHERE id = alias_a) = ${discardDiverId} AND (SELECT diver_id FROM diver_alias WHERE id = alias_b) = ${keepDiverId})
-           )`.compile(db),
-
-      // 3. Move aliases from discard to keep
-      sql`UPDATE diver_alias
-         SET diver_id = ${keepDiverId}
-         WHERE diver_id = ${discardDiverId}
-           AND (SELECT resolution_key FROM merge_candidate WHERE id = ${candidateId}) = ${resKey}`.compile(
-        db,
-      ),
-
-      // 4. Move entry_diver links from discard to keep
-      sql`UPDATE entry_diver
-         SET diver_id = ${keepDiverId}
-         WHERE diver_id = ${discardDiverId}
-           AND (SELECT resolution_key FROM merge_candidate WHERE id = ${candidateId}) = ${resKey}`.compile(
-        db,
-      ),
-
-      // 5. Update keep diver: OR hidden flags
-      sql`UPDATE diver
-         SET hidden = CASE WHEN (SELECT count(*) FROM diver WHERE id IN (${keepDiverId}, ${discardDiverId}) AND hidden = 1) > 0 THEN 1 ELSE 0 END
-         WHERE id = ${keepDiverId}
-           AND (SELECT resolution_key FROM merge_candidate WHERE id = ${candidateId}) = ${resKey}`.compile(
-        db,
-      ),
-
-      // 6. Refresh sex of keep diver from preserved evidence
-      buildSexRefreshQuery(
-        db,
-        sql`SELECT id FROM diver WHERE id = ${keepDiverId} AND (SELECT resolution_key FROM merge_candidate WHERE id = ${candidateId}) = ${resKey}`,
-      ),
-
-      // 7. Earlier merges into the discarded diver now point at the kept one
-      sql`UPDATE diver_merge
-         SET kept_id = ${keepDiverId}
-         WHERE kept_id = ${discardDiverId}
-           AND (SELECT resolution_key FROM merge_candidate WHERE id = ${candidateId}) = ${resKey}`.compile(
-        db,
-      ),
-
-      // 8. Record the discarded id, so follows and old links reach the kept diver
-      sql`INSERT INTO diver_merge (discarded_id, kept_id)
-         SELECT ${discardDiverId}, ${keepDiverId}
-         WHERE (SELECT resolution_key FROM merge_candidate WHERE id = ${candidateId}) = ${resKey}
-         ON CONFLICT (discarded_id) DO UPDATE SET kept_id = excluded.kept_id`.compile(db),
-
-      // 9. Delete discard diver identity
-      sql`DELETE FROM diver
-         WHERE id = ${discardDiverId}
-           AND (SELECT resolution_key FROM merge_candidate WHERE id = ${candidateId}) = ${resKey}`.compile(
-        db,
-      ),
-
-      // 10. The diver index is stale
-      bumpDataVersion(db),
+      ...buildDiverMergeStatements(db, {
+        resolutionKey: resKey,
+        candidateId,
+        mergedAt,
+        keepDiverId,
+        discardDiverId,
+        claim: sql`(SELECT resolution_key FROM merge_candidate WHERE id = ${candidateId}) = ${resKey}`,
+      }),
     ];
 
     try {
@@ -586,6 +613,81 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
       return Response.json({ status: "merged" }, { status: 200, headers: ADMIN_HEADERS });
     }
 
+    return conflict("changed", "Stale or conflicting merge action");
+  }
+
+  // 4b. POST /admin/api/divers/<id>/merge (a merge picked by hand on the Divers page)
+  const handMergeMatch = pathname.match(/^\/admin\/api\/divers\/([^/]+)\/merge$/);
+  if (handMergeMatch) {
+    const originErr = verifyMutationOrigin(request);
+    if (originErr) return originErr;
+
+    const discardDiverId = handMergeMatch[1];
+    const body = await readJsonObject(request);
+    if (!body) {
+      return Response.json({ error: "Invalid JSON body" }, { status: 400, headers: ADMIN_HEADERS });
+    }
+
+    const keepDiverId = body.keepDiverId;
+    if (typeof keepDiverId !== "string" || keepDiverId.trim() === "") {
+      return Response.json(
+        { error: "Missing keepDiverId parameter" },
+        { status: 400, headers: ADMIN_HEADERS },
+      );
+    }
+    if (keepDiverId === discardDiverId) {
+      return Response.json(
+        { error: "A diver cannot be merged into itself" },
+        { status: 400, headers: ADMIN_HEADERS },
+      );
+    }
+
+    const found = await db
+      .selectFrom("diver")
+      .select("id")
+      .where("id", "in", [keepDiverId, discardDiverId])
+      .execute();
+    if (found.length < 2) {
+      return conflict("changed", "Diver not found or already merged");
+    }
+
+    if (await diversShareEntry(db, discardDiverId, keepDiverId)) {
+      return conflict(
+        "divers_share_entry",
+        "Divers share an entry (synchro pair or team); cannot merge without dropping a participant",
+      );
+    }
+
+    const resKey = crypto.randomUUID();
+    const mergedAt = new Date().toISOString();
+    try {
+      await executeBatch(
+        env.DB,
+        buildDiverMergeStatements(db, {
+          resolutionKey: resKey,
+          candidateId: null,
+          mergedAt,
+          keepDiverId,
+          discardDiverId,
+          claim: null,
+        }),
+      );
+    } catch {
+      console.error("Batch hand merge failed");
+      return conflict("not_saved", "Conflict resolving merge");
+    }
+
+    const snapshot = await env.DB.prepare(
+      "SELECT id FROM diver_merge_undo WHERE resolution_key = ?1",
+    )
+      .bind(resKey)
+      .first<{ id: number }>();
+    if (snapshot) {
+      return Response.json(
+        { status: "merged", keptId: keepDiverId, discardedId: discardDiverId },
+        { status: 200, headers: ADMIN_HEADERS },
+      );
+    }
     return conflict("changed", "Stale or conflicting merge action");
   }
 

@@ -1885,6 +1885,13 @@ function buildDiverRow(d) {
   });
   actions.appendChild(renameBtn);
 
+  const mergeBtn = document.createElement("button");
+  mergeBtn.type = "button";
+  mergeBtn.className = "btn btn-secondary btn-sm";
+  mergeBtn.textContent = T.diverMergeInto;
+  mergeBtn.addEventListener("click", () => openDiverMergePicker(d, tdAction, actions));
+  actions.appendChild(mergeBtn);
+
   if (d.hidden) {
     const unhideBtn = document.createElement("button");
     unhideBtn.type = "button";
@@ -1954,6 +1961,149 @@ function buildDiverRow(d) {
   tr.appendChild(tdAction);
 
   return tr;
+}
+
+/** Inline picker on a Divers row: search the diver to keep, confirm, then merge this diver into it. */
+function openDiverMergePicker(d, cell, actions) {
+  actions.hidden = true;
+
+  const picker = document.createElement("div");
+  picker.className = "merge-picker";
+  let seq = 0;
+  const close = () => {
+    seq++;
+    picker.remove();
+    actions.hidden = false;
+  };
+
+  const inputId = `merge-search-${d.id}`;
+  const label = document.createElement("label");
+  label.setAttribute("for", inputId);
+  label.textContent = T.diverMergeKeepLabel;
+
+  const form = document.createElement("form");
+  form.className = "search-row";
+  const input = document.createElement("input");
+  input.type = "search";
+  input.id = inputId;
+  input.placeholder = T.searchPlaceholder;
+  input.setAttribute("autocomplete", "off");
+  const searchBtn = document.createElement("button");
+  searchBtn.type = "submit";
+  searchBtn.className = "btn btn-secondary btn-sm";
+  searchBtn.textContent = T.search;
+  const cancelBtn = document.createElement("button");
+  cancelBtn.type = "button";
+  cancelBtn.className = "btn btn-secondary btn-sm";
+  cancelBtn.textContent = T.cancel;
+  cancelBtn.addEventListener("click", close);
+  form.append(input, searchBtn, cancelBtn);
+
+  const results = document.createElement("div");
+  results.className = "merge-picker-results";
+  results.setAttribute("aria-live", "polite");
+
+  picker.append(label, form, results);
+  cell.appendChild(picker);
+  input.focus();
+
+  const showConfirm = (k) => {
+    results.textContent = "";
+    const group = document.createElement("div");
+    group.className = "confirm-group merge-confirm";
+
+    const text = document.createElement("p");
+    text.className = "merge-confirm-text";
+    let message = fmt(T.diverMergeConfirm, { discarded: d.displayName, kept: k.displayName });
+    if (d.hidden || k.hidden) {
+      message += ` ${fmt(T.diverMergeHiddenNote, { kept: k.displayName })}`;
+    }
+    text.textContent = message;
+
+    const yesBtn = document.createElement("button");
+    yesBtn.type = "button";
+    yesBtn.className = "btn btn-danger btn-sm";
+    yesBtn.textContent = T.diverMergeYes;
+    yesBtn.addEventListener("click", async () => {
+      yesBtn.disabled = true;
+      try {
+        await postJson(`/admin/api/divers/${d.id}/merge`, { keepDiverId: k.id });
+        showNotice(fmt(T.diverMerged, { discarded: d.displayName, kept: k.displayName }));
+        await searchDivers({ commitUrl: false });
+      } catch (err) {
+        if (err instanceof HttpError && err.code === "divers_share_entry") {
+          showNotice(T.diverMergeShareEntry, true);
+          close();
+          return;
+        }
+        yesBtn.disabled = false;
+        await actionFailed(err, () => searchDivers({ commitUrl: false }));
+      }
+    });
+
+    const noBtn = document.createElement("button");
+    noBtn.type = "button";
+    noBtn.className = "btn btn-secondary btn-sm";
+    noBtn.textContent = T.cancel;
+    noBtn.addEventListener("click", close);
+
+    group.append(text, yesBtn, noBtn);
+    results.appendChild(group);
+  };
+
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const q = input.value.trim();
+    const mySeq = ++seq;
+    if (!q) {
+      results.textContent = "";
+      return;
+    }
+    results.textContent = T.searching;
+    try {
+      const res = await fetch(`/admin/api/divers?q=${encodeURIComponent(q)}`);
+      if (mySeq !== seq) return;
+      if (!res.ok) {
+        results.textContent = "";
+        showNotice(fmt(T.httpError, { status: res.status }), true);
+        return;
+      }
+      const data = await res.json();
+      if (mySeq !== seq) return;
+      const divers = Array.isArray(data.divers) ? data.divers.filter((k) => k.id !== d.id) : [];
+      results.textContent = "";
+      if (divers.length === 0) {
+        const p = document.createElement("p");
+        p.className = "empty-state";
+        p.textContent = T.noDivers;
+        results.appendChild(p);
+        return;
+      }
+      const list = document.createElement("ul");
+      list.className = "item-list";
+      for (const k of divers) {
+        const li = document.createElement("li");
+        const pick = document.createElement("button");
+        pick.type = "button";
+        pick.className = "btn btn-secondary btn-sm merge-pick";
+        pick.textContent = `${k.displayName} (${k.sex})${k.hidden ? ` · ${T.hidden}` : ""}`;
+        pick.addEventListener("click", () => showConfirm(k));
+        li.appendChild(pick);
+        list.appendChild(li);
+      }
+      results.appendChild(list);
+      if (data.hasMore) {
+        const more = document.createElement("p");
+        more.className = "has-more-msg";
+        more.textContent = T.tooMany;
+        results.appendChild(more);
+      }
+    } catch (err) {
+      if (mySeq !== seq) return;
+      results.textContent = "";
+      showNotice(err instanceof Error ? err.message : String(err), true);
+    }
+  });
 }
 
 function renderDivers() {

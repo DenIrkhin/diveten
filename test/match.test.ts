@@ -4,8 +4,10 @@ import { isCategoryCountClub, normalizeClub } from "../src/match/clubs.ts";
 import {
   codePointLength,
   generateCandidates,
+  nameOrderCandidates,
   normalizeName,
   oneEditApart,
+  oneEditCandidates,
 } from "../src/match/names.ts";
 
 describe("match names", () => {
@@ -118,6 +120,112 @@ describe("match names", () => {
     const reversedInput = generateCandidates([obsElodi1, obsElodie1]);
     expect(reversedInput[0].aliasA).toBe("alias-1");
     expect(reversedInput[0].aliasB).toBe("alias-2");
+  });
+
+  test("name-order candidates pair a comma-less name with LAST, First across booklets and clubs", () => {
+    const make = (
+      aliasId: string,
+      normalized: string,
+      diverId: string,
+      sex: DiverObservation["sex"],
+      sourceFileId: string,
+      clubId: string | null,
+    ): DiverObservation => ({ sourceFileId, aliasId, normalized, diverId, sex, clubId });
+
+    // 1. Across booklets and clubs
+    const across = generateCandidates([
+      make("alias-1", "JANE DOE", "diver-1", "F", "sha-1", "club-x"),
+      make("alias-2", "DOE, JANE", "diver-2", "F", "sha-2", "club-y"),
+    ]);
+    expect(across).toEqual([{ aliasA: "alias-1", aliasB: "alias-2", score: 1 }]);
+
+    // 2. In place
+    expect(
+      generateCandidates([
+        make("alias-1", "DOE JANE", "diver-1", "F", "sha-1", null),
+        make("alias-2", "DOE, JANE", "diver-2", "F", "sha-2", null),
+      ]),
+    ).toHaveLength(1);
+
+    // 3. Three words, turned around and in place
+    expect(
+      generateCandidates([
+        make("alias-1", "MARIE CLAIRE DOE", "diver-1", "F", "sha-1", null),
+        make("alias-2", "DOE, MARIE CLAIRE", "diver-2", "F", "sha-2", null),
+      ]),
+    ).toHaveLength(1);
+    expect(
+      generateCandidates([
+        make("alias-1", "DOE MARIE CLAIRE", "diver-1", "F", "sha-1", null),
+        make("alias-2", "DOE, MARIE CLAIRE", "diver-2", "F", "sha-2", null),
+      ]),
+    ).toHaveLength(1);
+
+    // 4. F never pairs with M; X pairs with either
+    expect(
+      generateCandidates([
+        make("alias-1", "SAM ROE", "diver-1", "M", "sha-1", null),
+        make("alias-2", "ROE, SAM", "diver-2", "F", "sha-2", null),
+      ]),
+    ).toHaveLength(0);
+    for (const other of ["F", "M"] as const) {
+      expect(
+        generateCandidates([
+          make("alias-1", "SAM ROE", "diver-1", "X", "sha-1", null),
+          make("alias-2", "ROE, SAM", "diver-2", other, "sha-2", null),
+        ]),
+      ).toHaveLength(1);
+    }
+
+    // 5. Same diver, a single word, and two comma names pair with nothing
+    expect(
+      generateCandidates([
+        make("alias-1", "JANE DOE", "diver-1", "F", "sha-1", null),
+        make("alias-2", "DOE, JANE", "diver-1", "F", "sha-2", null),
+      ]),
+    ).toHaveLength(0);
+    expect(
+      generateCandidates([
+        make("alias-1", "DOE", "diver-1", "F", "sha-1", null),
+        make("alias-2", "DOE, DOE", "diver-2", "F", "sha-2", null),
+      ]),
+    ).toHaveLength(0);
+    expect(
+      nameOrderCandidates([
+        make("alias-1", "DOE, JANE", "diver-1", "F", "sha-1", null),
+        make("alias-2", "JANE, DOE", "diver-2", "F", "sha-2", null),
+      ]),
+    ).toHaveLength(0);
+
+    // 6. Two hits: both spellings are different divers
+    expect(
+      generateCandidates([
+        make("alias-1", "JANE DOE", "diver-1", "F", "sha-1", null),
+        make("alias-2", "DOE, JANE", "diver-2", "F", "sha-2", null),
+        make("alias-3", "JANE, DOE", "diver-3", "F", "sha-3", null),
+      ]),
+    ).toHaveLength(2);
+
+    // 7. A pair both rules find keeps its one-edit score
+    const overlap = [
+      make("alias-1", "DOE JANE", "diver-1", "F", "sha-1", "club-x"),
+      make("alias-2", "DOE, JANE", "diver-2", "F", "sha-1", "club-x"),
+    ];
+    const expectedScore = 1 - 1 / codePointLength("DOE, JANE");
+    const combined = generateCandidates(overlap);
+    expect(combined).toHaveLength(1);
+    expect(combined[0].score).toBeCloseTo(expectedScore, 5);
+    expect(oneEditCandidates(overlap)).toEqual(combined);
+
+    // 8. Repeated observations of one alias still give one pair
+    const repeated = make("alias-1", "JANE DOE", "diver-1", "F", "sha-1", null);
+    expect(
+      generateCandidates([
+        repeated,
+        { ...repeated, sourceFileId: "sha-3" },
+        make("alias-2", "DOE, JANE", "diver-2", "F", "sha-2", null),
+      ]),
+    ).toHaveLength(1);
   });
 });
 
