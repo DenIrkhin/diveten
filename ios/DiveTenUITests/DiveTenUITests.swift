@@ -295,7 +295,8 @@ final class DiveTenUITests: XCTestCase {
     }
 
     /// Sample mode: an event whose every entry is printed only in the final standings shows the
-    /// booklet's note, in French and in English, and its rows open the diver's page, never the dives.
+    /// booklet's note, in French and in English, and each of its rows (Chloé, Alice, Hugo) opens the
+    /// diver's page, never the dives.
     @MainActor
     func testSampleStandingsOnlyEvents() throws {
         let cases = [
@@ -318,6 +319,11 @@ final class DiveTenUITests: XCTestCase {
             shot(app, language, "sample-event-standings")
             chloe.tap()
             XCTAssertTrue(app.navigationBars["VERVILLE, Chloé"].waitForExistence(timeout: 10))
+            XCTAssertFalse(element(app, "entry.dive").exists)
+            back(app)
+            XCTAssertTrue(alice.waitForExistence(timeout: 10), "\(language): Alice's row after back")
+            alice.tap()
+            XCTAssertTrue(app.navigationBars["COURVILLE, Alice"].waitForExistence(timeout: 10))
             XCTAssertFalse(element(app, "entry.dive").exists)
             app.terminate()
 
