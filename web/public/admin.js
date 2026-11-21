@@ -1782,6 +1782,7 @@ function buildMeetRow(m, formattedDates) {
 }
 
 function renderMeets() {
+  updateMeetsFiltersToggle();
   const listEl = document.getElementById("meets-list");
   if (!listEl || !meetsState.loaded) return;
 
@@ -1900,6 +1901,27 @@ function setMeetsFilterInputs() {
   if (status) status.value = meetsState.status;
   if (season) season.value = meetsState.season;
   if (checks) checks.value = meetsState.checks;
+  updateMeetsFiltersToggle();
+}
+
+/** Names the phone filters button, with the number of filters set (status, season, checks). */
+function updateMeetsFiltersToggle() {
+  const toggle = document.getElementById("meets-filters-toggle");
+  if (!toggle) return;
+  const count = [meetsState.status, meetsState.season, meetsState.checks].filter(Boolean).length;
+  toggle.textContent = count > 0 ? fmt(T.meetsFiltersToggleCount, { count }) : T.meetsFiltersToggle;
+}
+
+/** Opens and closes the filters and sort under the phone filters button. */
+function initMeetsFiltersToggle() {
+  const toggle = document.getElementById("meets-filters-toggle");
+  const filters = document.getElementById("meets-filters");
+  if (!toggle || !filters) return;
+  toggle.addEventListener("click", () => {
+    const open = !filters.classList.contains("is-open");
+    filters.classList.toggle("is-open", open);
+    toggle.setAttribute("aria-expanded", String(open));
+  });
 }
 
 /** Fills the season list from the loaded meets: newest first, then "no date" when one has none. */
@@ -2581,7 +2603,7 @@ document.addEventListener("DOMContentLoaded", () => {
   initRenameDialog();
   initMeetChecksDialog();
 
-  // Phones: the tab strip scrolls sideways; open it on the current page's tab.
+  // Tablets: the tab strip scrolls sideways; open it on the current page's tab.
   document
     .querySelector('.tab-strip [aria-current="page"]')
     ?.scrollIntoView({ behavior: "instant", block: "nearest", inline: "center" });
@@ -2596,6 +2618,7 @@ document.addEventListener("DOMContentLoaded", () => {
       () => handleMobileDirToggle(meetsState, meetsState.syncMobile, renderMeets),
     );
     reconcileMeetsFromLocation();
+    initMeetsFiltersToggle();
     const meetsSearchInput = document.getElementById("meets-search-input");
     if (meetsSearchInput) {
       meetsSearchInput.addEventListener("input", () => {
