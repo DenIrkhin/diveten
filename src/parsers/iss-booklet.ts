@@ -93,8 +93,10 @@ const MARKS: Readonly<Record<string, EntryStatus>> = { "[EX]": "exhibition", "[V
 // separate it from the name or the club; the club can be empty or two words (`RIVE SUD`).
 // `Mixed`/`Mixe` is a group too (Manitoba high diving, a Repentigny relay), and `Autre` is the
 // French `Other` (`1.   LAST, First   Autre ESP   CLUB   205.40`).
+// `High Dive` is the group of the Nations Challenge 2021 high-dive entries
+// (`1.   LAST, First   High Dive   CAN   134.60`).
 const ENTRY =
-  /^\s*(\[EX\]|\[V\])?\s*(\d+)\.\s+(\S.*?)\s+((?:[A-F]\d? - Groupe?(?: T2| ES)?|(?:Senior|Junior|Open|Other|Autre|Mixed?)(?: T2| ESP)?|\d{1,2}-\d{1,2} (?:ESP|PROV)))(?:\s+(\S.*?))?\s+(\d{1,4}\.\d{2})$/;
+  /^\s*(\[EX\]|\[V\])?\s*(\d+)\.\s+(\S.*?)\s+((?:[A-F]\d? - Groupe?(?: T2| ES)?|(?:Senior|Junior|Open|Other|Autre|Mixed?|High Dive)(?: T2| ESP)?|\d{1,2}-\d{1,2} (?:ESP|PROV)))(?:\s+(\S.*?))?\s+(\d{1,4}\.\d{2})$/;
 // Older booklets print the group as a bare letter: `1. LAST, First   B   CLUB   424.40`. The letter
 // stands between gaps of 2+ spaces, so a name's middle initial (`LAST, First A   CLUB`) is not
 // taken for it. Some print the sex before the letter and a number in the club column
@@ -193,11 +195,12 @@ const SYNCHRO = /\bSynchro\S*/i;
 const BOARD = /\b([13]) ?[Mm]\b/;
 const PLATFORM = /\b(?:Plate-?forme|Platform(?:\(e\))?)(?!\p{L})|\b(?:5|7\.5|10) ?M\b/iu;
 // Event kinds with no board in the title: `Mixed Team Event`, `Boys C Handstand Event`,
-// `Girls-Filles High Diving Haut Vol`, `Rip Contest - Final`.
+// `Girls-Filles High Diving Haut Vol`, `Womens High Dive Platform Prelims`,
+// `Rip Contest - Final`.
 const EVENT_KINDS: ReadonlyArray<readonly [RegExp, Apparatus]> = [
   [/\bTeam(?:\s+Event)?\b/i, "team"],
   [/\bHandstand(?:\s+Event)?\b/i, "handstand"],
-  [/\bHigh Diving(?:\s+Haut Vol)?\b/i, "high_diving"],
+  [/\bHigh Div(?:ing(?:\s+Haut Vol)?|e(?:\s+Platform)?)\b/i, "high_diving"],
   [/\bRip Contest\b/i, "rip"],
 ];
 /** Event kinds whose title prints no round. */

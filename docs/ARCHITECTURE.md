@@ -127,8 +127,10 @@ Parser rules taken from real booklets:
   drop removes. The Handstand skill event (`Boys C Handstand Event`, junior development meets) has 2
   judges scoring out of 10: both count and their sum is scaled to three judges, × 1.5 × DD
   (`9.5 9.5` at DD 1.0 = 28.50). Its title has no board or round; it is its own event kind,
-  `handstand`. High diving (`Girls-Filles High Diving Haut Vol`, 20 m) is its own kind,
-  `high_diving`, with no round in its title and the usual 7-judge rule. The Edmonton Rip Contest is
+  `handstand`. High diving (`Girls-Filles High Diving Haut Vol`, 12 to 20 m; also printed
+  `Womens High Dive Platform Prelims`, entry group `High Dive`) is its own kind, `high_diving`; its
+  title carries a round word or none, and its points follow the panel rules above (3 judges in the
+  Nations Challenge 2021 booklet, 5 or 7 elsewhere). The Edmonton Rip Contest is
   the kind `rip`: every score counts, × 3 / number of judges × DD, and the app marks no score dropped.
 - Synchro panels split their judges. With 9 judges (World Aquatics), judges 1–4 score execution and
   drop their highest and lowest, judges 5–9 score synchronization and drop theirs; the 5 kept
@@ -261,7 +263,9 @@ Parser rules taken from real booklets:
   and printed total, with no dives. Version `1.9.1` leaves a team event printed only as standings
   unread. Version `1.10.0` adds the problem `event printed, not imported: <title>` on the
   first title line of each own-meet results page whose title no returned event carries (a
-  `Combiné` dropped for its girls' and boys' events excepted). The version is `BOOKLET_PARSER_VERSION` in
+  `Combiné` dropped for its girls' and boys' events excepted). Version `1.11.0` reads the entry
+  group `High Dive` and the title words `High Dive Platform` as high diving
+  (`Womens High Dive Platform Prelims`). The version is `BOOKLET_PARSER_VERSION` in
   `src/ingest/booklet.ts`; the CLI stamps it on every parse. Unknown lines stay in `problems`.
 - The nightly run re-reads stored booklets first, then stores new booklets with the rows left, so after
   a reload migration the published meets come back before new, unpublished booklets use the day's
