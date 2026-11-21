@@ -8,6 +8,10 @@ import {
   ADMIN_MEET_CHECKS_FORMAT,
   ADMIN_MEET_CHECKS_KEY,
   type AdminMeet,
+  CHANGE_ROWS_SQL,
+  listAdminMeets,
+  MEET_CHECKS_SOME_SQL,
+  MEET_CHECKS_SQL,
 } from "../worker/admin/meets.ts";
 import {
   DIVER_INDEX_FORMAT,
@@ -526,6 +530,117 @@ describe("Pages read from stored copies", () => {
       .bind(...values)
       .run();
 
+  // The admin Meets list loaded through a D1 wrapper that records every prepared statement text.
+  // `path` is "full" when the all-meets statement ran, "partial" when the change log was read (a
+  // partial load whose writes reach no meet, like the linked file, runs no checks statement), and
+  // "stored" otherwise.
+  const recordedLoad = async (raw: R2Bucket = worker.raw) => {
+    const sqls: string[] = [];
+    const db = {
+      prepare: (query: string) => {
+        sqls.push(query);
+        return worker.db.prepare(query);
+      },
+      batch: (statements: D1PreparedStatement[]) => worker.db.batch(statements),
+    };
+    const token = await jwtIssuer.signToken({ email: ADMIN_OWNER });
+    const res = await handleAdmin(
+      new Request("http://admin.test/admin/api/meets", {
+        headers: { "cf-access-jwt-assertion": token },
+      }),
+      {
+        DB: db,
+        RAW: raw,
+        ACCESS_ISSUER: jwtIssuer.issuer,
+        ACCESS_AUD: jwtIssuer.audience,
+        OWNER_EMAIL: ADMIN_OWNER,
+      } as unknown as Bindings,
+    );
+    expect(res.status).toBe(200);
+    const meets = ((await res.json()) as { meets: AdminMeet[] }).meets;
+    const path = sqls.includes(MEET_CHECKS_SQL)
+      ? "full"
+      : sqls.includes(CHANGE_ROWS_SQL)
+        ? "partial"
+        : "stored";
+    return { meets, sqls, path };
+  };
+
+  const changeVersions = async () =>
+    (
+      await worker.db
+        .prepare("SELECT version FROM results_change ORDER BY version")
+        .all<{ version: number }>()
+    ).results.map((row) => row.version);
+
+  const pickMeet = (meets: AdminMeet[], meetSlug: string) => {
+    const found = meets.find((m) => m.slug === meetSlug);
+    expect(found).toBeDefined();
+    return found as AdminMeet;
+  };
+
+  // Sets the stored entry of the meet with this slug to `events`, keeping the stored tags unless
+  // `meta` is given.
+  const forge = async (
+    slug: string,
+    events: number,
+    meta?: { version: string; format: string },
+  ) => {
+    const id = await meetIdOf(slug);
+    const stored = await storedChecks();
+    const tags = meta ?? ((await storedMeta()) as { version: string; format: string });
+    await putStored({ ...stored, [id]: { ...stored[id], events } }, tags);
+  };
+
+  const seedClubs = async (...ids: string[]) => {
+    for (const id of ids) {
+      const tail = id.slice(2).toUpperCase();
+      await run(
+        "INSERT INTO club (id, code, name) VALUES (?, ?, ?)",
+        id,
+        `K${tail}`,
+        `Club Fictif ${tail}`,
+      );
+    }
+  };
+
+  // n meets with one result each that no write in the cases below touches.
+  const seedFillers = async (n: number) => {
+    await seedClubs("k-f");
+    for (let i = 0; i < n; i++) {
+      const meet = await seedMeet(`f${i}`, `Rencontre Fictive Temoin ${i}`);
+      const event = await seedEvent(meet, `ev-f${i}`, "1m");
+      await seedDiver(`dv-f${i}`, `BASE, F${i}`);
+      await seedResult(event, `en-f${i}`, "k-f", `dv-f${i}`);
+    }
+  };
+
+  const seedOne = async (code: string, diverId: string, name: string, clubId: string) => {
+    const meet = await seedMeet(code, `Rencontre Fictive ${code}`);
+    const event = await seedEvent(meet, `ev-${code}`, "1m");
+    await seedDiver(diverId, name);
+    await seedResult(event, `en-${code}`, clubId, diverId);
+    return meet;
+  };
+
+  // The all-meets statement and the some-meets statement bound with every meet id return the same
+  // rows.
+  const sameRows = async () => {
+    type Row = Record<string, unknown>;
+    const all = await worker.db.prepare(MEET_CHECKS_SQL).all<Row>();
+    const ids = all.results.map((row) => row.meet_id as string);
+    const some = await worker.db.prepare(MEET_CHECKS_SOME_SQL).bind(JSON.stringify(ids)).all<Row>();
+    const normalize = (rows: Row[]) =>
+      rows
+        .map((row) => ({
+          ...row,
+          clubs: row.clubs === null ? [] : (JSON.parse(row.clubs as string) as string[]).sort(),
+        }))
+        .sort((a, b) => ((a.meet_id as string) < (b.meet_id as string) ? -1 : 1));
+    expect(ids.length).toBeGreaterThan(0);
+    expect(normalize(some.results)).toEqual(normalize(all.results));
+  };
+
   let ordinal = 0;
   const seedMeet = async (code: string, name: string) => {
     const slug = code.repeat(32);
@@ -714,13 +829,15 @@ describe("Pages read from stored copies", () => {
       expect(found).toBeDefined();
       return found as AdminMeet;
     };
-    // The load after a write: it equals a load rebuilt from D1, and the stored copy is tagged
-    // with the current results version.
-    const load = async () => {
-      const meets = await adminMeets();
-      expect(meets).toEqual(await rebuilt());
+    // The load after a write: it takes the given path, equals a load rebuilt from D1, the stored
+    // copy is tagged with the current results version, and the change log is emptied.
+    const load = async (path: "partial" | "full") => {
+      const loaded = await recordedLoad();
+      expect(loaded.path).toBe(path);
+      expect(loaded.meets).toEqual(await rebuilt());
       expect((await storedMeta())?.version).toBe(String(await resultsVersion()));
-      return meets;
+      expect(await changeVersions()).toEqual([]);
+      return loaded.meets;
     };
     const ingestCandidate = async (aliasA: string, aliasB: string) => {
       const res = await worker.fetch("/api/ingest/candidates", {
@@ -742,7 +859,8 @@ describe("Pages read from stored copies", () => {
           .first<{ id: string }>()
       )?.id ?? "";
 
-    let meets = await load();
+    let meets = await load("full");
+    await sameRows();
     expect(pick(meets, slug("c1")).checks.nameNoComma).toBe(1);
     expect(pick(meets, slug("c2")).checks.openCandidates).toBe(0);
     expect(pick(meets, slug("c3")).checks.diverTwiceInEvent).toBe(0);
@@ -753,23 +871,24 @@ describe("Pages read from stored copies", () => {
       (await adminPost("/admin/api/divers/dv-marc/rename", { displayName: "SANSVIRGULE, Marc" }))
         .status,
     ).toBe(200);
-    meets = await load();
+    meets = await load("partial");
     expect(pick(meets, slug("c1")).checks.nameNoComma).toBe(0);
 
     // 2. a candidate is added
     await ingestCandidate("al-dv-rina", "al-dv-rita");
-    meets = await load();
+    meets = await load("partial");
     expect(pick(meets, slug("c2")).checks.openCandidates).toBe(1);
 
     // 3. and rejected
     const rejectId = await candidateIdOf("al-dv-rina", "al-dv-rita");
     expect((await adminPost(`/admin/api/candidates/${rejectId}/reject`, {})).status).toBe(200);
-    meets = await load();
+    meets = await load("partial");
     expect(pick(meets, slug("c2")).checks.openCandidates).toBe(0);
 
     // 4. another one is added
     await ingestCandidate("al-dv-ana", "al-dv-anna");
-    meets = await load();
+    meets = await load("partial");
+    await sameRows();
     expect(pick(meets, slug("c2")).checks.openCandidates).toBe(1);
 
     // 5. and merged
@@ -777,7 +896,8 @@ describe("Pages read from stored copies", () => {
     expect(
       (await adminPost(`/admin/api/candidates/${mergeId}/merge`, { keepDiverId: "dv-ana" })).status,
     ).toBe(200);
-    meets = await load();
+    meets = await load("partial");
+    await sameRows();
     expect(pick(meets, slug("c2")).checks.openCandidates).toBe(0);
     expect(pick(meets, slug("c2")).checks.diverTwiceInEvent).toBe(1);
 
@@ -785,7 +905,7 @@ describe("Pages read from stored copies", () => {
     expect(
       (await adminPost("/admin/api/divers/dv-theo/merge", { keepDiverId: "dv-tom" })).status,
     ).toBe(200);
-    meets = await load();
+    meets = await load("partial");
     expect(pick(meets, slug("c3")).checks.diverTwiceInEvent).toBe(1);
 
     // 7. undo
@@ -795,27 +915,28 @@ describe("Pages read from stored copies", () => {
         .first<{ id: number }>()
     )?.id;
     expect((await adminPost(`/admin/api/merges/${undoId}/undo`, {})).status).toBe(200);
-    meets = await load();
+    meets = await load("partial");
     expect(pick(meets, slug("c3")).checks.diverTwiceInEvent).toBe(0);
 
     // 8. club merge
     expect(
       (await adminPost("/admin/api/clubs/merge", { fromClubId: "k-y", toClubId: "k-a" })).status,
     ).toBe(200);
-    meets = await load();
+    // k-a reaches all four meets, more than half
+    meets = await load("full");
     expect(pick(meets, slug("c4")).checks.diverTwoClubs).toBe(0);
 
     // 9. a booklet is ingested
     const shaX = "c5".repeat(32);
     const shaY = "c6".repeat(32);
     await ingestBooklet(bookletX, shaX);
-    meets = await load();
+    meets = await load("partial");
     expect(pick(meets, shaX).events).toBe(1);
     expect(pick(meets, shaX).checks.clubOnlyHere).toBe(1);
 
     // 10. a second booklet shares its club
     await ingestBooklet(bookletY, shaY);
-    meets = await load();
+    meets = await load("partial");
     const y = pick(meets, shaY);
     expect(y.events).toBe(2);
     expect(Object.values(y.checks)).toEqual(new Array(16).fill(0));
@@ -825,8 +946,241 @@ describe("Pages read from stored copies", () => {
     expect((await postIngest(bookletX2, shaX, { version: "1.1.0", reread: true })).status).toBe(
       201,
     );
-    meets = await load();
+    meets = await load("partial");
     expect(pick(meets, shaX).events).toBe(2);
+
+    // 12. a linked file: a new source for results already stored
+    const shaZ = "c7".repeat(32);
+    const linked = await postIngest(bookletY, shaZ);
+    expect(linked.status).toBe(201);
+    expect(((await linked.json()) as { operation: string }).operation).toBe("linked");
+    meets = await load("partial");
+    expect(meets.some((m) => m.slug === shaZ)).toBe(false);
+
+    // 13. a re-read whose results match another meet merges the two
+    expect((await postIngest(bookletY, shaX, { version: "1.2.0", reread: true })).status).toBe(201);
+    meets = await load("partial");
+    const merged = meets.filter((m) => m.slug === shaX || m.slug === shaY);
+    expect(merged).toHaveLength(1);
+    expect(merged[0]?.events).toBe(2);
+    await sameRows();
+  });
+
+  test("several results writes before one admin meets load equal a full rebuild", async () => {
+    await seedClubs("k-a", "k-b", "k-c", "k-d");
+    await seedFillers(10);
+    await seedOne("a1", "dv-a1", "FUSION, Un", "k-b");
+    await seedOne("a2", "dv-a2", "FUSION, Deux", "k-a");
+    await seedOne("a3", "dv-a3", "FUSION, Trois", "k-a");
+    await seedOne("a4", "dv-a4", "CLUB, Quatre", "k-c");
+    const shaX = "c5".repeat(32);
+    const shaY = "c6".repeat(32);
+    await ingestBooklet(bookletX, shaX);
+    await ingestBooklet(bookletY, shaY);
+    expect((await recordedLoad()).path).toBe("full");
+
+    expect(
+      (await adminPost("/admin/api/divers/dv-a1/merge", { keepDiverId: "dv-a2" })).status,
+    ).toBe(200);
+    expect(
+      (await adminPost("/admin/api/divers/dv-a2/merge", { keepDiverId: "dv-a3" })).status,
+    ).toBe(200);
+    expect(
+      (await adminPost("/admin/api/clubs/merge", { fromClubId: "k-b", toClubId: "k-c" })).status,
+    ).toBe(200);
+    expect(
+      (await adminPost("/admin/api/clubs/merge", { fromClubId: "k-c", toClubId: "k-d" })).status,
+    ).toBe(200);
+    expect((await postIngest(bookletY, shaX, { version: "1.1.0", reread: true })).status).toBe(201);
+
+    const loaded = await recordedLoad();
+    expect(loaded.path).toBe("partial");
+    expect(loaded.meets).toEqual(await rebuilt());
+    expect(loaded.meets.filter((m) => m.slug === shaX || m.slug === shaY)).toHaveLength(1);
+    expect(await changeVersions()).toEqual([]);
+  });
+
+  test("a partial admin meets load keeps untouched meets, recomputes the touched one and empties the change log", async () => {
+    await seedClubs("k-a");
+    await seedFillers(3);
+    await seedOne("b1", "dv-b1", "SANSVIRGULE Bun", "k-a");
+    expect((await recordedLoad()).path).toBe("full");
+    await forge("f0".repeat(32), 99);
+    await forge("b1".repeat(32), 99);
+    expect(
+      (await adminPost("/admin/api/divers/dv-b1/rename", { displayName: "SANSVIRGULE, Bun" }))
+        .status,
+    ).toBe(200);
+
+    const loaded = await recordedLoad();
+    expect(loaded.path).toBe("partial");
+    expect(pickMeet(loaded.meets, "f0".repeat(32)).events).toBe(99);
+    const b1 = pickMeet(loaded.meets, "b1".repeat(32));
+    expect(b1.events).toBe(1);
+    expect(b1.checks.nameNoComma).toBe(0);
+    expect(await changeVersions()).toEqual([]);
+
+    const again = await recordedLoad();
+    expect(again.path).toBe("stored");
+    expect(again.sqls.some((query) => query.includes("results_change"))).toBe(false);
+  });
+
+  test("a results write during an admin meets load is applied by the next load", async () => {
+    await seedClubs("k-a");
+    await seedFillers(2);
+    await seedOne("b1", "dv-b1", "SANSVIRGULE Bun", "k-a");
+    await seedOne("b2", "dv-b2", "SANSVIRGULE Bdeux", "k-a");
+    await recordedLoad();
+    const v0 = await resultsVersion();
+    expect(
+      (await adminPost("/admin/api/divers/dv-b1/rename", { displayName: "SANSVIRGULE, Bun" }))
+        .status,
+    ).toBe(200);
+
+    // The load holds right after its meet-row read.
+    const rowsRead = Promise.withResolvers<void>();
+    const gate = Promise.withResolvers<void>();
+    let first = true;
+    const heldDb = {
+      prepare: (query: string) => worker.db.prepare(query),
+      batch: async (statements: D1PreparedStatement[]) => {
+        const result = await worker.db.batch(statements);
+        if (first) {
+          first = false;
+          rowsRead.resolve();
+          await gate.promise;
+        }
+        return result;
+      },
+    } as unknown as D1Database;
+    const pending = listAdminMeets(heldDb, worker.raw);
+    await rowsRead.promise;
+    expect(
+      (await adminPost("/admin/api/divers/dv-b2/rename", { displayName: "SANSVIRGULE, Bdeux" }))
+        .status,
+    ).toBe(200);
+    gate.resolve();
+    const reply = await pending;
+
+    expect(pickMeet(reply, "b1".repeat(32)).checks.nameNoComma).toBe(0);
+    expect(pickMeet(reply, "b2".repeat(32)).checks.nameNoComma).toBe(1);
+    expect((await storedMeta())?.version).toBe(String(v0 + 1));
+    expect(await changeVersions()).toEqual([v0 + 2]);
+
+    const loaded = await recordedLoad();
+    expect(loaded.path).toBe("partial");
+    expect(loaded.meets).toEqual(await rebuilt());
+    expect(pickMeet(loaded.meets, "b2".repeat(32)).checks.nameNoComma).toBe(0);
+  });
+
+  test("touched meets over half and a gap over 1,000 writes rebuild every meet", async () => {
+    await seedClubs("k-a", "k-b", "k-x");
+    await seedOne("d1", "dv-d1", "BASE, Dun", "k-a");
+    await seedOne("d2", "dv-d2", "BASE, Ddeux", "k-a");
+    await seedOne("d3", "dv-d3", "BASE, Dtrois", "k-b");
+    await recordedLoad();
+    await forge("d3".repeat(32), 99);
+    expect(
+      (await adminPost("/admin/api/clubs/merge", { fromClubId: "k-x", toClubId: "k-a" })).status,
+    ).toBe(200);
+    let loaded = await recordedLoad();
+    // 2 of 3 meets
+    expect(loaded.path).toBe("full");
+    expect(pickMeet(loaded.meets, "d3".repeat(32)).events).toBe(1);
+
+    await forge("d3".repeat(32), 99, {
+      version: String((await resultsVersion()) - 1001),
+      format: ADMIN_MEET_CHECKS_FORMAT,
+    });
+    loaded = await recordedLoad();
+    expect(loaded.path).toBe("full");
+    expect(loaded.sqls).not.toContain(CHANGE_ROWS_SQL);
+    expect(pickMeet(loaded.meets, "d3".repeat(32)).events).toBe(1);
+    expect((await storedMeta())?.version).toBe(String(await resultsVersion()));
+  });
+
+  test("a missing change row or a copy older than the change log rebuilds every meet", async () => {
+    await seedClubs("k-a");
+    await seedFillers(2);
+    await seedOne("e1", "dv-e1", "BASE, Eun", "k-a");
+    await seedOne("e2", "dv-e2", "BASE, Edeux", "k-a");
+    await recordedLoad();
+    const v = await resultsVersion();
+    await forge("f0".repeat(32), 99);
+    for (const [diverId, displayName] of [
+      ["dv-e1", "ESSAI, Un"],
+      ["dv-e2", "ESSAI, Deux"],
+    ]) {
+      expect((await adminPost(`/admin/api/divers/${diverId}/rename`, { displayName })).status).toBe(
+        200,
+      );
+    }
+    expect(await resultsVersion()).toBe(v + 2);
+    await run("DELETE FROM results_change WHERE version = ?", v + 1);
+
+    let loaded = await recordedLoad();
+    expect(loaded.path).toBe("full");
+    expect(pickMeet(loaded.meets, "f0".repeat(32)).events).toBe(1);
+    expect((await storedMeta())?.version).toBe(String(v + 2));
+    expect(loaded.meets).toEqual(await rebuilt());
+
+    expect(
+      (await adminPost("/admin/api/divers/dv-e1/rename", { displayName: "ESSAI, Trois" })).status,
+    ).toBe(200);
+    expect((await recordedLoad()).path).toBe("partial");
+
+    expect(
+      (await adminPost("/admin/api/divers/dv-e2/rename", { displayName: "ESSAI, Quatre" })).status,
+    ).toBe(200);
+    await forge("f0".repeat(32), 99, {
+      version: String(v + 2),
+      format: ADMIN_MEET_CHECKS_FORMAT,
+    });
+    loaded = await recordedLoad();
+    expect(loaded.path).toBe("full");
+    expect(pickMeet(loaded.meets, "f0".repeat(32)).events).toBe(1);
+    expect((await storedMeta())?.version).toBe(String(v + 4));
+  });
+
+  test("a refused write of a partial admin meets load keeps the change log for the next load", async () => {
+    await seedClubs("k-a");
+    await seedFillers(2);
+    await seedOne("g1", "dv-g1", "SANSVIRGULE Gun", "k-a");
+    await recordedLoad();
+    const before = await storedMeta();
+    await forge("f0".repeat(32), 99);
+    expect(
+      (await adminPost("/admin/api/divers/dv-g1/rename", { displayName: "SANSVIRGULE, Gun" }))
+        .status,
+    ).toBe(200);
+
+    const down = new Error("R2 unavailable");
+    const errSpy = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const loaded = await recordedLoad({
+        get: (key: string) => worker.raw.get(key),
+        put: async () => {
+          throw down;
+        },
+      } as unknown as R2Bucket);
+      expect(loaded.path).toBe("partial");
+      expect(pickMeet(loaded.meets, "g1".repeat(32)).checks.nameNoComma).toBe(0);
+      expect(pickMeet(loaded.meets, "f0".repeat(32)).events).toBe(99);
+      expect(errSpy).toHaveBeenCalledTimes(1);
+      expect(errSpy).toHaveBeenCalledWith(
+        `Stored copy ${ADMIN_MEET_CHECKS_KEY}: R2 write failed, serving the built copy`,
+        down,
+      );
+    } finally {
+      errSpy.mockRestore();
+    }
+    expect(await storedMeta()).toEqual(before);
+    expect(await changeVersions()).toHaveLength(1);
+
+    const next = await recordedLoad();
+    expect(next.path).toBe("partial");
+    expect(pickMeet(next.meets, "f0".repeat(32)).events).toBe(99);
+    expect(await changeVersions()).toEqual([]);
   });
 
   test("publish, bulk publish and edit keep the stored result checks and show at once", async () => {

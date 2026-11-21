@@ -1,4 +1,11 @@
-import { type CompiledQuery, type Generated, Kysely, type RawBuilder, sql } from "kysely";
+import {
+  type CompiledQuery,
+  type Generated,
+  isExpression,
+  Kysely,
+  type RawBuilder,
+  sql,
+} from "kysely";
 import { D1Dialect } from "kysely-d1";
 
 export interface SourceFileTable {
@@ -221,13 +228,44 @@ export function bumpDataVersion(db: Kysely<Database>): CompiledQuery {
   return sql`UPDATE data_version SET version = version + 1 WHERE id = 1`.compile(db);
 }
 
+/** The ids a results write touched, as stored in `results_change.touched`. */
+export interface ResultsTouched {
+  meets?: string[];
+  divers?: string[];
+  clubs?: string[];
+  candidates?: string[];
+}
+
 /**
- * Bumps the data version and the results version (which the admin Meets list's stored result
- * checks are checked against) in one statement. Goes last in the same batch as every write that
- * can change a result row, a diver's name, a club id or a merge candidate.
+ * The last two statements of every D1 batch that can change the admin Meets list's result checks
+ * (a result row, a diver's name, a club id or a merge candidate): the bump of `results_version`
+ * (and of `version` when `alsoVersion`, for the writes that also change a public stored copy), then
+ * one `results_change` row with the version the bump reached and `touched`. Both run only when
+ * `onlyIf` holds, so a row is written exactly when the bump is. A D1 batch runs in order in one
+ * transaction, so the insert reads the bumped value.
+ *
+ * The rule that keeps the partial rebuild exact: a write lists the ids that hold its rows
+ * afterwards (both divers of a merge, the club a club merge keeps, both meets of a meet merge), and
+ * the Meets list resolves them to meets on current data. `touched` is an object bound as one JSON
+ * parameter, or a SQL expression that yields that JSON inside the batch.
  */
-export function bumpResultsVersion(db: Kysely<Database>): CompiledQuery {
-  return sql`UPDATE data_version SET version = version + 1, results_version = results_version + 1 WHERE id = 1`.compile(
-    db,
-  );
+export function resultsChanged(
+  db: Kysely<Database>,
+  touched: ResultsTouched | RawBuilder<unknown>,
+  options: { alsoVersion: boolean; onlyIf?: RawBuilder<unknown> },
+): [CompiledQuery, CompiledQuery] {
+  const condition = options.onlyIf ?? sql`1`;
+  const value = isExpression(touched) ? touched : sql`${JSON.stringify(touched)}`;
+  const bump = options.alsoVersion
+    ? sql`UPDATE data_version SET version = version + 1, results_version = results_version + 1
+         WHERE id = 1 AND (${condition})`
+    : sql`UPDATE data_version SET results_version = results_version + 1
+         WHERE id = 1 AND (${condition})`;
+  return [
+    bump.compile(db),
+    sql`INSERT INTO results_change (version, touched)
+       SELECT results_version, ${value} FROM data_version WHERE id = 1 AND (${condition})`.compile(
+      db,
+    ),
+  ];
 }

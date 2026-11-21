@@ -6,10 +6,10 @@ import { isCategoryCountClub, normalizeClub } from "../src/match/clubs.ts";
 import { normalizeName } from "../src/match/names.ts";
 import {
   buildSexRefreshQuery,
-  bumpResultsVersion,
   createDb,
   type Database,
   executeBatch,
+  resultsChanged,
   sumRowsWritten,
 } from "./db.ts";
 export class PayloadTooLargeError extends Error {
@@ -484,6 +484,8 @@ export async function storeBookletAtomic(
   let results: ResultStatements | null = null;
   // Alias IDs, not diver IDs: a concurrent admin merge can move an alias to another diver.
   let oldAliasIds: string[] = [];
+  // The meets whose result rows this batch replaces: none for a linked file or a re-read whose results did not change.
+  let touchedMeets: string[] = [];
 
   if (stored === undefined && matching !== undefined) {
     // 2. New file, results already stored: record the file against that meet and stop.
@@ -511,6 +513,7 @@ export async function storeBookletAtomic(
     );
   } else if (stored === undefined) {
     // 1. New file, new results.
+    touchedMeets = [meetId];
     results = buildResultStatements(db, booklet, slug, meetId);
     queries.push(
       db
@@ -596,6 +599,7 @@ export async function storeBookletAtomic(
         loser = winner.id === own.id ? other : own;
       }
       const affected = loser === undefined ? [survivor.id] : [survivor.id, loser.id];
+      touchedMeets = affected;
       slug = survivor.slug;
       meetId = survivor.id;
       oldAliasIds = (
@@ -678,14 +682,17 @@ export async function storeBookletAtomic(
     }
   }
 
-  // Reject prepared batch over 40 statements
+  // Reject prepared batch over 40 statements (the two bookkeeping statements come on top)
   if (queries.length > MAX_BATCH_STATEMENTS) {
     throw new PayloadTooLargeError(`Prepared batch over 40 statements: ${queries.length}`);
   }
 
   let batch: D1Result[];
   try {
-    batch = await executeBatch(d1, [...queries, bumpResultsVersion(db)]);
+    batch = await executeBatch(d1, [
+      ...queries,
+      ...resultsChanged(db, { meets: touchedMeets }, { alsoVersion: true }),
+    ]);
   } catch (error) {
     const fresh = await db
       .selectFrom("source_file as sf")
@@ -716,7 +723,7 @@ export async function storeBookletAtomic(
       booklet.events.reduce((n, e) => n + e.entries.reduce((m, en) => m + en.dives.length, 0), 0),
     problems: booklet.problems.length,
     operation,
-    // The last result is the data-version bump, not the booklet's own rows.
-    rowsWritten: sumRowsWritten(batch.slice(0, -1)),
+    // The last two results are the results-version bump and its change row, not the booklet's own rows.
+    rowsWritten: sumRowsWritten(batch.slice(0, -2)),
   };
 }
