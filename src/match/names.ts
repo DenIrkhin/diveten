@@ -49,7 +49,8 @@ export function oneEditApart(a: string, b: string): boolean {
   return true;
 }
 
-export function generateCandidates(observations: DiverObservation[]): CandidatePairInput[] {
+/** Pairs one edit apart inside one booklet, same F/M sex, same club. */
+export function oneEditCandidates(observations: DiverObservation[]): CandidatePairInput[] {
   // Group by sourceFileId, sex (F or M only), and canonical non-null clubId
   const buckets = new Map<string, Map<string, DiverObservation>>();
 
@@ -96,4 +97,51 @@ export function generateCandidates(observations: DiverObservation[]): CandidateP
   }
 
   return Array.from(candidateMap.values());
+}
+
+/**
+ * Pairs a name printed without a comma (`JANE DOE`, `DOE JANE`) with another diver's
+ * `LAST, FIRST` name across all booklets: at every word break, the name with `, ` at the break,
+ * in place or with the words before it moved after it. F never pairs with M; X pairs with either.
+ */
+export function nameOrderCandidates(observations: DiverObservation[]): CandidatePairInput[] {
+  // normalized name -> its first observation; diver_alias.normalized is unique, so one per alias
+  const byName = new Map<string, DiverObservation>();
+  for (const obs of observations) {
+    if (!byName.has(obs.normalized)) byName.set(obs.normalized, obs);
+  }
+  const pairs = new Map<string, CandidatePairInput>();
+  for (const obs of byName.values()) {
+    if (obs.normalized.includes(",")) continue;
+    const words = obs.normalized.split(" ");
+    if (words.length < 2) continue;
+    for (let i = 1; i < words.length; i++) {
+      const before = words.slice(0, i).join(" ");
+      const after = words.slice(i).join(" ");
+      for (const form of [`${before}, ${after}`, `${after}, ${before}`]) {
+        const hit = byName.get(form);
+        if (!hit || hit.diverId === obs.diverId) continue;
+        if ((obs.sex === "F" && hit.sex === "M") || (obs.sex === "M" && hit.sex === "F")) continue;
+        const [aliasA, aliasB] =
+          obs.aliasId < hit.aliasId ? [obs.aliasId, hit.aliasId] : [hit.aliasId, obs.aliasId];
+        const key = `${aliasA}::${aliasB}`;
+        if (!pairs.has(key)) pairs.set(key, { aliasA, aliasB, score: 1 });
+      }
+    }
+  }
+  return Array.from(pairs.values());
+}
+
+/** Every candidate pair: the one-edit pairs as before, then name-order pairs not already among them. */
+export function generateCandidates(observations: DiverObservation[]): CandidatePairInput[] {
+  const pairs = oneEditCandidates(observations);
+  const seen = new Set(pairs.map((p) => `${p.aliasA}::${p.aliasB}`));
+  for (const p of nameOrderCandidates(observations)) {
+    const key = `${p.aliasA}::${p.aliasB}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      pairs.push(p);
+    }
+  }
+  return pairs;
 }
