@@ -25,7 +25,8 @@
         "total": 70.35,
         "status": "visitor",
         "club": "PLPM",
-        "clubId": null
+        "clubId": null,
+        "hasDives": false
       }
     },
     {
@@ -44,12 +45,13 @@
         "round": "prelim"
       },
       "entry": {
-        "ordinal": 4,
+        "ordinal": 5,
         "rank": 2,
-        "total": 201.4,
+        "total": 200.5,
         "status": "ranked",
         "club": "CAVH",
-        "clubId": "00000000-0000-4000-8000-0000000000c1"
+        "clubId": "00000000-0000-4000-8000-0000000000c1",
+        "hasDives": false
       }
     }
   ]

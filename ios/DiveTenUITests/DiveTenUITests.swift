@@ -6,8 +6,16 @@ import XCTest
 final class DiveTenUITests: XCTestCase {
     private static let frenchLabels = ["Compétitions", "Calendrier", "Athlètes", "Clubs", "Réglages"]
 
+    /// The temporary fixture folder of `testEntryStandingsOnlyNote`, removed after the test.
+    private var standingsFolder: URL?
+
     override func setUpWithError() throws {
         continueAfterFailure = false
+    }
+
+    override func tearDownWithError() throws {
+        if let standingsFolder { try? FileManager.default.removeItem(at: standingsFolder) }
+        standingsFolder = nil
     }
 
     /// The labels of the iPhone tab bar's buttons, from the left.
@@ -224,6 +232,326 @@ final class DiveTenUITests: XCTestCase {
             .matching(NSPredicate(format: "label CONTAINS %@", "Rang final\u{00A0}: 1"))
             .firstMatch
         XCTAssertTrue(summary.exists)
+    }
+
+    private static let omnium = "Omnium de Sainte-Ondine 2026"
+    private static let valDesHerons = "Invitation d'automne de Val-des-Hérons 2025"
+    private static let championnat = "Championnat régional d'hiver"
+    private static let standingsNoteFr = "Le livret ne donne que le classement final de cette épreuve."
+    private static let standingsNoteEn = "The booklet prints only the final standings for this event."
+
+    /// Scrolls the list until `target` shows: from the top down, as a long list only builds the rows
+    /// near the screen.
+    @MainActor
+    private func reveal(_ app: XCUIApplication, _ target: XCUIElement) {
+        func ready() -> Bool { target.exists && target.isHittable }
+        _ = target.waitForExistence(timeout: 5)
+        if ready() { return }
+        for _ in 0..<8 where !ready() { app.swipeDown() }
+        for _ in 0..<8 where !ready() { app.swipeUp() }
+        XCTAssertTrue(ready(), "\(target) is not on screen")
+    }
+
+    @MainActor
+    private func tapRow(_ app: XCUIApplication, _ id: String, _ text: String) {
+        let target = row(app, id, text)
+        reveal(app, target)
+        target.tap()
+    }
+
+    @MainActor
+    private func assertAbove(_ upper: XCUIElement, _ lower: XCUIElement, _ message: String) {
+        XCTAssertTrue(upper.exists && lower.exists, "\(message): missing")
+        XCTAssertLessThan(upper.frame.minY, lower.frame.minY, message)
+    }
+
+    /// Sample mode: in the Omnium's girls' 1 m final, Alice's row opens her dives, and the rows of
+    /// Chloé (a visitor) and Zoé (exhibition), which have no dives, open the diver's page.
+    @MainActor
+    func testSampleEventRowsOpenDivesOrAthlete() throws {
+        let app = launchSample()
+        openEvent(app, meet: Self.omnium, event: "Filles 13-14 1\u{00A0}m Finale")
+        let alice = row(app, "event.row", "COURVILLE, Alice")
+        let chloe = row(app, "event.row", "VERVILLE, Chloé")
+        let zoe = row(app, "event.row", "BOISJOLI, Zoé")
+        XCTAssertTrue(alice.waitForExistence(timeout: 10))
+        XCTAssertTrue(alice.label.contains("78.20"), alice.label)
+        XCTAssertTrue(chloe.exists)
+        XCTAssertTrue(chloe.label.contains("70.35") && chloe.label.contains("Visiteur"), chloe.label)
+        XCTAssertTrue(zoe.exists)
+        XCTAssertTrue(zoe.label.contains("55.00") && zoe.label.contains("Hors concours"), zoe.label)
+        XCTAssertFalse(element(app, "event.standingsNote").exists)
+        shot(app, "fr", "sample-event-omnium")
+
+        alice.tap()
+        XCTAssertTrue(row(app, "entry.dive", "103B").waitForExistence(timeout: 10))
+        back(app)
+        chloe.tap()
+        XCTAssertTrue(app.navigationBars["VERVILLE, Chloé"].waitForExistence(timeout: 10))
+        XCTAssertFalse(element(app, "entry.dive").exists)
+        back(app)
+        zoe.tap()
+        XCTAssertTrue(app.navigationBars["BOISJOLI, Zoé"].waitForExistence(timeout: 10))
+    }
+
+    /// Sample mode: an event whose every entry is printed only in the final standings shows the
+    /// booklet's note, in French and in English, and each of its rows (Chloé, Alice, Hugo) opens the
+    /// diver's page, never the dives.
+    @MainActor
+    func testSampleStandingsOnlyEvents() throws {
+        let cases = [
+            ("fr", Self.standingsNoteFr, "Filles 13-14 3\u{00A0}m Préliminaires", "Hommes Open 3\u{00A0}m Finale"),
+            ("en", Self.standingsNoteEn, "Girls 13-14 3\u{00A0}m Prelims", "Men Open 3\u{00A0}m Final"),
+        ]
+        for (language, note, valEvent, champEvent) in cases {
+            var app = launchSample(language: language)
+            openEvent(app, meet: Self.valDesHerons, event: valEvent)
+            let noteText = element(app, "event.standingsNote")
+            XCTAssertTrue(noteText.waitForExistence(timeout: 10), "\(language) note")
+            XCTAssertEqual(noteText.label, note)
+            let chloe = row(app, "event.row", "VERVILLE, Chloé")
+            let alice = row(app, "event.row", "COURVILLE, Alice")
+            XCTAssertTrue(chloe.exists && alice.exists)
+            XCTAssertTrue(chloe.label.contains("200.50") && chloe.label.contains("CAVH"), chloe.label)
+            XCTAssertTrue(alice.label.contains("190.15") && alice.label.contains("CAVH"), alice.label)
+            assertAbove(noteText, chloe, "\(language): the note is above Chloé")
+            assertAbove(chloe, alice, "\(language): Chloé is above Alice")
+            shot(app, language, "sample-event-standings")
+            chloe.tap()
+            XCTAssertTrue(app.navigationBars["VERVILLE, Chloé"].waitForExistence(timeout: 10))
+            XCTAssertFalse(element(app, "entry.dive").exists)
+            back(app)
+            XCTAssertTrue(alice.waitForExistence(timeout: 10), "\(language): Alice's row after back")
+            alice.tap()
+            XCTAssertTrue(app.navigationBars["COURVILLE, Alice"].waitForExistence(timeout: 10))
+            XCTAssertFalse(element(app, "entry.dive").exists)
+            app.terminate()
+
+            app = launchSample(language: language)
+            openEvent(app, meet: Self.championnat, event: champEvent)
+            let champNote = element(app, "event.standingsNote")
+            XCTAssertTrue(champNote.waitForExistence(timeout: 10), "\(language) championnat note")
+            XCTAssertEqual(champNote.label, note)
+            let hugo = row(app, "event.row", "LANCTÔT, Hugo")
+            XCTAssertTrue(hugo.exists)
+            XCTAssertTrue(hugo.label.contains("312.45") && hugo.label.contains("CPSO"), hugo.label)
+            assertAbove(champNote, hugo, "\(language): the note is above Hugo")
+            shot(app, language, "sample-event-championnat")
+            hugo.tap()
+            XCTAssertTrue(app.navigationBars["LANCTÔT, Hugo"].waitForExistence(timeout: 10))
+            XCTAssertFalse(element(app, "entry.dive").exists)
+            app.terminate()
+        }
+    }
+
+    /// Fixture mode with the entry reply replaced by the standings-only one: the entry screen shows
+    /// the booklet's note where the dives would be.
+    @MainActor
+    func testEntryStandingsOnlyNote() throws {
+        let folder = FileManager.default.temporaryDirectory
+            .appending(path: "diveten-standings-\(UUID().uuidString)")
+        standingsFolder = folder
+        try FileManager.default.copyItem(at: URL(filePath: UITestData.fixtures), to: folder)
+        try FileManager.default.removeItem(at: folder.appending(path: "entry.json"))
+        try FileManager.default.copyItem(
+            at: folder.appending(path: "entry-standings.json"), to: folder.appending(path: "entry.json"))
+
+        let app = launch(fixtures: folder.path(percentEncoded: false))
+        openEvent(app, meet: Self.omnium, event: "Filles 13-14 1\u{00A0}m Finale")
+        let first = element(app, "event.row")
+        XCTAssertTrue(first.waitForExistence(timeout: 10))
+        first.tap()
+        let note = element(app, "entry.standingsNote")
+        XCTAssertTrue(note.waitForExistence(timeout: 10), "entry.standingsNote")
+        XCTAssertEqual(note.label, Self.standingsNoteFr)
+        XCTAssertTrue(app.navigationBars["VERVILLE, Chloé"].exists)
+        func contains(_ text: String) -> Bool {
+            app.descendants(matching: .any)
+                .matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch.exists
+        }
+        XCTAssertTrue(contains("Filles 13-14 3\u{00A0}m Préliminaires"))
+        XCTAssertTrue(contains("Rang final\u{00A0}: 2 — 200.50"))
+        XCTAssertTrue(row(app, "club.link", "CAVH").exists)
+        XCTAssertFalse(element(app, "entry.dive").exists)
+        shot(app, "fr", "entry-standings")
+    }
+
+    /// Opens Alice's page from the Omnium's girls' 1 m final, through her entry's diver link.
+    @MainActor
+    private func openSampleAlice(_ app: XCUIApplication, event: String) {
+        openEvent(app, meet: Self.omnium, event: event)
+        tapRow(app, "event.row", "COURVILLE, Alice")
+        tapRow(app, "entry.diver", "COURVILLE, Alice")
+        XCTAssertTrue(element(app, "athlete.view").waitForExistence(timeout: 10), "athlete.view")
+    }
+
+    /// Sample mode, Alice: by meet (today's list) her 1 m result opens its dives and her 3 m result,
+    /// printed only in the final standings, opens its event; by board shows her best totals, then a
+    /// section per board, and each row opens what the same result opens by meet.
+    @MainActor
+    func testSampleAthleteByBoard() throws {
+        let m1 = "1\u{00A0}m"
+        let m3 = "3\u{00A0}m"
+        let event3 = "Filles 13-14 3\u{00A0}m Préliminaires"
+        let app = launchSample()
+        openSampleAlice(app, event: "Filles 13-14 1\u{00A0}m Finale")
+        XCTAssertTrue(app.buttons["Par compétition"].isSelected)
+        tapRow(app, "athlete.result", m1)
+        XCTAssertTrue(row(app, "entry.dive", "103B").waitForExistence(timeout: 10))
+        back(app)
+        tapRow(app, "athlete.result", m3)
+        XCTAssertTrue(app.navigationBars[event3].waitForExistence(timeout: 10))
+        XCTAssertTrue(element(app, "event.standingsNote").waitForExistence(timeout: 10))
+        back(app)
+
+        app.buttons["Par tremplin"].tap()
+        XCTAssertTrue(text(app, "Meilleurs totaux").waitForExistence(timeout: 10))
+        let best = app.descendants(matching: .any).matching(identifier: "athlete.best")
+        XCTAssertTrue(eventually { best.count == 2 }, "best totals: \(best.count)")
+        let bestOne = best.element(boundBy: 0)
+        let bestThree = best.element(boundBy: 1)
+        for part in ["\(m1) · 13-14", "78.20", Self.omnium] {
+            XCTAssertTrue(bestOne.label.contains(part), "\(part) in \(bestOne.label)")
+        }
+        for part in ["\(m3) · 13-14", "Préliminaires", "190.15", Self.valDesHerons] {
+            XCTAssertTrue(bestThree.label.contains(part), "\(part) in \(bestThree.label)")
+        }
+        assertAbove(bestOne, bestThree, "best totals in board order")
+        assertAbove(bestThree, text(app, m1), "the 1 m section is below the best totals")
+        assertAbove(text(app, m1), text(app, m3), "the 1 m section is above the 3 m section")
+        shot(app, "fr", "athlete-board-alice")
+        let boardRows = app.descendants(matching: .any).matching(identifier: "athlete.boardResult")
+        for _ in 0..<4 where boardRows.count < 2 { app.swipeUp() }
+        XCTAssertEqual(boardRows.count, 2)
+
+        tapRow(app, "athlete.best", "78.20")
+        XCTAssertTrue(row(app, "entry.dive", "103B").waitForExistence(timeout: 10))
+        back(app)
+        tapRow(app, "athlete.best", "190.15")
+        XCTAssertTrue(app.navigationBars[event3].waitForExistence(timeout: 10))
+        back(app)
+        tapRow(app, "athlete.boardResult", "78.20")
+        XCTAssertTrue(row(app, "entry.dive", "103B").waitForExistence(timeout: 10))
+        back(app)
+        tapRow(app, "athlete.boardResult", "190.15")
+        XCTAssertTrue(app.navigationBars[event3].waitForExistence(timeout: 10))
+        app.terminate()
+
+        let english = launchSample(language: "en")
+        openSampleAlice(english, event: "Girls 13-14 1\u{00A0}m Final")
+        XCTAssertTrue(english.buttons["By meet"].isSelected)
+        XCTAssertTrue(english.buttons["By board"].exists)
+        english.buttons["By board"].tap()
+        XCTAssertTrue(text(english, "Best totals").waitForExistence(timeout: 10))
+        let bestEn = row(english, "athlete.best", "190.15")
+        XCTAssertTrue(bestEn.waitForExistence(timeout: 10))
+        XCTAssertTrue(bestEn.label.contains("Prelims"), bestEn.label)
+        shot(english, "en", "athlete-board-alice")
+    }
+
+    /// Sample mode, Chloé: neither of her results has dives, so each opens its event, by meet and by
+    /// board.
+    @MainActor
+    func testSampleStandingsOnlyResultsOpenTheirEvent() throws {
+        let event1 = "Filles 13-14 1\u{00A0}m Finale"
+        let event3 = "Filles 13-14 3\u{00A0}m Préliminaires"
+        let app = launchSample()
+        openEvent(app, meet: Self.omnium, event: event1)
+        tapRow(app, "event.row", "VERVILLE, Chloé")
+        XCTAssertTrue(element(app, "athlete.view").waitForExistence(timeout: 10))
+
+        func check(_ id: String) {
+            tapRow(app, id, "70.35")
+            XCTAssertTrue(app.navigationBars[event1].waitForExistence(timeout: 10), "\(id) 70.35")
+            XCTAssertFalse(element(app, "entry.dive").exists)
+            back(app)
+            tapRow(app, id, "200.50")
+            XCTAssertTrue(app.navigationBars[event3].waitForExistence(timeout: 10), "\(id) 200.50")
+            XCTAssertTrue(element(app, "event.standingsNote").waitForExistence(timeout: 10))
+            XCTAssertFalse(element(app, "entry.dive").exists)
+            back(app)
+        }
+        check("athlete.result")
+        app.buttons["Par tremplin"].tap()
+        XCTAssertTrue(text(app, "Meilleurs totaux").waitForExistence(timeout: 10))
+        shot(app, "fr", "athlete-board-chloe")
+        check("athlete.best")
+        check("athlete.boardResult")
+    }
+
+    /// Sample mode: the meets list sorted by dates has a heading per month, undated meets last;
+    /// sorted by name it has none.
+    @MainActor
+    func testSampleMeetsByMonth() throws {
+        let app = launchSample()
+        func order(_ items: [XCUIElement], _ message: String) {
+            XCTAssertTrue(items.allSatisfy { $0.exists }, "\(message): missing \(items.map(\.label))")
+            let ys = items.map { $0.frame.minY }
+            XCTAssertEqual(ys, ys.sorted(), message)
+        }
+        let omnium = row(app, "meets.row", Self.omnium)
+        let val = row(app, "meets.row", Self.valDesHerons)
+        let champ = row(app, "meets.row", Self.championnat)
+        XCTAssertTrue(text(app, "Février 2026").waitForExistence(timeout: 10))
+        order(
+            [text(app, "Février 2026"), omnium, text(app, "Novembre 2025"), val, text(app, "Date inconnue"), champ],
+            "newest first")
+        shot(app, "fr", "meets-month-desc")
+
+        element(app, "meets.sort").tap()
+        app.buttons["Croissant"].tap()
+        XCTAssertTrue(eventually { text(app, "Novembre 2025").frame.minY < text(app, "Février 2026").frame.minY })
+        order(
+            [text(app, "Novembre 2025"), val, text(app, "Février 2026"), omnium, text(app, "Date inconnue"), champ],
+            "oldest first")
+        shot(app, "fr", "meets-month-asc")
+
+        element(app, "meets.sort").tap()
+        app.buttons["Compétition"].tap()
+        XCTAssertTrue(eventually { !element(app, "meets.month").exists }, "no heading when sorted by name")
+        shot(app, "fr", "meets-by-name")
+        app.terminate()
+
+        let english = launchSample(language: "en")
+        XCTAssertTrue(text(english, "February 2026").waitForExistence(timeout: 10))
+        order(
+            [text(english, "February 2026"), text(english, "November 2025"), text(english, "Date unknown")],
+            "English headings")
+        shot(english, "en", "meets-month-desc")
+    }
+
+    /// Sample mode: a meet's header reads "dates · pool, city"; a meet with no pool, city or dates
+    /// shows only "Date inconnue".
+    @MainActor
+    func testSampleMeetMetaLine() throws {
+        let app = launchSample()
+        let rowLabel = row(app, "meets.row", Self.omnium).label
+        tapRow(app, "meets.row", Self.omnium)
+        let header = element(app, "meet.header")
+        XCTAssertTrue(header.waitForExistence(timeout: 10))
+        let label = header.label
+        XCTAssertTrue(label.hasSuffix(" · Centre aquatique de Sainte-Ondine, Sainte-Ondine"), label)
+        let dates = (label.components(separatedBy: " · ").first ?? "")
+            .replacingOccurrences(of: Self.omnium, with: "")
+            .trimmingCharacters(in: CharacterSet(charactersIn: ", ").union(.whitespacesAndNewlines))
+        XCTAssertTrue(!dates.isEmpty && rowLabel.contains(dates), "dates '\(dates)' in '\(rowLabel)' / '\(label)'")
+        shot(app, "fr", "meet-meta-omnium")
+        back(app)
+
+        tapRow(app, "meets.row", Self.valDesHerons)
+        let valHeader = element(app, "meet.header")
+        XCTAssertTrue(valHeader.waitForExistence(timeout: 10))
+        XCTAssertTrue(
+            valHeader.label.hasSuffix(" · Piscine régionale de Val-des-Hérons, Val-des-Hérons"), valHeader.label)
+        shot(app, "fr", "meet-meta-valdesherons")
+        back(app)
+
+        tapRow(app, "meets.row", Self.championnat)
+        let champHeader = element(app, "meet.header")
+        XCTAssertTrue(champHeader.waitForExistence(timeout: 10))
+        XCTAssertTrue(champHeader.label.hasSuffix("Date inconnue"), champHeader.label)
+        XCTAssertFalse(champHeader.label.contains(" · "), champHeader.label)
+        shot(app, "fr", "meet-meta-championnat")
     }
 
     /// Calendrier on 2026-11-15: the upcoming dated meet, the undated one, then the past one.

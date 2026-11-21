@@ -30,19 +30,24 @@ Each screen shows what its web page shows, in the same order and with the same r
 (`worker/app/render.ts`):
 
 - **Compétitions:** the meets, with a search box and a sort menu (dates, name, events, athletes;
-  undated meets last). A meet shows its events by board, a Toutes / Filles / Garçons / Mixte filter
-  and the original booklet. An event shows the ranking: rank, divers, club and total, with `V` for a
-  visitor and `HC` for an exhibition entry. An entry shows each dive's code, DD, judges' scores (the
-  ones that do not count struck through), penalty, points, running total and rank after it.
+  undated meets last). Sorted by dates, the list has a heading per start month and "Date inconnue"
+  last. A meet shows "dates · pool, city", its events by board, a Toutes / Filles / Garçons / Mixte
+  filter and the original booklet. An event shows the ranking: rank, divers, club and total, with
+  `V` for a visitor and `HC` for an exhibition entry. An event whose entries the booklet prints only
+  in the final standings shows the booklet's note, and such a row opens the diver's page instead of
+  the dives. An entry shows each dive's code, DD, judges' scores (the ones that do not count struck
+  through), penalty, points, running total and rank after it; an entry with no dives shows the same
+  note.
 - **Calendrier:** the season's meets from Plongeon Québec, as a list or a month grid (Liste / Mois;
   the choice stays on the device), with a search box (title, place, Sportity code) and a sort menu
   (dates, name, level). The list shows upcoming meets first with undated ones after them, then past
   ones. The month grid starts weeks on Sunday, marks every day of each meet, and lists a tapped
   day's meets, then the undated ones, under it. Links open in Safari.
 - **Athlètes:** the followed divers, each with the first result of their newest meet, then the name
-  search (2 letters or more, 50 names at most). A diver's page shows the clubs, meets and results,
-  with Follow / Unfollow. Athlètes, a followed diver, then the first result: three taps to a diver's
-  newest result.
+  search (2 letters or more, 50 names at most). A diver's page shows the clubs, with Follow /
+  Unfollow, and the results Par compétition or Par tremplin (best totals by board and age group,
+  then each board's results); a result printed only in the final standings opens its event.
+  Athlètes, a followed diver, then the first result: three taps to a diver's newest result.
 - **Clubs:** the clubs, with a search box and a sort menu (code, name, athletes, meets). A club shows
   its athletes with their latest meet, and its meets.
 - **Réglages:** the language, the signed-in email with Sign out, the followed divers with Unfollow,

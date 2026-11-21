@@ -18,6 +18,23 @@
         }
       }
     },
+    "bestTotals" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Best totals"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Meilleurs totaux"
+          }
+        }
+      }
+    },
     "calendar" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1361,6 +1378,23 @@
         }
       }
     },
+    "resultsView" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Results view"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Affichage des résultats"
+          }
+        }
+      }
+    },
     "retry" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1786,6 +1820,23 @@
         }
       }
     },
+    "standingsOnlyNote" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The booklet prints only the final standings for this event."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le livret ne donne que le classement final de cette épreuve."
+          }
+        }
+      }
+    },
     "support" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1833,6 +1884,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ne plus suivre"
+          }
+        }
+      }
+    },
+    "viewByBoard" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "By board"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Par tremplin"
+          }
+        }
+      }
+    },
+    "viewByMeet" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "By meet"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Par compétition"
           }
         }
       }

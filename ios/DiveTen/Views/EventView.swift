@@ -3,7 +3,9 @@ import SwiftUI
 
 /// An event's ranking: rank, divers, club and total, in the reply's order (ranked and visitor by
 /// rank, then exhibition; `api/v1/README.md:55`). A team row shows the team's name with its members
-/// under it (`worker/app/render.ts:648-727`). A row opens the entry's dives.
+/// under it (`worker/app/render.ts:648-727`). A row opens the entry's dives, or, for an entry
+/// printed only in the final standings, the diver's page (none for a team); such an event shows the
+/// booklet note.
 struct EventView: View {
     let t: AppText
     let slug: String
@@ -15,13 +17,28 @@ struct EventView: View {
             load: { [slug, ordinal] client in try await client.event(meet: slug, ordinal: ordinal) }
         ) { reply in
             List {
+                if !reply.entries.isEmpty && reply.entries.allSatisfy({ $0.hasDives == false }) {
+                    Text(t(.standingsOnlyNote))
+                        .font(Theme.TypeScale.note)
+                        .foregroundStyle(Theme.Palette.textSecondary)
+                        .surfaceRow()
+                        .accessibilityIdentifier("event.standingsNote")
+                }
                 ForEach(reply.entries, id: \.ordinal) { entry in
-                    NavigationLink(
-                        value: Destination.entry(slug: slug, event: reply.event.ordinal, entry: entry.ordinal)
-                    ) {
-                        EntryRow(t: t, entry: entry, team: reply.event.apparatus == "team")
+                    let row = EntryRow(t: t, entry: entry, team: reply.event.apparatus == "team")
+                    if entry.hasDives == false {
+                        if entry.divers.count == 1 {
+                            NavigationLink(value: Destination.athlete(id: entry.divers[0].id)) { row }
+                                .accessibilityIdentifier("event.row")
+                        } else {
+                            row.accessibilityIdentifier("event.row")
+                        }
+                    } else {
+                        NavigationLink(
+                            value: Destination.entry(slug: slug, event: reply.event.ordinal, entry: entry.ordinal)
+                        ) { row }
+                        .accessibilityIdentifier("event.row")
                     }
-                    .accessibilityIdentifier("event.row")
                 }
                 .surfaceRow()
             }

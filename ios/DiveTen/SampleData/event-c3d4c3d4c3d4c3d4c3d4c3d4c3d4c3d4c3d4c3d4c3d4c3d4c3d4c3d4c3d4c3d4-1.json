@@ -1,0 +1,28 @@
+{
+  "event": {
+    "ordinal": 1,
+    "title": "Hommes Open 3 m Finale",
+    "sex": "M",
+    "ageGroup": "Open",
+    "apparatus": "3m",
+    "round": "final"
+  },
+  "entries": [
+    {
+      "ordinal": 1,
+      "rank": 1,
+      "total": 312.45,
+      "carriedTotal": null,
+      "status": "ranked",
+      "club": "CPSO",
+      "clubId": "00000000-0000-4000-8000-0000000000c2",
+      "hasDives": false,
+      "divers": [
+        {
+          "id": "00000000-0000-4000-8000-000000000002",
+          "name": "LANCTÔT, Hugo"
+        }
+      ]
+    }
+  ]
+}

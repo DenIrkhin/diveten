@@ -69,6 +69,21 @@ public struct BoardGroup: Sendable, Equatable {
     public let events: [EventItem]
 }
 
+/// A diver's best printed total on one board in one age group (`worker/app/render.ts:1196-1224`).
+public struct BestTotal: Sendable, Equatable {
+    public let apparatus: String
+    /// The board, then " · " and the cleaned age group when it is not empty: "3 m · 13-14".
+    public let label: String
+    public let result: AthleteResult
+}
+
+/// A diver's results on one board, newest meet first.
+public struct BoardResults: Sendable, Equatable {
+    /// `nil`: the "Autres" group, which also takes boards this version does not know.
+    public let apparatus: String?
+    public let results: [AthleteResult]
+}
+
 /// The web's event words (`worker/i18n.ts:603-698`): board names, round names, the composed event
 /// name, and the meet page's board order (`worker/app/render.ts:51-62`).
 public enum EventText {
@@ -153,6 +168,69 @@ public enum EventText {
         return boardOrder.compactMap { board -> BoardGroup? in
             let events = board.map { byBoard[$0] ?? [] } ?? other
             return events.isEmpty ? nil : BoardGroup(apparatus: board, events: events)
+        }
+    }
+
+    /// A diver's best total on each board and age group, as the athlete page's "Best totals"
+    /// (`worker/app/render.ts:1196-1224`): exhibition, team and boardless results are skipped.
+    public static func bestTotals(_ results: [AthleteResult], lang: Lang) -> [BestTotal] {
+        struct Best {
+            let apparatus: String
+            let ageGroup: String
+            var result: AthleteResult
+        }
+        var order: [String] = []
+        var best: [String: Best] = [:]
+        for result in results {
+            guard result.entry.status != .exhibition, let apparatus = result.event.apparatus,
+                apparatus != "team"
+            else { continue }
+            let ageGroup = cleanAgeGroup(result.event.ageGroup, lang: lang)
+            let key = "\(apparatus)|\(normalizeName(ageGroup))"
+            if let kept = best[key] {
+                let higher = result.entry.total > kept.result.entry.total
+                let newer =
+                    result.entry.total == kept.result.entry.total
+                    && (result.meet.startDate ?? "") > (kept.result.meet.startDate ?? "")
+                if higher || newer { best[key]?.result = result }
+            } else {
+                order.append(key)
+                best[key] = Best(apparatus: apparatus, ageGroup: ageGroup, result: result)
+            }
+        }
+        func boardIndex(_ apparatus: String) -> Int {
+            boardOrder.firstIndex(of: apparatus) ?? boardOrder.firstIndex(of: nil) ?? boardOrder.count
+        }
+        return order.compactMap { best[$0] }
+            .sorted { a, b in
+                let ai = boardIndex(a.apparatus)
+                let bi = boardIndex(b.apparatus)
+                if ai != bi { return ai < bi }
+                let group = collate(a.ageGroup, b.ageGroup, lang: lang)
+                if group != .orderedSame { return group == .orderedAscending }
+                return a.apparatus < b.apparatus
+            }
+            .map { entry in
+                let label = [board(entry.apparatus, lang: lang), entry.ageGroup]
+                    .filter { !$0.isEmpty }.joined(separator: " · ")
+                return BestTotal(apparatus: entry.apparatus, label: label, result: entry.result)
+            }
+    }
+
+    /// A diver's results by board in `boardOrder`, each keeping the reply's order (newest meet first).
+    public static func boards(_ results: [AthleteResult]) -> [BoardResults] {
+        var byBoard: [String: [AthleteResult]] = [:]
+        var other: [AthleteResult] = []
+        for result in results {
+            if let apparatus = result.event.apparatus, boardOrder.contains(apparatus) {
+                byBoard[apparatus, default: []].append(result)
+            } else {
+                other.append(result)
+            }
+        }
+        return boardOrder.compactMap { board -> BoardResults? in
+            let results = board.map { byBoard[$0] ?? [] } ?? other
+            return results.isEmpty ? nil : BoardResults(apparatus: board, results: results)
         }
     }
 

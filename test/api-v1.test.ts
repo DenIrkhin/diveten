@@ -48,6 +48,7 @@ describe("GET /api/v1, the iOS app's API", () => {
     [`/api/v1/meets/${ids.meetA}/events/1`, "event.json"],
     [`/api/v1/meets/${ids.meetA}/events/1/entries/1`, "entry.json"],
     [`/api/v1/meets/${ids.meetB}/events/4/entries/5`, "entry-standings.json"],
+    [`/api/v1/meets/${ids.meetB}/events/4`, "event-standings.json"],
     ["/api/v1/athletes?q=le", "athletes-search.json"],
     [
       `/api/v1/athletes/latest?ids=${ids.mergedAlice},${ids.hugo},${ids.hidden},${ids.unknown},not-a-uuid`,

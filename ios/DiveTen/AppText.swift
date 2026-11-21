@@ -30,7 +30,7 @@ nonisolated enum Word: String, CaseIterable, Sendable {
     case filterEvents, filterAll, filterGirls, filterBoys, filterMixed, noEventsMatching
     case exhibition, exhibitionTitle, visitor, visitorTitle
     case scoreRound, scoreDd, scorePenalty, scorePoints, scoreTotal, scoreRank
-    case notPerformed, carried, droppedNote, droppedScore, finalRank
+    case notPerformed, carried, droppedNote, droppedScore, finalRank, standingsOnlyNote
     // Calendrier
     case calendarEmpty, calendarSeason, calendarSourceLink, calendarUpcoming, calendarPast
     case calendarDateTba, calendarNoUpcoming, calendarSectionProvincial, calendarSectionOther
@@ -42,6 +42,7 @@ nonisolated enum Word: String, CaseIterable, Sendable {
     // Athlètes
     case searchLabel, searchHint, noAthletes, tooMany, following, follow, unfollow
     case meetCountSingle, meetCountPlural, privacyNoticeAthlete
+    case resultsView, viewByMeet, viewByBoard, bestTotals
     // Clubs
     case noClubs, clubAthletes, clubMeets, latestMeetLine
     // Réglages

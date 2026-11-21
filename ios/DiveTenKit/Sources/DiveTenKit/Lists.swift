@@ -32,6 +32,14 @@ public enum MeetSort: String, Sendable, CaseIterable {
     }
 }
 
+/// A run of meets that start in the same month, as the web's Dates sort shows them
+/// (`worker/app/render.ts:393-411`).
+public struct MeetMonth: Sendable, Equatable {
+    /// "Février 2026", "February 2026"; `nil` for a meet with no valid start date ("Date inconnue").
+    public let label: String?
+    public let meets: [MeetListItem]
+}
+
 public enum MeetList {
     public static func filter(_ meets: [MeetListItem], query: String) -> [MeetListItem] {
         let needle = normalizeName(query)
@@ -66,6 +74,27 @@ public enum MeetList {
             if tie != 0 { return tie < 0 }
             return a.slug < b.slug
         }
+    }
+
+    /// Consecutive meets of `meets` (already sorted by date) grouped by their start month; the web's
+    /// `formatMonth` (`worker/i18n.ts:1450-1459`): month and year in fr-CA or en-CA, UTC, first letter
+    /// upper case.
+    public static func months(_ meets: [MeetListItem], lang: Lang) -> [MeetMonth] {
+        var months: [MeetMonth] = []
+        for meet in meets {
+            let label = YearMonth(day: meet.startDate).map { monthLabel($0, lang: lang) }
+            if let last = months.last, last.label == label {
+                months[months.count - 1] = MeetMonth(label: label, meets: last.meets + [meet])
+            } else {
+                months.append(MeetMonth(label: label, meets: [meet]))
+            }
+        }
+        return months
+    }
+
+    private static func monthLabel(_ month: YearMonth, lang: Lang) -> String {
+        let text = CalendarMonth.title(month, lang: lang)
+        return text.prefix(1).uppercased() + text.dropFirst()
     }
 
     /// A valid start date sorts before none in both directions; two valid dates compare as strings.

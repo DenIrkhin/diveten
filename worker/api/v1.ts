@@ -121,6 +121,7 @@ function entryItem(entry: EntryRow, divers: EntryDiverRow[]) {
     status: entry.status,
     club: entry.club,
     clubId: entry.club_id,
+    hasDives: entry.has_dives === 1,
     divers: divers
       .filter((d) => d.entry_id === entry.id)
       .map((d) => ({ id: d.diver_id, name: d.display_name })),
@@ -182,6 +183,7 @@ function athleteResult(r: DiverResultRow) {
       status: r.status,
       club: r.club,
       clubId: r.club_id,
+      hasDives: r.has_dives === 1,
     },
   };
 }

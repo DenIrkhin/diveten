@@ -118,4 +118,62 @@ import Testing
         #expect(!CalendarLinks.isSafe("http://example.org/a.pdf"))
         #expect(!CalendarLinks.isSafe("javascript:alert(1)"))
     }
+
+    private func result(
+        _ slug: Character, apparatus: String?, ageGroup: String, total: Double,
+        status: EntryStatus = .ranked, rank: Int? = 1, start: String = "2026-02-14"
+    ) -> AthleteResult {
+        AthleteResult(
+            meet: MeetRef(slug: String(repeating: slug, count: 64), name: "Meet \(slug)", startDate: start, endDate: nil),
+            event: EventDetail(
+                ordinal: 1, title: "Épreuve", sex: .female, ageGroup: ageGroup, apparatus: apparatus, round: "prelim"),
+            entry: ResultEntry(
+                ordinal: 1, rank: rank, total: total, status: status, club: nil, clubId: nil, hasDives: true))
+    }
+
+    @Test func bestTotalsKeepEachBoardAndAgeGroupsBest() {
+        let rows = [
+            result("a", apparatus: "3m", ageGroup: "Junior", total: 82.2),
+            result("b", apparatus: "3m", ageGroup: "Junior - Groupe", total: 162.9),
+            result("c", apparatus: "3m", ageGroup: "A", total: 50, status: .visitor, rank: 2),
+            result("d", apparatus: "1m", ageGroup: "A", total: 999, status: .exhibition, rank: nil),
+            result("e", apparatus: "team", ageGroup: "", total: 999),
+            result("f", apparatus: nil, ageGroup: "", total: 999),
+            result("1", apparatus: "1m", ageGroup: "A", total: 60),
+            result("2", apparatus: "1m", ageGroup: "A", total: 60, start: "2026-05-09"),
+        ]
+        func summary(_ list: [AthleteResult]) -> [String] {
+            EventText.bestTotals(list, lang: .fr).map { "\($0.label)|\($0.result.entry.total)|\($0.result.meet.slug.first!)" }
+        }
+        #expect(
+            summary(rows) == ["1\u{00A0}m · A|60.0|2", "3\u{00A0}m · A|50.0|c", "3\u{00A0}m · Junior|162.9|b"])
+        var reversed = rows
+        reversed.swapAt(6, 7)
+        #expect(summary(reversed) == summary(rows))
+        let withTower = rows + [result("t", apparatus: "tower", ageGroup: "A", total: 10)]
+        let last = EventText.bestTotals(withTower, lang: .fr).last
+        #expect(last?.label == "Autres · A")
+    }
+
+    @Test func bestTotalsOfTheSampleDiver() throws {
+        let reply = try Fixture.decode(AthleteReply.self, "athlete.json")
+        let best = EventText.bestTotals(reply.results, lang: .fr)
+        #expect(best.map(\.label) == ["1\u{00A0}m · 13-14", "3\u{00A0}m · 13-14"])
+        #expect(best.map(\.result.entry.total) == [78.2, 190.15])
+    }
+
+    @Test func boardsKeepResultsByBoard() {
+        let rows = [
+            result("a", apparatus: "3m", ageGroup: "A", total: 1),
+            result("b", apparatus: "1m", ageGroup: "A", total: 2),
+            result("c", apparatus: nil, ageGroup: "A", total: 3),
+            result("d", apparatus: "tower", ageGroup: "A", total: 4),
+            result("e", apparatus: "3m", ageGroup: "A", total: 5),
+        ]
+        let boards = EventText.boards(rows)
+        #expect(boards.map(\.apparatus) == ["1m", "3m", nil])
+        func slugs(_ board: BoardResults) -> [Character] { board.results.map { $0.meet.slug.first! } }
+        #expect(slugs(boards[1]) == ["a", "e"])
+        #expect(slugs(boards[2]) == ["c", "d"])
+    }
 }

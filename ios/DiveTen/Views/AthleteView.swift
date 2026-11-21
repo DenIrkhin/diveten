@@ -2,9 +2,10 @@ import DiveTenKit
 import SwiftUI
 
 /// A diver's page (`worker/app/render.ts:958-1075`): the clubs, the meet count, Follow / Unfollow,
-/// and every result by meet, newest meet first, so the first result is the newest. A merged id
-/// answers with the kept diver; when the device follows the merged id, it follows the kept one
-/// instead.
+/// and every result, by meet (newest meet first, so the first result is the newest) or by board
+/// (best totals, then each board's results, `render.ts:1196-1309`). A result printed only in the
+/// final standings opens its event instead of its dives. A merged id answers with the kept diver;
+/// when the device follows the merged id, it follows the kept one instead.
 struct AthleteView: View {
     @Environment(AppModel.self) private var model
     private let t: AppText
@@ -41,8 +42,16 @@ private struct ClubRef: Hashable {
 }
 
 private struct AthleteResults: View {
+    private enum ResultsView: Hashable { case byMeet, byBoard }
+
     let t: AppText
     let reply: AthleteReply
+    @State private var layout: ResultsView = .byMeet
+
+    init(t: AppText, reply: AthleteReply) {
+        self.t = t
+        self.reply = reply
+    }
 
     var body: some View {
         let athlete = reply.athlete
@@ -65,31 +74,67 @@ private struct AthleteResults: View {
                 .surfaceRow()
                 FollowButton(t: t, id: athlete.id)
                     .surfaceRow()
-            }
-            ForEach(meets, id: \.meet.slug) { group in
-                Section {
-                    NavigationLink(value: Destination.meet(slug: group.meet.slug)) {
-                        VStack(alignment: .leading, spacing: Theme.Space.xxs) {
-                            Text(group.meet.name)
-                                .font(Theme.TypeScale.rowTitle)
-                            Text(t.dates(group.meet.startDate, group.meet.endDate))
-                                .font(Theme.TypeScale.meta)
-                                .foregroundStyle(Theme.Palette.textSecondary)
-                        }
-                        .accessibilityElement(children: .combine)
-                    }
-                    .accessibilityIdentifier("athlete.meet")
-                    ForEach(Array(group.results.enumerated()), id: \.offset) { _, result in
-                        NavigationLink(
-                            value: Destination.entry(
-                                slug: group.meet.slug, event: result.event.ordinal, entry: result.entry.ordinal)
-                        ) {
-                            ResultRow(t: t, result: result)
-                        }
-                        .accessibilityIdentifier("athlete.result")
-                    }
+                Picker(t(.resultsView), selection: $layout) {
+                    Text(t(.viewByMeet)).tag(ResultsView.byMeet)
+                    Text(t(.viewByBoard)).tag(ResultsView.byBoard)
                 }
+                .pickerStyle(.segmented)
+                .controlSize(.large)
+                .accessibilityIdentifier("athlete.view")
                 .surfaceRow()
+            }
+            switch layout {
+            case .byMeet:
+                ForEach(meets, id: \.meet.slug) { group in
+                    Section {
+                        NavigationLink(value: Destination.meet(slug: group.meet.slug)) {
+                            VStack(alignment: .leading, spacing: Theme.Space.xxs) {
+                                Text(group.meet.name)
+                                    .font(Theme.TypeScale.rowTitle)
+                                Text(t.dates(group.meet.startDate, group.meet.endDate))
+                                    .font(Theme.TypeScale.meta)
+                                    .foregroundStyle(Theme.Palette.textSecondary)
+                            }
+                            .accessibilityElement(children: .combine)
+                        }
+                        .accessibilityIdentifier("athlete.meet")
+                        ForEach(Array(group.results.enumerated()), id: \.offset) { _, result in
+                            NavigationLink(value: Self.destination(result)) {
+                                ResultRow(t: t, result: result)
+                            }
+                            .accessibilityIdentifier("athlete.result")
+                        }
+                    }
+                    .surfaceRow()
+                }
+            case .byBoard:
+                let best = EventText.bestTotals(reply.results, lang: t.lang)
+                if !best.isEmpty {
+                    Section {
+                        ForEach(Array(best.enumerated()), id: \.offset) { _, item in
+                            NavigationLink(value: Self.destination(item.result)) {
+                                BestTotalRow(t: t, best: item)
+                            }
+                            .accessibilityIdentifier("athlete.best")
+                        }
+                    } header: {
+                        SectionTitle(text: t(.bestTotals))
+                    }
+                    .surfaceRow()
+                }
+                ForEach(EventText.boards(reply.results), id: \.apparatus) { group in
+                    Section {
+                        ForEach(Array(group.results.enumerated()), id: \.offset) { _, result in
+                            NavigationLink(value: Self.destination(result)) {
+                                BoardResultRow(t: t, result: result)
+                            }
+                            .accessibilityIdentifier("athlete.boardResult")
+                        }
+                    } header: {
+                        SectionTitle(text: EventText.board(group.apparatus, lang: t.lang))
+                    }
+                    .surfaceRow()
+                }
             }
             Section {
                 Text(t(.privacyNoticeAthlete))
@@ -102,6 +147,14 @@ private struct AthleteResults: View {
         .accessibilityIdentifier("athlete.list")
         .navigationTitle(athlete.name)
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    /// A result with dives opens them; one printed only in the final standings opens its event.
+    private static func destination(_ result: AthleteResult) -> Destination {
+        if result.entry.hasDives == false {
+            return .event(slug: result.meet.slug, event: result.event.ordinal)
+        }
+        return .entry(slug: result.meet.slug, event: result.event.ordinal, entry: result.entry.ordinal)
     }
 
     /// Results grouped by meet in the reply's order, newest meet first (`render.ts:986-1009`).
@@ -163,7 +216,7 @@ private struct ResultRow: View {
 
     var body: some View {
         HStack(alignment: .center, spacing: Theme.Space.m) {
-            Text(label)
+            Text(eventLabel(t, result))
             Spacer()
             RankText(t: t, rank: result.entry.rank, status: result.entry.status)
             Text(t.points(result.entry.total))
@@ -173,10 +226,69 @@ private struct ResultRow: View {
             result.entry.status == .exhibition ? Theme.Palette.textSecondary : Theme.Palette.textPrimary)
         .accessibilityElement(children: .combine)
     }
+}
 
-    private var label: String {
-        let event = t.event(result.event)
-        guard result.event.apparatus == "team", let club = result.entry.club else { return event }
-        return "\(event) · \(club)"
+/// The event label of a result, with the club for a team event.
+private func eventLabel(_ t: AppText, _ result: AthleteResult) -> String {
+    let event = t.event(result.event)
+    guard result.event.apparatus == "team", let club = result.entry.club else { return event }
+    return "\(event) · \(club)"
+}
+
+/// One best total: the board and age group, the round when it is not a final, the total, then the
+/// meet and its dates.
+private struct BestTotalRow: View {
+    let t: AppText
+    let best: BestTotal
+
+    var body: some View {
+        let result = best.result
+        VStack(alignment: .leading, spacing: Theme.Space.xxs) {
+            HStack(alignment: .center, spacing: Theme.Space.s) {
+                Text(best.label)
+                    .font(Theme.TypeScale.rowTitle)
+                if result.event.round != "final",
+                    let round = EventText.round(result.event.round, lang: t.lang)
+                {
+                    CapsuleTag(text: round)
+                }
+                Spacer()
+                Text(t.points(result.entry.total))
+                    .font(Theme.TypeScale.points)
+            }
+            Text(result.meet.name)
+                .font(Theme.TypeScale.meta)
+            Text(t.dates(result.meet.startDate, result.meet.endDate))
+                .font(Theme.TypeScale.meta)
+                .foregroundStyle(Theme.Palette.textSecondary)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// One result on a board: the meet and its dates, then the event, rank and total. An exhibition
+/// result is dimmed.
+private struct BoardResultRow: View {
+    let t: AppText
+    let result: AthleteResult
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Space.xxs) {
+            Text(result.meet.name)
+                .font(Theme.TypeScale.rowTitle)
+            Text(t.dates(result.meet.startDate, result.meet.endDate))
+                .font(Theme.TypeScale.meta)
+                .foregroundStyle(Theme.Palette.textSecondary)
+            HStack(alignment: .center, spacing: Theme.Space.m) {
+                Text(eventLabel(t, result))
+                Spacer()
+                RankText(t: t, rank: result.entry.rank, status: result.entry.status)
+                Text(t.points(result.entry.total))
+                    .font(Theme.TypeScale.points)
+            }
+        }
+        .foregroundStyle(
+            result.entry.status == .exhibition ? Theme.Palette.textSecondary : Theme.Palette.textPrimary)
+        .accessibilityElement(children: .combine)
     }
 }

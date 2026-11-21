@@ -55,6 +55,9 @@ decides on that.
   `high_diving`, `rip` or `null`, and new values may appear (`worker/db.ts:43-54`).
 - `sex` is `F`, `M`, `X` or `null`.
 - Entry `status` is `ranked`, `exhibition` or `visitor`.
+- An entry's `hasDives` is `false` when the booklet prints the entry only in the final
+  standings, so its entry reply's `dives` is `[]`; else `true`. The event reply's `entries`, the
+  entry reply's `entry`, and each athlete result's `entry` carry it.
 - Calendar `section` is `provincial`, `other` or `regional`.
 - Replies carry `cache-control: no-store`, as the app pages (`worker/app/index.ts:91-96`).
 
@@ -76,7 +79,7 @@ decides on that.
 | `GET /api/v1/app-sign-in` | `state`, 64 lower-case hex | | `302` to `diveten://signed-in?state=…&token=…` (App sign-in); `400` `bad_state` |
 | `GET /api/v1/meets` | | `meets.json` | Published meets, newest start date first, undated last |
 | `GET /api/v1/meets/{slug}` | | `meet.json` | The meet and its events in booklet order |
-| `GET /api/v1/meets/{slug}/events/{ordinal}` | | `event.json` | The event and its visible entries, ranked and visitor by rank, then exhibition |
+| `GET /api/v1/meets/{slug}/events/{ordinal}` | | `event.json`, `event-standings.json` | The event and its visible entries, ranked and visitor by rank, then exhibition |
 | `GET /api/v1/meets/{slug}/events/{ordinal}/entries/{ordinal}` | | `entry.json`, `entry-standings.json` | The event, the entry and its dives by round; `dives` is `[]` for an entry the booklet prints only in the final standings |
 | `GET /api/v1/calendar` | | `calendar.json`, `calendar-empty.json` | The newest season's calendar in page order; `season: null` and no entries before the first calendar ingest |
 | `GET /api/v1/athletes` | `q` | `athletes-search.json` | At most 50 divers whose name contains `q` after normalizing (accents dropped, upper case); `hasMore` when there are more; `q` under 2 letters gives an empty list |
