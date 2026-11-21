@@ -24,16 +24,50 @@ extension XCTestCase {
     /// Starts the app on fixture data in `language`. `-AppleLanguages` comes first, so that its
     /// value directly follows it; the app's "System" language is then `language`.
     @MainActor
-    func launch(_ arguments: [String] = [], language: String = "fr", follows: [String] = []) -> XCUIApplication {
+    func launch(
+        _ arguments: [String] = [], language: String = "fr", follows: [String] = [],
+        fixtures: String = UITestData.fixtures
+    ) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(\(language))", "-ui-testing"] + arguments
-        app.launchEnvironment["DIVETEN_FIXTURES"] = UITestData.fixtures
+        app.launchEnvironment["DIVETEN_FIXTURES"] = fixtures
         app.launchEnvironment["DIVETEN_TODAY"] = UITestData.today
         if !follows.isEmpty {
             app.launchEnvironment["DIVETEN_FOLLOWS"] = follows.joined(separator: ",")
         }
         app.launch()
         return app
+    }
+
+    /// Starts the app signed out in `language` and opens the sample data, as
+    /// `testSampleDataWithoutSignIn` does, then waits for the meets list.
+    @MainActor
+    func launchSample(language: String = "fr") -> XCUIApplication {
+        let app = launch(["-ui-testing-signed-out"], language: language)
+        let sample = app.buttons["signin.sample"]
+        XCTAssertTrue(sample.waitForExistence(timeout: 10), "signin.sample")
+        sample.tap()
+        XCTAssertTrue(
+            row(app, "meets.row", "Omnium de Sainte-Ondine 2026").waitForExistence(timeout: 10), "sample meets")
+        return app
+    }
+
+    /// The navigation bar's back button.
+    @MainActor
+    func back(_ app: XCUIApplication) {
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+    }
+
+    /// From the meets list, opens a meet and one of its events.
+    @MainActor
+    func openEvent(_ app: XCUIApplication, meet: String, event: String) {
+        let meetRow = row(app, "meets.row", meet)
+        XCTAssertTrue(meetRow.waitForExistence(timeout: 10), meet)
+        meetRow.tap()
+        let eventRow = row(app, "meet.event", event)
+        XCTAssertTrue(eventRow.waitForExistence(timeout: 10), event)
+        eventRow.tap()
+        XCTAssertTrue(element(app, "event.list").waitForExistence(timeout: 10), "event.list")
     }
 
     @MainActor
