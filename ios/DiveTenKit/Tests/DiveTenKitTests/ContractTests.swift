@@ -36,6 +36,7 @@ let modelByFixture: [String: @Sendable (Data) throws -> Void] = [
     "meets.json": model(MeetsReply.self),
     "meet.json": model(MeetReply.self),
     "event.json": model(EventReply.self),
+    "event-standings.json": model(EventReply.self),
     "entry.json": model(EntryReply.self),
     "entry-standings.json": model(EntryReply.self),
     "calendar.json": model(CalendarReply.self),
@@ -53,7 +54,7 @@ private let slugB = "b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a
 @Suite struct ContractTests {
     @Test func everyFixtureDecodes() throws {
         let names = try Fixture.names()
-        #expect(names.count == 14)
+        #expect(names.count == 15)
         for name in names {
             guard let decode = modelByFixture[name] else {
                 Issue.record("\(name) has no model in ContractTests: add one")
