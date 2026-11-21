@@ -3551,8 +3551,14 @@ describe("Worker admin API and security", () => {
         code: "d6",
         name: "Rencontre Fictive Deux Clubs",
         events: [
-          { title: "Épreuve A", entries: [one("k-a", "dv-leo")] },
-          { title: "Épreuve B", entries: [one("k-b", "dv-leo")] },
+          {
+            title: "Épreuve A",
+            entries: [one("k-a", "dv-leo"), one("k-a", "dv-ines", { rank: 2 })],
+          },
+          {
+            title: "Épreuve B",
+            entries: [one("k-b", "dv-leo"), one("k-b", "dv-ines", { rank: 2 })],
+          },
         ],
       },
       {
@@ -3645,6 +3651,7 @@ describe("Worker admin API and security", () => {
       ["dv-noe", "SANSCLUB, Noé"],
       ["dv-marc", "Marc Sansvirgule"],
       ["dv-leo", "DEUXCLUBS, Léo"],
+      ["dv-ines", "DEUXCLUBS, Inès"],
       ["dv-hugo", "SEUL, Hugo"],
       ["dv-ana-1", "ANA, Fictive"],
       ["dv-ana-2", "ANNA, Fictive"],
@@ -3816,7 +3823,10 @@ describe("Worker admin API and security", () => {
       d6: {
         name: "Rencontre Fictive Deux Clubs",
         checks: {
-          diverTwoClubs: [{ id: "dv-leo", name: "DEUXCLUBS, Léo", clubs: [clubA, clubB] }],
+          diverTwoClubs: [
+            { id: "dv-ines", name: "DEUXCLUBS, Inès", clubs: [clubA, clubB] },
+            { id: "dv-leo", name: "DEUXCLUBS, Léo", clubs: [clubA, clubB] },
+          ],
         },
       },
       d7: {
