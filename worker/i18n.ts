@@ -142,6 +142,20 @@ export type AdminKey =
   | "checkNoClubPlural"
   | "checkNoStartDate"
   | "checkVenueIsName"
+  | "checkNameNoCommaSingle"
+  | "checkNameNoCommaPlural"
+  | "checkDiverTwoClubsSingle"
+  | "checkDiverTwoClubsPlural"
+  | "checkClubOnlyHereSingle"
+  | "checkClubOnlyHerePlural"
+  | "checkOpenCandidatesSingle"
+  | "checkOpenCandidatesPlural"
+  | "checkDiverBothSexesSingle"
+  | "checkDiverBothSexesPlural"
+  | "checkDiverTwiceInEventSingle"
+  | "checkDiverTwiceInEventPlural"
+  | "checkNoVenue"
+  | "checkTwinMeet"
   | "checkParseProblemsSingle"
   | "checkParseProblemsPlural"
   | "meetsBulkBarLabel"
@@ -381,6 +395,22 @@ export const ADMIN_TEXT: Record<Lang, Record<AdminKey, string>> = {
     checkNoClubPlural: "{count} résultats sans club",
     checkNoStartDate: "Pas de date de début",
     checkVenueIsName: "Lieu identique au nom",
+    checkNameNoCommaSingle:
+      "{count} résultat dont le nom n’est pas écrit «\u00A0NOM, Prénom\u00A0»",
+    checkNameNoCommaPlural:
+      "{count} résultats dont le nom n’est pas écrit «\u00A0NOM, Prénom\u00A0»",
+    checkDiverTwoClubsSingle: "{count} plongeur sous deux clubs",
+    checkDiverTwoClubsPlural: "{count} plongeurs sous deux clubs",
+    checkClubOnlyHereSingle: "{count} club absent des autres compétitions",
+    checkClubOnlyHerePlural: "{count} clubs absents des autres compétitions",
+    checkOpenCandidatesSingle: "{count} doublon possible à vérifier",
+    checkOpenCandidatesPlural: "{count} doublons possibles à vérifier",
+    checkDiverBothSexesSingle: "{count} plongeur dans des épreuves femmes et hommes",
+    checkDiverBothSexesPlural: "{count} plongeurs dans des épreuves femmes et hommes",
+    checkDiverTwiceInEventSingle: "{count} épreuve avec un plongeur inscrit deux fois",
+    checkDiverTwiceInEventPlural: "{count} épreuves avec un plongeur inscrit deux fois",
+    checkNoVenue: "Pas de lieu",
+    checkTwinMeet: "Une autre compétition a le même nom et la même date",
     checkParseProblemsSingle: "{count} problème de lecture",
     checkParseProblemsPlural: "{count} problèmes de lecture",
     meetsBulkBarLabel: "Compétitions sélectionnées",
@@ -626,6 +656,20 @@ export const ADMIN_TEXT: Record<Lang, Record<AdminKey, string>> = {
     checkNoClubPlural: "{count} results with no club",
     checkNoStartDate: "No start date",
     checkVenueIsName: "Venue repeats the name",
+    checkNameNoCommaSingle: "{count} result whose name is not written “LAST, First”",
+    checkNameNoCommaPlural: "{count} results whose name is not written “LAST, First”",
+    checkDiverTwoClubsSingle: "{count} diver under two clubs",
+    checkDiverTwoClubsPlural: "{count} divers under two clubs",
+    checkClubOnlyHereSingle: "{count} club seen in no other meet",
+    checkClubOnlyHerePlural: "{count} clubs seen in no other meet",
+    checkOpenCandidatesSingle: "{count} possible duplicate to check",
+    checkOpenCandidatesPlural: "{count} possible duplicates to check",
+    checkDiverBothSexesSingle: "{count} diver in women's and men's events",
+    checkDiverBothSexesPlural: "{count} divers in women's and men's events",
+    checkDiverTwiceInEventSingle: "{count} event with a diver entered twice",
+    checkDiverTwiceInEventPlural: "{count} events with a diver entered twice",
+    checkNoVenue: "No venue",
+    checkTwinMeet: "Another meet has the same name and date",
     checkParseProblemsSingle: "{count} parse problem",
     checkParseProblemsPlural: "{count} parse problems",
     meetsBulkBarLabel: "Selected meets",

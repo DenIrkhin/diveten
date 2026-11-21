@@ -3086,6 +3086,14 @@ describe("Worker admin API and security", () => {
       noClub: 0,
       noStartDate: 0,
       venueIsName: 0,
+      nameNoComma: 0,
+      diverTwoClubs: 0,
+      clubOnlyHere: 0,
+      openCandidates: 0,
+      diverBothSexes: 0,
+      diverTwiceInEvent: 0,
+      noVenue: 0,
+      twinMeet: 0,
     };
     const expectMeet = (
       code: string,
@@ -3151,6 +3159,293 @@ describe("Worker admin API and security", () => {
       checks: { venueIsName: 1 },
     });
     expectMeet("a8", { events: 1, dives: 2, problems: 2, published: false, checks: {} });
+  });
+
+  test("owner meets list reports name, club and duplicate checks for each meet", async () => {
+    const ownerToken = await jwtIssuer.signToken({ email: "owner@example.com" });
+    const run = (sql: string, ...values: unknown[]) =>
+      worker.db
+        .prepare(sql)
+        .bind(...values)
+        .run();
+
+    for (const [id, code, name] of [
+      ["k-a", "KA", "Club Fictif A"],
+      ["k-b", "KB", "Club Fictif B"],
+      ["k-y", "KY", "Club Fictif Y"],
+      ["k-z", "KZ", "Club Fictif Seul"],
+      ["k-t", "KT", "Club Fictif Jumeau"],
+    ]) {
+      await run("INSERT INTO club (id, code, name) VALUES (?, ?, ?)", id, code, name);
+    }
+
+    let ordinal = 0;
+    const seedMeet = async (
+      code: string,
+      name: string,
+      opts: { venue?: string | null; start?: string | null },
+    ) => {
+      const slug = code.repeat(32);
+      await run(
+        "INSERT INTO source_file (id, url, sha256, fetched_at, kind, parser_version, status, raw_key, problems) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        `sf-${code}`,
+        `https://results.example.invalid/${slug}.pdf`,
+        slug,
+        "2026-03-01T00:00:00Z",
+        "iss_booklet",
+        "1.0.0",
+        "ingested",
+        `iss_booklet/${slug}.pdf`,
+        "[]",
+      );
+      await run(
+        "INSERT INTO meet (id, slug, name, venue, start_date, end_date, published, source_file_id) VALUES (?, ?, ?, ?, ?, ?, 0, ?)",
+        `m-${code}`,
+        slug,
+        name,
+        opts.venue === undefined ? "Bassin Fictif" : opts.venue,
+        opts.start === undefined ? "2026-04-01" : opts.start,
+        opts.start === undefined ? "2026-04-02" : opts.start,
+        `sf-${code}`,
+      );
+      return `m-${code}`;
+    };
+    const seedEvent = async (
+      meetId: string,
+      id: string,
+      apparatus: string | null,
+      sex: "F" | "M" | "X",
+    ) => {
+      await run(
+        "INSERT INTO event (id, meet_id, source_ordinal, source_line, title, sex, age_group, apparatus, round) VALUES (?, ?, ?, 1, 'Epreuve fictive', ?, 'Open', ?, 'final')",
+        id,
+        meetId,
+        ordinal++,
+        sex,
+        apparatus,
+      );
+      return id;
+    };
+    const diverNames = new Map<string, string>();
+    const seedDiver = async (id: string, name: string) => {
+      diverNames.set(id, name);
+      await run("INSERT INTO diver (id, display_name, sex) VALUES (?, ?, 'M')", id, name);
+      await run(
+        "INSERT INTO diver_alias (id, diver_id, raw_name, normalized) VALUES (?, ?, ?, ?)",
+        `al-${id}`,
+        id,
+        name,
+        `norm-${id}`,
+      );
+    };
+    const seedResult = async (
+      eventId: string,
+      entryId: string,
+      clubId: string | null,
+      diverIds: string[],
+    ) => {
+      await run(
+        "INSERT INTO entry (id, event_id, source_ordinal, source_line, group_name, club_id, carried_total, total, status) VALUES (?, ?, ?, 2, 'Open', ?, NULL, 110, 'ranked')",
+        entryId,
+        eventId,
+        ordinal++,
+        clubId,
+      );
+      let round = 1;
+      for (const points of [50, 60]) {
+        await run(
+          "INSERT INTO dive (entry_id, round_no, code, dd, scores, points, running_total, performed, check_status) VALUES (?, ?, '101C', 1.5, '[7,7,7]', ?, ?, 1, 'ok')",
+          entryId,
+          round++,
+          points,
+          points,
+        );
+      }
+      let position = 1;
+      for (const diverId of diverIds) {
+        await run(
+          "INSERT INTO entry_diver (entry_id, position, diver_id, alias_id, raw_name) VALUES (?, ?, ?, ?, ?)",
+          entryId,
+          position++,
+          diverId,
+          `al-${diverId}`,
+          diverNames.get(diverId) ?? diverId,
+        );
+      }
+    };
+    const seedCandidate = async (id: string, dA: string, dB: string, status: string) => {
+      const [a, b] = [`al-${dA}`, `al-${dB}`].sort();
+      await run(
+        "INSERT INTO merge_candidate (id, alias_a, alias_b, score, status) VALUES (?, ?, ?, 0.9, ?)",
+        id,
+        a,
+        b,
+        status,
+      );
+    };
+
+    // d1: clean. Team and synchro results are out of the name and club checks.
+    const d1 = await seedMeet("d1", "Rencontre Fictive Propre", {});
+    await seedDiver("dv-paul", "PROPRE, Paul");
+    await seedDiver("dv-alain", "AUTRE, Alain");
+    await seedDiver("dv-eve", "AILLEURS, Eve");
+    await seedDiver("dv-equipe", "EQUIPE SANSVIRGULE");
+    await seedDiver("dv-una", "SYNCHRO, Una");
+    await seedDiver("dv-deux", "SYNCHRO, Deux");
+    const d1Ev = await seedEvent(d1, "ev-d1-1m", "1m", "M");
+    await seedResult(d1Ev, "en-d1-1", "k-a", ["dv-paul"]);
+    await seedResult(d1Ev, "en-d1-2", "k-b", ["dv-alain"]);
+    await seedResult(d1Ev, "en-d1-3", "k-a", ["dv-eve"]);
+    const d1Team = await seedEvent(d1, "ev-d1-team", "team", "M");
+    await seedResult(d1Team, "en-d1-team", null, ["dv-equipe"]);
+    const d1Syn = await seedEvent(d1, "ev-d1-syn", "synchro_3m", "M");
+    await seedResult(d1Syn, "en-d1-syn", null, ["dv-una", "dv-deux"]);
+
+    // d2: two names without a comma (one in an event with no apparatus), one renamed below.
+    const d2 = await seedMeet("d2", "Rencontre Fictive Noms", {});
+    await seedDiver("dv-marc", "SANSVIRGULE Marc");
+    await seedDiver("dv-pierre", "RENOMME Pierre");
+    await seedDiver("dv-luc", "SANS VIRGULE Luc");
+    const d2Ev = await seedEvent(d2, "ev-d2-1m", "1m", "M");
+    await seedResult(d2Ev, "en-d2-1", "k-a", ["dv-marc"]);
+    await seedResult(d2Ev, "en-d2-2", "k-a", ["dv-pierre"]);
+    const d2None = await seedEvent(d2, "ev-d2-none", null, "M");
+    await seedResult(d2None, "en-d2-3", "k-a", ["dv-luc"]);
+
+    // d3: Dan under two clubs; Fred under two clubs until k-y is merged into k-a.
+    const d3 = await seedMeet("d3", "Rencontre Fictive Deux Clubs", {});
+    await seedDiver("dv-dan", "DEUXCLUBS, Dan");
+    await seedDiver("dv-fred", "FUSION, Fred");
+    const d3Ev1 = await seedEvent(d3, "ev-d3-1m", "1m", "M");
+    await seedResult(d3Ev1, "en-d3-1", "k-a", ["dv-dan"]);
+    await seedResult(d3Ev1, "en-d3-2", "k-a", ["dv-fred"]);
+    const d3Ev2 = await seedEvent(d3, "ev-d3-3m", "3m", "M");
+    await seedResult(d3Ev2, "en-d3-3", "k-b", ["dv-dan"]);
+    await seedResult(d3Ev2, "en-d3-4", "k-y", ["dv-fred"]);
+
+    // d4: a club that no other meet carries.
+    const d4 = await seedMeet("d4", "Rencontre Fictive Club Seul", {});
+    await seedDiver("dv-quatre", "BASE, Quatre");
+    await seedDiver("dv-sam", "SEUL, Sam");
+    const d4Ev = await seedEvent(d4, "ev-d4-1m", "1m", "M");
+    await seedResult(d4Ev, "en-d4-1", "k-a", ["dv-quatre"]);
+    await seedResult(d4Ev, "en-d4-2", "k-z", ["dv-sam"]);
+
+    // d5: one open candidate with both names in the meet; one with a name of d1; one rejected.
+    const d5 = await seedMeet("d5", "Rencontre Fictive Doublon", {});
+    await seedDiver("dv-ana", "DOUBLON, Ana");
+    await seedDiver("dv-anna", "DOUBLON, Anna");
+    await seedDiver("dv-rita", "REJET, Rita");
+    await seedDiver("dv-rina", "REJET, Rina");
+    const d5Ev = await seedEvent(d5, "ev-d5-1m", "1m", "M");
+    await seedResult(d5Ev, "en-d5-1", "k-a", ["dv-ana"]);
+    await seedResult(d5Ev, "en-d5-2", "k-a", ["dv-anna"]);
+    await seedResult(d5Ev, "en-d5-3", "k-a", ["dv-rita"]);
+    await seedResult(d5Ev, "en-d5-4", "k-a", ["dv-rina"]);
+    await seedCandidate("mc-1", "dv-ana", "dv-anna", "open");
+    await seedCandidate("mc-2", "dv-ana", "dv-eve", "open");
+    await seedCandidate("mc-3", "dv-rita", "dv-rina", "rejected");
+
+    // d6: Max is in a men's and a women's event; Noa in a men's and a mixed one.
+    const d6 = await seedMeet("d6", "Rencontre Fictive Mixte", {});
+    await seedDiver("dv-max", "MIXTE, Max");
+    await seedDiver("dv-noa", "MIXTE, Noa");
+    const d6M = await seedEvent(d6, "ev-d6-m", "1m", "M");
+    await seedResult(d6M, "en-d6-1", "k-a", ["dv-max"]);
+    await seedResult(d6M, "en-d6-2", "k-a", ["dv-noa"]);
+    const d6F = await seedEvent(d6, "ev-d6-f", "1m", "F");
+    await seedResult(d6F, "en-d6-3", "k-a", ["dv-max"]);
+    const d6X = await seedEvent(d6, "ev-d6-x", "1m", "X");
+    await seedResult(d6X, "en-d6-4", "k-a", ["dv-noa"]);
+
+    // d7: one diver with two results in one event.
+    const d7 = await seedMeet("d7", "Rencontre Fictive Double", {});
+    await seedDiver("dv-dora", "DOUBLE, Dora");
+    const d7Ev = await seedEvent(d7, "ev-d7-1m", "1m", "M");
+    await seedResult(d7Ev, "en-d7-1", "k-a", ["dv-dora"]);
+    await seedResult(d7Ev, "en-d7-2", "k-a", ["dv-dora"]);
+
+    // d8: a venue of spaces.
+    const d8 = await seedMeet("d8", "Rencontre Fictive Sans Lieu", { venue: "   " });
+    await seedDiver("dv-huit", "BASE, Huit");
+    await seedResult(await seedEvent(d8, "ev-d8-1m", "1m", "M"), "en-d8-1", "k-a", ["dv-huit"]);
+
+    // d9 and da: twin booklets, same start date and same name once normalized.
+    const d9 = await seedMeet("d9", "Rencontre Fictive Jumelle", { start: "2026-05-10" });
+    await seedDiver("dv-jules", "JUMEAU, Jules");
+    await seedResult(await seedEvent(d9, "ev-d9-1m", "1m", "M"), "en-d9-1", "k-t", ["dv-jules"]);
+    const da = await seedMeet("da", "  rencontre fictive  JUMELLE ", { start: "2026-05-10" });
+    await seedDiver("dv-julie", "JUMELLE, Julie");
+    await seedResult(await seedEvent(da, "ev-da-1m", "1m", "M"), "en-da-1", "k-t", ["dv-julie"]);
+
+    // db and dc: same name, no start date: not twins.
+    const db = await seedMeet("db", "Rencontre Fictive Sans Date", { start: null });
+    await seedDiver("dv-onze", "BASE, Onze");
+    await seedResult(await seedEvent(db, "ev-db-1m", "1m", "M"), "en-db-1", "k-a", ["dv-onze"]);
+    const dc = await seedMeet("dc", "Rencontre Fictive Sans Date", { start: null });
+    await seedDiver("dv-douze", "BASE, Douze");
+    await seedResult(await seedEvent(dc, "ev-dc-1m", "1m", "M"), "en-dc-1", "k-a", ["dv-douze"]);
+
+    const headers = {
+      "cf-access-jwt-assertion": ownerToken,
+      origin: worker.url.origin,
+      "content-type": "application/json",
+    };
+    const renameRes = await worker.fetch("/admin/api/divers/dv-pierre/rename", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ displayName: "RENOMME, Pierre" }),
+    });
+    expect(renameRes.status).toBe(200);
+    const mergeRes = await worker.fetch("/admin/api/clubs/merge", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ fromClubId: "k-y", toClubId: "k-a" }),
+    });
+    expect(mergeRes.status).toBe(200);
+
+    const res = await worker.fetch("/admin/api/meets", {
+      headers: { "cf-access-jwt-assertion": ownerToken },
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      meets: Array<{ slug: string; checks: Record<string, number> }>;
+    };
+    expect(body.meets).toHaveLength(12);
+    const bySlug = new Map(body.meets.map((m) => [m.slug, m]));
+    const zero = {
+      emptyEvents: 0,
+      standingsOnlyEvents: 0,
+      totalMismatch: 0,
+      noClub: 0,
+      noStartDate: 0,
+      venueIsName: 0,
+      nameNoComma: 0,
+      diverTwoClubs: 0,
+      clubOnlyHere: 0,
+      openCandidates: 0,
+      diverBothSexes: 0,
+      diverTwiceInEvent: 0,
+      noVenue: 0,
+      twinMeet: 0,
+    };
+    const expected: Record<string, Partial<typeof zero>> = {
+      d1: {},
+      d2: { nameNoComma: 2 },
+      d3: { diverTwoClubs: 1 },
+      d4: { clubOnlyHere: 1 },
+      d5: { openCandidates: 1 },
+      d6: { diverBothSexes: 1 },
+      d7: { diverTwiceInEvent: 1 },
+      d8: { noVenue: 1 },
+      d9: { twinMeet: 1 },
+      da: { twinMeet: 1 },
+      db: { noStartDate: 1 },
+      dc: { noStartDate: 1 },
+    };
+    for (const [code, checks] of Object.entries(expected)) {
+      expect(bySlug.get(code.repeat(32))?.checks, code).toEqual({ ...zero, ...checks });
+    }
   });
 
   // POST /admin/api/meets/publish: one test per case, so the test run names each one.
@@ -7898,6 +8193,14 @@ describe("Admin meets season and pasted slugs", () => {
     noClub: 0,
     noStartDate: 0,
     venueIsName: 0,
+    nameNoComma: 0,
+    diverTwoClubs: 0,
+    clubOnlyHere: 0,
+    openCandidates: 0,
+    diverBothSexes: 0,
+    diverTwiceInEvent: 0,
+    noVenue: 0,
+    twinMeet: 0,
   };
   const cleanMeet: MeetRecord = {
     slug: "a1".repeat(32),
@@ -7909,7 +8212,14 @@ describe("Admin meets season and pasted slugs", () => {
     slug: "a2".repeat(32),
     name: "Rencontre Mixte",
     problems: 3,
-    checks: { ...zeroChecks, emptyEvents: 2, totalMismatch: 1, noStartDate: 1 },
+    checks: {
+      ...zeroChecks,
+      emptyEvents: 2,
+      totalMismatch: 1,
+      noStartDate: 1,
+      nameNoComma: 2,
+      twinMeet: 1,
+    },
   };
 
   // A fresh script context whose `document` answers only the ids in `elements`.
@@ -7945,11 +8255,13 @@ describe("Admin meets season and pasted slugs", () => {
   test("a clean meet has no check to review, a mixed one counts each failing check", () => {
     expect(helpers.meetReviewCount(cleanMeet)).toBe(0);
     expect(helpers.meetCheckLines(cleanMeet)).toEqual([]);
-    expect(helpers.meetReviewCount(mixedMeet)).toBe(4);
+    expect(helpers.meetReviewCount(mixedMeet)).toBe(6);
     expect(helpers.meetCheckLines(mixedMeet)).toEqual([
       "2 épreuves sans résultat",
       "1 total différent des plongeons",
       "Pas de date de début",
+      "2 résultats dont le nom n’est pas écrit «\u00A0NOM, Prénom\u00A0»",
+      "Une autre compétition a le même nom et la même date",
       "3 problèmes de lecture",
     ]);
   });
