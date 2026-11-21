@@ -764,6 +764,10 @@ input:focus-visible {
   gap: 0.5rem;
 }
 
+.bulk-paste {
+  flex: 1 1 100%;
+}
+
 .bulk-paste summary {
   display: flex;
   align-items: center;
@@ -1095,6 +1099,11 @@ input:focus-visible {
   .meets-table td.cell-select {
     align-items: center;
     padding: 0;
+    width: auto;
+  }
+
+  .meets-table td.cell-select .select-target {
+    justify-content: flex-end;
   }
 
   .meets-table td.cell-primary,
