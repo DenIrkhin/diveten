@@ -21,7 +21,8 @@
   - `OfflineStore`, the last good replies on disk.
 - `scripts/`: `make-app-icon.swift` draws the app icon, and `check-archive.sh` checks an archived
   app before it can go to App Store Connect.
-- `AppStore/listing.md`: the App Store listing draft, in French and English.
+- `AppStore/listing.md`: the first draft of the App Store listing texts, in French and English, and
+  the notes for App Review; the live texts are in App Store Connect.
 
 ## Screens
 
@@ -104,8 +105,9 @@ bash ios/scripts/check-archive.sh /tmp/DiveTen.xcarchive 1
 ```
 
 These need Xcode 27 (Swift 6.2 or later) on macOS 26 or later. CI runs all four in
-`.github/workflows/ios.yml` when `ios/`, `api/` or that file changes. Its archive takes the
-workflow's run number as the build number.
+`.github/workflows/ios.yml` on a pull request that changes `ios/`, `api/` or that file, and on a
+push to `main` that changes `ios/` (not its Markdown) or `api/`. Its archive takes the workflow's
+run number as the build number.
 
 The UI tests run only on a Mac. Make the two simulators once, then run the tests on each:
 
@@ -163,13 +165,20 @@ The replies are the JSON files in `api/v1/fixtures/`, described in `api/v1/READM
 - **Archive check.** `scripts/check-archive.sh` fails when the archived app has another bundle id
   than `click.i-den.diveten`, a wrong build or version number, or lacks the export answer, the icon
   or the privacy manifest. It also fails when the app holds UI-test code.
-- **Listing.** `AppStore/listing.md` is the draft. The submission comes in a later cycle, with Den's
-  steps.
+- **Listing.** The listing went out with 1.0.0 (build 37), released on 2026-11-19 (UTC); 1.0.1
+  (build 39) has been on the App Store in Canada since 2026-11-20. `AppStore/listing.md` is the
+  first draft of its texts; the live texts are in App Store Connect. An update reuses the previous
+  version's listing, screenshots and review notes. App Review opens the app with "Explorer avec des
+  données d'exemple" (bundled sample data, no sign-in); the review notes are in
+  `AppStore/listing.md`, "Notes for App Review". A submission and its release go ahead once the
+  team agrees, and run through the team's App Store Connect script,
+  `omp-mobile-settings/asc/asc.ts` in the `501agent-config` repository (outside this repo);
+  `bun asc.ts` with no command lists its commands.
 
 ## TestFlight
 
 After the tests pass, the `testflight` job in `.github/workflows/ios.yml` uploads a build. It runs on
-every push to `main` that changes `ios/`, `api/` or that workflow.
+every push to `main` that changes `ios/` (Markdown aside) or `api/`.
 - It archives the app again, unsigned, and checks it with `scripts/check-archive.sh`.
 - `xcodebuild -exportArchive` with `Config/ExportOptions.plist` then signs the app and uploads it to
   App Store Connect.
@@ -179,7 +188,9 @@ every push to `main` that changes `ios/`, `api/` or that workflow.
 - The build number is the `ios` run number, so it rises with every upload. The version is
   `MARKETING_VERSION` in `Config/Base.xcconfig`, written MAJOR.MINOR.PATCH;
   `scripts/check-archive.sh` fails an archive whose version differs from it or has another form.
-  The version record in App Store Connect must carry the same string.
+  The version record in App Store Connect must carry the same string. App Store Connect refuses new
+  builds for a version already released, so the first change after a release raises PATCH first
+  (1.0.1 to 1.0.2 in PR #88).
 
 The job reads three repository secrets, which the owner sets:
 
@@ -191,12 +202,14 @@ The key has the Admin role, because a lower role cannot get an Apple-managed cer
 writes the key to a file for the run only and deletes it at the end. When a secret is missing, the
 first step fails and names it.
 
-Only internal testers can install: people on the App Store Connect team, in the internal group with
-automatic distribution. A build shows in the TestFlight app on their iPhone or iPad once Apple has
-processed it, usually within half an hour. External testers would first need Apple's beta review.
+Internal testers, the people on the App Store Connect team in the internal group with automatic
+distribution, get every build: it shows in the TestFlight app on their iPhone or iPad once Apple has
+processed it, usually within half an hour. The external group "Testeurs externes" gets a build only
+after the team adds it to the group and Apple's beta review approves it; Apple refuses beta review
+for a version already on the App Store.
 
-To upload again without a code change, the owner opens Actions, then `ios`, then Run workflow on
-`main`. Pull requests never upload.
+To upload again without a code change, or after a change to the workflow alone, the owner opens
+Actions, then `ios`, then Run workflow on `main`. Pull requests never upload.
 
 The app has no entitlements file. When a capability arrives (notifications, for example), the
 export must keep its entitlements: exporting an unsigned archive keeps only the profile's defaults.

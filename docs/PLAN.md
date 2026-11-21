@@ -38,9 +38,9 @@ Milestones, in order (each one or more cycles, with a brief in `temp/ultra-cycle
 | 7 | M6 part 2, the admin status page (`diveten-admin-status`), done | See [M6](#m6--the-admin-site-complete). After it M6 is done. |
 | 8 | M5 part 1, the web app complete (`diveten-web-complete`), done | See [M5](#m5--the-web-app-complete). |
 | 9 | M8 part 4, App Store readiness with no owner step (`diveten-ios-release-prep`), done | The app has its icon, privacy manifest and version numbers, and CI builds an unsigned release archive. |
-| 10 | M8 part 5, TestFlight (`diveten-testflight`), done | Every merge that changes the app uploads a build to TestFlight for internal testers. |
+| 10 | M8 part 5, TestFlight (`diveten-testflight`), done | Every merge that changes the app uploads a build to TestFlight; internal testers get it automatically, the external group after Apple's beta review. |
 | 11 | Archive seasons (`diveten-archive-seasons`), done with parser 1.5.0 | Every season from 2010-11 that Plongeon Québec and diving.ca still publish is read, unpublished; what stays unread is listed with its reason. |
-| 12 | M8 part 6, the App Store submission | See [M8](#m8--the-swiftui-ios-app). Owner steps: how App Review signs in (an Access test login), public privacy and support pages, the listing type, submit and release. |
+| 12 | M8 part 6, the App Store submission, done | 1.0.0 released on 2026-11-19 (UTC), 1.0.1 on 2026-11-20. See [M8](#m8--the-swiftui-ios-app). |
 | 13 | M4, live meets | See [M4](#m4--live-meets). Owner step: Workers Paid. |
 
 Order set by Den on 2026-11-14: the API and the iOS app come right after milestone 3; M4 waits for
@@ -412,10 +412,9 @@ and a Cloudflare Access change is his step. The replies are fixed first as JSON 
 (`diveten-api-v1`).
 
 Done in `diveten-api-v1`: the Worker serves every route in `api/v1/README.md` behind the same
-Access check as the pages, and `test/api-v1.test.ts` checks each reply against its fixture. Owner
-steps, asked when the app is ready for TestFlight (Cloudflare dashboard changes, Den's): a test
-login in the Access policy for App Review, and optionally a longer Access session so the app asks
-to sign in less often.
+Access check as the pages, and `test/api-v1.test.ts` checks each reply against its fixture. App
+Review used the app's sample data, so the Access policy has no test login for it. A longer Access
+session, so the app asks to sign in less often, stays an option (a Cloudflare dashboard change).
 
 ## M8 — the SwiftUI iOS app
 
@@ -429,14 +428,15 @@ Replaces the earlier "App Store and Google Play through Capacitor" line (Den, 20
 - [x] The app in `ios/`, built in GitHub Actions on a macOS runner: `swift test`, the Debug
   Simulator build and an unsigned Release archive checked for the App Store keys. The UI tests run
   on a Mac (`diveten-ios-app-shell`, `diveten-ios-screens`, `diveten-ios-release-prep`).
-- [x] TestFlight builds uploaded from CI on every merge that changes the app, for internal testers
-  only. Xcode signs with an Apple-managed certificate through the App Store Connect API key, kept as
+- [x] TestFlight builds uploaded from CI on every merge that changes the app; internal testers get
+  each one automatically, and the external group "Testeurs externes" after Apple's beta review.
+  Xcode signs with an Apple-managed certificate through the App Store Connect API key, kept as
   three GitHub secrets; no certificate is stored (`diveten-testflight`).
 - [ ] Notifications for followed divers through Apple Push Notification service (owner step: the
   push key).
-- [ ] App Store listing: description, screenshots, privacy details. Owner steps: the submission and
-  the public release. The draft, in French and English, is `ios/AppStore/listing.md`
-  (`diveten-ios-release-prep`); its screenshots still need the larger simulators Apple asks for.
+- [x] App Store listing: description, screenshots, privacy details, live since 1.0.0 (released on
+  2026-11-19 (UTC)). The first draft, in French and English, is `ios/AppStore/listing.md`
+  (`diveten-ios-release-prep`).
 
 ## After the goal
 
