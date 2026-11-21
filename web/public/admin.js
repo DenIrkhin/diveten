@@ -111,6 +111,30 @@ function meetCheckLines(m) {
   return lines;
 }
 
+/** The checks the detail request lists, in `meetCheckLines` order: [reply key, text key]. */
+const MEET_DETAIL_CHECKS = [
+  ["emptyEvents", "checkEmptyEvents"],
+  ["standingsOnlyEvents", "checkStandingsOnly"],
+  ["totalMismatch", "checkTotalMismatch"],
+  ["noClub", "checkNoClub"],
+  ["nameNoComma", "checkNameNoComma"],
+  ["diverTwoClubs", "checkDiverTwoClubs"],
+  ["clubOnlyHere", "checkClubOnlyHere"],
+  ["openCandidates", "checkOpenCandidates"],
+  ["diverBothSexes", "checkDiverBothSexes"],
+  ["diverTwiceInEvent", "checkDiverTwiceInEvent"],
+  ["twinMeet", "checkTwinMeet"],
+  ["eventsNotImported", "checkEventsNotImported"],
+  ["problems", "checkParseProblems"],
+];
+
+/** True when the meet fails a check the detail request lists (parse problems included). */
+function meetHasCheckDetails(m) {
+  return MEET_DETAIL_CHECKS.some(([key]) =>
+    key === "problems" ? m.problems > 0 : (m.checks?.[key] ?? 0) > 0,
+  );
+}
+
 /** True when the meet passes the checks filter: "" shows all, "clean" no failing check, "review" some. */
 function meetPassesChecks(m, checks) {
   if (checks === "clean") return meetReviewCount(m) === 0;
@@ -413,6 +437,97 @@ function initMeetEditDialog() {
   });
 }
 
+let meetChecksSeq = 0;
+let meetChecksOpener = null;
+
+function renderMeetChecksBody(body, view) {
+  body.textContent = "";
+  if (view.empty) {
+    const p = document.createElement("p");
+    p.className = "meet-checks-empty";
+    p.textContent = view.empty;
+    body.appendChild(p);
+    return;
+  }
+  for (const section of view.sections) {
+    const sectionEl = document.createElement("section");
+    sectionEl.className = "meet-checks-section";
+    const h3 = document.createElement("h3");
+    h3.textContent = section.heading;
+    sectionEl.appendChild(h3);
+    const ul = document.createElement("ul");
+    ul.className = "meet-checks-items";
+    for (const item of section.items) {
+      const li = document.createElement("li");
+      if (item.href) {
+        const a = document.createElement("a");
+        a.href = item.href;
+        a.textContent = item.text;
+        li.appendChild(a);
+      } else {
+        const span = document.createElement("span");
+        span.textContent = item.text;
+        li.appendChild(span);
+      }
+      if (item.note) {
+        const note = document.createElement("span");
+        note.className = "meet-checks-note";
+        note.textContent = ` · ${item.note}`;
+        li.appendChild(note);
+      }
+      if (item.children.length > 0) {
+        const sub = document.createElement("ul");
+        for (const child of item.children) {
+          const childLi = document.createElement("li");
+          const a = document.createElement("a");
+          a.href = child.href;
+          a.textContent = child.text;
+          childLi.appendChild(a);
+          sub.appendChild(childLi);
+        }
+        li.appendChild(sub);
+      }
+      ul.appendChild(li);
+    }
+    sectionEl.appendChild(ul);
+    body.appendChild(sectionEl);
+  }
+}
+
+async function openMeetChecksDialog(m, opener) {
+  const dialog = document.getElementById("meet-checks-dialog");
+  const titleEl = document.getElementById("meet-checks-title");
+  const body = document.getElementById("meet-checks-body");
+  if (!dialog || !titleEl || !body) return;
+  const seq = ++meetChecksSeq;
+  meetChecksOpener = opener;
+  titleEl.textContent = fmt(T.meetChecksTitle, { meet: m.name });
+  body.textContent = T.loading;
+  dialog.showModal();
+  try {
+    const res = await fetch(`/admin/api/meets/${m.slug}/checks`, { credentials: "same-origin" });
+    if (seq !== meetChecksSeq) return;
+    if (!res.ok) throw new Error(fmt(T.httpError, { status: res.status }));
+    const reply = await res.json();
+    if (seq !== meetChecksSeq) return;
+    renderMeetChecksBody(body, meetCheckDetailView(reply));
+  } catch (err) {
+    if (seq !== meetChecksSeq) return;
+    body.textContent = err instanceof Error ? err.message : String(err);
+  }
+}
+
+function initMeetChecksDialog() {
+  const dialog = document.getElementById("meet-checks-dialog");
+  const closeBtn = document.getElementById("meet-checks-close");
+  if (!dialog || !closeBtn) return;
+  closeBtn.addEventListener("click", () => dialog.close());
+  dialog.addEventListener("close", () => {
+    if (meetChecksOpener?.isConnected) meetChecksOpener.focus();
+    meetChecksOpener = null;
+  });
+}
+
 let renameTarget = null;
 
 function openRenameDialog(target) {
@@ -615,6 +730,10 @@ function renderMerges(merges) {
 }
 
 const NUMBER_FORMATTER = new Intl.NumberFormat(PAGE_LOCALE);
+const TOTAL_FORMATTER = new Intl.NumberFormat(PAGE_LOCALE, {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
 const PERCENT_FORMATTER = new Intl.NumberFormat(PAGE_LOCALE, {
   style: "percent",
   maximumFractionDigits: 1,
@@ -671,6 +790,118 @@ function countText(key, n, vars = {}) {
     ...vars,
     count: NUMBER_FORMATTER.format(n),
   });
+}
+
+/** The diver link of a check detail: the Plongeurs page filtered to the diver's id. */
+function meetCheckDiverLink(d) {
+  return { text: d.name, href: `/admin/divers?q=${encodeURIComponent(d.id)}` };
+}
+
+/** The club link of a check detail: the Clubs page, scrolled to the club. */
+function meetCheckClubLink(c) {
+  return { text: `${c.name} (${c.code})`, href: `/admin/clubs?club=${encodeURIComponent(c.id)}` };
+}
+
+/** "Event · Rank 1 · NAME / NAME · last" for a result of a check detail. */
+function meetCheckResultText(item, last) {
+  return [
+    item.event,
+    item.rank == null ? null : fmt(T.meetChecksRank, { rank: item.rank }),
+    item.names.join(" / "),
+    last,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+/** One item of a check detail list: `{ text, href, note, children }`. */
+function meetCheckDetailItem(key, item) {
+  const base = { text: "", href: null, note: null, children: [] };
+  switch (key) {
+    case "emptyEvents":
+    case "standingsOnlyEvents":
+    case "eventsNotImported":
+      return { ...base, text: item.title };
+    case "totalMismatch":
+      return {
+        ...base,
+        text: meetCheckResultText(
+          item,
+          fmt(T.meetChecksTotals, {
+            printed: TOTAL_FORMATTER.format(item.printedTotal),
+            dives: TOTAL_FORMATTER.format(item.diveTotal),
+          }),
+        ),
+      };
+    case "noClub":
+      return {
+        ...base,
+        text: meetCheckResultText(
+          item,
+          fmt(T.meetChecksPrintedClub, { club: item.printedClub ?? T.none }),
+        ),
+      };
+    case "nameNoComma":
+      return {
+        ...base,
+        ...meetCheckDiverLink(item),
+        note: countText("meetChecksResults", item.results),
+      };
+    case "diverTwoClubs":
+      return { ...base, ...meetCheckDiverLink(item), children: item.clubs.map(meetCheckClubLink) };
+    case "clubOnlyHere":
+      return { ...base, ...meetCheckClubLink(item) };
+    case "openCandidates":
+      return {
+        ...base,
+        text: `${item.nameA} / ${item.nameB}`,
+        href: `/admin/matches?candidate=${encodeURIComponent(item.id)}`,
+      };
+    case "diverBothSexes":
+      return { ...base, ...meetCheckDiverLink(item) };
+    case "diverTwiceInEvent":
+      return { ...base, text: item.title, children: item.divers.map(meetCheckDiverLink) };
+    case "twinMeet":
+      return {
+        ...base,
+        text: item.name,
+        href: `/admin?q=${encodeURIComponent(item.name)}&season=${meetSeason(item.startDate)}`,
+        note: item.published ? T.published : T.unpublished,
+      };
+    case "problems":
+      return {
+        ...base,
+        text:
+          item.line == null
+            ? item.reason
+            : fmt(T.meetChecksProblemLine, { line: item.line, reason: item.reason }),
+      };
+    default:
+      return base;
+  }
+}
+
+/** The check detail dialog's content: `{ title, sections, empty }`, one section per non-empty list. */
+function meetCheckDetailView(reply) {
+  const sections = [];
+  for (const [key, textKey] of MEET_DETAIL_CHECKS) {
+    const list = reply?.checks?.[key];
+    if (!Array.isArray(list) || list.length === 0) continue;
+    let heading;
+    if (key === "twinMeet") heading = T.checkTwinMeet;
+    else if (key === "nameNoComma") {
+      heading = countText(
+        textKey,
+        list.reduce((sum, item) => sum + item.results, 0),
+      );
+    } else heading = countText(textKey, list.length);
+    sections.push({ key, heading, items: list.map((item) => meetCheckDetailItem(key, item)) });
+  }
+  return {
+    title: fmt(T.meetChecksTitle, { meet: reply?.name ?? "" }),
+    sections,
+    empty: sections.length === 0 ? T.meetChecksNothing : null,
+  };
 }
 
 function calendarOutcomeLabel(outcome) {
@@ -933,6 +1164,7 @@ async function loadState() {
         for (const c of state.candidates) {
           const card = document.createElement("div");
           card.className = "candidate-card";
+          card.setAttribute("data-candidate-id", c.id);
 
           const header = document.createElement("div");
           header.className = "candidate-header";
@@ -1056,7 +1288,37 @@ async function loadState() {
     renderMerges(Array.isArray(state.merges) ? state.merges : []);
   } catch (err) {
     showNotice(err instanceof Error ? err.message : String(err), true);
+    return false;
   }
+  return true;
+}
+
+/** On Clubs (`?club=<id>`) and Doublons (`?candidate=<id>`): scrolls to and marks the row a Meets check links to, or says it is gone. */
+function markLinkedItem() {
+  const params = new URL(location.href).searchParams;
+  const clubId = params.get("club");
+  const candidateId = params.get("candidate");
+  if (clubId !== null && document.getElementById("clubs-list")) {
+    markItem("#clubs-list li.item-row", "clubId", clubId, T.meetChecksClubGone);
+  }
+  if (candidateId !== null && document.getElementById("candidates-list")) {
+    markItem(
+      "#candidates-list .candidate-card",
+      "candidateId",
+      candidateId,
+      T.meetChecksCandidateGone,
+    );
+  }
+}
+
+function markItem(selector, dataKey, id, goneText) {
+  const el = [...document.querySelectorAll(selector)].find((node) => node.dataset[dataKey] === id);
+  if (!el) {
+    showNotice(goneText, true);
+    return;
+  }
+  el.setAttribute("aria-current", "true");
+  el.scrollIntoView({ block: "center" });
 }
 
 function updateLangSwitchLinks() {
@@ -1460,6 +1722,15 @@ function buildMeetRow(m, formattedDates) {
       detail.appendChild(lineEl);
     }
     checksBox.appendChild(detail);
+    if (meetHasCheckDetails(m)) {
+      const openBtn = document.createElement("button");
+      openBtn.type = "button";
+      openBtn.className = "btn btn-secondary btn-sm meet-checks-open";
+      openBtn.textContent = T.meetChecksButton;
+      openBtn.setAttribute("aria-label", fmt(T.meetChecksButtonLabel, { name: m.name }));
+      openBtn.addEventListener("click", () => openMeetChecksDialog(m, openBtn));
+      checksBox.appendChild(openBtn);
+    }
   }
   tdChecks.appendChild(checksBox);
   tr.appendChild(tdChecks);
@@ -2308,6 +2579,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   initMeetEditDialog();
   initRenameDialog();
+  initMeetChecksDialog();
 
   // Phones: the tab strip scrolls sideways; open it on the current page's tab.
   document
@@ -2337,7 +2609,9 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   if (document.getElementById("candidates-list") || document.getElementById("merge-clubs-form")) {
-    loadState();
+    loadState().then((loaded) => {
+      if (loaded) markLinkedItem();
+    });
   }
 
   if (document.getElementById("status-runs")) {

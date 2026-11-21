@@ -3473,6 +3473,532 @@ describe("Worker admin API and security", () => {
     }
   });
 
+  test("owner meet check detail lists the names behind each Meets check", async () => {
+    const ownerToken = await jwtIssuer.signToken({ email: "owner@example.com" });
+    const run = (sql: string, ...values: unknown[]) =>
+      worker.db
+        .prepare(sql)
+        .bind(...values)
+        .run();
+
+    type SeedEntry = {
+      club: string | null;
+      rawClub?: string | null;
+      rank?: number;
+      total?: number;
+      dives?: number[];
+      divers: string[];
+    };
+    type SeedEvent = { title: string; sex?: "F" | "M"; entries: SeedEntry[] };
+    type SeedMeet = {
+      code: string;
+      name: string;
+      venue?: string | null;
+      start?: string;
+      published?: number;
+      problems?: string;
+      events: SeedEvent[];
+    };
+    const one = (
+      club: string | null,
+      diver: string,
+      extra: Partial<SeedEntry> = {},
+    ): SeedEntry => ({
+      club,
+      divers: [diver],
+      ...extra,
+    });
+    const meets: SeedMeet[] = [
+      {
+        code: "d1",
+        name: "Rencontre Fictive Vide",
+        events: [{ title: "Épreuve vide", entries: [] }],
+      },
+      {
+        code: "d2",
+        name: "Rencontre Fictive Classement",
+        events: [
+          {
+            title: "Épreuve classement",
+            entries: [one("k-a", "dv-luc", { total: 100, dives: [] })],
+          },
+        ],
+      },
+      {
+        code: "d3",
+        name: "Rencontre Fictive Total",
+        events: [{ title: "Épreuve total", entries: [one("k-a", "dv-remi", { total: 120 })] }],
+      },
+      {
+        code: "d4",
+        name: "Rencontre Fictive Sans Club",
+        events: [
+          {
+            title: "Épreuve sans club",
+            entries: [one(null, "dv-noe", { rank: 2, rawClub: "XYZ" })],
+          },
+        ],
+      },
+      {
+        code: "d5",
+        name: "Rencontre Fictive Virgule",
+        events: [
+          { title: "Épreuve A", entries: [one("k-a", "dv-marc")] },
+          { title: "Épreuve B", entries: [one("k-a", "dv-marc")] },
+        ],
+      },
+      {
+        code: "d6",
+        name: "Rencontre Fictive Deux Clubs",
+        events: [
+          { title: "Épreuve A", entries: [one("k-a", "dv-leo")] },
+          { title: "Épreuve B", entries: [one("k-b", "dv-leo")] },
+        ],
+      },
+      {
+        code: "d7",
+        name: "Rencontre Fictive Club Seul",
+        events: [{ title: "Épreuve seule", entries: [one("k-z", "dv-hugo")] }],
+      },
+      {
+        code: "d8",
+        name: "Rencontre Fictive Doublon",
+        events: [
+          {
+            title: "Épreuve doublon",
+            entries: [one("k-a", "dv-ana-1"), one("k-a", "dv-ana-2")],
+          },
+        ],
+      },
+      {
+        code: "d9",
+        name: "Rencontre Fictive Mixte",
+        events: [
+          { title: "Épreuve filles", sex: "F", entries: [one("k-a", "dv-sam")] },
+          { title: "Épreuve garçons", sex: "M", entries: [one("k-a", "dv-sam")] },
+        ],
+      },
+      {
+        code: "da",
+        name: "Rencontre Fictive Double",
+        events: [
+          {
+            title: "Épreuve double",
+            entries: [one("k-a", "dv-tom"), one("k-a", "dv-tom", { rank: 2 })],
+          },
+        ],
+      },
+      { code: "db", name: "Coupe Jumelle", start: "2026-05-01", published: 0, events: [] },
+      { code: "dc", name: "Coupe Jumelle", start: "2026-05-01", published: 1, events: [] },
+      {
+        code: "dd",
+        name: "Rencontre Fictive Non Importée",
+        problems:
+          '[{"line":40,"reason":"event printed, not imported: Garçons A - Groupe 3 M Finales"}]',
+        events: [],
+      },
+      {
+        code: "de",
+        name: "Rencontre Fictive Lecture",
+        problems:
+          '[{"line":12,"reason":"unrecognized line"},{"line":15,"reason":"unrecognized line"}]',
+        events: [],
+      },
+      {
+        code: "e1",
+        name: "Coupe Fictive",
+        events: [
+          { title: "Épreuve A", entries: [one("k-a", "dv-julie")] },
+          { title: "Épreuve B", entries: [one("k-a", "dv-zoe")] },
+          { title: "Épreuve C", entries: [one("k-b", "dv-zoe")] },
+          { title: "Épreuve D", entries: [one("k-a", "dv-eli-1"), one("k-a", "dv-eli-2")] },
+        ],
+      },
+      {
+        code: "e2",
+        name: "Coupe Cinq",
+        problems: '[{"line":7,"reason":"unrecognized line"}]',
+        events: [
+          { title: "Empty event", entries: [] },
+          { title: "Total event", entries: [one("k-a", "dv-cinq-a", { total: 99 })] },
+          {
+            title: "No club event",
+            entries: [one(null, "dv-cinq-b", { rank: 3, rawClub: null })],
+          },
+          {
+            title: "Twice event",
+            entries: [one("k-a", "dv-cinq-c"), one("k-a", "dv-cinq-c", { rank: 2 })],
+          },
+        ],
+      },
+      { code: "e3", name: "Rencontre Sans Lieu", venue: null, events: [] },
+    ];
+    const clubs: Array<[string, string, string]> = [
+      ["k-a", "KA", "Club Fictif A"],
+      ["k-b", "KB", "Club Fictif B"],
+      ["k-z", "KZ", "Club Fictif Seul"],
+    ];
+    const divers: Array<[string, string]> = [
+      ["dv-base", "BASE, Paul"],
+      ["dv-luc", "CLASSEMENT, Luc"],
+      ["dv-remi", "TOTAL, Rémi"],
+      ["dv-noe", "SANSCLUB, Noé"],
+      ["dv-marc", "Marc Sansvirgule"],
+      ["dv-leo", "DEUXCLUBS, Léo"],
+      ["dv-hugo", "SEUL, Hugo"],
+      ["dv-ana-1", "ANA, Fictive"],
+      ["dv-ana-2", "ANNA, Fictive"],
+      ["dv-sam", "MIXTE, Sam"],
+      ["dv-tom", "DOUBLE, Tom"],
+      ["dv-julie", "Julie Sansvirgule"],
+      ["dv-zoe", "PAIRE, Zoé"],
+      ["dv-eli-1", "BRUN, Éli"],
+      ["dv-eli-2", "BRUNE, Éli"],
+      ["dv-cinq-a", "CINQ, Ana"],
+      ["dv-cinq-b", "CINQ, Bea"],
+      ["dv-cinq-c", "CINQ, Cal"],
+    ];
+    for (const [id, code, name] of clubs) {
+      await run("INSERT INTO club (id, code, name) VALUES (?, ?, ?)", id, code, name);
+    }
+    const diverNames = new Map(divers);
+    for (const [id, name] of divers) {
+      await run("INSERT INTO diver (id, display_name, sex) VALUES (?, ?, 'M')", id, name);
+      await run(
+        "INSERT INTO diver_alias (id, diver_id, raw_name, normalized) VALUES (?, ?, ?, ?)",
+        `al-${id}`,
+        id,
+        name,
+        `norm-${id}`,
+      );
+    }
+    const clubCode = new Map(clubs.map(([id, code]) => [id, code]));
+
+    let ordinal = 0;
+    for (const meet of meets) {
+      const slug = meet.code.repeat(32);
+      const start = meet.start ?? "2026-04-01";
+      const end = meet.start ?? "2026-04-02";
+      await run(
+        "INSERT INTO source_file (id, url, sha256, fetched_at, kind, parser_version, status, raw_key, problems) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        `sf-${meet.code}`,
+        `https://results.example.invalid/${slug}.pdf`,
+        slug,
+        "2026-03-01T00:00:00Z",
+        "iss_booklet",
+        "1.0.0",
+        "ingested",
+        `iss_booklet/${slug}.pdf`,
+        meet.problems ?? "[]",
+      );
+      await run(
+        "INSERT INTO meet (id, slug, name, venue, start_date, end_date, published, source_file_id, dates_from_print) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)",
+        `m-${meet.code}`,
+        slug,
+        meet.name,
+        meet.venue === undefined ? "Bassin Fictif" : meet.venue,
+        start,
+        end,
+        meet.published ?? 0,
+        `sf-${meet.code}`,
+      );
+      const okEvent: SeedEvent = {
+        title: "Épreuve fictive",
+        entries: [one("k-a", "dv-base")],
+      };
+      let eventNo = 0;
+      for (const event of [okEvent, ...meet.events]) {
+        const eventId = `ev-${meet.code}-${eventNo === 0 ? "ok" : eventNo}`;
+        eventNo++;
+        await run(
+          "INSERT INTO event (id, meet_id, source_ordinal, source_line, title, sex, age_group, apparatus, round) VALUES (?, ?, ?, 1, ?, ?, 'Open', '1m', 'final')",
+          eventId,
+          `m-${meet.code}`,
+          ordinal++,
+          event.title,
+          event.sex ?? "M",
+        );
+        let entryNo = 0;
+        for (const entry of event.entries) {
+          const entryId =
+            eventId === `ev-${meet.code}-ok` ? `en-${meet.code}-ok` : `en-${eventId}-${entryNo}`;
+          entryNo++;
+          await run(
+            "INSERT INTO entry (id, event_id, source_ordinal, source_line, group_name, club_id, raw_club, rank, carried_total, total, status) VALUES (?, ?, ?, 2, 'Open', ?, ?, ?, NULL, ?, 'ranked')",
+            entryId,
+            eventId,
+            ordinal++,
+            entry.club,
+            entry.rawClub === undefined
+              ? entry.club === null
+                ? null
+                : (clubCode.get(entry.club) ?? null)
+              : entry.rawClub,
+            entry.rank ?? 1,
+            entry.total ?? 110,
+          );
+          let round = 1;
+          for (const points of entry.dives ?? [50, 60]) {
+            await run(
+              "INSERT INTO dive (entry_id, round_no, code, dd, scores, points, running_total, performed, check_status) VALUES (?, ?, '101C', 1.5, '[7,7,7]', ?, ?, 1, 'ok')",
+              entryId,
+              round++,
+              points,
+              points,
+            );
+          }
+          let position = 1;
+          for (const diverId of entry.divers) {
+            await run(
+              "INSERT INTO entry_diver (entry_id, position, diver_id, alias_id, raw_name) VALUES (?, ?, ?, ?, ?)",
+              entryId,
+              position++,
+              diverId,
+              `al-${diverId}`,
+              diverNames.get(diverId) ?? diverId,
+            );
+          }
+        }
+      }
+    }
+    for (const [id, a, b] of [
+      ["cand-d8", "dv-ana-1", "dv-ana-2"],
+      ["cand-e1", "dv-eli-1", "dv-eli-2"],
+    ] as const) {
+      const [aliasA, aliasB] = [`al-${a}`, `al-${b}`].sort();
+      await run(
+        "INSERT INTO merge_candidate (id, alias_a, alias_b, score, status) VALUES (?, ?, ?, 0.9, 'open')",
+        id,
+        aliasA,
+        aliasB,
+      );
+    }
+
+    const clubA = { id: "k-a", code: "KA", name: "Club Fictif A" };
+    const clubB = { id: "k-b", code: "KB", name: "Club Fictif B" };
+    const expected: Record<string, { name: string; checks: Record<string, unknown> }> = {
+      d1: { name: "Rencontre Fictive Vide", checks: { emptyEvents: [{ title: "Épreuve vide" }] } },
+      d2: {
+        name: "Rencontre Fictive Classement",
+        checks: { standingsOnlyEvents: [{ title: "Épreuve classement" }] },
+      },
+      d3: {
+        name: "Rencontre Fictive Total",
+        checks: {
+          totalMismatch: [
+            {
+              event: "Épreuve total",
+              rank: 1,
+              names: ["TOTAL, Rémi"],
+              printedTotal: 120,
+              diveTotal: 110,
+            },
+          ],
+        },
+      },
+      d4: {
+        name: "Rencontre Fictive Sans Club",
+        checks: {
+          noClub: [
+            {
+              event: "Épreuve sans club",
+              rank: 2,
+              names: ["SANSCLUB, Noé"],
+              printedClub: "XYZ",
+            },
+          ],
+        },
+      },
+      d5: {
+        name: "Rencontre Fictive Virgule",
+        checks: { nameNoComma: [{ id: "dv-marc", name: "Marc Sansvirgule", results: 2 }] },
+      },
+      d6: {
+        name: "Rencontre Fictive Deux Clubs",
+        checks: {
+          diverTwoClubs: [{ id: "dv-leo", name: "DEUXCLUBS, Léo", clubs: [clubA, clubB] }],
+        },
+      },
+      d7: {
+        name: "Rencontre Fictive Club Seul",
+        checks: { clubOnlyHere: [{ id: "k-z", code: "KZ", name: "Club Fictif Seul" }] },
+      },
+      d8: {
+        name: "Rencontre Fictive Doublon",
+        checks: {
+          openCandidates: [{ id: "cand-d8", nameA: "ANA, Fictive", nameB: "ANNA, Fictive" }],
+        },
+      },
+      d9: {
+        name: "Rencontre Fictive Mixte",
+        checks: { diverBothSexes: [{ id: "dv-sam", name: "MIXTE, Sam" }] },
+      },
+      da: {
+        name: "Rencontre Fictive Double",
+        checks: {
+          diverTwiceInEvent: [
+            { title: "Épreuve double", divers: [{ id: "dv-tom", name: "DOUBLE, Tom" }] },
+          ],
+        },
+      },
+      db: {
+        name: "Coupe Jumelle",
+        checks: {
+          twinMeet: [
+            {
+              slug: "dc".repeat(32),
+              name: "Coupe Jumelle",
+              startDate: "2026-05-01",
+              published: true,
+            },
+          ],
+        },
+      },
+      dc: {
+        name: "Coupe Jumelle",
+        checks: {
+          twinMeet: [
+            {
+              slug: "db".repeat(32),
+              name: "Coupe Jumelle",
+              startDate: "2026-05-01",
+              published: false,
+            },
+          ],
+        },
+      },
+      dd: {
+        name: "Rencontre Fictive Non Importée",
+        checks: {
+          eventsNotImported: [{ title: "Garçons A - Groupe 3 M Finales" }],
+          problems: [
+            {
+              line: 40,
+              reason: "event printed, not imported: Garçons A - Groupe 3 M Finales",
+            },
+          ],
+        },
+      },
+      de: {
+        name: "Rencontre Fictive Lecture",
+        checks: {
+          problems: [
+            { line: 12, reason: "unrecognized line" },
+            { line: 15, reason: "unrecognized line" },
+          ],
+        },
+      },
+      e1: {
+        name: "Coupe Fictive",
+        checks: {
+          nameNoComma: [{ id: "dv-julie", name: "Julie Sansvirgule", results: 1 }],
+          diverTwoClubs: [{ id: "dv-zoe", name: "PAIRE, Zoé", clubs: [clubA, clubB] }],
+          openCandidates: [{ id: "cand-e1", nameA: "BRUN, Éli", nameB: "BRUNE, Éli" }],
+        },
+      },
+      e2: {
+        name: "Coupe Cinq",
+        checks: {
+          emptyEvents: [{ title: "Empty event" }],
+          totalMismatch: [
+            {
+              event: "Total event",
+              rank: 1,
+              names: ["CINQ, Ana"],
+              printedTotal: 99,
+              diveTotal: 110,
+            },
+          ],
+          noClub: [{ event: "No club event", rank: 3, names: ["CINQ, Bea"], printedClub: null }],
+          diverTwiceInEvent: [
+            { title: "Twice event", divers: [{ id: "dv-cinq-c", name: "CINQ, Cal" }] },
+          ],
+          problems: [{ line: 7, reason: "unrecognized line" }],
+        },
+      },
+      e3: { name: "Rencontre Sans Lieu", checks: {} },
+    };
+    expect(Object.keys(expected)).toHaveLength(17);
+
+    const listRes = await worker.fetch("/admin/api/meets", {
+      headers: { "cf-access-jwt-assertion": ownerToken },
+    });
+    expect(listRes.status).toBe(200);
+    const list = (await listRes.json()) as {
+      meets: Array<{ slug: string; problems: number; checks: Record<string, number> }>;
+    };
+    const bySlug = new Map(list.meets.map((m) => [m.slug, m]));
+    const listable = [
+      "emptyEvents",
+      "standingsOnlyEvents",
+      "totalMismatch",
+      "noClub",
+      "nameNoComma",
+      "diverTwoClubs",
+      "clubOnlyHere",
+      "openCandidates",
+      "diverBothSexes",
+      "diverTwiceInEvent",
+      "twinMeet",
+      "eventsNotImported",
+      "problems",
+    ];
+
+    for (const [code, want] of Object.entries(expected)) {
+      const slug = code.repeat(32);
+      const res = await worker.fetch(`/admin/api/meets/${slug}/checks`, {
+        headers: { "cf-access-jwt-assertion": ownerToken },
+      });
+      expect(res.status, code).toBe(200);
+      const body = (await res.json()) as {
+        slug: string;
+        name: string;
+        checks: Record<string, Array<{ results?: number }>>;
+      };
+      expect(body.slug, code).toBe(slug);
+      expect(body.name, code).toBe(want.name);
+      expect(body.checks, code).toEqual(want.checks);
+
+      const row = bySlug.get(slug);
+      expect(row, code).toBeDefined();
+      for (const key of listable) {
+        const items = body.checks[key] ?? [];
+        const listCount = key === "problems" ? row?.problems : row?.checks[key];
+        let detailCount = items.length;
+        if (key === "nameNoComma") {
+          detailCount = items.reduce((sum, item) => sum + (item.results ?? 0), 0);
+        } else if (key === "twinMeet") {
+          detailCount = items.length > 0 ? 1 : 0;
+        }
+        expect(detailCount, `${code} ${key}`).toBe(listCount);
+      }
+      for (const key of ["noStartDate", "venueIsName", "noVenue", "datesFromPrint"]) {
+        expect(body.checks, `${code} ${key}`).not.toHaveProperty(key);
+      }
+    }
+
+    const goneRes = await worker.fetch(`/admin/api/meets/${"ff".repeat(32)}/checks`, {
+      headers: { "cf-access-jwt-assertion": ownerToken },
+    });
+    expect(goneRes.status).toBe(404);
+    expect(await goneRes.json()).toEqual({ error: "Meet not found" });
+
+    const e1Url = `/admin/api/meets/${"e1".repeat(32)}/checks`;
+    expect((await worker.fetch(e1Url)).status).toBe(401);
+    const viewerToken = await jwtIssuer.signToken({ email: "viewer@example.com" });
+    const viewerRes = await worker.fetch(e1Url, {
+      headers: { "cf-access-jwt-assertion": viewerToken },
+    });
+    expect(viewerRes.status).toBe(403);
+    expect(await viewerRes.json()).toEqual({ error: "Forbidden" });
+    const postRes = await worker.fetch(e1Url, {
+      method: "POST",
+      headers: { "cf-access-jwt-assertion": ownerToken, origin: worker.url.origin },
+    });
+    expect(postRes.status).toBe(405);
+    expect(postRes.headers.get("allow")).toBe("GET");
+  });
+
   // POST /admin/api/meets/publish: one test per case, so the test run names each one.
   const bulkSlug = (code: string) => code.repeat(32);
   const unknownSlug = (i: number) => i.toString(16).padStart(64, "0");
@@ -8492,8 +9018,27 @@ describe("Admin meets season and pasted slugs", () => {
     meetReviewCount: (m: MeetRecord) => number;
     meetCheckLines: (m: MeetRecord) => string[];
     meetPassesChecks: (m: MeetRecord, checks: string) => boolean;
+    meetHasCheckDetails: (m: MeetRecord) => boolean;
+    meetCheckDetailView: (reply: {
+      slug: string;
+      name: string;
+      checks: Record<string, unknown[]>;
+    }) => {
+      title: string;
+      sections: Array<{
+        key: string;
+        heading: string;
+        items: Array<{
+          text: string;
+          href: string | null;
+          note: string | null;
+          children: Array<{ text: string; href: string }>;
+        }>;
+      }>;
+      empty: string | null;
+    };
   } = runInNewContext(
-    `${adminScript}\n({ meetSeason, slugsInText, meetReviewCount, meetCheckLines, meetPassesChecks });`,
+    `${adminScript}\n({ meetSeason, slugsInText, meetReviewCount, meetCheckLines, meetPassesChecks, meetHasCheckDetails, meetCheckDetailView });`,
     {
       document: {
         documentElement: { lang: "fr" },
@@ -8596,6 +9141,102 @@ describe("Admin meets season and pasted slugs", () => {
     expect(names("")).toEqual(["Rencontre Propre", "Rencontre Mixte"]);
     expect(names("clean")).toEqual(["Rencontre Propre"]);
     expect(names("review")).toEqual(["Rencontre Mixte"]);
+  });
+
+  test("the check detail view heads each list with its own count and links each name", () => {
+    const clubA = { id: "k-a", code: "KA", name: "Club Fictif A" };
+    const clubB = { id: "k-b", code: "KB", name: "Club Fictif B" };
+    const decimals = new Intl.NumberFormat("fr-CA", { minimumFractionDigits: 2 });
+    const view = helpers.meetCheckDetailView({
+      slug: "e1".repeat(32),
+      name: "Coupe Fictive",
+      checks: {
+        totalMismatch: [
+          {
+            event: "Épreuve total",
+            rank: 1,
+            names: ["TOTAL, Rémi"],
+            printedTotal: 120,
+            diveTotal: 110,
+          },
+        ],
+        noClub: [
+          {
+            event: "Épreuve sans club",
+            rank: null,
+            names: ["SANSCLUB, Noé"],
+            printedClub: null,
+          },
+        ],
+        nameNoComma: [{ id: "dv-julie", name: "Julie Sansvirgule", results: 2 }],
+        diverTwoClubs: [{ id: "dv-zoe", name: "PAIRE, Zoé", clubs: [clubA, clubB] }],
+        openCandidates: [{ id: "cand-e1", nameA: "BRUN, Éli", nameB: "BRUNE, Éli" }],
+        twinMeet: [
+          {
+            slug: "dc".repeat(32),
+            name: "Coupe Jumelle",
+            startDate: "2026-05-01",
+            published: true,
+          },
+        ],
+        problems: [{ line: 12, reason: "unrecognized line" }],
+      },
+    });
+    expect(view.title).toBe("Vérifications\u00A0: Coupe Fictive");
+    expect(view.sections.map((s) => s.heading)).toEqual([
+      "1 total différent des plongeons",
+      "1 résultat sans club",
+      "2 résultats dont le nom n’est pas écrit «\u00A0NOM, Prénom\u00A0»",
+      "1 plongeur sous deux clubs",
+      "1 doublon possible à vérifier",
+      "Une autre compétition a le même nom et la même date",
+      "1 problème de lecture",
+    ]);
+    const item = (key: string) => view.sections.find((s) => s.key === key)?.items[0];
+    expect(item("totalMismatch")?.text).toBe(
+      `Épreuve total · Rang 1 · TOTAL, Rémi · Total imprimé ${decimals.format(120)}, total des plongeons ${decimals.format(110)}`,
+    );
+    expect(item("noClub")?.text).toBe(
+      "Épreuve sans club · SANSCLUB, Noé · Club imprimé\u00A0: Aucun",
+    );
+    expect(item("nameNoComma")).toMatchObject({
+      text: "Julie Sansvirgule",
+      href: "/admin/divers?q=dv-julie",
+      note: "2 résultats",
+    });
+    expect(item("diverTwoClubs")?.children).toMatchObject([
+      { text: "Club Fictif A (KA)", href: "/admin/clubs?club=k-a" },
+      { text: "Club Fictif B (KB)", href: "/admin/clubs?club=k-b" },
+    ]);
+    expect(item("openCandidates")).toMatchObject({
+      text: "BRUN, Éli / BRUNE, Éli",
+      href: "/admin/matches?candidate=cand-e1",
+    });
+    expect(item("twinMeet")).toMatchObject({
+      text: "Coupe Jumelle",
+      href: "/admin?q=Coupe%20Jumelle&season=2025-2026",
+      note: "Publiée",
+    });
+    expect(item("problems")?.text).toBe("Ligne 12\u00A0: unrecognized line");
+    expect(view.empty).toBeNull();
+
+    const empty = helpers.meetCheckDetailView({
+      slug: "e3".repeat(32),
+      name: "Rencontre Sans Lieu",
+      checks: {},
+    });
+    expect(empty.sections).toEqual([]);
+    expect(empty.empty).toBe("Rien à lister.");
+  });
+
+  test("only a meet failing a listable check gets the details button", () => {
+    const onlyMeetRow: MeetRecord = {
+      ...cleanMeet,
+      checks: { ...zeroChecks, noStartDate: 1, venueIsName: 1, noVenue: 1, datesFromPrint: 1 },
+    };
+    expect(helpers.meetHasCheckDetails(mixedMeet)).toBe(true);
+    expect(helpers.meetHasCheckDetails(cleanMeet)).toBe(false);
+    expect(helpers.meetHasCheckDetails(onlyMeetRow)).toBe(false);
   });
 
   test("the checks URL parameter accepts clean and review only", () => {
