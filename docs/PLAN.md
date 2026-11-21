@@ -389,7 +389,7 @@ Done when Den makes every data fix in `/admin`, on a phone or a desktop, without
 - [x] See each meet's quality checks (empty events, standings-only events, totals, missing clubs,
   start date, venue) and filter the Meets list by them.
 - [x] Edit a meet's name, dates, city and level.
-- [x] Rename a diver or a club; unhide a diver; undo a diver merge.
+- [x] Rename a diver or a club; unhide a diver; undo a diver merge, from a candidate or by hand.
 - [x] See each booklet's parse problems, the nightly's last runs and its row budget, and when the
   calendar was last refreshed.
 
