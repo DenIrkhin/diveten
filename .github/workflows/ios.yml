@@ -5,14 +5,16 @@ name: ios
 # ios/scripts/check-archive.sh checks for the App Store keys. The archive's build number is this
 # workflow's run number, so a later upload from here rises with no stored counter. The UI tests
 # run only on a Mac (ios/README.md).
-# It runs only when the app, the package, the API fixtures or this file change.
+# On a pull request it runs when the app, the package, the API fixtures or this file change. On a
+# push to main it runs, and uploads to TestFlight, only when the app, the package or the API
+# fixtures change: Markdown under ios/, or a change to this file alone, uploads nothing.
 
 on:
   pull_request:
     paths: ["ios/**", "api/**", ".github/workflows/ios.yml"]
   push:
     branches: [main]
-    paths: ["ios/**", "api/**", ".github/workflows/ios.yml"]
+    paths: ["ios/**", "!ios/**/*.md", "api/**"]
   # The owner can also start it by hand on main; that run uploads to TestFlight too.
   workflow_dispatch:
 

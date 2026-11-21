@@ -1934,14 +1934,14 @@ function closeBulkConfirm() {
   actions.append(meetsBulk.publish, meetsBulk.unpublish);
 }
 
-/** Shows the count, enables Publish / Unpublish for 1 to 100, and sets "Select all shown". */
+/** Shows the bar while a meet is selected, enables Publish / Unpublish for 1 to 100, and sets "Select all shown". */
 function updateBulkBar() {
   const bar = document.getElementById("meets-bulk-bar");
   if (!bar || !meetsBulk.publish) return;
   closeBulkConfirm();
   const n = meetsState.selected.size;
   const tooMany = n > MAX_BULK_MEETS;
-  bar.hidden = meetsState.records.length === 0;
+  bar.hidden = n === 0;
   document.getElementById("meets-selected-count").textContent = countText("meetsSelected", n);
   document.getElementById("meets-too-many").hidden = !tooMany;
   meetsBulk.publish.disabled = n === 0 || tooMany;

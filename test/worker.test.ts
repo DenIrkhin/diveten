@@ -9153,12 +9153,14 @@ describe("Admin meets season and pasted slugs", () => {
     onReplace: (url: string) => void,
   ) => {
     type MeetsClient = {
-      meetsState: { checks: string; loaded: boolean; records: MeetRecord[] };
+      meetsState: { checks: string; loaded: boolean; records: MeetRecord[]; selected: Set<string> };
+      meetsBulk: { publish: { disabled: boolean } | null; unpublish: { disabled: boolean } | null };
       reconcileMeetsFromLocation: () => void;
       applyPastedSlugs: () => void;
+      updateBulkBar: () => void;
     };
     return runInNewContext(
-      `${adminScript}\n({ meetsState, reconcileMeetsFromLocation, applyPastedSlugs });`,
+      `${adminScript}\n({ meetsState, meetsBulk, reconcileMeetsFromLocation, applyPastedSlugs, updateBulkBar });`,
       {
         URL,
         location: { href },
@@ -9331,6 +9333,33 @@ describe("Admin meets season and pasted slugs", () => {
     expect(client.meetsState.checks).toBe("");
     expect(last).toBe("/admin/meets");
     expect(last).not.toContain("checks");
+  });
+
+  test("the selection bar shows only while a meet is selected", () => {
+    const bar = { hidden: true };
+    const count = { textContent: "" };
+    const client = loadMeetsClient(
+      {
+        "meets-bulk-bar": bar,
+        "meets-selected-count": count,
+        "meets-too-many": { hidden: true },
+      },
+      "http://127.0.0.1/admin/meets",
+      () => {},
+    );
+    client.meetsBulk.publish = { disabled: true };
+    client.meetsBulk.unpublish = { disabled: true };
+    client.meetsState.records = [cleanMeet];
+    client.updateBulkBar();
+    expect(bar.hidden).toBe(true);
+    client.meetsState.selected.add(cleanMeet.slug);
+    client.updateBulkBar();
+    expect(bar.hidden).toBe(false);
+    expect(count.textContent).toBe("1 sélectionnée");
+    expect(client.meetsBulk.publish?.disabled).toBe(false);
+    client.meetsState.selected.delete(cleanMeet.slug);
+    client.updateBulkBar();
+    expect(bar.hidden).toBe(true);
   });
 
   test("a meet starting in September opens the next season", () => {

@@ -30,10 +30,11 @@ checkouts under `temp/` are not part of that suite (`.gitignore:20`).
 
 `swift test` and the app need Xcode 27 (Swift 6.2 or later, macOS 26 or later). CI runs `swift test`,
 the app build, and the unsigned Release archive with `ios/scripts/check-archive.sh`, in
-`.github/workflows/ios.yml`, only when `ios/`, `api/` or that workflow changes.
-After those pass, on a push to `main` that changes those paths or a run the owner starts by hand on
-`main`, its `testflight` job signs the archive and uploads a build to TestFlight. Pull requests
-never upload; `ios/README.md` "TestFlight" has the details.
+`.github/workflows/ios.yml` on a pull request that changes `ios/`, `api/` or that workflow, and on a
+push to `main` that changes `ios/` (Markdown aside) or `api/`. After those pass, on such a push or a
+run the owner starts by hand on `main`, its `testflight` job signs the archive and uploads a build to
+TestFlight. A push that changes only Markdown under `ios/`, or only the workflow, uploads nothing.
+Pull requests never upload; `ios/README.md` "TestFlight" has the details.
 The UI tests run only on a Mac, on the simulators `diveten-iPhone` and `diveten-iPad`; `ios/README.md`
 says how to make them.
 

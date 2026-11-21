@@ -368,6 +368,12 @@ function renderSection(t: (typeof ADMIN_TEXT)[Lang], page: AdminPage): string {
               <p id="meets-result-count" class="result-count" aria-live="polite"></p>
               <div id="meets-mobile-sort" class="mobile-sort-slot"></div>
             </div>
+            <details id="meets-paste" class="bulk-paste">
+              <summary>${escapeHtml(t.meetsPasteLabel)}</summary>
+              <textarea id="meets-paste-input" rows="3" aria-label="${escapeHtml(t.meetsPasteLabel)}" placeholder="${escapeHtml(t.meetsPastePlaceholder)}" spellcheck="false" autocomplete="off"></textarea>
+              <button type="button" id="meets-paste-apply" class="btn btn-secondary btn-sm">${escapeHtml(t.meetsPasteApply)}</button>
+              <p id="meets-paste-result" class="result-count" aria-live="polite"></p>
+            </details>
           </div>
           <div id="meets-list"><p class="loading-state">${escapeHtml(t.loading)}</p></div>
           <div id="meets-bulk-bar" class="bulk-bar" role="region" aria-label="${escapeHtml(t.meetsBulkBarLabel)}" hidden>
@@ -379,12 +385,6 @@ function renderSection(t: (typeof ADMIN_TEXT)[Lang], page: AdminPage): string {
               </div>
             </div>
             <p id="meets-too-many" class="form-error" hidden>${escapeHtml(t.meetsSelectionTooMany)}</p>
-            <p id="meets-paste-result" class="result-count" aria-live="polite"></p>
-            <details id="meets-paste" class="bulk-paste">
-              <summary>${escapeHtml(t.meetsPasteLabel)}</summary>
-              <textarea id="meets-paste-input" rows="3" aria-label="${escapeHtml(t.meetsPasteLabel)}" placeholder="${escapeHtml(t.meetsPastePlaceholder)}" spellcheck="false" autocomplete="off"></textarea>
-              <button type="button" id="meets-paste-apply" class="btn btn-secondary btn-sm">${escapeHtml(t.meetsPasteApply)}</button>
-            </details>
           </div>
           ${renderMeetEditDialog(t)}
           ${renderMeetChecksDialog(t)}
