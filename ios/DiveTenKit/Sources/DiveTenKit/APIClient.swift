@@ -2,7 +2,7 @@ import Foundation
 
 enum Route: Equatable, Sendable {
     case info, meets, meet(String), event(String, Int), entry(String, Int, Int), calendar
-    case searchAthletes(String), latest([String]), athlete(String), clubs, club(String)
+    case searchAthletes(String), diverIndex, latest([String]), athlete(String), clubs, club(String)
 
     var path: String {
         switch self {
@@ -13,6 +13,7 @@ enum Route: Equatable, Sendable {
         case .entry(let slug, let event, let entry): "api/v1/meets/\(slug)/events/\(event)/entries/\(entry)"
         case .calendar: "api/v1/calendar"
         case .searchAthletes: "api/v1/athletes"
+        case .diverIndex: "api/v1/athletes/index"
         case .latest: "api/v1/athletes/latest"
         case .athlete(let id): "api/v1/athletes/\(id)"
         case .clubs: "api/v1/clubs"
@@ -61,15 +62,17 @@ public struct APIClient: Sendable {
     public let token: String?
     let transport: any HTTPTransport
     let store: OfflineStore?
+    let diverIndex: DiverIndexStore?
 
     public init(
         baseURL: URL, token: String?, transport: any HTTPTransport = URLSessionTransport(),
-        store: OfflineStore? = nil
+        store: OfflineStore? = nil, diverIndex: DiverIndexStore? = nil
     ) {
         self.baseURL = baseURL
         self.token = token
         self.transport = transport
         self.store = store
+        self.diverIndex = diverIndex
     }
 
     public func info() async throws -> Info {
@@ -100,11 +103,41 @@ public struct APIClient: Sendable {
         try await load(.calendar)
     }
 
-    public func searchAthletes(_ query: String) async throws -> Loaded<AthleteSearchReply> {
+    /// The server's search. Its replies are not kept: offline, or with the server out of reach, the
+    /// answer comes from the saved diver list (`OfflineSearch.list`), or says none is saved
+    /// (`OfflineSearch.noList`); a client with no diver list store throws as for any route.
+    public func searchAthletes(_ query: String) async throws -> Loaded<AthleteSearchAnswer> {
+        let empty = AthleteSearchReply(athletes: [], hasMore: false)
         guard AthleteSearch.canSearch(query) else {
-            return Loaded(value: AthleteSearchReply(athletes: [], hasMore: false), saved: nil)
+            return Loaded(value: AthleteSearchAnswer(reply: empty, offline: nil), saved: nil)
         }
-        return try await load(.searchAthletes(query))
+        let route = Route.searchAthletes(query)
+        do {
+            let data = try await fetch(route)
+            let reply = try decode(AthleteSearchReply.self, data, route: route)
+            return Loaded(value: AthleteSearchAnswer(reply: reply, offline: nil), saved: nil)
+        } catch let error as APIError where error == .offline || error == .unreachable {
+            guard let diverIndex else { throw error }
+            guard let saved = diverIndex.load() else {
+                return Loaded(value: AthleteSearchAnswer(reply: empty, offline: .noList), saved: nil)
+            }
+            let reply = saved.index.search(query)
+            return Loaded(value: AthleteSearchAnswer(reply: reply, offline: .list(generatedAt: saved.generatedAt)), saved: nil)
+        }
+    }
+
+    /// Downloads the diver list and saves it when the saved one needs it
+    /// (`DiverIndexStore.needsRefresh`). Any failure (no network, a 401, a server error, a reply that
+    /// does not decode or whose `generatedAt` does not parse) keeps the saved list and throws
+    /// nothing, so it never opens sign-in. A cancelled task saves nothing.
+    public func refreshDiverIndex() async {
+        guard let diverIndex, diverIndex.needsRefresh(),
+            let data = try? await fetch(.diverIndex),
+            let index = try? decode(DiverIndex.self, data, route: .diverIndex),
+            DiverIndex.date(index.generatedAt) != nil,
+            !Task.isCancelled
+        else { return }
+        try? diverIndex.save(data)
     }
 
     public func latestResults(for ids: [String]) async throws -> Loaded<LatestResultsReply> {

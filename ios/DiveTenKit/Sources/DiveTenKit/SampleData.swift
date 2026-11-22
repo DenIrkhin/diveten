@@ -15,8 +15,8 @@ public enum SampleData {
 
     /// Every file `fileName(for:)` returns.
     public static let fileNames = [
-        "athlete.json", "athletes-latest.json", "athletes-search.json", "calendar.json", "club.json",
-        "clubs.json", "entry.json", "event.json", "info.json", "meet.json", "meets.json",
+        "athlete.json", "athletes-index.json", "athletes-latest.json", "athletes-search.json", "calendar.json",
+        "club.json", "clubs.json", "entry.json", "event.json", "info.json", "meet.json", "meets.json",
     ]
 
     /// The file of a `/api/v1` path, by the path's shape (`api/v1/README.md`, "Routes"), whatever
@@ -33,7 +33,12 @@ public enum SampleData {
         case ("meets", 6) where rest[2] == "events" && rest[4] == "entries": return "entry.json"
         case ("calendar", 1): return "calendar.json"
         case ("athletes", 1): return "athletes-search.json"
-        case ("athletes", 2): return rest[1] == "latest" ? "athletes-latest.json" : "athlete.json"
+        case ("athletes", 2):
+            switch rest[1] {
+            case "latest": return "athletes-latest.json"
+            case "index": return "athletes-index.json"
+            default: return "athlete.json"
+            }
         case ("clubs", 1): return "clubs.json"
         case ("clubs", 2): return "club.json"
         default: return nil
@@ -43,15 +48,20 @@ public enum SampleData {
     /// The file only the app's copies hold for a path, which the transport reads before the route's
     /// file: a meet, athlete or club's own page (`meet-<slug>.json`, `athlete-<id>.json`,
     /// `club-<id>.json`), an event's own ranking (`event-<slug>-<ordinal>.json`), or every sample
-    /// diver's latest result for `athletes/latest` (`athletes-latest-all.json`); `nil` for every
-    /// other path.
+    /// diver's latest result for `athletes/latest` (`athletes-latest-all.json`); none for
+    /// `athletes/index`; `nil` for every other path.
     static func appFileName(for path: String) -> String? {
         let parts = path.split(separator: "/").map(String.init)
         guard parts.count >= 4, parts[0] == "api", parts[1] == "v1" else { return nil }
         switch (parts[2], parts.count) {
         case ("meets", 4): return "meet-\(parts[3]).json"
         case ("meets", 6) where parts[4] == "events": return "event-\(parts[3])-\(parts[5]).json"
-        case ("athletes", 4): return parts[3] == "latest" ? "athletes-latest-all.json" : "athlete-\(parts[3]).json"
+        case ("athletes", 4):
+            switch parts[3] {
+            case "latest": return "athletes-latest-all.json"
+            case "index": return nil
+            default: return "athlete-\(parts[3]).json"
+            }
         case ("clubs", 4): return "club-\(parts[3]).json"
         default: return nil
         }

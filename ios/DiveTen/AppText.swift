@@ -41,7 +41,7 @@ nonisolated enum Word: String, CaseIterable, Sendable {
     case calendarView, calendarViewList, calendarViewMonth, calendarSortLevel, calendarPrevMonth
     case calendarNextMonth, calendarMonthEmpty, calendarDayNone, calendarDayOne, calendarDayMany
     // Athlètes
-    case searchLabel, searchHint, noAthletes, tooMany, following, follow, unfollow
+    case searchLabel, searchHint, noAthletes, tooMany, following, follow, unfollow, offlineSearchNote, offlineSearchMissing
     case meetCountSingle, meetCountPlural, privacyNoticeAthlete
     case resultsView, viewByMeet, viewByBoard, bestTotals
     // Clubs
@@ -91,6 +91,16 @@ nonisolated struct AppText: Sendable {
         formatter.locale = Locale(identifier: lang == .fr ? "fr_CA" : "en_CA")
         formatter.dateStyle = .long
         formatter.timeStyle = .short
+        return formatter.string(from: date)
+    }
+
+    /// A day as the web's offline search line writes it (`web/public/app.js:79-82`): "15 novembre
+    /// 2026", "November 15, 2026", in the device's time zone.
+    func longDate(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: lang == .fr ? "fr_CA" : "en_CA")
+        formatter.dateStyle = .long
+        formatter.timeStyle = .none
         return formatter.string(from: date)
     }
 

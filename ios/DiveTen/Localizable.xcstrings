@@ -1367,13 +1367,47 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pages you open are kept on this device so you can read them offline."
+            "value" : "Pages you open are kept on this device so you can read them offline. Athlete search also works offline once you have opened Athletes online."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Les pages que vous ouvrez sont gardées sur cet appareil pour les consulter hors ligne."
+            "value" : "Les pages que vous ouvrez sont gardées sur cet appareil pour les consulter hors ligne. La recherche d'athlètes marche aussi hors ligne une fois Athlètes ouvert en ligne."
+          }
+        }
+      }
+    },
+    "offlineSearchMissing" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Offline search is not ready: open Athletes once while online on this device."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recherche hors ligne indisponible\u00A0: ouvrez Athlètes une fois en ligne sur cet appareil."
+          }
+        }
+      }
+    },
+    "offlineSearchNote" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Offline search, list from {date}"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recherche hors ligne, liste du {date}"
           }
         }
       }

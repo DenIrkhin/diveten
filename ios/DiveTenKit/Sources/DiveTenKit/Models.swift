@@ -173,6 +173,22 @@ public struct AthleteSearchReply: Decodable, Sendable, Equatable {
     public let hasMore: Bool
 }
 
+/// The answer Athlètes shows for a search: the server's reply, or, when the network failed, the
+/// matches from the diver list kept on the device (`offline`).
+public struct AthleteSearchAnswer: Sendable, Equatable {
+    public let reply: AthleteSearchReply
+    /// `nil` for the server's answer.
+    public let offline: OfflineSearch?
+}
+
+/// Where an offline search's answer came from.
+public enum OfflineSearch: Sendable, Equatable {
+    /// The saved diver list, built on the server at `generatedAt`.
+    case list(generatedAt: Date)
+    /// No diver list is saved on this device.
+    case noList
+}
+
 /// `GET /api/v1/athletes/index`: the web's stored diver list (`worker/app/data.ts`, `DIVER_INDEX`).
 public struct DiverIndex: Decodable, Sendable, Equatable {
     /// When the server built the list: ISO 8601 UTC with milliseconds.

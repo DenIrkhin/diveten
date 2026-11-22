@@ -97,12 +97,13 @@ private func temporaryFolder() -> URL {
         let recorder = Recorder()
         let search = client(fixtureTransport("athletes-search.json", recorder))
         let found = try await search.searchAthletes("Al Ex")
-        #expect(found.value.athletes.count == 2)
+        #expect(found.value.reply.athletes.count == 2)
+        #expect(found.value.offline == nil)
         #expect(recorder.requests[0].url?.absoluteString == "https://diveten.i-den.click/api/v1/athletes?q=Al%20Ex")
 
         let none = try await search.searchAthletes("é")
-        #expect(none.value.athletes.isEmpty)
-        #expect(none.value.hasMore == false)
+        #expect(none.value.reply.athletes.isEmpty)
+        #expect(none.value.reply.hasMore == false)
         #expect(recorder.requests.count == 1)
 
         let latest = client(fixtureTransport("athletes-latest.json", recorder))

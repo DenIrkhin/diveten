@@ -3,13 +3,14 @@ import SwiftUI
 
 /// Athlètes (`worker/app/render.ts:892-956`): the followed divers, each with the first result of
 /// their newest meet, then the name search, which needs 2 letters, shows 50 names at most and says
-/// when there are more. A followed diver opens their page, whose first result is their newest: the
+/// when there are more. Offline, the search reads the diver list kept on the device
+/// (`AppModel.refreshDiverIndex`), as the web's does. A followed diver opens their page, whose first result is their newest: the
 /// three-tap path of `docs/PLAN.md` M3.
 struct AthletesTab: View {
     @Environment(AppModel.self) private var model
     private let t: AppText
     @State private var query = ""
-    @State private var found: Fetch<AthleteSearchReply> = .loading
+    @State private var found: Fetch<AthleteSearchAnswer> = .loading
     @State private var followedAttempt = 0
     @State private var searchAttempt = 0
 
@@ -39,21 +40,33 @@ struct AthletesTab: View {
                     SearchField(
                         prompt: t(.searchLabel), text: $query, id: "athletes.search", clearLabel: t(.clearSearch))
                     if AthleteSearch.canSearch(query) {
-                        FetchRows(t: t, fetch: found, retry: { searchAttempt += 1 }) { reply in
-                            if reply.athletes.isEmpty {
-                                Text(t(.noAthletes))
+                        FetchRows(t: t, fetch: found, retry: { searchAttempt += 1 }) { answer in
+                            if answer.offline == .noList {
+                                Text(t(.offlineSearchMissing))
                                     .foregroundStyle(Theme.Palette.textSecondary)
-                            }
-                            ForEach(reply.athletes, id: \.id) { athlete in
-                                NavigationLink(value: Destination.athlete(id: athlete.id)) {
-                                    Text(verbatim: athlete.club.map { "\(athlete.name) · \($0)" } ?? athlete.name)
+                                    .accessibilityIdentifier("athletes.offlineMissing")
+                            } else {
+                                if case .list(let generatedAt) = answer.offline {
+                                    Text(t(.offlineSearchNote, ["date": t.longDate(generatedAt)]))
+                                        .font(Theme.TypeScale.note)
+                                        .foregroundStyle(Theme.Palette.textSecondary)
+                                        .accessibilityIdentifier("athletes.offlineNote")
                                 }
-                                .accessibilityIdentifier("athletes.result")
-                            }
-                            if reply.hasMore {
-                                Text(t(.tooMany))
-                                    .font(Theme.TypeScale.note)
-                                    .foregroundStyle(Theme.Palette.textSecondary)
+                                if answer.reply.athletes.isEmpty {
+                                    Text(t(.noAthletes))
+                                        .foregroundStyle(Theme.Palette.textSecondary)
+                                }
+                                ForEach(answer.reply.athletes, id: \.id) { athlete in
+                                    NavigationLink(value: Destination.athlete(id: athlete.id)) {
+                                        Text(verbatim: athlete.club.map { "\(athlete.name) · \($0)" } ?? athlete.name)
+                                    }
+                                    .accessibilityIdentifier("athletes.result")
+                                }
+                                if answer.reply.hasMore {
+                                    Text(t(.tooMany))
+                                        .font(Theme.TypeScale.note)
+                                        .foregroundStyle(Theme.Palette.textSecondary)
+                                }
                             }
                         }
                     } else {
@@ -77,6 +90,9 @@ struct AthletesTab: View {
             .task(id: "\(query)|\(model.token ?? "")|\(searchAttempt)") {
                 await search()
             }
+        }
+        .task(id: model.token ?? "") {
+            await model.refreshDiverIndex()
         }
     }
 
