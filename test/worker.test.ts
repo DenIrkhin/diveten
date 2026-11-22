@@ -8923,7 +8923,6 @@ describe("Worker ingest log and the admin status page", () => {
       utcDate: utcDay(0),
       rowsWritten: insertedRows + replacedRows,
       nightlyCeiling: DAILY_ROW_BUDGET,
-      d1DailyLimit: 100_000,
     });
     expect(status.days.map((day) => day.date)).toEqual(
       Array.from({ length: 14 }, (_, i) => utcDay(i)),
