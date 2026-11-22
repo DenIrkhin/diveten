@@ -42,6 +42,7 @@ let modelByFixture: [String: @Sendable (Data) throws -> Void] = [
     "calendar.json": model(CalendarReply.self),
     "calendar-empty.json": model(CalendarReply.self),
     "athletes-search.json": model(AthleteSearchReply.self),
+    "athletes-index.json": model(DiverIndex.self),
     "athletes-latest.json": model(LatestResultsReply.self),
     "athlete.json": model(AthleteReply.self),
     "clubs.json": model(ClubsReply.self),
@@ -54,7 +55,7 @@ private let slugB = "b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a
 @Suite struct ContractTests {
     @Test func everyFixtureDecodes() throws {
         let names = try Fixture.names()
-        #expect(names.count == 15)
+        #expect(names.count == 16)
         for name in names {
             guard let decode = modelByFixture[name] else {
                 Issue.record("\(name) has no model in ContractTests: add one")
@@ -173,6 +174,18 @@ private let slugB = "b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a
         #expect(reply.athletes.map(\.name) == ["COURVILLE, Alice", "VERVILLE, Chloé"])
         #expect(reply.athletes.map(\.club) == ["CAVH", "PLPM"])
         #expect(reply.hasMore == false)
+    }
+
+    @Test func diverIndexFields() throws {
+        let index = try Fixture.decode(DiverIndex.self, "athletes-index.json")
+        #expect(index.generatedAt == "2026-11-15T12:00:00.000Z")
+        #expect(index.divers.map(\.name) == ["BOISJOLI, Zoé", "COURVILLE, Alice", "LANCTÔT, Hugo", "VERVILLE, Chloé"])
+        #expect(index.divers[1].id == "00000000-0000-4000-8000-000000000001")
+        #expect(index.divers.map(\.club) == ["CAVH", "CAVH", "CPSO", "PLPM"])
+        #expect(index.divers[3].aliases == ["VERVILLE, CHLOE"])
+        let noClub = try DiveTenJSON.decoder.decode(DiverIndexItem.self, from: Data(#"["x","X, Y",null,["X, Y"]]"#.utf8))
+        #expect(noClub.club == nil)
+        #expect(noClub.aliases == ["X, Y"])
     }
 
     @Test func missingLevelAndClubDecodeToNil() throws {

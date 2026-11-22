@@ -2,7 +2,7 @@
 
 This is the read-only JSON API the iOS app uses, version 1. The files in `fixtures/` are the
 contract: the Worker serves every route below (`worker/api/v1.ts`, since `diveten-api-v1`), and
-`test/api-v1.test.ts` checks that each reply equals its fixture, using made-up data.
+`test/api-v1.test.ts` checks that each reply equals its fixture, using made-up data; the diver list's `generatedAt`, the time the stored list was built, is checked as a time rather than against the fixture.
 `ios/DiveTenKit`'s `ContractTests` decode every fixture.
 
 ## Access
@@ -42,7 +42,7 @@ decides on that.
 ## Conventions
 
 - GET and HEAD only (another method gets `405`); camelCase keys; every key always present, `null` when empty.
-- Dates are `YYYY-MM-DD` strings; `updatedAt` is an ISO 8601 UTC time; numbers are JSON numbers.
+- Dates are `YYYY-MM-DD` strings; `updatedAt` and the diver list's `generatedAt` are ISO 8601 UTC times; numbers are JSON numbers.
 - `scores` is an array (judges in printed order). `diverPositions` lists, for a team dive, the
   1-based places in the entry's `divers` list of the divers who did it, or is `null` when every
   diver did. `performed` is a boolean.
@@ -87,6 +87,7 @@ decides on that.
 | `GET /api/v1/calendar` | | `calendar.json`, `calendar-empty.json` | The newest season's calendar in page order; `season: null` and no entries before the first calendar ingest |
 | `GET /api/v1/athletes` | `q` | `athletes-search.json` | At most 50 divers whose name contains `q` after normalizing (accents dropped, upper case); `hasMore` when there are more; `q` under 2 letters gives an empty list; each with `club`, the code of the diver's newest visible result outside team events that names a club, or `null`, as the web's search shows |
 | `GET /api/v1/athletes/latest` | `ids`, comma-separated, at most 30 | `athletes-latest.json` | Merged ids mapped to the kept diver (listed in `merged`), then each diver's first result in their newest published meet, in the asked order; divers with no visible result are left out; ids that are not UUIDs are ignored |
+| `GET /api/v1/athletes/index` | | `athletes-index.json` | The web's stored diver list unchanged: `generatedAt` (when it was built) and `divers`, `[id, name, club, [normalized aliases]]` by name; the app downloads it when Athlètes opens and its copy is over 24 hours old by the device's clock |
 | `GET /api/v1/athletes/{id}` | | `athlete.json` | The diver and every visible result, newest meet first; a diver with no visible result is not found |
 | `GET /api/v1/clubs` | | `clubs.json` | Clubs with at least one visible athlete, by code |
 | `GET /api/v1/clubs/{id}` | | `club.json` | The club, its athletes with their latest meet, its meets |

@@ -10,6 +10,7 @@ import {
   type DiveRow,
   type DiverResultRow,
   type DiverSummaryRow,
+  diverIndexJson,
   type EntryDiverRow,
   type EntryRow,
   type EventRow,
@@ -351,6 +352,17 @@ export async function handleApiV1(request: Request, env: Bindings): Promise<Resp
         result: athleteResult(r),
       })),
       merged: Object.fromEntries(merges),
+    });
+  }
+
+  // The web's stored diver list (`/athletes/index.json`, worker/app/index.ts), sent unchanged for
+  // the app's offline name search (api/v1/README.md). Not `reply`, which would stringify the
+  // stored JSON again.
+  if (pathname === "/api/v1/athletes/index") {
+    const body = await diverIndexJson(db, env.RAW);
+    return new Response(request.method === "HEAD" ? null : body, {
+      status: 200,
+      headers: ADMIN_HEADERS,
     });
   }
 
