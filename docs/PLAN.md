@@ -41,7 +41,7 @@ Milestones, in order (each one or more cycles, with a brief in `temp/ultra-cycle
 | 10 | M8 part 5, TestFlight (`diveten-testflight`), done | Every merge that changes the app uploads a build to TestFlight; internal testers get it automatically, the external group after Apple's beta review. |
 | 11 | Archive seasons (`diveten-archive-seasons`), done with parser 1.5.0 | Every season from 2010-11 that Plongeon Québec and diving.ca still publish is read, unpublished; what stays unread is listed with its reason. |
 | 12 | M8 part 6, the App Store submission, done | 1.0.0 released on 2026-11-19 (UTC), 1.0.1 on 2026-11-20. See [M8](#m8--the-swiftui-ios-app). |
-| 13 | M4, live meets | See [M4](#m4--live-meets). Owner step: Workers Paid. |
+| 13 | M4, live meets | See [M4](#m4--live-meets). Owner step: Workers Paid (done 2026-11-22). |
 
 Order set by Den on 2026-11-14: the API and the iOS app come right after milestone 3; M4 waits for
 Workers Paid. On 2026-11-15 the queue after `diveten-admin-edits` became rows 7–9: the rest of M6,
@@ -211,7 +211,7 @@ season gets each night's rows and the backfill uses what is left.
 Census of what the 2023 floor adds (2026-11-14, parser 1.3.0): 119 PDFs (33 on the 2024-25 page, 43
 on 2023-24, 43 diving.ca links naming 2023 or 2024); 43 results booklets (39 new files stored, 4
 repeat a file already stored), 54 unsupported (invitations, timetables, lists), 22 out of season, 0
-failed. They write 208,740 D1 rows: 3 nights at 90,000 rows a night, once the nightly has finished
+failed. They write 208,740 D1 rows: 3 nights at the Workers Free budget of 90,000 rows a night, once the nightly has finished
 the parser re-read and the diving.ca booklets from 2025 on. The local copy of the database grows
 from 35.7 MB to 61.6 MB (Workers Free allows 500 MB). 12 stored booklets printed sum-check problems
 under parser 1.3.0. Parser 1.4.0 (milestone 3) reads them; see Census results.
@@ -249,7 +249,7 @@ entries and 135,498 to 135,574 dives. Problems before → after, by booklet file
   - The problems left in Jr-Elites (3, divers with no prelim entry), Levis (1, the count of skipped
     slots), BC (9, above) and Manitoba (4: 2 slot counts, 1 unrecognized line and 1 points mismatch in
     the newly read synchro event), by kind.
-- Re-read cost, on a local copy of the 91 stored booklets: 82,798 rows in all, 1 night at 90,000 rows.
+- Re-read cost, on a local copy of the 91 stored booklets: 82,798 rows in all, 1 night at the Workers Free budget of 90,000 rows.
   11 booklets rewrote their results (the largest 14,351 rows) and 80 only their parse record (1 row
   each). A second run wrote 0 rows.
 
@@ -259,7 +259,7 @@ Census of 2026-11-16 at parser 1.5.0. Links, on the archive season pages: 367 PD
 files). 185 lead to booklets the parser reads, 14 of them linked straight at Squarespace's file host
 under Plongeon Québec's own site id. 28 lead to results it cannot read and 154 to invitations, rules,
 schedules and other non-results files. Booklets stored: the backfill wrote 1,005,004 rows for 176 new
-booklets in 14 nights at 90,000 rows a night on a local copy, plus 91 rows to re-read the 91 stored
+booklets in 14 nights at the Workers Free budget of 90,000 rows a night on a local copy, plus 91 rows to re-read the 91 stored
 booklets at 1.5.0 (night 1; a 15th night wrote 0 rows in both passes). The 14 booklets of 2014-15 then
 wrote 72,566 rows in 1 more night. The largest booklet wrote 18,400 rows (the 2023 Junior National
 Diving Festival, so `BOOKLET_ROW_CEILING` is 19,000). Size and meets: the database grew from 61.8 MB to
@@ -370,7 +370,7 @@ Backfilled meets stay unpublished until Den publishes them in `/admin`.
 
 Done when, at a real meet, a dive reaches the phone within 20 s of appearing on ISS-Live.
 
-- [ ] Switch to Workers Paid ($5/month) before this meet. Owner step: Den is asked when M4 starts.
+- [x] Switch to Workers Paid ($5/month) before this meet. Done 2026-11-22.
 - [ ] At the next ISS-Live meet, record the live fragment URL and the event PDF paths.
 - [ ] LiveMeet Durable Object (SQLite-backed) and the cron that wakes it (`*/5 * * * *`) in
   `wrangler.jsonc`, the snapshot endpoint, the Live tab.
