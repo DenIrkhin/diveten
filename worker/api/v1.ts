@@ -35,6 +35,7 @@ import {
   searchVisibleDivers,
 } from "../app/data.ts";
 import { applyMerges, FOLLOW_LIMIT, parseDiverId } from "../app/follow.ts";
+import { meetLevel } from "../app/level.ts";
 import type { Bindings } from "../index.ts";
 
 const API_VERSION = 1;
@@ -78,6 +79,7 @@ function meetListItem(m: PublishedMeetRow) {
     endDate: m.end_date,
     eventCount: m.event_count,
     athleteCount: m.athlete_count,
+    level: meetLevel(m.level, m.name),
   };
 }
 
@@ -327,7 +329,9 @@ export async function handleApiV1(request: Request, env: Bindings): Promise<Resp
     if (normalized.length < 2) return reply(request, { athletes: [], hasMore: false });
     const rows = await searchVisibleDivers(db, env.RAW, normalized);
     return reply(request, {
-      athletes: rows.slice(0, SEARCH_LIMIT).map(athleteRef),
+      athletes: rows
+        .slice(0, SEARCH_LIMIT)
+        .map((d) => ({ id: d.id, name: d.display_name, club: d.club })),
       hasMore: rows.length > SEARCH_LIMIT,
     });
   }

@@ -4,11 +4,12 @@ import Testing
 @testable import DiveTenKit
 
 private func meetItem(
-    _ name: String, slug: String, events: Int = 1, athletes: Int = 1, start: String? = nil
+    _ name: String, slug: String, events: Int = 1, athletes: Int = 1, start: String? = nil,
+    level: MeetLevel? = nil
 ) -> MeetListItem {
     MeetListItem(
         slug: slug, name: name, venue: nil, city: nil, startDate: start, endDate: nil, eventCount: events,
-        athleteCount: athletes)
+        athleteCount: athletes, level: level)
 }
 
 private func club(_ code: String, id: String, athletes: Int) -> ClubItem {
@@ -33,9 +34,27 @@ private func fixtureMeets() throws -> [MeetListItem] {
 
     @Test func meetFilter() throws {
         let meets = try fixtureMeets()
-        #expect(MeetList.filter(meets, query: "centre aquatique").map(\.slug) == [s1])
-        #expect(MeetList.filter(meets, query: "regionale").map(\.slug) == [s2])
-        #expect(MeetList.filter(meets, query: "  ").count == 3)
+        #expect(MeetList.filter(meets, query: "centre aquatique", level: nil).map(\.slug) == [s1])
+        #expect(MeetList.filter(meets, query: "regionale", level: nil).map(\.slug) == [s2])
+        #expect(MeetList.filter(meets, query: "  ", level: nil).count == 3)
+    }
+
+    @Test func meetFilterByLevel() throws {
+        let meets = try fixtureMeets()
+        #expect(MeetList.filter(meets, query: "", level: .regional).map(\.slug) == [s3])
+        #expect(MeetList.filter(meets, query: "", level: .provincial).isEmpty)
+        #expect(MeetList.filter(meets, query: "", level: nil).count == 3)
+        #expect(MeetList.filter(meets, query: "hiver", level: .regional).map(\.slug) == [s3])
+        #expect(MeetList.filter(meets, query: "ondine", level: .regional).isEmpty)
+        let made = [
+            meetItem("A", slug: "a", level: .unknown), meetItem("B", slug: "b"),
+            meetItem("C", slug: "c", level: .national),
+        ]
+        #expect(MeetList.filter(made, query: "", level: nil).map(\.slug) == ["a", "b", "c"])
+        #expect(MeetList.filter(made, query: "", level: .national).map(\.slug) == ["c"])
+        #expect(MeetList.filter(made, query: "", level: .regional).isEmpty)
+        #expect(MeetList.filter(made, query: "", level: .provincial).isEmpty)
+        #expect(MeetList.filter(made, query: "", level: .international).isEmpty)
     }
 
     @Test func meetSortByDates() throws {

@@ -46,7 +46,7 @@ struct AthletesTab: View {
                             }
                             ForEach(reply.athletes, id: \.id) { athlete in
                                 NavigationLink(value: Destination.athlete(id: athlete.id)) {
-                                    Text(athlete.name)
+                                    Text(verbatim: athlete.club.map { "\(athlete.name) · \($0)" } ?? athlete.name)
                                 }
                                 .accessibilityIdentifier("athletes.result")
                             }

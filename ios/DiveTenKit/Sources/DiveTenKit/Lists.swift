@@ -41,13 +41,20 @@ public struct MeetMonth: Sendable, Equatable {
 }
 
 public enum MeetList {
-    public static func filter(_ meets: [MeetListItem], query: String) -> [MeetListItem] {
+    /// The web's meets filters in its order (`worker/app/index.ts:290-301`): the search text on the name
+    /// and pool, then the level. `level: nil` (Toutes) keeps every meet; a meet with no level or an
+    /// unknown level shows only then.
+    public static func filter(_ meets: [MeetListItem], query: String, level: MeetLevel?) -> [MeetListItem] {
         let needle = normalizeName(query)
-        guard !needle.isEmpty else { return meets }
-        return meets.filter { meet in
-            normalizeName(meet.name).contains(needle)
-                || (meet.venue.map { normalizeName($0).contains(needle) } ?? false)
-        }
+        let searched =
+            needle.isEmpty
+            ? meets
+            : meets.filter { meet in
+                normalizeName(meet.name).contains(needle)
+                    || (meet.venue.map { normalizeName($0).contains(needle) } ?? false)
+            }
+        guard let level else { return searched }
+        return searched.filter { $0.level == level }
     }
 
     public static func sort(

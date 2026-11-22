@@ -27,6 +27,12 @@ public enum CalendarSection: String, Sendable, Equatable, FallbackDecodable {
     public static var fallback: CalendarSection { .unknown }
 }
 
+/// A meet's level, as `/api/v1/meets` sends it (`worker/app/level.ts`); a new value decodes to `unknown`.
+public enum MeetLevel: String, Sendable, Equatable, FallbackDecodable {
+    case regional, provincial, national, international, unknown
+    public static var fallback: MeetLevel { .unknown }
+}
+
 public struct Info: Decodable, Sendable, Equatable {
     public let apiVersion: Int
     public let signedInAs: String?
@@ -41,6 +47,8 @@ public struct MeetListItem: Decodable, Sendable, Equatable {
     public let endDate: String?
     public let eventCount: Int
     public let athleteCount: Int
+    /// `nil` for a meet with no level, and in a reply saved before the key existed.
+    public let level: MeetLevel?
 }
 
 public struct MeetsReply: Decodable, Sendable, Equatable {
@@ -152,8 +160,16 @@ public struct CalendarReply: Decodable, Sendable, Equatable {
     public let entries: [CalendarEntry]
 }
 
+/// A name search result: the diver and the club the web's search shows beside the name.
+public struct AthleteSearchItem: Decodable, Sendable, Equatable {
+    public let id: String
+    public let name: String
+    /// `nil` for a diver with no club, and in a reply saved before the key existed.
+    public let club: String?
+}
+
 public struct AthleteSearchReply: Decodable, Sendable, Equatable {
-    public let athletes: [AthleteRef]
+    public let athletes: [AthleteSearchItem]
     public let hasMore: Bool
 }
 

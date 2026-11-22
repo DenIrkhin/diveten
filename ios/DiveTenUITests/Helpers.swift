@@ -151,4 +151,13 @@ extension XCTestCase {
         attachment.lifetime = .keepAlways
         add(attachment)
     }
+
+    /// Records a value a test observed, for the merge gate's evidence: a "CHECK <item> <text>" line in
+    /// the xcodebuild log and an activity of the same name in the result bundle.
+    @MainActor
+    func logCheck(_ item: String, _ text: String) {
+        let line = "CHECK \(item) \(text)"
+        print(line)
+        XCTContext.runActivity(named: line) { _ in }
+    }
 }

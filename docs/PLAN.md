@@ -438,6 +438,7 @@ Replaces the earlier "App Store and Google Play through Capacitor" line (Den, 20
   2026-11-19 (UTC)). The first draft, in French and English, is `ios/AppStore/listing.md`
   (`diveten-ios-release-prep`).
 - [x] The app shows standings-only results, the athlete page by board, meets by month and the meet's city, as the web does (`diveten-ios-web-parity`).
+- [x] The app filters meets by level and shows each diver's club in name search (diveten-ios-levels-search).
 
 ## After the goal
 

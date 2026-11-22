@@ -53,6 +53,7 @@ interface MeetItem {
   endDate: string | null;
   eventCount: number;
   athleteCount: number;
+  level: string | null;
 }
 
 describe("Pages read from stored copies", () => {
@@ -150,7 +151,7 @@ describe("Pages read from stored copies", () => {
     });
     expect(res.status).toBe(200);
     return (await res.json()) as {
-      athletes: { id: string; name: string }[];
+      athletes: { id: string; name: string; club: string | null }[];
       hasMore: boolean;
     };
   };
@@ -172,7 +173,7 @@ describe("Pages read from stored copies", () => {
     await putIndex(divers, String(v));
 
     expect(await search("o_b")).toEqual({
-      athletes: [{ id: id(1), name: "O_BRIEN, Una" }],
+      athletes: [{ id: id(1), name: "O_BRIEN, Una", club: "CLUBQ" }],
       hasMore: false,
     });
     expect((await search("brien")).athletes.map((a) => a.id)).toEqual([id(1), id(2)]);
@@ -256,7 +257,7 @@ describe("Pages read from stored copies", () => {
         city: "Ville-Test",
         start_date: "2026-01-01",
         end_date: "2026-01-01",
-        level: null,
+        level: "national",
         event_count: 3,
         athlete_count: 7,
       },
@@ -274,6 +275,7 @@ describe("Pages read from stored copies", () => {
         endDate: "2026-01-01",
         eventCount: 3,
         athleteCount: 7,
+        level: "national",
       },
     ]);
     expect(await page("/meets")).toContain("Rencontre Fictive 2026");
