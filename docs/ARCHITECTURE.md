@@ -6,7 +6,7 @@ them as structured data and shows them on a phone, including meets in progress. 
 accounts, comments, photos or feeds.
 
 - **Status:** M2 implemented. Store, ingest, job-side reconciliation and Access-protected administration are in place; live meets and public app remain planned.
-- **Repository:** `DenIrkhin/diveten` (private), split on 2026-11-11 from the `725perfect10` folder of `005ultra` with its history. Domain `diveten.i-den.click`.
+- **Repository:** `DenIrkhin/diveten` (private), split on 2026-11-11 from the `725perfect10` folder of `005ultra` with its history. Domain `diveten.com` since 2026-11-22; `diveten.i-den.click` still answers (apps 1.0.0–1.0.2, the nightly).
 - **Plan:** [PLAN.md](PLAN.md). Research notes stay local in `../temp/` (gitignored).
 
 ## Sources

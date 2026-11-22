@@ -137,8 +137,8 @@ DiveTen shows springboard and platform diving results to an invite-only audience
 
 To review the app without an invitation, tap "Explore with sample data" under the sign-in page (in French: "Explorer avec des données d'exemple"). Every screen then works with fictional data bundled in the app: Meets (open a meet, an event, then a diver's dives), Calendar, Athletes (search "le", then follow a diver), Clubs and Settings. Each meet, athlete and club opens its own page. Every event opens the same sample event, except the two events that show only the final standings (Invitation d'automne de Val-des-Hérons 2025 and Championnat régional d'hiver), which open their own ranking; a result with dives opens the same diver's dives, and a result from the final standings opens its event. A "Sample data" label shows on every tab. To leave, open Settings and tap "Leave sample data"; the sign-in page shows again. Sample mode also ends when the app is relaunched.
 
-Support: https://diveten.i-den.click/support
-Privacy policy: https://diveten.i-den.click/privacy
+Support: https://diveten.com/support
+Privacy policy: https://diveten.com/privacy
 Both pages are also linked in Settings.
 ```
 
@@ -161,9 +161,10 @@ Apple asks for a 6.9-inch iPhone and a 13-inch iPad. The tour runs on the iPhone
 
 ## Waiting for Den
 
-- **Privacy policy URL and support URL:** `https://diveten.i-den.click/privacy` and
-  `https://diveten.i-den.click/support`, made by the `diveten-public-pages` cycle. Both open without
-  signing in once Den adds their Access bypass.
+- **Privacy policy URL and support URL:** `https://diveten.com/privacy` and
+  `https://diveten.com/support` (both answer without signing in; the `diveten.i-den.click` URLs
+  keep answering). The App Store Connect fields (Privacy Policy URL, Support URL, App Review notes)
+  change with the next version, 1.0.3.
 - **Support email** shown in the listing (question 9).
 - **Copyright line:** the name shown.
 - **Listing type:** a public listing, an unlisted app, or TestFlight only (question 8).

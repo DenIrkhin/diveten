@@ -12,6 +12,9 @@ who can open the site. The app signs in through Access in Safari's login sheet, 
 token from `/api/v1/app-sign-in` (App sign-in, below), and sends it as the `cf-access-token`
 header; Access then adds `Cf-Access-Jwt-Assertion`, which the Worker checks as for the pages
 (`worker/admin/auth.ts:44`).
+The API answers under `https://diveten.com` and `https://diveten.i-den.click`: both names are in
+the same Access application and neither redirects to the other. App versions 1.0.0 to 1.0.2 call
+`diveten.i-den.click`; 1.0.3 and later call `diveten.com`.
 No route is public, and the app holds no service token (Den, 2026-11-14). A missing or expired
 session gets Access's redirect to its login page, or a 401/403; the app shows sign-in.
 A request that reaches the Worker without a valid assertion gets `401` JSON, and `503` when the

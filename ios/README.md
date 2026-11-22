@@ -204,7 +204,10 @@ every push to `main` that changes `ios/` (Markdown aside) or `api/`.
   `scripts/check-archive.sh` fails an archive whose version differs from it or has another form.
   The version record in App Store Connect must carry the same string. App Store Connect refuses new
   builds for a version already released, so the first change after a release raises PATCH first
-  (1.0.1 to 1.0.2 in PR #88).
+  (1.0.1 to 1.0.2 in PR #88). A change made while a version is in App Review also goes to the next
+  PATCH, so its builds never join the reviewed version's (1.0.2 to 1.0.3 for the diveten.com
+  change). Once that change is on `main`, no 1.0.2 build comes from it: if App Review rejects 1.0.2,
+  the fix ships as a 1.0.3 build on a 1.0.3 version record, for the team to agree.
 
 The job reads three repository secrets, which the owner sets:
 
