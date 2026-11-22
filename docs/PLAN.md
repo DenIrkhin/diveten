@@ -302,7 +302,7 @@ Plongeon Québec file rule (`docs/SETUP.md`, acquisition modes).
 
 Stay unread:
 
-- High-diving totals carried over several days (3 booklets, 39 problems): a dialect of its own.
+- High-diving totals carried over several days (2 booklets, 33 problems): a dialect of its own.
 - A carry from semifinals into finals (1 booklet, 11 problems): below the common rule.
 - Western Canada Summer Games 2019 (1 booklet, 520 problems): no entry totals, one-decimal points.
 - `points: expected N, printed N` (6 booklets, 29 problems): misprints and one-off scoring.
@@ -313,9 +313,9 @@ Stay unread:
   Live, the 2023 CANAMEX high diving), 15 with totals only (from 1.9.0 the ISS booklets among them that
   print standings pages are read; see the edge case below), 10 scanned with no text layer.
 - The rest, each a misprint or a one-booklet word: `unrecognized line` (15 booklets, 45 problems), `entry
-  total` (8, 45; 39 of them are the high-diving carry above) and `dive line without an entry` (1, 8).
+  total` (7, 39; 33 of them are the high-diving carry above) and `dive line without an entry` (1, 8).
 
-Edge cases learned (parsers 1.5.0 to 1.11.0):
+Edge cases learned (parsers 1.5.0 to 1.12.0):
 
 - An entry group printed as a bare letter (`1. LAST, First   B   CLUB   424.40`) or `Autre`: read as the
   entry's group; a middle initial stays in the name (14 booklets).
@@ -353,6 +353,12 @@ Edge cases learned (parsers 1.5.0 to 1.11.0):
   rows name no divers, and keeps a category-count token on a standings row out of the clubs.
 - The entry group `High Dive` and the title words `High Dive Platform` (1.11.0): read as high diving
   (1 booklet, the Nations Challenge 2021: 2 events, 4 entries, 16 dives).
+- Platform events of one sex and age group with a dive printed above 10 m (1.12.0): read as high
+  diving (2 booklets, the FINA World Junior Diving Championships 2022 and the 2022 Junior Diving
+  Trials: 8 events, 49 entries).
+- A roundless title printed again with the same divers, whose totals carry the first page's
+  (1.12.0): read as the final, a new event (1 booklet, the 2023 Junior National Diving Festival:
+  2 events, 6 entries; no diver twice in one event).
 - High-diving totals over several days, semifinal-to-final carries and the Western Canada Summer Games
   export: left as problems or unsupported (a dialect each).
 - Other pdftotext collisions (a DD glued to a judge's score), void dives, cut codes and one-booklet
