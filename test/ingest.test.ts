@@ -2606,7 +2606,7 @@ describe("ingest --reread of stored booklets", () => {
     const local = ["--local", "--api-url", "http://127.0.0.1:8787"];
     const parsed = parseCliArgs([...local, "--reread"], env);
     expect(parsed).toMatchObject({ reread: true, maxRows: DEFAULT_MAX_ROWS, sourcePages: [] });
-    expect(DEFAULT_MAX_ROWS).toBe(90_000);
+    expect(DEFAULT_MAX_ROWS).toBe(500_000);
     expect(parseCliArgs([...local, "--reread", "--max-rows", "26000"], env).maxRows).toBe(26000);
     expect(parseCliArgs([...local, "--reread", "--max-rows", "0"], env).maxRows).toBe(0);
     const pages = ["--source-page", "http://127.0.0.1:8793/season"];

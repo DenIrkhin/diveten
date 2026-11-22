@@ -360,14 +360,13 @@ describe("French punctuation spaces", () => {
     expect(ADMIN_TEXT.fr.aliasLine).toContain("clubs\u00A0:");
     expect(APP_TEXT.fr.finalRank).toBe("Rang final\u00A0: {rank}");
     expect(ADMIN_TEXT.fr.confirm).toBe("Confirmer\u202F?");
-    expect(ADMIN_TEXT.fr.statusBudgetDesc).toContain("lignes par jour\u202F; la nuit");
   });
 
   test("no French number breaks a line between digit groups", () => {
     const plain = french.filter(([, text]) => /\d \d{3}/.test(text)).map(([key]) => key);
     expect(plain).toEqual([]);
-    expect(ADMIN_TEXT.fr.statusBudgetDesc).toContain("D1 permet 100\u202F000 lignes");
-    expect(ADMIN_TEXT.fr.statusBudgetDesc).toContain("à 90\u202F000.");
+    expect(ADMIN_TEXT.fr.statusBudgetDesc).toContain("s’arrête à 500\u202F000 lignes par jour");
+    expect(ADMIN_TEXT.fr.statusBudgetDesc).not.toContain("100\u202F000");
   });
 });
 

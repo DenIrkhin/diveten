@@ -426,9 +426,9 @@ export async function extractTextFromPdf(pdfPath: string): Promise<string> {
 export const BOOKLET_ROW_CEILING = 19_000;
 // D1 rows the season calendar can write: up to 100 entries deleted and inserted, plus the season row.
 export const CALENDAR_ROW_CEILING = 500;
-// A run without `--max-rows` stays inside one Workers Free day: 100,000 D1 rows written per UTC
-// day, less 10,000 for admin and candidate writes. The nightly passes what is left of its day.
-export const DEFAULT_MAX_ROWS = 90_000;
+// A run without `--max-rows` writes at most the nightly's daily budget (`DAILY_ROW_BUDGET` in
+// scripts/nightly.ts); the nightly passes what is left of its day.
+export const DEFAULT_MAX_ROWS = 500_000;
 
 function parseStateResponse(text: string, context: string): IngestStateResponse {
   const obj = parseJsonObject(text, context);

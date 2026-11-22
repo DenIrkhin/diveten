@@ -1,9 +1,7 @@
 import { problemKind } from "../../src/ingest/problems.ts";
 
 /** The nightly's rows per UTC day: `DAILY_ROW_BUDGET` in scripts/nightly.ts (a test keeps them equal). */
-export const NIGHTLY_ROW_BUDGET = 90_000;
-/** D1 rows written per UTC day on Workers Free. */
-export const D1_DAILY_WRITE_LIMIT = 100_000;
+export const NIGHTLY_ROW_BUDGET = 500_000;
 /** UTC days the status page lists, today first. ingest_log keeps 15 (worker/ingest.ts). */
 export const STATUS_DAYS = 14;
 
@@ -43,7 +41,7 @@ export interface StatusBooklet {
 }
 
 export interface AdminStatus {
-  budget: { utcDate: string; rowsWritten: number; nightlyCeiling: number; d1DailyLimit: number };
+  budget: { utcDate: string; rowsWritten: number; nightlyCeiling: number };
   days: StatusDay[];
   calendar: {
     season: string | null;
@@ -258,7 +256,6 @@ export async function buildAdminStatus(d1: D1Database, now: Date): Promise<Admin
       utcDate: days[0].date,
       rowsWritten: days[0].rowsWritten,
       nightlyCeiling: NIGHTLY_ROW_BUDGET,
-      d1DailyLimit: D1_DAILY_WRITE_LIMIT,
     },
     days,
     calendar: {

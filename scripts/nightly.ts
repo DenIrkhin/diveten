@@ -26,9 +26,9 @@ export const DEFAULT_HANDOFF_TIMEOUT_MS = 5_000;
 export const MIN_START_LOCAL_HOUR = 5;
 export const MAX_CLOCK_ATTEMPTS_PER_DAY = 3;
 // D1 rows the nightly may write per UTC day, shared by both ingest passes and every run that day.
-// Workers Free allows 100,000 rows written per UTC day (reset at 00:00 UTC); 10,000 stay free for
-// admin decisions and candidate writes, which the passes do not count.
-export const DAILY_ROW_BUDGET = 90_000;
+// Workers Paid includes 50 million rows written a month; 500,000 a day is at most 15.5 million.
+// Admin decisions, candidate writes and the ingest log are not counted.
+export const DAILY_ROW_BUDGET = 500_000;
 
 export type TriggerMode = "clock" | "manual";
 export type ReportOutcome = "ok" | "update" | "failed";
