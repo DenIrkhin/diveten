@@ -43,12 +43,29 @@ final class DiveTenUITests: XCTestCase {
         search.typeText(text + "\n")
     }
 
-    /// The labels of Athlètes' result rows, top to bottom.
+    /// The result rows of Athlètes from one snapshot of the app, top to bottom. A snapshot keeps its
+    /// frames and labels when a search changes the row count, which a live indexed element does not.
     @MainActor
-    private func resultLabels(_ app: XCUIApplication) -> [String] {
-        app.buttons.matching(identifier: "athletes.result").allElementsBoundByIndex
-            .sorted { $0.frame.minY < $1.frame.minY }
-            .map(\.label)
+    private func resultRows(_ app: XCUIApplication) throws -> [any XCUIElementSnapshot] {
+        func collect(_ node: any XCUIElementSnapshot) -> [any XCUIElementSnapshot] {
+            let own = node.elementType == .button && node.identifier == "athletes.result" ? [node] : []
+            return own + node.children.flatMap(collect)
+        }
+        return collect(try app.snapshot()).sorted { $0.frame.minY < $1.frame.minY }
+    }
+
+    /// Waits until one snapshot's result rows carry exactly `labels`, and returns that snapshot's
+    /// rows. A snapshot that fails is `nil`, never an empty list.
+    @MainActor
+    private func waitForResultRows(_ app: XCUIApplication, labels: [String]) throws -> [any XCUIElementSnapshot] {
+        var observed: [any XCUIElementSnapshot]?
+        let matched = eventually {
+            observed = try? resultRows(app)
+            return observed?.map(\.label) == labels
+        }
+        XCTAssertTrue(
+            matched, "result rows: expected \(labels), last observed \(String(describing: observed?.map(\.label)))")
+        return try XCTUnwrap(observed)
     }
 
     /// The five tabs are in the web app's order, and each one opens its list.
@@ -103,6 +120,103 @@ final class DiveTenUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["signin.error"].exists)
         cancel.tap()
         XCTAssertTrue(app.buttons["load.signIn"].waitForExistence(timeout: 10))
+    }
+
+    /// Se connecter shows iOS's prompt naming the site; Annuler leaves the sign-in sheet with no
+    /// error.
+    @MainActor
+    func testSignInPromptNamesTheSite() throws {
+        let app = launch(["-ui-testing-signed-out"])
+        let start = app.buttons["signin.start"]
+        XCTAssertTrue(start.waitForExistence(timeout: 10), "signin.start")
+        start.tap()
+
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let host = NSPredicate(
+            format: "label CONTAINS[c] 'i-den.click' OR label CONTAINS[c] 'diveten.com'")
+        // Touch nothing while polling: XCTest's automatic alert handling would close the prompt.
+        var kind = ""
+        var prompt: XCUIElement?
+        let deadline = Date().addingTimeInterval(30)
+        while Date() < deadline && prompt == nil {
+            let candidates: [(String, XCUIElement)] = [
+                ("app-alert", app.alerts.firstMatch),
+                ("springboard-alert", springboard.alerts.firstMatch),
+                ("springboard-text", springboard.descendants(matching: .any).matching(host).firstMatch),
+                ("app-text", app.descendants(matching: .any).matching(host).firstMatch),
+            ]
+            for (name, element) in candidates where element.exists {
+                kind = name
+                prompt = element
+                break
+            }
+            if prompt == nil { Thread.sleep(forTimeInterval: 0.5) }
+        }
+        guard let prompt else {
+            logCheck(
+                "A4",
+                "no-prompt start.enabled=\(start.isEnabled) signin.error=\(app.staticTexts["signin.error"].exists) signin.sheet=\(app.descendants(matching: .any)["signin.sheet"].firstMatch.exists)"
+            )
+            let missing = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            missing.name = "\(isPhone ? "iphone" : "ipad")-no-prompt"
+            missing.lifetime = .keepAlways
+            add(missing)
+            print(springboard.debugDescription)
+            XCTFail("no iOS prompt within 30 s")
+            return
+        }
+
+        let isAlert = kind.hasSuffix("alert")
+        let shown =
+            isAlert
+            ? ([prompt.label] + prompt.staticTexts.allElementsBoundByIndex.map(\.label))
+                .joined(separator: " | ")
+            : prompt.label
+        logCheck("A4", "prompt (\(kind)) \(shown)")
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        shot.name = "\(isPhone ? "iphone" : "ipad")-prompt"
+        shot.lifetime = .keepAlways
+        add(shot)
+        XCTAssertTrue(shown.contains("diveten.com"), "prompt: \(shown)")
+
+        // Only Annuler or Cancel is tapped; the sheet's own Annuler (signin.cancel) never is.
+        let searched: XCUIElement
+        let cancelButton: XCUIElement
+        switch kind {
+        case "app-alert", "springboard-alert":
+            searched = prompt
+            cancelButton =
+                prompt.buttons["Annuler"].exists ? prompt.buttons["Annuler"] : prompt.buttons["Cancel"]
+        case "springboard-text":
+            searched = springboard
+            cancelButton =
+                springboard.buttons["Annuler"].exists
+                ? springboard.buttons["Annuler"] : springboard.buttons["Cancel"]
+        default:
+            searched = app
+            cancelButton = app.buttons.matching(
+                NSPredicate(
+                    format:
+                        "(label == 'Annuler' OR label == 'Cancel') AND identifier != 'signin.cancel'"
+                )
+            ).firstMatch
+        }
+        guard cancelButton.exists else {
+            XCTFail(
+                "no Annuler or Cancel: \(searched.buttons.allElementsBoundByIndex.map(\.label))")
+            return
+        }
+        cancelButton.tap()
+
+        let sheetExists = app.descendants(matching: .any)["signin.sheet"].firstMatch.waitForExistence(timeout: 10)
+        XCTAssertTrue(sheetExists)
+        let startEnabled = eventually { start.isEnabled }
+        XCTAssertTrue(startEnabled, "signin.start enabled")
+        let errorExists = app.staticTexts["signin.error"].exists
+        XCTAssertFalse(errorExists)
+        logCheck(
+            "A4",
+            "after cancel: sheet=\(sheetExists) start.enabled=\(startEnabled) signin.error=\(errorExists)")
     }
 
     /// Sign out in Réglages shows the sign-in sheet.
@@ -855,26 +969,25 @@ final class DiveTenUITests: XCTestCase {
         searchFor(app, "le", clear: "Effacer la recherche")
         let note = element(app, "athletes.offlineNote")
         XCTAssertTrue(note.waitForExistence(timeout: 10), "athletes.offlineNote")
-        XCTAssertTrue(eventually { resultLabels(app).count == 2 }, "le: \(resultLabels(app))")
-        logCheck("A2", "fr le: line \"\(note.label)\"; rows top to bottom: \(resultLabels(app).joined(separator: " | "))")
+        let frRows = try waitForResultRows(
+            app, labels: ["COURVILLE, Alice · CAVH", "VERVILLE, Chloé · PLPM"])
+        logCheck("A2", "fr le: line \"\(note.label)\"; rows top to bottom: \(frRows.map(\.label).joined(separator: " | "))")
         XCTAssertEqual(note.label, "Recherche hors ligne, liste du 15 novembre 2026")
-        XCTAssertEqual(resultLabels(app), ["COURVILLE, Alice · CAVH", "VERVILLE, Chloé · PLPM"])
-        let firstRow = app.buttons.matching(identifier: "athletes.result").allElementsBoundByIndex
-            .map(\.frame.minY).min() ?? 0
+        let firstRow = try XCTUnwrap(frRows.first?.frame.minY)
         XCTAssertLessThan(note.frame.minY, firstRow, "the line is above the rows")
         shot(app, "fr", "offline-search")
 
         searchFor(app, "chloé", clear: "Effacer la recherche")
-        XCTAssertTrue(eventually { resultLabels(app) == ["VERVILLE, Chloé · PLPM"] }, "chloé: \(resultLabels(app))")
-        logCheck("A2", "fr chloé: rows \(resultLabels(app).joined(separator: " | "))")
+        let chloeRows = try waitForResultRows(app, labels: ["VERVILLE, Chloé · PLPM"])
+        logCheck("A2", "fr chloé: rows \(chloeRows.map(\.label).joined(separator: " | "))")
 
         searchFor(app, "zz", clear: "Effacer la recherche")
         let none = text(app, "Aucun athlète trouvé.")
         XCTAssertTrue(none.waitForExistence(timeout: 10), "zz: Aucun athlète trouvé.")
-        XCTAssertTrue(eventually { resultLabels(app).isEmpty }, "zz: \(resultLabels(app))")
+        let zzRows = try waitForResultRows(app, labels: [])
         let zzNote = element(app, "athletes.offlineNote")
         XCTAssertTrue(zzNote.exists, "zz: the line")
-        logCheck("A2", "fr zz: line \"\(zzNote.label)\"; text \"\(none.label)\"; rows \(resultLabels(app).count)")
+        logCheck("A2", "fr zz: line \"\(zzNote.label)\"; text \"\(none.label)\"; rows \(zzRows.count)")
         XCTAssertEqual(zzNote.label, "Recherche hors ligne, liste du 15 novembre 2026")
         app.terminate()
 
@@ -883,10 +996,10 @@ final class DiveTenUITests: XCTestCase {
         searchFor(english, "le", clear: "Clear search")
         let enNote = element(english, "athletes.offlineNote")
         XCTAssertTrue(enNote.waitForExistence(timeout: 10), "athletes.offlineNote in English")
-        XCTAssertTrue(eventually { resultLabels(english).count == 2 }, "en le: \(resultLabels(english))")
-        logCheck("A2", "en le: line \"\(enNote.label)\"; rows top to bottom: \(resultLabels(english).joined(separator: " | "))")
+        let enRows = try waitForResultRows(
+            english, labels: ["COURVILLE, Alice · CAVH", "VERVILLE, Chloé · PLPM"])
+        logCheck("A2", "en le: line \"\(enNote.label)\"; rows top to bottom: \(enRows.map(\.label).joined(separator: " | "))")
         XCTAssertEqual(enNote.label, "Offline search, list from November 15, 2026")
-        XCTAssertEqual(resultLabels(english), ["COURVILLE, Alice · CAVH", "VERVILLE, Chloé · PLPM"])
         shot(english, "en", "offline-search")
     }
 
@@ -914,7 +1027,7 @@ final class DiveTenUITests: XCTestCase {
         XCTAssertTrue(missing.waitForExistence(timeout: 10), "athletes.offlineMissing")
         logCheck(
             "A3",
-            "fr le after Sign out: \"\(missing.label)\"; rows \(resultLabels(app).count); "
+            "fr le after Sign out: \"\(missing.label)\"; rows \(app.buttons.matching(identifier: "athletes.result").count); "
                 + "load.retry exists=\(app.buttons["load.retry"].exists)")
         XCTAssertEqual(
             missing.label, "Recherche hors ligne indisponible\u{00A0}: ouvrez Athlètes une fois en ligne sur cet appareil.")

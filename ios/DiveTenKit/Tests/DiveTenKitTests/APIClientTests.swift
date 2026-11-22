@@ -11,11 +11,11 @@ final class Recorder: Sendable {
     var requests: [URLRequest] { seen.withLock { $0 } }
 }
 
-private let base = URL(string: "https://diveten.i-den.click")!
+private let base = URL(string: "https://diveten.com")!
 private let slug = "5ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad1"
 
 private func reply(
-    _ status: Int = 200, url: String = "https://diveten.i-den.click/api/v1/x",
+    _ status: Int = 200, url: String = "https://diveten.com/api/v1/x",
     headers: [String: String] = [:]
 ) -> HTTPURLResponse {
     HTTPURLResponse(url: URL(string: url)!, statusCode: status, httpVersion: nil, headerFields: headers)!
@@ -64,7 +64,7 @@ private func temporaryFolder() -> URL {
         let requests = recorder.requests
         #expect(requests.count == 1)
         #expect(requests[0].httpMethod == "GET")
-        #expect(requests[0].url?.absoluteString == "https://diveten.i-den.click/api/v1/meets")
+        #expect(requests[0].url?.absoluteString == "https://diveten.com/api/v1/meets")
         #expect(requests[0].value(forHTTPHeaderField: "cf-access-token") == "test-token")
         #expect(requests[0].value(forHTTPHeaderField: "accept") == "application/json")
     }
@@ -74,8 +74,8 @@ private func temporaryFolder() -> URL {
         _ = try await client(fixtureTransport("event.json", recorder)).event(meet: slug, ordinal: 1)
         _ = try await client(fixtureTransport("entry.json", recorder)).entry(meet: slug, event: 1, entry: 1)
         let urls = recorder.requests.map { $0.url?.absoluteString }
-        #expect(urls[0] == "https://diveten.i-den.click/api/v1/meets/\(slug)/events/1")
-        #expect(urls[1] == "https://diveten.i-den.click/api/v1/meets/\(slug)/events/1/entries/1")
+        #expect(urls[0] == "https://diveten.com/api/v1/meets/\(slug)/events/1")
+        #expect(urls[1] == "https://diveten.com/api/v1/meets/\(slug)/events/1/entries/1")
     }
 
     @Test func otherRoutes() async throws {
@@ -99,7 +99,7 @@ private func temporaryFolder() -> URL {
         let found = try await search.searchAthletes("Al Ex")
         #expect(found.value.reply.athletes.count == 2)
         #expect(found.value.offline == nil)
-        #expect(recorder.requests[0].url?.absoluteString == "https://diveten.i-den.click/api/v1/athletes?q=Al%20Ex")
+        #expect(recorder.requests[0].url?.absoluteString == "https://diveten.com/api/v1/athletes?q=Al%20Ex")
 
         let none = try await search.searchAthletes("é")
         #expect(none.value.reply.athletes.isEmpty)
@@ -108,7 +108,7 @@ private func temporaryFolder() -> URL {
 
         let latest = client(fixtureTransport("athletes-latest.json", recorder))
         _ = try await latest.latestResults(for: ["a", "b"])
-        #expect(recorder.requests[1].url?.absoluteString == "https://diveten.i-den.click/api/v1/athletes/latest?ids=a,b")
+        #expect(recorder.requests[1].url?.absoluteString == "https://diveten.com/api/v1/athletes/latest?ids=a,b")
         let empty = try await latest.latestResults(for: [])
         #expect(empty.value.results.isEmpty)
         #expect(empty.value.merged.isEmpty)
@@ -152,7 +152,7 @@ private func temporaryFolder() -> URL {
         #expect(await failing(login) == .signInNeeded)
 
         let accessPath = stub { _ in
-            (Data(), reply(302, headers: ["Location": "https://diveten.i-den.click/cdn-cgi/access/login"]))
+            (Data(), reply(302, headers: ["Location": "https://diveten.com/cdn-cgi/access/login"]))
         }
         #expect(await failing(accessPath) == .signInNeeded)
 
@@ -211,6 +211,25 @@ private func temporaryFolder() -> URL {
         #expect(try await client(unreachable, store: store).meets().saved?.error == .unreachable)
 
         await #expect(throws: APIError.offline) { try await client(offline, store: store).clubs() }
+    }
+
+    @Test func savedCopyFromTheOldHostAnswersOnTheNewHost() async throws {
+        let folder = temporaryFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let saveTime = Date(timeIntervalSince1970: 1_790_000_000)
+        let store = OfflineStore(folder: folder, now: { saveTime })
+        let recorder = Recorder()
+        let old = APIClient(
+            baseURL: URL(string: "https://diveten.i-den.click")!, token: "test-token",
+            transport: fixtureTransport("meets.json", recorder), store: store)
+        _ = try await old.meets()
+        #expect(recorder.requests[0].url?.absoluteString == "https://diveten.i-den.click/api/v1/meets")
+
+        let copy = try await client(stub { _ in throw URLError(.notConnectedToInternet) }, store: store).meets()
+        #expect(copy.value.meets.count == 3)
+        #expect(copy.saved?.error == .offline)
+        let savedAt = try #require(copy.saved?.savedAt)
+        #expect(abs(savedAt.timeIntervalSince(saveTime)) < 0.001)
     }
 
     @Test func notFoundRemovesTheSavedCopy() async throws {

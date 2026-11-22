@@ -26,10 +26,10 @@ import Testing
     }
 
     @Test func signInURLCarriesTheState() {
-        let site = URL(string: "https://diveten.i-den.click")!
+        let site = URL(string: "https://diveten.com")!
         #expect(
             AccessToken.signInURL(site: site, state: state).absoluteString
-                == "https://diveten.i-den.click/api/v1/app-sign-in?state=\(state)")
+                == "https://diveten.com/api/v1/app-sign-in?state=\(state)")
     }
 
     @Test func callbackWithTheSentStateGivesTheToken() {
@@ -50,8 +50,10 @@ import Testing
 
     @Test func otherURLsGiveNil() {
         let query = "state=\(state)&token=jwt-value"
-        let web = callback(query, scheme: "https", host: "diveten.i-den.click")
-        #expect(AccessToken.from(callback: web, state: state) == nil)
+        for host in ["diveten.com", "diveten.i-den.click"] {
+            let web = callback(query, scheme: "https", host: host)
+            #expect(AccessToken.from(callback: web, state: state) == nil)
+        }
         #expect(AccessToken.from(callback: callback(query, host: "elsewhere"), state: state) == nil)
     }
 }

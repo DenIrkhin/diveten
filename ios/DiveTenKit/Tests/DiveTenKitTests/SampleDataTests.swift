@@ -125,7 +125,7 @@ private struct SampleWorld {
     @Test func everyCallGetsASampleReply() async throws {
         let transport = SampleData.transport { try Fixture.data($0) }
         let client = APIClient(
-            baseURL: URL(string: "https://diveten.i-den.click")!, token: "sample-data", transport: transport)
+            baseURL: URL(string: "https://diveten.com")!, token: "sample-data", transport: transport)
         #expect(try await client.info().signedInAs == "parent@example.com")
         #expect(try await client.meets().value.meets.count == 3)
         #expect(try await client.meet(slug: "s").value.meet.name == "Omnium de Sainte-Ondine 2026")
@@ -134,14 +134,14 @@ private struct SampleWorld {
         #expect(try await client.calendar().value.entries.count == 3)
         #expect(try await client.searchAthletes("le").value.reply.athletes.count == 2)
         let (indexData, indexResponse) = try await transport.send(
-            URLRequest(url: URL(string: "https://diveten.i-den.click/api/v1/athletes/index")!))
+            URLRequest(url: URL(string: "https://diveten.com/api/v1/athletes/index")!))
         #expect(indexResponse.statusCode == 200)
         #expect(try DiveTenJSON.decoder.decode(DiverIndex.self, from: indexData).divers.count == 4)
         #expect(try await client.latestResults(for: ["00000000-0000-4000-8000-000000000001"]).value.results.count == 2)
         #expect(try await client.athlete(id: "a").value.results.count == 2)
         #expect(try await client.clubs().value.clubs.count == 2)
         #expect(try await client.club(id: "c").value.athletes.count == 3)
-        let (_, missing) = try await transport.send(URLRequest(url: URL(string: "https://diveten.i-den.click/api/v1/nope")!))
+        let (_, missing) = try await transport.send(URLRequest(url: URL(string: "https://diveten.com/api/v1/nope")!))
         #expect(missing.statusCode == 404)
     }
 
@@ -152,7 +152,7 @@ private struct SampleWorld {
     @Test func everySampleRowOpensItsOwnPage() async throws {
         let transport = SampleData.transport { try Data(contentsOf: bundledFolder.appending(path: $0)) }
         let client = APIClient(
-            baseURL: URL(string: "https://diveten.i-den.click")!, token: "sample-data", transport: transport)
+            baseURL: URL(string: "https://diveten.com")!, token: "sample-data", transport: transport)
         var world = SampleWorld()
         var eventPaths: [String] = []
         for meet in try await client.meets().value.meets { world.see(.meet, meet.slug, meet.name) }
@@ -229,7 +229,7 @@ private struct SampleWorld {
 
         let transport = SampleData.transport { try Data(contentsOf: bundledFolder.appending(path: $0)) }
         let client = APIClient(
-            baseURL: URL(string: "https://diveten.i-den.click")!, token: "sample-data", transport: transport)
+            baseURL: URL(string: "https://diveten.com")!, token: "sample-data", transport: transport)
         for file in eventFiles {
             let stem = String(file.dropFirst("event-".count).dropLast(".json".count))
             let cut = try #require(stem.lastIndex(of: "-"))
