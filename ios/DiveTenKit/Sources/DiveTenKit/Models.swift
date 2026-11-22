@@ -173,6 +173,45 @@ public struct AthleteSearchReply: Decodable, Sendable, Equatable {
     public let hasMore: Bool
 }
 
+/// The answer Athlètes shows for a search: the server's reply, or, when the network failed, the
+/// matches from the diver list kept on the device (`offline`).
+public struct AthleteSearchAnswer: Sendable, Equatable {
+    public let reply: AthleteSearchReply
+    /// `nil` for the server's answer.
+    public let offline: OfflineSearch?
+}
+
+/// Where an offline search's answer came from.
+public enum OfflineSearch: Sendable, Equatable {
+    /// The saved diver list, built on the server at `generatedAt`.
+    case list(generatedAt: Date)
+    /// No diver list is saved on this device.
+    case noList
+}
+
+/// `GET /api/v1/athletes/index`: the web's stored diver list (`worker/app/data.ts`, `DIVER_INDEX`).
+public struct DiverIndex: Decodable, Sendable, Equatable {
+    /// When the server built the list: ISO 8601 UTC with milliseconds.
+    public let generatedAt: String
+    public let divers: [DiverIndexItem]
+}
+
+/// One diver of the list, sent as the array `[id, name, club, [normalized aliases]]`.
+public struct DiverIndexItem: Decodable, Sendable, Equatable {
+    public let id: String
+    public let name: String
+    public let club: String?
+    public let aliases: [String]
+
+    public init(from decoder: any Decoder) throws {
+        var container = try decoder.unkeyedContainer()
+        id = try container.decode(String.self)
+        name = try container.decode(String.self)
+        club = try container.decodeNil() ? nil : try container.decode(String.self)
+        aliases = try container.decode([String].self)
+    }
+}
+
 public struct MeetRef: Decodable, Sendable, Equatable {
     public let slug: String
     public let name: String

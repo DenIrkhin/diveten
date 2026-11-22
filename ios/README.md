@@ -46,7 +46,9 @@ Each screen shows what its web page shows, in the same order and with the same r
   ones. The month grid starts weeks on Sunday, marks every day of each meet, and lists a tapped
   day's meets, then the undated ones, under it. Links open in Safari.
 - **Athlètes:** the followed divers, each with the first result of their newest meet, then the name
-  search (2 letters or more, 50 names at most; each name with its club, as on the web). A diver's
+  search (2 letters or more, 50 names at most; each name with its club, as on the web). Offline, the
+  search reads the diver list kept on the device, under the line "Recherche hors ligne, liste du
+  …"; with no list yet it says to open Athlètes once while online. A diver's
   page shows the clubs, with Follow / Unfollow, and the results Par compétition or Par tremplin (best
   totals by board and age group,
   then each board's results); a result printed only in the final standings opens its event.
@@ -61,7 +63,11 @@ followed diver was merged into another, the app follows the kept diver instead.
 
 The app keeps the newest 200 replies it reads (`OfflineStore`, in the app's caches). With no network,
 a screen shows its kept reply under the line "Affiché hors ligne, mis à jour le …"; a screen never
-opened shows the error with Réessayer right under the sentence. Sign out deletes the kept replies.
+opened shows the error with Réessayer right under the sentence. Athlètes also keeps the diver list
+(`GET /api/v1/athletes/index`, `DiverIndexStore`, `diver-index.json` in the app's caches, apart from
+the 200 replies). It is downloaded when Athlètes opens and the device's copy is missing or over 24
+hours old by the device's clock. Name search reads it offline, and no search reply is kept. Sign out
+deletes the kept replies and the diver list.
 
 ## Languages
 
@@ -97,7 +103,7 @@ and sends it as the `cf-access-token` header on every request. There is no servi
 `Config/Info.plist` registers the `diveten` scheme.
 
 When Access wants a new login (the session ended), the sheet comes back. Réglages shows the signed-in
-email. Sign out deletes the token and the kept replies; Safari keeps its own Access session, so the
+email. Sign out deletes the token, the kept replies and the diver list; Safari keeps its own Access session, so the
 next sign-in may need only the iOS prompt. The followed divers stay on the device and show again
 after the next sign-in.
 
@@ -130,11 +136,11 @@ Debug builds read these launch arguments and environment variables:
 
 - `-ui-testing`: the app answers from the JSON files in `api/v1/fixtures/` (the folder comes in the
   environment variable `DIVETEN_FIXTURES`), whatever meet, event, diver or club is asked. It skips
-  sign-in, starts with no saved settings and no kept replies, and stops when `Localizable.xcstrings`
+  sign-in, starts with no saved settings, no kept replies and no diver list, and stops when `Localizable.xcstrings`
   lacks a word;
 - `-ui-testing-signed-out`: every request also gets a 401, so the sign-in sheet shows;
 - `-ui-testing-offline`: every request fails as with no network, so the screens show the replies the
-  run before kept;
+  run before kept, and name search reads the diver list it saved;
 - `DIVETEN_TODAY` (`YYYY-MM-DD`): the calendar's today, so its order does not change with the date;
 - `DIVETEN_FOLLOWS`: diver ids, comma-separated, that the app follows at launch.
 
@@ -169,7 +175,7 @@ The replies are the JSON files in `api/v1/fixtures/`, described in `api/v1/READM
 - **Privacy manifest.** `DiveTen/PrivacyInfo.xcprivacy`:
   - no tracking;
   - the email address, linked to the person, for the app's own use (sign-in, Réglages);
-  - `UserDefaults` (reason `CA92.1`), and the kept replies' file dates (reason `C617.1`).
+  - `UserDefaults` (reason `CA92.1`), and the kept replies' and the diver list's file dates (reason `C617.1`).
 - **Archive check.** `scripts/check-archive.sh` fails when the archived app has another bundle id
   than `click.i-den.diveten`, a wrong build or version number, or lacks the export answer, the icon
   or the privacy manifest. It also fails when the app holds UI-test code.

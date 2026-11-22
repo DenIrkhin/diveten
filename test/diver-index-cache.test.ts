@@ -331,4 +331,17 @@ describe("The stored diver index", () => {
     idx = await index();
     expect(listed(idx, alice)?.[2]).toBe("CLUBY");
   });
+
+  test("the API's diver list is the body /athletes/index.json serves", async () => {
+    await ingestBooklet(parseIssBooklet(meetFixtureText), SHA_A);
+    await publish(SHA_A, true);
+    const web = await fetchIndex();
+    expect(web.status).toBe(200);
+    const webBody = await web.text();
+    expect((JSON.parse(webBody) as DiverIndex).divers.length).toBeGreaterThan(0);
+    await Bun.sleep(5);
+    const api = await worker.fetch("/api/v1/athletes/index", { headers: await viewerHeaders() });
+    expect(api.status).toBe(200);
+    expect(await api.text()).toBe(webBody);
+  });
 });

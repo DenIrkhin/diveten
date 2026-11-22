@@ -31,6 +31,26 @@ final class DiveTenUITests: XCTestCase {
         return button.exists ? button.label : nil
     }
 
+    /// Clears Athlètes' search field with its clear button (labelled `clear`) when it has text, then
+    /// types `text` and the return key.
+    @MainActor
+    private func searchFor(_ app: XCUIApplication, _ text: String, clear: String) {
+        let clearButton = app.buttons.matching(NSPredicate(format: "label == %@", clear)).firstMatch
+        if clearButton.exists { clearButton.tap() }
+        let search = app.textFields["athletes.search"]
+        XCTAssertTrue(search.waitForExistence(timeout: 10), "athletes.search")
+        search.tap()
+        search.typeText(text + "\n")
+    }
+
+    /// The labels of Athlètes' result rows, top to bottom.
+    @MainActor
+    private func resultLabels(_ app: XCUIApplication) -> [String] {
+        app.buttons.matching(identifier: "athletes.result").allElementsBoundByIndex
+            .sorted { $0.frame.minY < $1.frame.minY }
+            .map(\.label)
+    }
+
     /// The five tabs are in the web app's order, and each one opens its list.
     @MainActor
     func testTabsOpenTheirLists() throws {
@@ -815,6 +835,107 @@ final class DiveTenUITests: XCTestCase {
         XCTAssertTrue(retry.exists)
         XCTAssertGreaterThanOrEqual(retry.frame.minY, sentence.frame.maxY, "Réessayer is under the sentence")
         XCTAssertLessThan(retry.frame.minY - sentence.frame.maxY, 80, "Réessayer is right under the sentence")
+    }
+
+    /// Offline, name search reads the diver list the app saved when Athlètes opened online: the line
+    /// with the list's date above the matches in the list's order; a search with no match says so
+    /// under the line. The list stays for an English launch.
+    @MainActor
+    func testOfflineSearchFromSavedList() throws {
+        let online = launch()
+        openTab(online, "tab.athletes")
+        searchFor(online, "le", clear: "Effacer la recherche")
+        XCTAssertTrue(row(online, "athletes.result", "COURVILLE, Alice").waitForExistence(timeout: 10))
+        XCTAssertTrue(row(online, "athletes.result", "VERVILLE, Chloé").waitForExistence(timeout: 10))
+        XCTAssertFalse(element(online, "athletes.offlineNote").exists, "the server's answer has no offline line")
+        online.terminate()
+
+        let app = launch(["-ui-testing-offline"])
+        openTab(app, "tab.athletes")
+        searchFor(app, "le", clear: "Effacer la recherche")
+        let note = element(app, "athletes.offlineNote")
+        XCTAssertTrue(note.waitForExistence(timeout: 10), "athletes.offlineNote")
+        XCTAssertTrue(eventually { resultLabels(app).count == 2 }, "le: \(resultLabels(app))")
+        logCheck("A2", "fr le: line \"\(note.label)\"; rows top to bottom: \(resultLabels(app).joined(separator: " | "))")
+        XCTAssertEqual(note.label, "Recherche hors ligne, liste du 15 novembre 2026")
+        XCTAssertEqual(resultLabels(app), ["COURVILLE, Alice · CAVH", "VERVILLE, Chloé · PLPM"])
+        let firstRow = app.buttons.matching(identifier: "athletes.result").allElementsBoundByIndex
+            .map(\.frame.minY).min() ?? 0
+        XCTAssertLessThan(note.frame.minY, firstRow, "the line is above the rows")
+        shot(app, "fr", "offline-search")
+
+        searchFor(app, "chloé", clear: "Effacer la recherche")
+        XCTAssertTrue(eventually { resultLabels(app) == ["VERVILLE, Chloé · PLPM"] }, "chloé: \(resultLabels(app))")
+        logCheck("A2", "fr chloé: rows \(resultLabels(app).joined(separator: " | "))")
+
+        searchFor(app, "zz", clear: "Effacer la recherche")
+        let none = text(app, "Aucun athlète trouvé.")
+        XCTAssertTrue(none.waitForExistence(timeout: 10), "zz: Aucun athlète trouvé.")
+        XCTAssertTrue(eventually { resultLabels(app).isEmpty }, "zz: \(resultLabels(app))")
+        let zzNote = element(app, "athletes.offlineNote")
+        XCTAssertTrue(zzNote.exists, "zz: the line")
+        logCheck("A2", "fr zz: line \"\(zzNote.label)\"; text \"\(none.label)\"; rows \(resultLabels(app).count)")
+        XCTAssertEqual(zzNote.label, "Recherche hors ligne, liste du 15 novembre 2026")
+        app.terminate()
+
+        let english = launch(["-ui-testing-offline"], language: "en")
+        openTab(english, "tab.athletes")
+        searchFor(english, "le", clear: "Clear search")
+        let enNote = element(english, "athletes.offlineNote")
+        XCTAssertTrue(enNote.waitForExistence(timeout: 10), "athletes.offlineNote in English")
+        XCTAssertTrue(eventually { resultLabels(english).count == 2 }, "en le: \(resultLabels(english))")
+        logCheck("A2", "en le: line \"\(enNote.label)\"; rows top to bottom: \(resultLabels(english).joined(separator: " | "))")
+        XCTAssertEqual(enNote.label, "Offline search, list from November 15, 2026")
+        XCTAssertEqual(resultLabels(english), ["COURVILLE, Alice · CAVH", "VERVILLE, Chloé · PLPM"])
+        shot(english, "en", "offline-search")
+    }
+
+    /// Offline with no diver list on the device, name search only says to open Athlètes once while
+    /// online: after Sign out, which deletes the list, and after an online launch that never opened
+    /// Athlètes.
+    @MainActor
+    func testOfflineSearchWithoutList() throws {
+        let online = launch()
+        openTab(online, "tab.athletes")
+        XCTAssertTrue(online.textFields["athletes.search"].waitForExistence(timeout: 10))
+        openTab(online, "tab.settings")
+        let signOut = online.buttons["settings.signOut"]
+        XCTAssertTrue(signOut.waitForExistence(timeout: 10))
+        signOut.tap()
+        let cancel = online.buttons["signin.cancel"]
+        XCTAssertTrue(cancel.waitForExistence(timeout: 10))
+        cancel.tap()
+        online.terminate()
+
+        let app = launch(["-ui-testing-offline"])
+        openTab(app, "tab.athletes")
+        searchFor(app, "le", clear: "Effacer la recherche")
+        let missing = element(app, "athletes.offlineMissing")
+        XCTAssertTrue(missing.waitForExistence(timeout: 10), "athletes.offlineMissing")
+        logCheck(
+            "A3",
+            "fr le after Sign out: \"\(missing.label)\"; rows \(resultLabels(app).count); "
+                + "load.retry exists=\(app.buttons["load.retry"].exists)")
+        XCTAssertEqual(
+            missing.label, "Recherche hors ligne indisponible\u{00A0}: ouvrez Athlètes une fois en ligne sur cet appareil.")
+        XCTAssertFalse(element(app, "athletes.result").exists, "no result row")
+        XCTAssertFalse(app.buttons["load.retry"].exists, "no Réessayer")
+        XCTAssertFalse(text(app, "Aucun athlète trouvé.").exists, "no empty-list text")
+        shot(app, "fr", "offline-missing")
+        app.terminate()
+
+        let fresh = launch()
+        XCTAssertTrue(row(fresh, "meets.row", "Omnium de Sainte-Ondine 2026").waitForExistence(timeout: 10))
+        fresh.terminate()
+        let english = launch(["-ui-testing-offline"], language: "en")
+        openTab(english, "tab.athletes")
+        searchFor(english, "le", clear: "Clear search")
+        let enMissing = element(english, "athletes.offlineMissing")
+        XCTAssertTrue(enMissing.waitForExistence(timeout: 10), "athletes.offlineMissing in English")
+        logCheck("A3", "en le after an online launch without Athletes: \"\(enMissing.label)\"")
+        XCTAssertEqual(enMissing.label, "Offline search is not ready: open Athletes once while online on this device.")
+        XCTAssertFalse(element(english, "athletes.result").exists, "no result row in English")
+        XCTAssertFalse(english.buttons["load.retry"].exists, "no Retry in English")
     }
 
     /// English: the tabs, the meet page's events and filter, the calendar's sections and Réglages.

@@ -35,6 +35,8 @@ final class AppModel {
     private let transport: any HTTPTransport
     /// The last good replies, in the app's caches: device backups leave them out.
     private let store: OfflineStore
+    /// The diver list for offline name search, in the app's caches beside the replies' folder.
+    private let diverIndex: DiverIndexStore
     /// The UI tests' today (`DIVETEN_TODAY`); `nil` means today in Toronto.
     private let fixedToday: String?
     private(set) var token: String? = nil
@@ -55,13 +57,18 @@ final class AppModel {
     ) {
         let folder = URL.cachesDirectory.appending(path: "offline-replies")
         store = OfflineStore(folder: folder)
+        let indexFile = URL.cachesDirectory.appending(path: "diver-index.json")
+        diverIndex = DiverIndexStore(file: indexFile)
         follows = Self.savedFollows()
         #if DEBUG
         if arguments.contains("-ui-testing") {
             assert(AppText.missingWords().isEmpty, "Localizable.xcstrings lacks \(AppText.missingWords())")
             let offline = arguments.contains("-ui-testing-offline")
-            // An online run starts with no saved replies; an offline run reads the run before's.
-            if !offline { try? FileManager.default.removeItem(at: folder) }
+            // An online run starts with no saved replies and no diver list; an offline run reads the run before's.
+            if !offline {
+                try? FileManager.default.removeItem(at: folder)
+                try? FileManager.default.removeItem(at: indexFile)
+            }
             isUITesting = true
             transport = UITestTransport.make(
                 fixtures: environment["DIVETEN_FIXTURES"] ?? "",
@@ -82,13 +89,13 @@ final class AppModel {
         isSignInShown = token == nil
     }
 
-    /// The API client. In sample-data mode it uses the sample transport and no offline store, so no
-    /// sample reply is saved and no saved reply shows.
+    /// The API client. In sample-data mode it uses the sample transport and no offline store or diver list, so no
+    /// sample reply is saved and no saved reply or list shows.
     var client: APIClient {
         if isSampleMode {
             return APIClient(baseURL: Self.siteURL, token: token, transport: Self.sampleTransport)
         }
-        return APIClient(baseURL: Self.siteURL, token: token, transport: transport, store: store)
+        return APIClient(baseURL: Self.siteURL, token: token, transport: transport, store: store, diverIndex: diverIndex)
     }
 
     /// Today in Toronto (`YYYY-MM-DD`), which splits the calendar into upcoming and past. Sample-data
@@ -138,6 +145,14 @@ final class AppModel {
         guard !ids.isEmpty, let next = await fetch({ try await $0.latestResults(for: ids) }) else { return }
         followed = next
         if case .loaded(let reply, _) = next { applyMerges(reply.merged) }
+    }
+
+    /// Downloads the diver list for offline name search when the device's copy is missing or a day
+    /// old (`APIClient.refreshDiverIndex`). Never in sample-data mode or signed out; a failure
+    /// changes nothing and shows no sign-in.
+    func refreshDiverIndex() async {
+        guard !isSampleMode, token != nil else { return }
+        await client.refreshDiverIndex()
     }
 
     /// The reply's results of divers this device still follows, in the reply's order.
@@ -202,15 +217,17 @@ final class AppModel {
         isSignInShown = true
     }
 
-    /// Forgets the token and the kept replies, then shows the sign-in sheet. Safari keeps its own
+    /// Forgets the token, the kept replies and the diver list, then shows the sign-in sheet. Safari keeps its own
     /// Access session. The follows stay: they are ids picked on this device and show nothing until
-    /// someone signs in again. The kept replies go after the token, so no load saves one again.
+    /// someone signs in again. The kept replies and the list go after the token, so no load saves one
+    /// again.
     func signOut() {
         if !isUITesting { Keychain.deleteToken() }
         token = nil
         info = nil
         followed = .loading
         store.removeAll()
+        diverIndex.remove()
         isSignInShown = true
     }
 

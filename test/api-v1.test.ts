@@ -17,6 +17,7 @@ describe("GET /api/v1, the iOS app's API", () => {
   let jwtIssuer: TestJwtIssuer;
   let worker: TestWorker;
   let headers: Record<string, string>;
+  let suiteStart = 0;
 
   const get = async (path: string): Promise<{ status: number; body: unknown }> => {
     const res = await worker.fetch(path, { headers });
@@ -24,6 +25,7 @@ describe("GET /api/v1, the iOS app's API", () => {
   };
 
   beforeAll(async () => {
+    suiteStart = Date.now();
     resetWorkerBundleCache();
     jwtIssuer = await createTestJwtIssuer("api-v1-test-aud");
     worker = await createTestWorker({
@@ -59,6 +61,37 @@ describe("GET /api/v1, the iOS app's API", () => {
     [`/api/v1/clubs/${ids.clubX}`, "club.json"],
   ])("%s answers %s", async (path, name) => {
     expect(await get(path)).toEqual({ status: 200, body: fixture(name) });
+  });
+
+  test("GET /api/v1/athletes/index answers the stored diver list", async () => {
+    const { status, body } = await get("/api/v1/athletes/index");
+    expect(status).toBe(200);
+    const list = body as { generatedAt: string; divers: unknown[] };
+    expect(list.divers).toEqual((fixture("athletes-index.json") as { divers: unknown[] }).divers);
+    const generatedAt = Date.parse(list.generatedAt);
+    expect(generatedAt).toBeGreaterThanOrEqual(suiteStart);
+    expect(generatedAt).toBeLessThanOrEqual(Date.now());
+  });
+
+  test("the diver list: HEAD has no body, POST gets 405, no token gets 401", async () => {
+    const res = await worker.fetch("/api/v1/athletes/index", { headers });
+    expect(res.headers.get("content-type")).toBe("application/json");
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(res.headers.get("x-robots-tag")).toBe("noindex");
+    await res.body?.cancel();
+
+    const head = await worker.fetch("/api/v1/athletes/index", { method: "HEAD", headers });
+    expect(head.status).toBe(200);
+    expect(await head.text()).toBe("");
+
+    const post = await worker.fetch("/api/v1/athletes/index", { method: "POST", headers });
+    expect(post.status).toBe(405);
+    expect(post.headers.get("allow")).toBe("GET, HEAD");
+    expect(await post.json()).toEqual({ error: "method_not_allowed" });
+
+    const anonymous = await worker.fetch("/api/v1/athletes/index");
+    expect(anonymous.status).toBe(401);
+    await anonymous.body?.cancel();
   });
 
   test("the calendar is empty before the first calendar ingest, then shows the newest season", async () => {

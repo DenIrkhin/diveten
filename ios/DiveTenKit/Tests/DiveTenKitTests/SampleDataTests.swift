@@ -13,7 +13,7 @@ private let bundledFolder = URL(filePath: #filePath)
 
 /// One request of each route the client sends.
 private let routes: [Route] = [
-    .info, .meets, .meet("s"), .event("s", 1), .entry("s", 1, 2), .calendar, .searchAthletes("le"),
+    .info, .meets, .meet("s"), .event("s", 1), .entry("s", 1, 2), .calendar, .searchAthletes("le"), .diverIndex,
     .latest(["a"]), .athlete("a"), .clubs, .club("c"),
 ]
 
@@ -98,7 +98,8 @@ private struct SampleWorld {
         #expect(
             names == [
                 "info.json", "meets.json", "meet.json", "event.json", "entry.json", "calendar.json",
-                "athletes-search.json", "athletes-latest.json", "athlete.json", "clubs.json", "club.json",
+                "athletes-search.json", "athletes-index.json", "athletes-latest.json", "athlete.json", "clubs.json",
+                "club.json",
             ])
         #expect(Set(names.compactMap { $0 }) == Set(SampleData.fileNames))
         #expect(SampleData.fileName(for: "/api/v1/unknown") == nil)
@@ -110,6 +111,7 @@ private struct SampleWorld {
         #expect(SampleData.appFileName(for: "/api/v1/meets/s/events/4/entries/5") == nil)
         #expect(SampleData.appFileName(for: "/api/v1/meets/s") == "meet-s.json")
         #expect(SampleData.appFileName(for: "/api/v1/athletes/latest") == "athletes-latest-all.json")
+        #expect(SampleData.appFileName(for: "/api/v1/athletes/index") == nil)
     }
 
     /// The app bundles every route's file, byte for byte the API fixture of the same name.
@@ -130,7 +132,11 @@ private struct SampleWorld {
         #expect(try await client.event(meet: "s", ordinal: 1).value.entries[0].divers[0].name == "COURVILLE, Alice")
         #expect(try await client.entry(meet: "s", event: 1, entry: 1).value.dives.count == 3)
         #expect(try await client.calendar().value.entries.count == 3)
-        #expect(try await client.searchAthletes("le").value.athletes.count == 2)
+        #expect(try await client.searchAthletes("le").value.reply.athletes.count == 2)
+        let (indexData, indexResponse) = try await transport.send(
+            URLRequest(url: URL(string: "https://diveten.i-den.click/api/v1/athletes/index")!))
+        #expect(indexResponse.statusCode == 200)
+        #expect(try DiveTenJSON.decoder.decode(DiverIndex.self, from: indexData).divers.count == 4)
         #expect(try await client.latestResults(for: ["00000000-0000-4000-8000-000000000001"]).value.results.count == 2)
         #expect(try await client.athlete(id: "a").value.results.count == 2)
         #expect(try await client.clubs().value.clubs.count == 2)
@@ -150,7 +156,7 @@ private struct SampleWorld {
         var world = SampleWorld()
         var eventPaths: [String] = []
         for meet in try await client.meets().value.meets { world.see(.meet, meet.slug, meet.name) }
-        for athlete in try await client.searchAthletes("le").value.athletes {
+        for athlete in try await client.searchAthletes("le").value.reply.athletes {
             world.see(.athlete, athlete.id, athlete.name)
         }
         for club in try await client.clubs().value.clubs { world.see(.club, club.id, club.name) }
