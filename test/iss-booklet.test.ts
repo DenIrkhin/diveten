@@ -1455,3 +1455,121 @@ describe("parseIssBooklet on events printed but not imported (1.10.0)", () => {
     ]);
   });
 });
+
+describe("parseIssBooklet on a high-dive final printed under its prelim's title (1.12.0)", () => {
+  const WOMEN = "Womens-Femmes B - Group High Diving";
+  const FILE = "iss-booklet-high-dive-rounds.txt";
+  const shape = (events: BookletEvent[]) =>
+    events.map((event) => [
+      event.title,
+      event.sex,
+      event.ageGroup,
+      event.apparatus,
+      event.round,
+      event.entries.length,
+    ]);
+  const carried = (event: BookletEvent) =>
+    event.entries.map((entry) => [
+      entry.carriedTotal,
+      entry.total,
+      entry.dives.map((dive) => dive.runningTotal),
+    ]);
+  const pages = async () => (await fixtureText(FILE)).split("\f");
+  const UNCARRIED = [
+    "entry total: expected 81.60, printed 259.35",
+    "entry total: expected 65.10, printed 216.30",
+    "entry total: expected 54.00, printed 203.40",
+  ];
+
+  test("reads the repeated title's page as the final, carrying the prelim totals", async () => {
+    const { events, problems } = await fixture(FILE);
+    expect(problems).toEqual([]);
+    expect(shape(events)).toEqual([
+      [WOMEN, "F", "B", "high_diving", null, 3],
+      [WOMEN, "F", "B", "high_diving", "final", 3],
+      ["Mens-Hommes A1 - Group Platform Finals", "M", "A1", "high_diving", "final", 2],
+      ["Mens-Hommes A - Group Platform Finals", "M", "A", "platform", "final", 1],
+    ]);
+    expect(events.map((event) => event.judges)).toEqual([5, 5, 5, 5]);
+    expect(events[0].entries.map((entry) => entry.total)).toEqual([177.75, 151.2, 149.4]);
+    expect(carried(events[1])).toEqual([
+      [177.75, 259.35, [259.35]],
+      [151.2, 216.3, [216.3]],
+      [149.4, 203.4, [203.4]],
+    ]);
+    for (const event of events) {
+      const divers = event.entries.map((entry) => entry.divers.join("|"));
+      expect(new Set(divers).size).toBe(divers.length);
+    }
+  });
+
+  test("reads platform events with a dive above 10 m as high diving, mixed heights included", async () => {
+    const { events } = await fixture(FILE);
+    const high = eventTitled(events, "Mens-Hommes A1 - Group Platform Finals");
+    expect([high.apparatus, high.round]).toEqual(["high_diving", "final"]);
+    expect(high.entries.map((entry) => entry.dives.map((dive) => dive.height))).toEqual([
+      ["15M", "15M"],
+      ["10M", "15M"],
+    ]);
+    expect(eventTitled(events, "Mens-Hommes A - Group Platform Finals").apparatus).toBe("platform");
+  });
+
+  test("keeps one event when the repeated page's totals equal its dives", async () => {
+    const p = await pages();
+    p[3] = p[3].replace("259.35", "81.60").replace("216.30", "65.10").replace("203.40", "54.00");
+    const { events, problems } = parseIssBooklet(p.join("\f"));
+    expect(problems).toEqual([]);
+    expect(shape(events)).toHaveLength(3);
+    expect(shape(events)[0]).toEqual([WOMEN, "F", "B", "high_diving", null, 6]);
+  });
+
+  test("keeps one event when the repeated page names other divers", async () => {
+    const p = await pages();
+    p[3] = p[3]
+      .replace("1.   EXEMPLE, Alice", "4.   MAQUETTE, Gaëlle")
+      .replace("2.   FICTIF, Béatrice", "5.   BROUILLON, Hélène")
+      .replace("3.   ESSAI, Chloé", "6.   ESQUISSE, Inès");
+    const { events, problems } = parseIssBooklet(p.join("\f"));
+    expect(shape(events)).toHaveLength(3);
+    expect(shape(events)[0]).toEqual([WOMEN, "F", "B", "high_diving", null, 6]);
+    expect(problems.map((problem) => problem.reason)).toEqual(UNCARRIED);
+  });
+
+  test("reads a final printed with running totals the same as a points-only one", async () => {
+    const main = await fixture(FILE);
+    const p = await pages();
+    p[3] = p[3]
+      .replace("81.60\n", "81.60     259.35 (1)\n")
+      .replace("65.10\n", "65.10     216.30 (2)\n")
+      .replace("54.00\n", "54.00     203.40 (3)\n");
+    const { events, problems } = parseIssBooklet(p.join("\f"));
+    expect(problems).toEqual([]);
+    expect(shape(events)).toEqual(shape(main.events));
+    expect(carried(events[1])).toEqual(carried(main.events[1]));
+    expect(events[1].entries.map((entry) => entry.dives[0].rankAfter)).toEqual([1, 2, 3]);
+  });
+
+  test("reads a zero copy before the real page of a roundless title as one entry", async () => {
+    const text = (await fixtureText("iss-booklet-zero-copy.txt")).replaceAll(
+      "Hommes B - Groupe 3 M Finales",
+      "Hommes B - Groupe Espoir 3 M",
+    );
+    const { events, problems } = parseIssBooklet(text);
+    expect(problems).toEqual([]);
+    expect(
+      events.map((event) => [
+        event.ageGroup,
+        event.apparatus,
+        event.round,
+        event.entries.map((entry) => entry.total),
+      ]),
+    ).toEqual([["B - Groupe Espoir", "3m", null, [52.2]]]);
+  });
+
+  test("reads an exact reprint of a roundless title's page once, in one event", async () => {
+    const p = await pages();
+    const { events, problems } = parseIssBooklet([p[0], p[3], p[3]].join("\f"));
+    expect(shape(events)).toEqual([[WOMEN, "F", "B", "high_diving", null, 3]]);
+    expect(problems.map((problem) => problem.reason)).toEqual(UNCARRIED);
+  });
+});

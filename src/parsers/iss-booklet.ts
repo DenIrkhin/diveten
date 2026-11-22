@@ -42,6 +42,10 @@ import { normalizeName } from "../match/names.ts";
 // An event printed only as standings (no entry has dive lines, and no line under an entry was left
 // unread) keeps its standings rows as entries: rank, divers, club and printed total, with no dives
 // (1.9.0).
+// A results page that repeats a roundless title, whose entries name the same divers as that title's
+// earlier pages and print totals above their dives (the prelim carried), starts the event's final:
+// that page and the later pages of the title are read as a new event, round `final` (1.12.0).
+// Platform events of one sex and age group with a dive printed above 10 m are high diving (1.12.0).
 
 const RESULTS_HEADER = /^\s*Ex\.\s+Range\s+Nom\b/;
 // Bilingual booklets print the English column header next to the French one; English-only
@@ -196,7 +200,8 @@ const BOARD = /\b([13]) ?[Mm]\b/;
 const PLATFORM = /\b(?:Plate-?forme|Platform(?:\(e\))?)(?!\p{L})|\b(?:5|7\.5|10) ?M\b/iu;
 // Event kinds with no board in the title: `Mixed Team Event`, `Boys C Handstand Event`,
 // `Girls-Filles High Diving Haut Vol`, `Womens High Dive Platform Prelims`,
-// `Rip Contest - Final`.
+// `Rip Contest - Final`. Platform events with a dive above 10 m become high diving once the pages
+// are read (1.12.0).
 const EVENT_KINDS: ReadonlyArray<readonly [RegExp, Apparatus]> = [
   [/\bTeam(?:\s+Event)?\b/i, "team"],
   [/\bHandstand(?:\s+Event)?\b/i, "handstand"],
@@ -211,7 +216,8 @@ const ROUNDLESS: Partial<Record<Apparatus, true>> = {
 };
 // Age groups whose events print no round (`Garçons A - Groupe Espoir Plate-forme`, `Women`s-Femmes
 // Artistic 3m …`, `Femmes Senior Espoir Plate-forme`, `Womens-Femmes Mixed 10 M Synchro`), some
-// split into tiers (`Mens-Hommes B - Group Tier II Platform`). Anything else left over in a
+// split into tiers (`Mens-Hommes B - Group Tier II Platform`, high diving when its dives are above
+// 10 m). Anything else left over in a
 // roundless title is a word the parser does not know.
 const ROUNDLESS_GROUP =
   /^(?:(?:[A-F]\d?|Open|Senior(?: Espoir)?|Junior|Artistic|Mixed)(?: - Groupe?(?: Espoir)?)?(?: Tier II?)?)?$/;
@@ -571,6 +577,41 @@ function printedContent(entry: BookletEntry): string {
   ]);
 }
 
+/** The divers of an entry, names normalized: the same divers give the same key. */
+function diversKey(entry: BookletEntry): string {
+  return entry.divers.map(normalizeName).join("|");
+}
+
+/**
+ * Whether a results page that repeats a roundless title starts that event's final (1.12.0).
+ * `firstNew` is the index of the page's first entry, `firstDive` the line of the page's first dive
+ * line (null: none). The page's entries with a performed dive must name the same divers as an
+ * earlier-page entry with one, none may reprint an earlier entry exactly, each must print a total
+ * above the sum of its dives' points (the prelim carried), and no dive line may come before the
+ * page's first entry (a page that continues an entry from the page before).
+ */
+function startsFinal(
+  entries: readonly BookletEntry[],
+  firstNew: number,
+  firstDive: number | null,
+): boolean {
+  const earlier = entries.slice(0, firstNew);
+  const added = entries.slice(firstNew);
+  if (added.length === 0) return false;
+  if (firstDive !== null && firstDive < added[0].line) return false;
+  const performed = (entry: BookletEntry): boolean => entry.dives.some((dive) => dive.performed);
+  const scored = added.filter(performed);
+  if (scored.length === 0) return false;
+  const earlierDivers = new Set(earlier.filter(performed).map(diversKey));
+  const earlierPrints = new Set(earlier.map(printedContent));
+  return scored.every(
+    (entry) =>
+      earlierDivers.has(diversKey(entry)) &&
+      !earlierPrints.has(printedContent(entry)) &&
+      hundredths(entry.total) > entry.dives.reduce((sum, dive) => sum + hundredths(dive.points), 0),
+  );
+}
+
 /**
  * Index of the second column header (`Ex. Rank Name …` next to `Ex. Range Nom`, `Ex. # Total`
  * under `Ex. Rank Total`) printed in the header block, above or below the first with only blank
@@ -635,7 +676,11 @@ function sameMeet(a: string, b: string): boolean {
 export function parseIssBooklet(text: string): ParsedBooklet {
   const pages = splitPages(text);
   const meet: BookletMeet = { name: "", venue: "", ...readDates(pages[0]) };
+  // Events in order of their first printed line, keyed by title; a final that a repeated roundless
+  // title starts (1.12.0) is keyed `${title}\n1`, which no one-line title can equal.
   const events = new Map<string, BookletEvent>();
+  // Per title: the event its later pages go to (the first event, or the final the title started).
+  const current = new Map<string, BookletEvent>();
   const problems: BookletProblem[] = [];
   let previousTitle: string | null = null;
   let entry: BookletEntry | null = null;
@@ -665,100 +710,16 @@ export function parseIssBooklet(text: string): ParsedBooklet {
   // later page's meet line took over (the swap below). It decides the swap and venue-only pages.
   let printedVenue = "";
 
-  for (const page of pages) {
-    let headerAt = page.findIndex(
-      (line) => RESULTS_HEADER.test(line.text) || TEAM_HEADER.test(line.text),
-    );
-    const englishOnly = headerAt === -1;
-    if (englishOnly) headerAt = page.findIndex((line) => ENGLISH_HEADER.test(line.text));
-    if (headerAt === -1) {
-      previousTitle = null;
-      entry = null;
-      partnerFor = null;
-      continue;
-    }
-    const teamPage = TEAM_HEADER.test(page[headerAt].text);
-    const secondAt = englishOnly
-      ? -1
-      : adjacentHeader(page, headerAt, teamPage ? TEAM_SECOND_HEADER : ENGLISH_HEADER);
-    const top = page
-      .slice(0, headerAt)
-      .filter((line, at) => at !== secondAt && line.text.trim() !== "");
-    // Title and meet, then the venue when the booklet prints one.
-    if (top.length < 2) {
-      problems.push({ line: page[headerAt].no, reason: "unrecognized line" });
-      previousTitle = null;
-      entry = null;
-      partnerFor = null;
-      continue;
-    }
-    const [titleLine, meetLine, venueLine, ...extra] = top;
-    const meetText = meetLine.text.trim().replace(/\s+/g, " ");
-    if (meet.name === "") {
-      meet.name = meetLine.text.trim();
-      printedVenue = venueLine?.text.trim() ?? "";
-      meet.venue = venueOf(printedVenue, meet.name);
-    } else if (
-      printedVenue === "" &&
-      venueLine?.text.trim().replace(/\s+/g, " ") === meet.name.replace(/\s+/g, " ")
-    ) {
-      // The first results page printed no meet line, so its venue was read as the meet: this
-      // page's meet line is the meet, and pages that print the venue alone stay the booklet's.
-      printedVenue = meet.name;
-      meet.name = meetLine.text.trim();
-      meet.venue = venueOf(printedVenue, meet.name);
-    } else if (
-      !sameMeet(meet.name, meetLine.text) &&
-      !(venueLine === undefined && meetText === printedVenue.replace(/\s+/g, " "))
-    ) {
-      problems.push({ line: meetLine.no, reason: "page of another meet" });
-      previousTitle = null;
-      entry = null;
-      partnerFor = null;
-      continue;
-    }
-    const printed = printDate(page);
-    if (printed !== null) printDates.push(printed);
-    for (const line of extra) problems.push({ line: line.no, reason: "unrecognized line" });
-    const title = titleLine.text.trim();
-    if (!printedTitles.has(title)) printedTitles.set(title, titleLine.no);
-    if (title !== previousTitle) {
-      entry = null;
-      partnerFor = null;
-      emptySlot = false;
-    }
-    previousTitle = title;
-    if (droppedTitles.has(title)) continue;
-    let event = events.get(title);
-    if (event === undefined) {
-      const fields = parseEventTitle(title);
-      if (!teamPage && fields.sex === null) {
-        problems.push({ line: titleLine.no, reason: "event title names no sex" });
-        droppedTitles.add(title);
-        continue;
-      }
-      // The page header decides a team event: a title that says `Team` on an individual results
-      // page, or a team page under another title, is reported and read by its header.
-      const titleSaysTeam = fields.apparatus === "team";
-      const apparatus = teamPage ? "team" : titleSaysTeam ? null : fields.apparatus;
-      event = { line: titleLine.no, title, ...fields, apparatus, judges: null, entries: [] };
-      if (
-        teamPage !== titleSaysTeam ||
-        event.sex === null ||
-        event.apparatus === null ||
-        (event.round === null &&
-          ROUNDLESS[event.apparatus] !== true &&
-          !ROUNDLESS_GROUP.test(event.ageGroup))
-      ) {
-        problems.push({ line: titleLine.no, reason: "unrecognized event title" });
-      }
-      events.set(title, event);
-    } else if (teamPage !== (event.apparatus === "team")) {
-      // A title read before on the other kind of page.
-      problems.push({ line: titleLine.no, reason: "unrecognized event title" });
-      if (teamPage) event.apparatus = "team";
-    }
-
+  // Reads the lines under a results page's header into `event`. Returns the line number of the
+  // page's first dive line (a dive or a not-performed slot), or null when it prints none.
+  const readPageLines = (
+    page: readonly Line[],
+    headerAt: number,
+    secondAt: number,
+    teamPage: boolean,
+    event: BookletEvent,
+  ): number | null => {
+    let firstDive: number | null = null;
     // A dive code alone on its line, until the next line completes it.
     let wrapped: Line | null = null;
     for (const [at, printed] of page.entries()) {
@@ -823,6 +784,7 @@ export function parseIssBooklet(text: string): ParsedBooklet {
           DIVE.exec(line.text) ??
           (glued === null ? null : DIVE.exec(`${glued[1]}${glued[3]} ${glued[2]}${glued[4]}`));
         if (dive !== null) {
+          firstDive ??= line.no;
           if (entry === null)
             problems.push({ line: line.no, reason: "dive line without an entry" });
           // Two codes are one per diver of a synchro pair.
@@ -836,6 +798,7 @@ export function parseIssBooklet(text: string): ParsedBooklet {
         // A slot with no dive code adds no dive; a printed running total must not move.
         const notPerformed = NOT_PERFORMED.exec(line.text);
         if (notPerformed !== null) {
+          firstDive ??= line.no;
           const before = entry?.dives.at(-1)?.runningTotal ?? 0;
           if (entry === null)
             problems.push({ line: line.no, reason: "dive line without an entry" });
@@ -903,6 +866,144 @@ export function parseIssBooklet(text: string): ParsedBooklet {
       unread(line.no);
     }
     if (wrapped !== null) unread(wrapped.no);
+    return firstDive;
+  };
+
+  for (const page of pages) {
+    let headerAt = page.findIndex(
+      (line) => RESULTS_HEADER.test(line.text) || TEAM_HEADER.test(line.text),
+    );
+    const englishOnly = headerAt === -1;
+    if (englishOnly) headerAt = page.findIndex((line) => ENGLISH_HEADER.test(line.text));
+    if (headerAt === -1) {
+      previousTitle = null;
+      entry = null;
+      partnerFor = null;
+      continue;
+    }
+    const teamPage = TEAM_HEADER.test(page[headerAt].text);
+    const secondAt = englishOnly
+      ? -1
+      : adjacentHeader(page, headerAt, teamPage ? TEAM_SECOND_HEADER : ENGLISH_HEADER);
+    const top = page
+      .slice(0, headerAt)
+      .filter((line, at) => at !== secondAt && line.text.trim() !== "");
+    // Title and meet, then the venue when the booklet prints one.
+    if (top.length < 2) {
+      problems.push({ line: page[headerAt].no, reason: "unrecognized line" });
+      previousTitle = null;
+      entry = null;
+      partnerFor = null;
+      continue;
+    }
+    const [titleLine, meetLine, venueLine, ...extra] = top;
+    const meetText = meetLine.text.trim().replace(/\s+/g, " ");
+    if (meet.name === "") {
+      meet.name = meetLine.text.trim();
+      printedVenue = venueLine?.text.trim() ?? "";
+      meet.venue = venueOf(printedVenue, meet.name);
+    } else if (
+      printedVenue === "" &&
+      venueLine?.text.trim().replace(/\s+/g, " ") === meet.name.replace(/\s+/g, " ")
+    ) {
+      // The first results page printed no meet line, so its venue was read as the meet: this
+      // page's meet line is the meet, and pages that print the venue alone stay the booklet's.
+      printedVenue = meet.name;
+      meet.name = meetLine.text.trim();
+      meet.venue = venueOf(printedVenue, meet.name);
+    } else if (
+      !sameMeet(meet.name, meetLine.text) &&
+      !(venueLine === undefined && meetText === printedVenue.replace(/\s+/g, " "))
+    ) {
+      problems.push({ line: meetLine.no, reason: "page of another meet" });
+      previousTitle = null;
+      entry = null;
+      partnerFor = null;
+      continue;
+    }
+    const printed = printDate(page);
+    if (printed !== null) printDates.push(printed);
+    for (const line of extra) problems.push({ line: line.no, reason: "unrecognized line" });
+    const title = titleLine.text.trim();
+    if (!printedTitles.has(title)) printedTitles.set(title, titleLine.no);
+    if (title !== previousTitle) {
+      entry = null;
+      partnerFor = null;
+      emptySlot = false;
+    }
+    previousTitle = title;
+    if (droppedTitles.has(title)) continue;
+    let event = current.get(title);
+    const readBefore = event !== undefined;
+    if (event === undefined) {
+      const fields = parseEventTitle(title);
+      if (!teamPage && fields.sex === null) {
+        problems.push({ line: titleLine.no, reason: "event title names no sex" });
+        droppedTitles.add(title);
+        continue;
+      }
+      // The page header decides a team event: a title that says `Team` on an individual results
+      // page, or a team page under another title, is reported and read by its header.
+      const titleSaysTeam = fields.apparatus === "team";
+      const apparatus = teamPage ? "team" : titleSaysTeam ? null : fields.apparatus;
+      event = { line: titleLine.no, title, ...fields, apparatus, judges: null, entries: [] };
+      if (
+        teamPage !== titleSaysTeam ||
+        event.sex === null ||
+        event.apparatus === null ||
+        (event.round === null &&
+          ROUNDLESS[event.apparatus] !== true &&
+          !ROUNDLESS_GROUP.test(event.ageGroup))
+      ) {
+        problems.push({ line: titleLine.no, reason: "unrecognized event title" });
+      }
+      events.set(title, event);
+      current.set(title, event);
+    } else if (teamPage !== (event.apparatus === "team")) {
+      // A title read before on the other kind of page.
+      problems.push({ line: titleLine.no, reason: "unrecognized event title" });
+      if (teamPage) event.apparatus = "team";
+    }
+
+    const entriesBefore = event.entries.length;
+    const problemsBefore = problems.length;
+    const judgesBefore = event.judges;
+    const slotsBefore = placeholderSlots.get(event);
+    const slotsCopy = slotsBefore === undefined ? undefined : new Set(slotsBefore);
+    const emptySlotBefore: boolean = emptySlot;
+    const firstDive = readPageLines(page, headerAt, secondAt, teamPage, event);
+    if (
+      readBefore &&
+      !teamPage &&
+      event.round === null &&
+      event.apparatus !== "synchro_3m" &&
+      event.apparatus !== "synchro_10m" &&
+      startsFinal(event.entries, entriesBefore, firstDive)
+    ) {
+      // The repeated title's page is the final (1.12.0): undo the page and read it again into a
+      // new event, so its first-dive carry and its judges are the final's.
+      event.entries.length = entriesBefore;
+      problems.length = problemsBefore;
+      event.judges = judgesBefore;
+      if (slotsCopy === undefined) placeholderSlots.delete(event);
+      else placeholderSlots.set(event, slotsCopy);
+      const final: BookletEvent = {
+        line: titleLine.no,
+        title,
+        sex: event.sex,
+        ageGroup: event.ageGroup,
+        apparatus: event.apparatus,
+        round: "final",
+        judges: null,
+        entries: [],
+      };
+      events.set(`${title}\n1`, final);
+      current.set(title, final);
+      entry = null;
+      partnerFor = null;
+      emptySlot = emptySlotBefore;
+      readPageLines(page, headerAt, secondAt, teamPage, final);
+    }
   }
   if (meet.name === "") problems.push({ line: 1, reason: "no results pages" });
   // No cover dates: the timetable's first and last day, else the results pages' print stamps.
@@ -914,23 +1015,44 @@ export function parseIssBooklet(text: string): ParsedBooklet {
       Object.assign(meet, dateSpan(printDates), { datesFromPrintStamps: true });
     }
   }
+  // Platform heights are 5, 7.5 and 10 m: the platform events of a sex and age group with a dive
+  // printed above 10 m are high diving (1.12.0). All of them change, so a prelim and its final stay
+  // the same kind for the carry below. Synchro platform prints no height and is not touched.
+  const highGroups = new Set<string>();
+  for (const event of events.values()) {
+    if (
+      event.apparatus === "platform" &&
+      event.entries.some((candidate) =>
+        candidate.dives.some((dive) => dive.height !== null && Number.parseFloat(dive.height) > 10),
+      )
+    ) {
+      highGroups.add(`${event.sex}\n${event.ageGroup}`);
+    }
+  }
+  for (const event of events.values()) {
+    if (event.apparatus === "platform" && highGroups.has(`${event.sex}\n${event.ageGroup}`)) {
+      event.apparatus = "high_diving";
+    }
+  }
   // A `Combiné` ranking of an age group and apparatus that the booklet also prints as a girls' or
   // boys' event repeats those results, or copies them with all-zero totals: it is dropped, so no
   // result is read twice. With no such event it is the only print of the results: a mixed event.
-  for (const [title, event] of events) {
-    if (!COMBINED_TITLE.test(title)) continue;
+  const droppedCombined = new Set<string>();
+  for (const [key, event] of events) {
+    if (!COMBINED_TITLE.test(event.title)) continue;
     const printedPerSex = [...events.values()].some(
       (other) =>
         (other.sex === "F" || other.sex === "M") &&
         other.ageGroup === event.ageGroup &&
         other.apparatus === event.apparatus,
     );
-    if (printedPerSex) events.delete(title);
+    if (printedPerSex) {
+      events.delete(key);
+      droppedCombined.add(event.title);
+    }
   }
 
   const parsed: BookletEvent[] = [];
-  const diversKey = (candidate: BookletEntry): string =>
-    candidate.divers.map(normalizeName).join("|");
   const dropProblems = new Set<BookletProblem>();
   // Pass 1, every event: which entries stay, the synchro rule, the slots printed without names.
   for (const event of events.values()) {
@@ -940,6 +1062,7 @@ export function parseIssBooklet(text: string): ParsedBooklet {
     // no divers. A booklet can also print an event's dive-by-dive pages twice: an
     // exact repeat of an earlier entry is read once, and a page of the same divers with every dive
     // not performed is a zero copy of the real one.
+    // A page that repeated a roundless title as the final was read into its own event (1.12.0).
     const performedDivers = new Set<string>();
     for (const candidate of event.entries) {
       if (!teamEntries.has(candidate) && candidate.dives.some((dive) => dive.performed)) {
@@ -1086,17 +1209,7 @@ export function parseIssBooklet(text: string): ParsedBooklet {
   // `Combiné` dropped for its girls' and boys' events above is not missing.
   const carried = new Set(parsed.map((event) => event.title));
   for (const [title, line] of printedTitles) {
-    if (carried.has(title)) continue;
-    if (COMBINED_TITLE.test(title)) {
-      const { ageGroup, apparatus } = parseEventTitle(title);
-      const perSex = parsed.some(
-        (event) =>
-          (event.sex === "F" || event.sex === "M") &&
-          event.ageGroup === ageGroup &&
-          event.apparatus === apparatus,
-      );
-      if (perSex) continue;
-    }
+    if (carried.has(title) || droppedCombined.has(title)) continue;
     problems.push({ line, reason: `event printed, not imported: ${title}` });
   }
   const reported = problems.filter((problem) => !dropProblems.has(problem));
