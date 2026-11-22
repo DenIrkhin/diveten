@@ -38,11 +38,11 @@ gh secret set CF_ACCOUNT_ID -R DenIrkhin/diveten
 ```
 
 `CF_ACCOUNT_ID` is the personal Cloudflare account ID (the same value `005ultra` holds). From then
-on, every push to `main` runs `.github/workflows/deploy.yml`. The Worker serves the custom domain
-`diveten.i-den.click`.
+on, every push to `main` runs `.github/workflows/deploy.yml`. The Worker serves the custom domains
+`diveten.com` (the public name) and `diveten.i-den.click` (still called by app versions 1.0.0 to 1.0.2 and the nightly); neither redirects to the other.
 Alternate URLs `workers_dev` and `preview_urls` are disabled to avoid admin authentication bypasses.
 
-Check: `curl -s https://diveten.i-den.click/api/health` prints `"ok":true`.
+Check: `curl -s https://diveten.com/api/health` prints `"ok":true`.
 
 The TestFlight upload (the `testflight` job in `.github/workflows/ios.yml`) reads three more
 repository secrets, from an App Store Connect API key. `ios/README.md` "TestFlight" says what each
@@ -66,8 +66,11 @@ there is no Route 53 step.
    DNS record and the certificate.
 2. Wait until the dashboard shows the domain as active. For a few minutes the first requests can
    fail with a certificate error while the certificate is issued.
+3. `diveten.com` is registered with Cloudflare Registrar on the same account, so its zone is already
+   on Cloudflare. Dashboard → Workers & Pages → `diveten` → Domains tab → Add Domain → `diveten.com`
+   → Add domain (done 2026-11-22).
 
-Check: `curl -s https://diveten.i-den.click/api/health` prints `"ok":true`.
+Check: `curl -s https://diveten.com/api/health` and `curl -s https://diveten.i-den.click/api/health` each print `"ok":true`.
 
 ## 6. Ingest authentication token
 
@@ -111,11 +114,11 @@ The whole prototype site sits behind Cloudflare Access. A dedicated Bypass appli
    Check: `dig +short MX i-den.click` prints three lines for `route1.mx.cloudflare.net`, `route2.mx.cloudflare.net` and `route3.mx.cloudflare.net`, and a test message sent to `support@i-den.click` from another mailbox reaches the owner's inbox.
 2. **Add the bypass application before you widen the main one** (Zero Trust → Access controls → Applications → Add an application → Self-hosted):
    - Application name: `DiveTen API bypass`
-   - Destinations: `diveten.i-den.click` path `api/health`, `diveten.i-den.click` path `api/ingest*`, `diveten.i-den.click` path `privacy`, and `diveten.i-den.click` path `support`
+   - Destinations: `diveten.i-den.click` path `api/health`, `diveten.i-den.click` path `api/ingest*`, `diveten.i-den.click` path `privacy`, and `diveten.i-den.click` path `support`; plus `diveten.com` path `api/health`, `diveten.com` path `api/ingest*`, `diveten.com` path `privacy`, and `diveten.com` path `support`
    - Policy: Action `Bypass`, include `Everyone`.
 3. **Widen the main application** (do not delete and recreate it, so its Audience tag stays unchanged):
    - Rename `DiveTen Admin` to `DiveTen`.
-   - Clear the `admin*` destination path so it covers the whole hostname `diveten.i-den.click`.
+   - Clear the `admin*` destination path so it covers the whole hostname `diveten.i-den.click`. The same `DiveTen` application also has the whole host `diveten.com` as a destination, so both names share one AUD (added 2026-11-22; never a second application).
    - Keep its `Allow` policy restricted to the owner's email until the Worker deploy with `OWNER_EMAIL` is live, then add viewer emails to the `DiveTen` Allow policy.
 4. **Configure GitHub variables and owner secret**:
    - `DIVETEN_ACCESS_ISSUER`: `https://<team>.cloudflareaccess.com` (no trailing slash)
@@ -128,7 +131,7 @@ The whole prototype site sits behind Cloudflare Access. A dedicated Bypass appli
    gh secret set DIVETEN_OWNER_EMAIL -R DenIrkhin/diveten
    ```
 
-Check (logged out): `/`, `/meets`, and `/admin` each return `302` to Cloudflare Access login with `kid=<DIVETEN_ACCESS_AUD>`, `/api/health` returns `200` JSON, `/privacy` and `/support` return `200` HTML, and `GET /api/ingest/state` without a token returns `401` JSON from the Worker.
+Check (logged out), on both host names: `/`, `/meets`, and `/admin` each return `302` to Cloudflare Access login with `kid=<DIVETEN_ACCESS_AUD>`, `/api/health` returns `200` JSON, `/privacy` and `/support` return `200` HTML, and `GET /api/ingest/state` without a token returns `401` JSON from the Worker.
 
 ### Installable app behind Access
 
@@ -327,7 +330,7 @@ Nightly ingestion runs on Formik via `scripts/nightly.ts` from a pinned `omp` ch
 
 ## 12. Admin decisions
 
-Access the owner-only admin interface across five pages under `https://diveten.i-den.click`:
+Access the owner-only admin interface across five pages under `https://diveten.com`:
 
 - **Compétitions / Meets** (`/admin`, also `/admin/`): publish or unpublish stored meets one at a time or up to 100 at once (filter by status and season, tick rows or paste a list of slugs), and edit a meet's name, venue, city, dates and level; a meet whose checks name divers, clubs, duplicates, events, results or twin meets has a Voir le détail / Show details button that lists them.
 - **Doublons / Duplicates** (`/admin/matches`): review, merge, or reject open duplicate-diver candidates, and undo one of the 20 newest diver merges. When an action is refused, for example a candidate already merged in another tab, the page says why in its language and reloads the list. Opening `/admin/matches?candidate=<id>` scrolls to that duplicate and outlines it, or says it is no longer open.

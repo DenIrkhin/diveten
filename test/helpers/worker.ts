@@ -298,6 +298,9 @@ export async function createTestWorker(options: TestWorkerOptions = {}): Promise
 
   const fetchFn = async (path: string, init?: RequestInit): Promise<Response> => {
     const targetUrl = new URL(path, url);
+    if (targetUrl.origin !== url.origin) {
+      throw new Error(`test worker fetch refuses non-local URL: ${targetUrl.href}`);
+    }
     return mf.dispatchFetch(targetUrl, init);
   };
 

@@ -3,7 +3,7 @@ import Testing
 
 @testable import DiveTenKit
 
-private let base = URL(string: "https://diveten.i-den.click")!
+private let base = URL(string: "https://diveten.com")!
 /// 2026-11-15T12:00:00Z, the fixture's `generatedAt`.
 private let generated = Date(timeIntervalSince1970: 1_794_744_000)
 private let t0 = Date(timeIntervalSince1970: 1_800_000_000)
@@ -79,6 +79,23 @@ private func syntheticList(_ count: Int) throws -> DiverIndex {
             #expect(found.value.reply.athletes.map(\.name) == ["COURVILLE, Alice", "VERVILLE, Chloé"])
             #expect(found.saved == nil)
         }
+    }
+
+    @Test func offlineSearchReadsAListSavedThroughTheOldHost() async throws {
+        let file = indexFile()
+        defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+        let store = DiverIndexStore(file: file, now: { t0 })
+        let recorder = Recorder()
+        await APIClient(
+            baseURL: URL(string: "https://diveten.i-den.click")!, token: "test-token",
+            transport: listTransport(recorder), diverIndex: store
+        ).refreshDiverIndex()
+        #expect(recorder.requests.count == 1)
+        #expect(recorder.requests[0].url?.absoluteString == "https://diveten.i-den.click/api/v1/athletes/index")
+
+        let found = try await client(offline, store).searchAthletes("le")
+        #expect(found.value.offline == .list(generatedAt: generated))
+        #expect(found.value.reply.athletes.map(\.name) == ["COURVILLE, Alice", "VERVILLE, Chloé"])
     }
 
     @Test func offlineSearchWithoutListSaysSo() async throws {

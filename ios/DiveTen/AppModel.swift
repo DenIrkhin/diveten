@@ -14,7 +14,7 @@ enum Fetch<Value: Sendable> {
 /// the followed divers, the signed-in reply, whether the sign-in sheet shows, and sample-data mode.
 @Observable
 final class AppModel {
-    static let siteHost = "diveten.i-den.click"
+    static let siteHost = "diveten.com"
     static let siteURL = URL(string: "https://\(siteHost)")!
     private static let followsKey = "follows"
     /// Sample-data mode's token: it stays in memory, and the sample transport never reads it.
