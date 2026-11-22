@@ -43,8 +43,8 @@ const MARK =
   '<svg viewBox="0 0 64 64" width="32" height="32" aria-hidden="true" focusable="false"><rect width="64" height="64" rx="14" fill="#0c4a6e"/><text x="32" y="33" text-anchor="middle" dominant-baseline="central" fill="#ffffff" font-family="Arial, Helvetica, sans-serif" font-size="38" font-weight="700" letter-spacing="-1">10</text></svg>';
 
 const PRIVACY_FR = `<h1>Politique de confidentialité</h1>
-<p class="meta">Mise à jour le 15&nbsp;novembre 2026 · <a href="#en">English</a></p>
-<p>DiveTen présente les résultats publiés des compétitions de plongeon (tremplin et haut-vol) sur le site diveten.i-den.click et dans l'application iPhone DiveTen. Seules les personnes invitées peuvent s'y connecter. Cette page dit quelles données DiveTen traite, où elles sont gardées et comment demander une correction ou un retrait.</p>
+<p class="meta">Mise à jour le 22&nbsp;novembre 2026 · <a href="#en">English</a></p>
+<p>DiveTen présente les résultats publiés des compétitions de plongeon (tremplin et haut-vol) sur le site diveten.com et dans l'application iPhone DiveTen. Seules les personnes invitées peuvent s'y connecter. Cette page dit quelles données DiveTen traite, où elles sont gardées et comment demander une correction ou un retrait.</p>
 <h2>Les données</h2>
 <ul>
 <li><strong>Votre courriel.</strong> Vous l'entrez sur la page de connexion de Cloudflare Access, qui vous envoie un code et vérifie que vous êtes invité. DiveTen lit ensuite ce courriel dans votre jeton de connexion pour savoir qui est connecté. Il ne l'enregistre pas dans sa base de données.</li>
@@ -66,8 +66,8 @@ const PRIVACY_FR = `<h1>Politique de confidentialité</h1>
 <p>Écrivez à ${CONTACT}.</p>`;
 
 const PRIVACY_EN = `<h2 class="lang-title">Privacy policy</h2>
-<p class="meta">Updated November 15, 2026</p>
-<p>DiveTen shows published springboard and platform diving results on the diveten.i-den.click website and in the DiveTen iPhone app. Only invited people can sign in. This page says what data DiveTen handles, where it is kept, and how to ask for a correction or a removal.</p>
+<p class="meta">Updated November 22, 2026</p>
+<p>DiveTen shows published springboard and platform diving results on the diveten.com website and in the DiveTen iPhone app. Only invited people can sign in. This page says what data DiveTen handles, where it is kept, and how to ask for a correction or a removal.</p>
 <h3>The data</h3>
 <ul>
 <li><strong>Your email.</strong> You enter it on the Cloudflare Access sign-in page, which sends you a code and checks that you are invited. DiveTen then reads this email from your sign-in token to know who is signed in. It does not store it in its database.</li>
@@ -95,14 +95,14 @@ const SUPPORT_FR = `<h1>Aide</h1>
 <p>DiveTen est réservé aux personnes invitées par son propriétaire. La connexion passe par Cloudflare Access&nbsp;: vous entrez votre courriel, puis le code de connexion reçu par courriel, ou vous utilisez une clé d'identification déjà enregistrée. Il n'y a ni compte à créer ni mot de passe.</p>
 <h2>Se connecter sur le web</h2>
 <ol>
-<li>Ouvrez <a href="/">diveten.i-den.click</a>.</li>
+<li>Ouvrez <a href="/">diveten.com</a>.</li>
 <li>Entrez votre courriel sur la page Cloudflare Access.</li>
 <li>Entrez le code reçu par courriel.</li>
 </ol>
 <h2>Se connecter sur iPhone</h2>
 <ol>
 <li>Ouvrez l'application DiveTen&nbsp;: l'écran «&nbsp;Connexion&nbsp;» s'affiche.</li>
-<li>Touchez «&nbsp;Se connecter&nbsp;» et acceptez la demande d'iOS d'utiliser diveten.i-den.click pour vous connecter. Safari ouvre la connexion Cloudflare Access&nbsp;: connectez-vous avec une clé d'identification ou avec le code reçu par courriel.</li>
+<li>Touchez «&nbsp;Se connecter&nbsp;» et acceptez la demande d'iOS d'utiliser diveten.com (diveten.i-den.click dans les versions de l'application avant 1.0.3) pour vous connecter. Safari ouvre la connexion Cloudflare Access&nbsp;: connectez-vous avec une clé d'identification ou avec le code reçu par courriel.</li>
 <li>Pour vous déconnecter, ouvrez Réglages et touchez «&nbsp;Se déconnecter&nbsp;».</li>
 </ol>
 <p>Si l'application affiche «&nbsp;Se connecter&nbsp;», touchez ce bouton pour rouvrir l'écran de connexion.</p>
@@ -126,14 +126,14 @@ const SUPPORT_EN = `<h2 class="lang-title">Support</h2>
 <p>DiveTen is for people its owner has invited. Sign-in goes through Cloudflare Access: you enter your email, then the sign-in code you receive by email, or you use a passkey you have already set up. There is no account to create and no password.</p>
 <h3>Sign in on the web</h3>
 <ol>
-<li>Open <a href="/">diveten.i-den.click</a>.</li>
+<li>Open <a href="/">diveten.com</a>.</li>
 <li>Enter your email on the Cloudflare Access page.</li>
 <li>Enter the code you receive by email.</li>
 </ol>
 <h3>Sign in on iPhone</h3>
 <ol>
 <li>Open the DiveTen app: the "Sign in" screen appears.</li>
-<li>Tap "Sign in" and allow iOS to use diveten.i-den.click to sign in. Safari opens the Cloudflare Access sign-in: sign in with a passkey or with the code you receive by email.</li>
+<li>Tap "Sign in" and allow iOS to use diveten.com (diveten.i-den.click in app versions before 1.0.3) to sign in. Safari opens the Cloudflare Access sign-in: sign in with a passkey or with the code you receive by email.</li>
 <li>To sign out, open Settings and tap "Sign out".</li>
 </ol>
 <p>If the app shows "Sign in", tap it to open the sign-in screen again.</p>
