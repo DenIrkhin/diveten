@@ -47,7 +47,8 @@ import { normalizeName } from "../match/names.ts";
 // that page and the later pages of the title are read as a new event, round `final` (1.12.0).
 // Platform events of one sex and age group with a dive printed above 10 m are high diving (1.12.0).
 // A line over 512 characters, once leading form feeds and trailing blanks are cut, is skipped with
-// one `line too long: <n> characters` problem at its line; its form feeds still break pages.
+// one `line too long: <n> characters` problem at its line; its form feeds still break pages. A
+// skipped line that starts like a ranked entry heading still ends the entry before it.
 
 const RESULTS_HEADER = /^\s*Ex\.\s+Range\s+Nom\b/;
 // Bilingual booklets print the English column header next to the French one; English-only
@@ -713,8 +714,11 @@ function sameMeet(a: string, b: string): boolean {
 /** Reads the `pdftotext -layout` text of one ISS results booklet. */
 export function parseIssBooklet(text: string): ParsedBooklet {
   const lines = text.split("\n");
-  // Lines over MAX_LINE_LENGTH are never matched: each is replaced by its form feeds alone.
+  // Lines over MAX_LINE_LENGTH are never matched: each is replaced by its form feeds alone. A
+  // skipped line whose first MAX_LINE_LENGTH characters look like an entry heading is remembered
+  // by printed line number, so it still ends the entry before it.
   const problems: BookletProblem[] = [];
+  let skippedEntries: Set<number> | null = null;
   for (const [index, raw] of lines.entries()) {
     if (raw.length <= MAX_LINE_LENGTH) continue;
     let feeds = 0;
@@ -722,6 +726,10 @@ export function parseIssBooklet(text: string): ParsedBooklet {
     const length = raw.slice(feeds).trimEnd().length;
     if (length <= MAX_LINE_LENGTH) continue;
     problems.push({ line: index + 1, reason: `line too long: ${length} characters` });
+    if (ENTRY_LIKE.test(raw.slice(feeds, feeds + MAX_LINE_LENGTH).trimStart())) {
+      skippedEntries ??= new Set<number>();
+      skippedEntries.add(index + 1);
+    }
     lines[index] = raw.slice(0, feeds);
   }
   const pages = splitPages(lines);
@@ -777,6 +785,17 @@ export function parseIssBooklet(text: string): ParsedBooklet {
     let wrapped: Line | null = null;
     for (const [at, printed] of page.entries()) {
       if (at <= headerAt || at === secondAt) continue;
+      if (skippedEntries?.has(printed.no)) {
+        // The skipped heading ends the entry before it; it is not an unread line under that entry.
+        if (wrapped !== null) {
+          unread(wrapped.no);
+          wrapped = null;
+        }
+        entry = null;
+        partnerFor = null;
+        emptySlot = false;
+        continue;
+      }
       let line = printed;
       if (line.text.trim() === "" || FOOTER.test(line.text) || REFEREE.test(line.text)) continue;
       if (PRINT_STAMP.test(line.text) || PANEL.test(line.text)) continue;

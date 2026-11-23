@@ -1677,6 +1677,76 @@ describe("parseIssBooklet bounds: line cap, name and club caps, linear scale", (
     );
   });
 
+  test("a skipped ranked heading ends the entry before it, so its dives are not reassigned", () => {
+    const heading = entryLines(2, "BETAX, Bea")[0];
+    const long = heading.replace("CLUBX", "C".repeat(5 + 513 - heading.length));
+    expect(long).toHaveLength(513);
+    const text = [
+      ...base.slice(0, 11),
+      long,
+      ...entryLines(2, "BETAX, Bea").slice(1),
+      ...entryLines(3, "GAMMAX, Gia"),
+    ].join("\n");
+    const { events, problems } = parseIssBooklet(text);
+    expect(events).toHaveLength(1);
+    expect(events[0].entries.map((entry) => entry.rank)).toEqual([1, 3]);
+    expect(events[0].entries.map((entry) => entry.dives.length)).toEqual([5, 5]);
+    expect(events[0].entries.map((entry) => entry.total)).toEqual([112.5, 112.5]);
+    expect(problems).toEqual([
+      { line: 12, reason: "line too long: 513 characters" },
+      ...[13, 14, 15, 16, 17].map((line) => ({ line, reason: "dive line without an entry" })),
+    ]);
+    console.log(
+      `CHECK A1 individual-entry-boundary ranks=${events[0].entries.map((entry) => entry.rank)} dives=${events[0].entries.map((entry) => entry.dives.length)} totals=${events[0].entries.map((entry) => entry.total.toFixed(2))}`,
+    );
+    console.log(
+      `CHECK A1 individual-entry-boundary problems=${problems.map((problem) => `${problem.line}:${problem.reason}`).join(",")}`,
+    );
+  });
+
+  test("on a team page a skipped ranked heading ends the entry and its dive", () => {
+    const long = `[V] 2. ${"C".repeat(500)} 30.00`;
+    expect(long).toHaveLength(513);
+    const text = [
+      "Mixed Team Event",
+      "MeetX",
+      "PiscineX",
+      "Ex. Rank Total",
+      "Ex. # Total",
+      "1. CLUBX 30.00",
+      "ALPHAX, Anna 3M 401B 2.0 5.0 5.0 5.0 30.00",
+      long,
+      "BETAX, Bea",
+      "BETAX, Bea 3M 401B 2.0 5.0 5.0 5.0 30.00",
+      "3. CLUBZ 30.00",
+      "GAMMAX, Gia 3M 401B 2.0 5.0 5.0 5.0 30.00",
+    ].join("\n");
+    const { events, problems } = parseIssBooklet(text);
+    expect(events).toHaveLength(1);
+    const entries = events[0].entries;
+    expect(entries.map((entry) => entry.rank)).toEqual([1, 3]);
+    expect(entries.map((entry) => entry.divers)).toEqual([["ALPHAX, Anna"], ["GAMMAX, Gia"]]);
+    expect(entries.map((entry) => entry.dives.map((dive) => dive.diverIndexes))).toEqual([
+      [[0]],
+      [[0]],
+    ]);
+    expect(entries.map((entry) => entry.dives.map((dive) => dive.runningTotal))).toEqual([
+      [30],
+      [30],
+    ]);
+    expect(problems).toEqual([
+      { line: 8, reason: "line too long: 513 characters" },
+      { line: 9, reason: "unrecognized line" },
+      { line: 10, reason: "dive line without an entry" },
+    ]);
+    console.log(
+      `CHECK A1 team-entry-boundary ranks=${entries.map((entry) => entry.rank)} dives=${entries.map((entry) => entry.dives.length)} members=${entries.map((entry) => entry.divers.length)} totals=${entries.map((entry) => entry.dives.at(-1)?.runningTotal.toFixed(2))}`,
+    );
+    console.log(
+      `CHECK A1 team-entry-boundary problems=${problems.map((problem) => `${problem.line}:${problem.reason}`).join(",")}`,
+    );
+  });
+
   const NAME_LIMIT = 120;
   const CLUB_LIMIT = 64;
   // Standings only: an unreadable first row adds no entry, the second row is read.

@@ -121,10 +121,11 @@ Parser rules taken from real booklets:
 - A penalty follows the points: `17.85 -2`. The printed scores are before the penalty; 2 comes off
   each counted score: (5.5 + 5.5 + 5.5 − 3 × 2) × 1.7 = 17.85.
 - The parser skips any line over 512 characters (after leading form feeds and trailing blanks are
-  cut) with a `line too long: <n> characters` problem; its form feeds still break pages. The entry
-  patterns cap a name at 120 characters and a club at 64, and end each name or club on a
-  non-space. Its steps are linear in members, entries, events and pages. The ingest client refuses
-  extracted text over 8 MiB before parsing.
+  cut) with a `line too long: <n> characters` problem; its form feeds still break pages. A skipped
+  line that starts like a ranked entry heading still ends the previous entry, so the next dives
+  cannot be assigned to it. The entry patterns cap a name at 120 characters and a club at 64, and
+  end each name or club on a non-space. Its steps are linear in members, entries, events and
+  pages. The ingest client refuses extracted text over 8 MiB before parsing.
 - A line of all `0.0` with an unchanged total is a dive not performed. Store `performed = 0`; it is
   not a failed dive.
 - Panels of 2, 3, 5 and 7 judges appear, often in the same booklet. With 3 judges every score counts;
