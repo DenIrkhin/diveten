@@ -12,7 +12,7 @@ import {
 } from "../ingest/http.ts";
 import type { IngestSummary } from "../ingest/index.ts";
 
-export const PRODUCTION_API_URL = "https://diveten.i-den.click";
+export const PRODUCTION_API_URL = "https://diveten.com";
 export const REPORTER_SCRIPT_PATH = "/Users/Shared/01dev/omp-sessions/report.ts";
 export const JOB_NAME = "diveten-nightly";
 export const KEYCHAIN_INGEST_TOKEN = "diveten-ingest-token";

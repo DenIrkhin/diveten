@@ -330,6 +330,8 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
       );
     }
 
+    expect(PRODUCTION_API_URL).toBe("https://diveten.com");
+
     // --local ignores ambient production env vars and never calls Keychain or production reporter
     await writeLocalConfig(homeDir);
     let keychainCalled = false;
