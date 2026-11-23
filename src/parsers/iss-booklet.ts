@@ -1216,6 +1216,8 @@ export function parseIssBooklet(text: string): ParsedBooklet {
   // Per prelim list of a kind: divers key -> its first entry with dives, in event then entry
   // order, built when first needed.
   const carryMaps = new Map<BookletEvent[], Map<string, BookletEntry>>();
+  // Per prelim entry: the set of its running sums in hundredths, built when first needed.
+  const runningSums = new Map<BookletEntry, Set<number>>();
   for (const event of events.values()) {
     if (event.entries.length === 0) continue;
     // A relay of teams prints its team names as entries under the group `Mixed`/`Mixe`: such an
@@ -1270,11 +1272,18 @@ export function parseIssBooklet(text: string): ParsedBooklet {
           const printedTotal = hundredths(prelim.total);
           explained =
             Math.abs(carry - printedTotal) <= 1 || Math.abs(2 * carry - printedTotal) <= 2;
-          let sum = 0;
-          for (const dive of prelim.dives) {
-            sum += hundredths(dive.points);
-            if (Math.abs(carry - sum) <= 1) explained = true;
+          let sums = runningSums.get(prelim);
+          if (sums === undefined) {
+            sums = new Set<number>();
+            let sum = 0;
+            for (const dive of prelim.dives) {
+              sum += hundredths(dive.points);
+              sums.add(sum);
+            }
+            runningSums.set(prelim, sums);
           }
+          // `hundredths` gives whole numbers: a running sum within 1 of the carry is one of three.
+          explained ||= sums.has(carry - 1) || sums.has(carry) || sums.has(carry + 1);
         }
         if (explained) {
           candidate.carriedTotal = carry / 100;

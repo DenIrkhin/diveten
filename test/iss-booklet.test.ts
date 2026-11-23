@@ -1925,6 +1925,66 @@ describe("parseIssBooklet bounds: line cap, name and club caps, linear scale", (
     );
   });
 
+  test("scale: many finals of one diver against one prelim entry with many dives", () => {
+    const prelimDives = 30_000;
+    const finals = 40_000;
+    // The first prelim dive scores 18.00, the others 0.30 each: the printed total is their sum
+    // and the first running sum (18.00) explains the carry of every final entry.
+    const prelimRows = [
+      `1. ${diver(0)} A - Group CX ${(18 + ((prelimDives - 1) * 30) / 100).toFixed(2)}`,
+      DIVE,
+    ];
+    for (let at = 1; at < prelimDives; at++) prelimRows.push("101C 1.0 0.1 0.1 0.1 0.30");
+    const finalRows: string[] = [];
+    for (let rank = 1; rank <= finals; rank++) {
+      finalRows.push(`${rank}. ${diver(0)} A - Group CX 36.00\n${DIVE}`);
+    }
+    const text = `\f${PAGE_HEAD("Filles A - Groupe 1 M Prelims")}${prelimRows.join("\n")}\n\f${PAGE_HEAD("Filles A - Groupe 1 M Finals")}${finalRows.join("\n")}\n`;
+    const started = performance.now();
+    const { events, problems } = parseIssBooklet(text);
+    const ms = performance.now() - started;
+    expect(events.map((event) => [event.round, event.entries.length])).toEqual([
+      ["prelim", 1],
+      ["final", finals],
+    ]);
+    const carried = events[1].entries.map((entry) => entry.carriedTotal);
+    expect(carried.every((points) => points === 18)).toBe(true);
+    expect(
+      problems.some((problem) => problem.reason.startsWith("carried points not explained")),
+    ).toBe(false);
+    expect(ms).toBeLessThan(SCALE_LIMIT_MS);
+    console.log(
+      `CHECK A1 scale carry-sums prelim_dives=${prelimDives} finals=${finals} carried=${carried[0]} ms=${ms.toFixed(1)}`,
+    );
+  });
+
+  test("carry: a running sum explains a carry within 0.01, and not one 0.02 away", () => {
+    // Prelim dives 10.00, 12.50, 7.25: running sums 10.00, 22.50, 29.75 (printed total 29.75).
+    const prelim = `1. ${diver(0)} A - Group CX 29.75\n101C 1.2 5.0 5.0 5.0 10.00\n101C 1.2 5.0 5.0 5.0 12.50\n101C 1.2 5.0 5.0 5.0 7.25\n`;
+    const run = (carry: number) => {
+      const text = `\f${PAGE_HEAD("Filles A - Groupe 1 M Prelims")}${prelim}\f${PAGE_HEAD("Filles A - Groupe 1 M Finals")}1. ${diver(0)} A - Group CX ${(18 + carry).toFixed(2)}\n${DIVE}\n`;
+      const { events, problems } = parseIssBooklet(text);
+      return {
+        carried: events[1].entries[0].carriedTotal,
+        unexplained: problems.some((problem) =>
+          problem.reason.startsWith("carried points not explained"),
+        ),
+      };
+    };
+    const outcomes: string[] = [];
+    for (const carry of [9.99, 10, 10.01, 22.49, 22.5, 22.51, 29.74, 29.76]) {
+      const result = run(carry);
+      expect(result.unexplained).toBe(false);
+      expect(result.carried).toBe(carry);
+      outcomes.push(`${carry}=explained`);
+    }
+    for (const carry of [9.98, 10.02, 22.48, 22.52, 5.5]) {
+      expect(run(carry).unexplained).toBe(true);
+      outcomes.push(`${carry}=not-explained`);
+    }
+    console.log(`CHECK A1 carry-edges ${outcomes.join(" ")}`);
+  });
+
   test("scale: one roundless title over 6,000 pages with a new diver on each", () => {
     const parts: string[] = [];
     for (let page = 0; page < 6000; page++) {
