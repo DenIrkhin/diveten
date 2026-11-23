@@ -2,7 +2,7 @@
 
 Results for springboard and platform diving, Quebec first. DiveTen reads the results booklets that
 meets publish, stores them as structured data, and shows them on a phone at `diveten.com`.
-`diveten.i-den.click` still answers for app versions 1.0.0 to 1.0.2 and the nightly ingest.
+`diveten.i-den.click` still answers for app versions 1.0.0 to 1.0.2.
 
 It runs as one Cloudflare Worker (`worker/`) with a D1 database and an R2 bucket. Ingestion runs nightly
 on Formik via a pinned chat command schedule invoking `scripts/nightly.ts`: it first re-reads stored
