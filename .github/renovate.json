@@ -1,7 +1,11 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "description": "Self-hosted from .github/workflows/renovate.yml every Monday and on demand. One pull request for minor and patch dependency updates, one for the Bun runtime pin, one for GitHub Actions; majors wait for approval on the Dependency Dashboard; nothing opens before a release is 3 days old. Carried over from 005ultra's config.",
-  "extends": ["config:recommended", ":semanticCommitTypeAll(chore)"],
+  "description": "Self-hosted from .github/workflows/renovate.yml every Monday and on demand. One pull request for minor and patch dependency updates, one for the Bun runtime pin, one for GitHub Actions, and one for the actions in the Claude reviewer workflow; majors wait for approval on the Dependency Dashboard. Web checks for these pull requests run on GitHub-hosted runners, and the Claude review is advisory where it is eligible. Nothing merges automatically: a person merges after the team reviews. Releases normally wait 3 days (a security update can bypass that age gate). Carried over from 005ultra's config.",
+  "extends": [
+    "config:recommended",
+    ":semanticCommitTypeAll(chore)",
+    "helpers:pinGitHubActionDigests"
+  ],
   "enabledManagers": ["bun", "github-actions"],
   "semanticCommits": "enabled",
   "prHourlyLimit": 0,
@@ -11,8 +15,7 @@
   "minimumReleaseAge": "3 days",
   "internalChecksFilter": "strict",
   "osvVulnerabilityAlerts": true,
-  "platformAutomerge": false,
-  "automergeStrategy": "merge-commit",
+  "automerge": false,
   "major": {
     "dependencyDashboardApproval": true
   },
@@ -31,17 +34,16 @@
       "semanticCommitScope": "ci"
     },
     {
-      "description": "Minor and patch dependency updates merge on Renovate's next run: pull-request CI runs the build, typecheck and tests. Every branch check must pass.",
-      "matchFileNames": ["package.json"],
-      "matchUpdateTypes": ["minor", "patch"],
-      "automerge": true
-    },
-    {
-      "description": "The Bun runtime pin (package.json packageManager, which setup-bun reads in every workflow) gets its own pull request and never merges by itself.",
+      "description": "The Bun runtime pin (package.json packageManager, which setup-bun reads in every workflow) gets its own pull request.",
       "matchFileNames": ["package.json"],
       "matchDepNames": ["bun"],
-      "groupName": "bun runtime",
-      "automerge": false
+      "groupName": "bun runtime"
+    },
+    {
+      "description": "Updates to the actions inside the Claude reviewer workflow get their own pull request: the reviewer skips a pull request that changes its own workflow, so a trusted /claude-review comment reviews it.",
+      "matchManagers": ["github-actions"],
+      "matchFileNames": [".github/workflows/pr-claude-reviewer.yml"],
+      "groupName": "claude reviewer actions"
     }
   ]
 }

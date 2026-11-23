@@ -2,7 +2,8 @@ name: deploy (diveten Worker)
 
 # Builds the placeholder page (web/public -> web/dist), applies remote D1 migrations,
 # and deploys the `diveten` Worker with its static assets and bindings.
-# Runs on every push to main, or by hand. Deploy from CI only, never locally.
+# Runs on every push to main, or by hand; a manual run also needs `main` (the job's `if`).
+# Deploy from CI only, never locally.
 # Needs repo secrets DIVETEN_CF_API_TOKEN, CF_ACCOUNT_ID, DIVETEN_OWNER_EMAIL, and repository
 # variables DIVETEN_ACCESS_ISSUER and DIVETEN_ACCESS_AUD; see docs/SETUP.md.
 
@@ -18,15 +19,16 @@ concurrency:
 jobs:
   deploy:
     name: Build & deploy the diveten Worker
+    if: github.ref == 'refs/heads/main'
     runs-on: [self-hosted, formik]
     timeout-minutes: 10
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
 
       - name: Install bun
-        uses: oven-sh/setup-bun@v2
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
 
       - name: Install dependencies
         run: bun install --frozen-lockfile

@@ -41,15 +41,20 @@ says how to make them.
 DiveTen deploys from GitHub Actions only (`.github/workflows/deploy.yml`). Never deploy it with
 `wrangler` locally. Two things on this machine write production. The Formik nightly runner
 (`scripts/nightly.ts`) writes only through the Worker's ingest API. The GitHub Actions `deploy` job
-runs on the self-hosted formik runner on every push to `main` (or a run the owner starts by hand),
-applies the remote D1 migrations and deploys the Worker. That runner also runs `ci`, `biome`, `ios`
-and the Claude review; only the scheduled Renovate job and `retry-checkout.yml` run on GitHub's Ubuntu.
-When a `ci`, `biome`, `ios` or `deploy` run fails only because a checkout got GitHub's "Repository
-not found", `retry-checkout.yml` re-runs its failed jobs once after 2 minutes. The formik runner
-takes one job at a time, so a slow check is usually waiting in the queue. Cycle agents never start the nightly,
-touch `/Users/Shared/01dev/724diveten-nightly`, or read its Keychain items, and never dispatch or
-re-run a workflow. Local proof with loopback URLs, isolated state, and fake credentials remains
-allowed.
+runs on the self-hosted formik runner on every push to `main`, or on a run the owner starts by hand
+on `main` (its job `if` skips any other ref), applies the remote D1 migrations and deploys the
+Worker. That runner also runs `ci`, `biome`, `ios` and the Claude review for ordinary pull
+requests. A Renovate pull request (a `renovate/` branch) is the exception: its `ci` and `biome`
+jobs, the review guard and the review run on GitHub's `ubuntu-24.04` runners, and its `ios` test job
+is skipped, even when the path trigger matches. The scheduled Renovate job and `retry-checkout.yml`
+also run on GitHub's Ubuntu. Renovate opens pull requests but never merges them: a person merges
+after the team reviews. Agents never check out, install, test, ship or merge a `renovate/` branch
+on this machine. When a `ci`, `biome`, `ios` or `deploy` run fails only because a checkout got
+GitHub's "Repository not found", `retry-checkout.yml` re-runs its failed jobs once after 2 minutes.
+The formik runner takes one job at a time, so a slow check is usually waiting in the queue. Cycle
+agents never start the nightly, touch `/Users/Shared/01dev/724diveten-nightly`, or read its Keychain
+items, and never dispatch or re-run a workflow. Local proof with loopback URLs, isolated state, and
+fake credentials remains allowed.
 
 ## Check the rendered result
 

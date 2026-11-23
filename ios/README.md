@@ -120,8 +120,10 @@ bash ios/scripts/check-archive.sh /tmp/DiveTen.xcarchive 1
 
 These need Xcode 27 (Swift 6.2 or later) on macOS 26 or later. CI runs all four in
 `.github/workflows/ios.yml` on a pull request that changes `ios/`, `api/` or that file, and on a
-push to `main` that changes `ios/` (not its Markdown) or `api/`. Its archive takes the workflow's
-run number as the build number.
+push to `main` that changes `ios/` (not its Markdown) or `api/`. A Renovate pull request (a
+`renovate/` branch) skips them, even when it changes that file; an ordinary pull request that
+changes the file still gets them. The push and TestFlight upload paths are unchanged. Its archive
+takes the workflow's run number as the build number.
 
 The UI tests run only on a Mac. Make the two simulators once, then run the tests on each:
 
