@@ -11,6 +11,8 @@ import {
   discoverPdfs,
   downloadPdf,
   expandSeasonIndex,
+  extractTextFromPdf,
+  OversizedTextError,
   parseCliArgs,
   problemsLogLine,
   runIngest,
@@ -2027,6 +2029,155 @@ describe("ingest resilience, raw PUT upload, and failure isolation", () => {
       if (origEnv !== undefined) process.env.INGEST_TOKEN = origEnv;
       else delete process.env.INGEST_TOKEN;
       if (server) server.stop(true);
+      await worker.dispose();
+    }
+  });
+});
+
+describe("ingest bounds on extracted booklet text", () => {
+  let server: ReturnType<typeof Bun.serve> | undefined;
+  let tempDir: string;
+  const fixtureText = readFileSync(resolve(__dirname, "fixtures/iss-booklet-ingest.txt"), "utf-8");
+
+  beforeEach(async () => {
+    tempDir = await mkdtemp(join(tmpdir(), "diveten-bounds-"));
+  });
+
+  afterEach(async () => {
+    if (server) {
+      server.stop(true);
+      server = undefined;
+    }
+    await rm(tempDir, { recursive: true, force: true });
+  });
+
+  test("extractTextFromPdf refuses text over its cap and returns the converter's text otherwise", async () => {
+    const path = join(tempDir, "repeated.pdf");
+    await Bun.write(path, buildCourierPdf(Array(200).fill(fixtureText).join("\f")));
+    const expected = await new Response(
+      Bun.spawn(["pdftotext", "-layout", path, "-"], { stdout: "pipe" }).stdout,
+    ).text();
+    expect(Buffer.byteLength(expected)).toBeGreaterThan(256 * 1024);
+    await expect(extractTextFromPdf(path, 4096)).rejects.toBeInstanceOf(OversizedTextError);
+    const text = await extractTextFromPdf(path);
+    expect(text).toBe(expected);
+    console.log(
+      `CHECK A3 extract bytes=${Buffer.byteLength(expected)} capped=OversizedTextError@4096 default=identical`,
+    );
+  });
+
+  test("runIngest refuses a booklet whose text is over 8 MiB: unsupported, no upload, no POST", async () => {
+    resetWorkerBundleCache();
+    const worker = await createTestWorker({ ingestToken: "test-token" });
+    const booklet = parseIssBooklet(fixtureText);
+    const knownPdfBytes = Buffer.from("%PDF-1.4\n%synthetic-known\n%%EOF");
+    const hasher = new Bun.CryptoHasher("sha256");
+    hasher.update(knownPdfBytes);
+    const knownSha = hasher.digest("hex").toLowerCase();
+    await worker.raw.put(`iss_booklet/${knownSha}.pdf`, knownPdfBytes);
+    const seedRes = await worker.fetch("/api/ingest", {
+      method: "POST",
+      headers: { authorization: "Bearer test-token", "content-type": "application/json" },
+      body: JSON.stringify({
+        source: {
+          url: "http://127.0.0.1/booklet.pdf",
+          sha256: knownSha,
+          fetchedAt: "2026-03-02T16:00:00Z",
+          parserVersion: "1.0.0",
+        },
+        booklet,
+      }),
+    });
+    expect(seedRes.status).toBe(201);
+
+    // 1,500 pages of 60 ordinary 100-character lines: over 8.5 MiB once extracted.
+    const filler: string[] = [];
+    for (let page = 0; page < 1500; page++) {
+      const lines: string[] = [];
+      for (let line = 0; line < 60; line++) {
+        lines.push(`Filler page ${page} line ${line}`.padEnd(100, "."));
+      }
+      filler.push(lines.join("\n"));
+    }
+    const bigPdf = buildCourierPdf(filler.join("\f"));
+    const bigHasher = new Bun.CryptoHasher("sha256");
+    bigHasher.update(bigPdf);
+    const bigSha = bigHasher.digest("hex").toLowerCase();
+
+    const requests: string[] = [];
+    server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      async fetch(req) {
+        const url = new URL(req.url);
+        requests.push(`${req.method} ${url.pathname}`);
+        if (url.pathname === "/source-page") {
+          return new Response(`<a href="/known.pdf">Known</a><a href="/oversized.pdf">Big</a>`, {
+            headers: { "content-type": "text/html" },
+          });
+        }
+        if (url.pathname === "/known.pdf") {
+          return new Response(knownPdfBytes, { headers: { "content-type": "application/pdf" } });
+        }
+        if (url.pathname === "/oversized.pdf") {
+          return new Response(bigPdf, { headers: { "content-type": "application/pdf" } });
+        }
+        if (url.pathname.startsWith("/api/")) {
+          return worker.fetch(url.pathname + url.search, {
+            method: req.method,
+            headers: req.headers,
+            body: req.body,
+          });
+        }
+        return new Response("Not Found", { status: 404 });
+      },
+    });
+
+    const errors: string[] = [];
+    const errorSpy = spyOn(console, "error").mockImplementation((msg?: unknown) => {
+      errors.push(String(msg ?? ""));
+    });
+    const logSpy = spyOn(console, "log").mockImplementation(() => undefined);
+    const origEnv = process.env.INGEST_TOKEN;
+    process.env.INGEST_TOKEN = "test-token";
+    try {
+      const started = performance.now();
+      const summary = await runIngest([
+        "--local",
+        "--api-url",
+        `http://127.0.0.1:${server.port}`,
+        "--source-page",
+        `http://127.0.0.1:${server.port}/source-page`,
+      ]);
+      const ms = performance.now() - started;
+      expect(summary.skipped).toBe(1);
+      expect(summary.unsupported).toBe(1);
+      expect(summary.failed).toBe(0);
+      expect(summary.ingested).toBe(0);
+      expect(errors).toContain(
+        `Booklet refused (http://127.0.0.1:${server.port}/oversized.pdf): extracted text over 8388608 bytes, sha256 ${bigSha}`,
+      );
+      expect(requests.filter((request) => request.startsWith("PUT /api/ingest/raw/"))).toEqual([]);
+      expect(requests).not.toContain("POST /api/ingest");
+      const sourceCount = await worker.db
+        .prepare("SELECT count(*) AS c FROM source_file")
+        .first<{ c: number }>();
+      expect(sourceCount?.c).toBe(1);
+      logSpy.mockRestore();
+      console.log(
+        `CHECK A3 skipped=${summary.skipped} unsupported=${summary.unsupported} failed=${summary.failed} ingested=${summary.ingested} ms=${ms.toFixed(0)}`,
+      );
+      console.log(
+        `CHECK A3 refusal log=${errors.find((line) => line.startsWith("Booklet refused")) ?? "missing"}`,
+      );
+      console.log(
+        `CHECK A3 requests raw_puts=${requests.filter((request) => request.startsWith("PUT /api/ingest/raw/")).length} ingest_posts=${requests.filter((request) => request === "POST /api/ingest").length}`,
+      );
+    } finally {
+      logSpy.mockRestore();
+      errorSpy.mockRestore();
+      if (origEnv !== undefined) process.env.INGEST_TOKEN = origEnv;
+      else delete process.env.INGEST_TOKEN;
       await worker.dispose();
     }
   });

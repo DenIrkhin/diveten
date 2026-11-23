@@ -406,19 +406,88 @@ async function downloadStoredPdf(
   }
 }
 
-export async function extractTextFromPdf(pdfPath: string): Promise<string> {
+/** The text of a booklet's PDF is over the cap: the converter's output is cut off and refused. */
+export class OversizedTextError extends Error {
+  constructor(readonly maxBytes: number) {
+    super(`extracted text over ${maxBytes} bytes`);
+    this.name = "OversizedTextError";
+  }
+}
+
+const STDERR_KEEP_BYTES = 64 * 1024;
+
+/** Reads a stream to its end, keeping its first 64 KiB as text; never rejects. */
+async function drainStderr(stream: ReadableStream<Uint8Array>): Promise<string> {
+  const kept: Uint8Array[] = [];
+  let keptBytes = 0;
+  try {
+    for await (const chunk of stream) {
+      if (keptBytes < STDERR_KEEP_BYTES) {
+        const part = chunk.subarray(0, STDERR_KEEP_BYTES - keptBytes);
+        kept.push(part);
+        keptBytes += part.byteLength;
+      }
+    }
+  } catch {
+    // A broken pipe ends the drain; what was read is the message.
+  }
+  return new TextDecoder().decode(Buffer.concat(kept));
+}
+
+export async function extractTextFromPdf(
+  pdfPath: string,
+  maxBytes = MAX_BOOKLET_TEXT_BYTES,
+): Promise<string> {
   const proc = Bun.spawn(["pdftotext", "-layout", pdfPath, "-"], {
     stdout: "pipe",
     stderr: "pipe",
   });
-  const stdout = await new Response(proc.stdout).text();
-  const stderr = await new Response(proc.stderr).text();
+  const stderrDrain = drainStderr(proc.stderr);
+  const reader = proc.stdout.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  let oversized = false;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        oversized = true;
+        break;
+      }
+      chunks.push(value);
+    }
+    if (oversized) {
+      const cancelled = reader.cancel().catch(() => undefined);
+      proc.kill();
+      await Promise.allSettled([cancelled, proc.exited, stderrDrain]);
+      throw new OversizedTextError(maxBytes);
+    }
+  } catch (err) {
+    if (!oversized) {
+      proc.kill();
+      await Promise.allSettled([proc.exited, stderrDrain]);
+    }
+    throw err;
+  } finally {
+    try {
+      reader.releaseLock();
+    } catch {
+      // The stream already closed.
+    }
+  }
   const exitCode = await proc.exited;
+  const stderr = await stderrDrain;
   if (exitCode !== 0) {
     throw new Error(`pdftotext failed with exit code ${exitCode}: ${stderr}`);
   }
-  return stdout;
+  return new TextDecoder().decode(Buffer.concat(chunks));
 }
+
+// Largest extracted booklet text the ingest parses (bytes of `pdftotext` standard output). A larger
+// text is refused before upload and counted unsupported.
+export const MAX_BOOKLET_TEXT_BYTES = 8 * 1024 * 1024;
 
 // D1 rows one booklet can write, rounded up from the largest booklet seen (18,400 rows, the 2023
 // Junior National Diving Festival). The run keeps this much room before each attempt, so one more
@@ -760,8 +829,10 @@ export async function runIngest(
 
         // Set while a POST is unanswered: a lost answer may hide committed rows.
         let postUnanswered = false;
+        // Set once the PDF is downloaded: the refusal log names it.
+        let sha256 = "";
         try {
-          const { sha256 } = await downloadPdf(pdfUrl, tempPdfPath, opts.local, http);
+          ({ sha256 } = await downloadPdf(pdfUrl, tempPdfPath, opts.local, http));
 
           if (knownShas.has(sha256)) {
             skippedCount++;
@@ -844,6 +915,13 @@ export async function runIngest(
           if (postUnanswered) rowsUsed += BOOKLET_ROW_CEILING;
           if (http?.signal?.aborted) {
             throw err;
+          }
+          if (err instanceof OversizedTextError) {
+            console.error(
+              `Booklet refused (${pdfUrl}): extracted text over ${MAX_BOOKLET_TEXT_BYTES} bytes, sha256 ${sha256}`,
+            );
+            unsupportedCount++;
+            continue;
           }
           failedCount++;
           console.error(`Booklet failed (${pdfUrl}): ${formatSafeError(err, opts.token)}`);
