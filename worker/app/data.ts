@@ -625,10 +625,7 @@ export async function listFollowedResults(
   );
 }
 
-export async function listVisibleClubs(db: D1Database): Promise<ClubRow[]> {
-  const res = await db
-    .prepare(
-      `SELECT c.id, c.code, c.name,
+const VISIBLE_CLUBS_SQL = `SELECT c.id, c.code, c.name,
               COUNT(DISTINCT ed.diver_id) AS athlete_count,
               COUNT(DISTINCT m.id) AS meet_count
        FROM club c
@@ -639,10 +636,30 @@ export async function listVisibleClubs(db: D1Database): Promise<ClubRow[]> {
        WHERE m.published = 1 AND ${NOT_HIDDEN}
        GROUP BY c.id, c.code, c.name
        HAVING COUNT(DISTINCT ed.diver_id) > 0
-       ORDER BY c.code ASC, c.name ASC`,
-    )
-    .all<ClubRow>();
-  return res.results;
+       ORDER BY c.code ASC, c.name ASC`;
+
+// Raise only when the clubs list's encoding (`CLUBS_LIST.encode`) changes. A change to
+// VISIBLE_CLUBS_SQL, or to any SQL piece it uses, changes CLUBS_LIST_FORMAT by itself.
+const CLUBS_LIST_ENCODING = "1";
+
+// The clubs list's format: its encoding and the hash of its SQL (`formatTag`).
+export const CLUBS_LIST_FORMAT = formatTag(CLUBS_LIST_ENCODING, VISIBLE_CLUBS_SQL);
+
+// The stored clubs list, on the same pattern as MEETS_LIST.
+const CLUBS_LIST: StoredCopy<ClubRow> = {
+  key: "derived/clubs-list.json",
+  format: CLUBS_LIST_FORMAT,
+  query: VISIBLE_CLUBS_SQL,
+  encode: (rows) => JSON.stringify(rows),
+};
+
+/**
+ * Clubs with a visible athlete in a published meet. Built once per data version and stored in R2
+ * (`storedForDataVersion`).
+ */
+export async function listVisibleClubs(db: D1Database, raw: R2Bucket): Promise<ClubRow[]> {
+  const { body } = await storedForDataVersion(db, raw, CLUBS_LIST, await readDataVersion(db));
+  return JSON.parse(body) as ClubRow[];
 }
 
 export async function getVisibleClub(db: D1Database, id: string): Promise<ClubRow | null> {

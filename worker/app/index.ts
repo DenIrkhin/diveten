@@ -448,7 +448,7 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
 
     const dir: ClubsListState["dir"] = dirParam === "asc" || dirParam === "desc" ? dirParam : "asc";
 
-    let clubs = await listVisibleClubs(env.DB);
+    let clubs = await listVisibleClubs(env.DB, env.RAW);
 
     if (query) {
       const norm = normalizeName(query);

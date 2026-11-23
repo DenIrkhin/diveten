@@ -14,10 +14,12 @@ import {
   MEET_CHECKS_SQL,
 } from "../worker/admin/meets.ts";
 import {
+  CLUBS_LIST_FORMAT,
   DIVER_INDEX_FORMAT,
   diverIndexJson,
   formatTag,
   listPublishedMeets,
+  listVisibleClubs,
   MEETS_LIST_FORMAT,
   searchVisibleDivers,
 } from "../worker/app/data.ts";
@@ -39,6 +41,7 @@ const SHA_A = "a".repeat(64);
 const SHA_B = "b".repeat(64);
 const SHA_F = "f".repeat(64);
 const MEETS_KEY = "derived/meets-list.json";
+const CLUBS_KEY = "derived/clubs-list.json";
 
 type IndexTuple = [string, string, string | null, string[]];
 
@@ -476,6 +479,233 @@ describe("Pages read from stored copies", () => {
     reread.events = reread.events.slice(1);
     expect((await postIngest(reread, SHA_A, { version: "1.1.0", reread: true })).status).toBe(201);
     expect((await meetOf(SHA_A))?.eventCount).toBe(base.eventCount - 1);
+  });
+
+  // ---- the clubs list's stored copy ----
+
+  interface ClubItem {
+    id: string;
+    code: string;
+    name: string;
+    athleteCount: number;
+    meetCount: number;
+  }
+
+  const clubs = async () => {
+    const res = await worker.fetch("/api/v1/clubs", { headers: await viewerHeaders() });
+    expect(res.status).toBe(200);
+    const body: { clubs: ClubItem[] } = await res.json();
+    return body.clubs;
+  };
+
+  const fakeClub = {
+    id: id(900),
+    code: "CLUBTEST",
+    name: "Club Témoin Fictif",
+    athlete_count: 1,
+    meet_count: 1,
+  };
+
+  test("a repeat clubs list serves the stored copy; a stale one is rebuilt", async () => {
+    await ingestBooklet(parseIssBooklet(meetFixtureText), SHA_A);
+    await publish(SHA_A, true);
+    const first = await clubs();
+    expect(first.length).toBeGreaterThan(0);
+    expect(await page("/clubs")).toContain(first[0]?.code ?? "");
+    expect((await worker.raw.head(CLUBS_KEY))?.customMetadata).toEqual({
+      version: String(await dataVersion()),
+      format: CLUBS_LIST_FORMAT,
+    });
+    console.log(`clubs: built copy lists ${first.length} clubs, tagged with the current version`);
+
+    const meta = { version: String(await dataVersion()), format: CLUBS_LIST_FORMAT };
+    await worker.raw.put(CLUBS_KEY, JSON.stringify([fakeClub]), { customMetadata: meta });
+    expect(await clubs()).toEqual([
+      {
+        id: fakeClub.id,
+        code: "CLUBTEST",
+        name: "Club Témoin Fictif",
+        athleteCount: 1,
+        meetCount: 1,
+      },
+    ]);
+    const html = await page("/clubs");
+    expect(html).toContain("Club Témoin Fictif");
+    for (const club of first) expect(html).not.toContain(`>${club.code}<`);
+    console.log(
+      "clubs: a copy under the current version and format answers /clubs and /api/v1/clubs",
+    );
+
+    await worker.raw.put(CLUBS_KEY, JSON.stringify([fakeClub]), {
+      customMetadata: { version: "-1" },
+    });
+    expect(await clubs()).toEqual(first);
+    expect(await page("/clubs")).not.toContain("Club Témoin Fictif");
+    console.log("clubs: a copy under another version is rebuilt on both reads");
+  });
+
+  test("a clubs copy from an older format is rebuilt", async () => {
+    await ingestBooklet(parseIssBooklet(meetFixtureText), SHA_A);
+    await publish(SHA_A, true);
+    const v = String(await dataVersion());
+    const first = await clubs();
+    await worker.raw.put(CLUBS_KEY, JSON.stringify([fakeClub]), {
+      customMetadata: { version: v, format: "0" },
+    });
+    expect(await page("/clubs")).not.toContain("Club Témoin Fictif");
+    expect(await clubs()).toEqual(first);
+    expect((await worker.raw.head(CLUBS_KEY))?.customMetadata).toEqual({
+      version: v,
+      format: CLUBS_LIST_FORMAT,
+    });
+    console.log("clubs: a copy under format 0 is rebuilt and re-tagged");
+  });
+
+  test("a failed R2 read or write of the clubs copy still answers from D1", async () => {
+    await ingestBooklet(parseIssBooklet(meetFixtureText), SHA_A);
+    await publish(SHA_A, true);
+    const expected = await listVisibleClubs(worker.db, worker.raw);
+    expect(expected.length).toBeGreaterThan(0);
+    const down = new Error("R2 unavailable");
+    const readFails = {
+      get: async () => {
+        throw down;
+      },
+      put: async () => {},
+    } as unknown as R2Bucket;
+    const writeFails = {
+      get: async () => null,
+      put: async () => {
+        throw down;
+      },
+    } as unknown as R2Bucket;
+    const errSpy = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(await listVisibleClubs(worker.db, readFails)).toEqual(expected);
+      expect(errSpy).toHaveBeenCalledWith(
+        `Stored copy ${CLUBS_KEY}: R2 read failed, building from D1`,
+        down,
+      );
+      errSpy.mockClear();
+      expect(await listVisibleClubs(worker.db, writeFails)).toEqual(expected);
+      expect(errSpy).toHaveBeenCalledWith(
+        `Stored copy ${CLUBS_KEY}: R2 write failed, serving the built copy`,
+        down,
+      );
+    } finally {
+      errSpy.mockRestore();
+    }
+    console.log(`clubs: R2 read and write failures answered ${expected.length} clubs from D1`);
+  });
+
+  test("each write the clubs list reads refreshes it", async () => {
+    await ingestBooklet(parseIssBooklet(meetFixtureText), SHA_A);
+    const extra = parseIssBooklet(fixtureText);
+    for (const event of extra.events) {
+      for (const entry of event.entries) {
+        if (entry.club !== "") entry.club = "CLUBZ";
+      }
+    }
+
+    // Each step moves the data version by exactly 1 and the next read shows the change.
+    const step = async (label: string, write: () => Promise<void>) => {
+      const before = (await dataVersion()) ?? -1;
+      await write();
+      expect(await dataVersion()).toBe(before + 1);
+      const list = await clubs();
+      console.log(`clubs: ${label}: version ${before} -> ${before + 1}, ${list.length} clubs`);
+      return list;
+    };
+
+    expect(await clubs()).toEqual([]);
+    const listed = await step("publish", () => publish(SHA_A, true));
+    expect(listed.length).toBeGreaterThan(0);
+    expect(await page("/clubs")).toContain(listed[0]?.code ?? "");
+    expect(await step("unpublish", () => publish(SHA_A, false))).toEqual([]);
+    expect(await step("publish again", () => publish(SHA_A, true))).toEqual(listed);
+
+    const chloe = await diverIdOf("MODELE, CHLOE");
+    const hidden = await step("hide", async () => {
+      expect((await adminPost(`/admin/api/divers/${chloe}/hide`, {})).status).toBe(200);
+    });
+    expect(hidden).not.toEqual(listed);
+    expect(
+      await step("unhide", async () => {
+        expect((await adminPost(`/admin/api/divers/${chloe}/unhide`, {})).status).toBe(200);
+      }),
+    ).toEqual(listed);
+
+    const target = listed[0];
+    expect(target).toBeDefined();
+    if (target === undefined) return;
+    const renamed = await step("club rename", async () => {
+      const res = await adminPost(`/admin/api/clubs/${target.id}/rename`, {
+        name: "Club Renomme Fictif",
+      });
+      expect(res.status).toBe(200);
+    });
+    expect(renamed.find((c) => c.id === target.id)?.name).toBe("Club Renomme Fictif");
+    expect(await page("/clubs")).toContain("Club Renomme Fictif");
+
+    const other = renamed.find((c) => c.id !== target.id);
+    expect(other).toBeDefined();
+    if (other === undefined) return;
+    const merged = await step("club merge", async () => {
+      const res = await adminPost("/admin/api/clubs/merge", {
+        fromClubId: other.id,
+        toClubId: target.id,
+      });
+      expect(res.status).toBe(200);
+    });
+    expect(merged.some((c) => c.id === other.id)).toBe(false);
+    expect(merged.some((c) => c.id === target.id)).toBe(true);
+
+    await step("ingest of a second booklet", () => ingestBooklet(extra, SHA_B));
+    const withExtra = await step("publish of the second booklet", () => publish(SHA_B, true));
+    expect(withExtra.some((c) => c.code === "CLUBZ")).toBe(true);
+  });
+
+  test("a repeat clubs list reads at most the data version row", async () => {
+    await ingestBooklet(parseIssBooklet(meetFixtureText), SHA_A);
+    await publish(SHA_A, true);
+    let rowsRead = 0;
+    const counted = <T>(res: D1Result<T>) => {
+      rowsRead += res.meta.rows_read ?? 0;
+      return res;
+    };
+    // `first` is read through `all`, so every statement reports its rows read.
+    interface CountedStatement {
+      statement: D1PreparedStatement;
+      bind: (...values: unknown[]) => CountedStatement;
+      all: <T>() => Promise<D1Result<T>>;
+      first: (column?: string) => Promise<unknown>;
+    }
+    const wrap = (statement: D1PreparedStatement): CountedStatement => ({
+      statement,
+      bind: (...values) => wrap(statement.bind(...values)),
+      all: async <T>() => counted(await statement.all<T>()),
+      first: async (column) => {
+        const res = counted(await statement.all<Record<string, unknown>>());
+        const row = res.results[0] ?? null;
+        return column === undefined || row === null ? row : row[column];
+      },
+    });
+    const db = {
+      prepare: (query: string) => wrap(worker.db.prepare(query)),
+      batch: async (statements: CountedStatement[]) =>
+        (await worker.db.batch(statements.map((s) => s.statement))).map(counted),
+    } as unknown as D1Database;
+
+    const first = await listVisibleClubs(db, worker.raw);
+    const firstRows = rowsRead;
+    rowsRead = 0;
+    const second = await listVisibleClubs(db, worker.raw);
+    const secondRows = rowsRead;
+    console.log(`clubs: rows read, first call ${firstRows}, second call ${secondRows}`);
+    expect(first.length).toBeGreaterThan(0);
+    expect(firstRows).toBeGreaterThan(2);
+    expect(secondRows).toBeLessThanOrEqual(2);
+    expect(second).toEqual(first);
   });
 
   // ---- the admin Meets list's stored result checks ----
@@ -1285,5 +1515,6 @@ test("a stored copy's format follows its SQL text", () => {
   expect(formatTag("2", sql)).not.toBe(formatTag("1", sql));
   // Copies stored before this change are tagged "1"; they must be rebuilt.
   expect(MEETS_LIST_FORMAT).not.toBe("1");
+  expect(CLUBS_LIST_FORMAT).not.toBe("1");
   expect(DIVER_INDEX_FORMAT).not.toBe("1");
 });

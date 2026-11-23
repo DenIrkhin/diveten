@@ -382,7 +382,7 @@ export async function handleApiV1(request: Request, env: Bindings): Promise<Resp
   }
 
   if (pathname === "/api/v1/clubs") {
-    return reply(request, { clubs: (await listVisibleClubs(db)).map(clubItem) });
+    return reply(request, { clubs: (await listVisibleClubs(db, env.RAW)).map(clubItem) });
   }
 
   const clubMatch = pathname.match(CLUB_PATH);
