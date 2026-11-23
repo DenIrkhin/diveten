@@ -1888,6 +1888,43 @@ describe("parseIssBooklet bounds: line cap, name and club caps, linear scale", (
     );
   });
 
+  test("scale: one kind with 40,000 events carries each final from its prelim in under a second", () => {
+    // Events are told apart by their printed title. The round word must end it, so the number
+    // `at` is written as the width (1 to 8 spaces) of five gaps between words: every title reads as
+    // the same sex, age group, apparatus and round.
+    const title = (at: number, round: string): string => {
+      const gap = (shift: number): string => " ".repeat(1 + (Math.floor(at / 8 ** shift) % 8));
+      return `Filles${gap(0)}A${gap(1)}-${gap(2)}Groupe${gap(3)}1 M${gap(4)}${round}`;
+    };
+    const parts: string[] = [];
+    for (let at = 0; at < 20_000; at++) {
+      parts.push(
+        `\f${PAGE_HEAD(title(at, "Prelims"))}1. ${diver(at)} A - Group CX 18.00\n${DIVE}\n`,
+      );
+    }
+    for (let at = 0; at < 20_000; at++) {
+      parts.push(
+        `\f${PAGE_HEAD(title(at, "Finals"))}1. ${diver(at)} A - Group CX 36.00\n${DIVE}\n`,
+      );
+    }
+    const text = parts.join("");
+    const started = performance.now();
+    const { events } = parseIssBooklet(text);
+    const ms = performance.now() - started;
+    const prelims = events.filter((event) => event.round === "prelim");
+    const finals = events.filter((event) => event.round === "final");
+    expect(events).toHaveLength(40_000);
+    expect(prelims).toHaveLength(20_000);
+    expect(finals).toHaveLength(20_000);
+    const carried = finals.flatMap((event) => event.entries.map((entry) => entry.carriedTotal));
+    expect(carried).toHaveLength(20_000);
+    expect(carried.every((points) => points === 18)).toBe(true);
+    expect(ms).toBeLessThan(SCALE_LIMIT_MS);
+    console.log(
+      `CHECK A1 scale one-kind events=${events.length} prelim=${prelims.length} final=${finals.length} carried=${carried[0]} ms=${ms.toFixed(1)}`,
+    );
+  });
+
   test("scale: one roundless title over 6,000 pages with a new diver on each", () => {
     const parts: string[] = [];
     for (let page = 0; page < 6000; page++) {

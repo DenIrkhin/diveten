@@ -1199,16 +1199,23 @@ export function parseIssBooklet(text: string): ParsedBooklet {
       problems.push({ line: event.line, reason: `${slots} entries without names skipped` });
   }
   // Pass 2, events with entries: team events, carried points, entry totals.
-  // Events by sex, age group and apparatus, in event order: the prelims a final's carry reads.
-  const eventsByKind = new Map<string, BookletEvent[]>();
+  // Per sex, age group and apparatus, built once in event order: the prelims a final's carry reads,
+  // and the roundless events that stand in when a kind has no prelim.
+  const byKind = new Map<string, { prelims: BookletEvent[]; roundless: BookletEvent[] }>();
   for (const other of events.values()) {
+    if (other.round !== "prelim" && other.round !== null) continue;
     const kindKey = `${other.sex}\n${other.ageGroup}\n${other.apparatus}`;
-    const bucket = eventsByKind.get(kindKey);
-    if (bucket === undefined) eventsByKind.set(kindKey, [other]);
-    else bucket.push(other);
+    let bucket = byKind.get(kindKey);
+    if (bucket === undefined) {
+      bucket = { prelims: [], roundless: [] };
+      byKind.set(kindKey, bucket);
+    }
+    if (other.round === "prelim") bucket.prelims.push(other);
+    else bucket.roundless.push(other);
   }
-  // Per prelim event: divers key -> its first entry with dives, built when first needed.
-  const carryMaps = new Map<BookletEvent, Map<string, BookletEntry>>();
+  // Per prelim list of a kind: divers key -> its first entry with dives, in event then entry
+  // order, built when first needed.
+  const carryMaps = new Map<BookletEvent[], Map<string, BookletEntry>>();
   for (const event of events.values()) {
     if (event.entries.length === 0) continue;
     // A relay of teams prints its team names as entries under the group `Mixed`/`Mixe`: such an
@@ -1226,9 +1233,9 @@ export function parseIssBooklet(text: string): ParsedBooklet {
     // come from: the entry total is checked as before. Older booklets title the prelim with no
     // round word (`Womens-Femmes A - Group Platform`, then `… Platform Finals`): with no prelim,
     // such a roundless event is the prelim.
-    const sameKind = eventsByKind.get(`${event.sex}\n${event.ageGroup}\n${event.apparatus}`) ?? [];
-    let prelims = sameKind.filter((other) => other.round === "prelim");
-    if (prelims.length === 0) prelims = sameKind.filter((other) => other.round === null);
+    const kind = byKind.get(`${event.sex}\n${event.ageGroup}\n${event.apparatus}`);
+    const prelims =
+      kind === undefined ? [] : kind.prelims.length > 0 ? kind.prelims : kind.roundless;
     if (event.round === "final" && prelims.length > 0) {
       for (const candidate of event.entries) {
         const { dives } = candidate;
@@ -1244,22 +1251,20 @@ export function parseIssBooklet(text: string): ParsedBooklet {
         }
         const carry = hundredths(candidate.total) - hundredths(last.runningTotal);
         const key = diversKey(candidate);
-        let prelim: BookletEntry | undefined;
-        for (const other of prelims) {
-          // A standings row is never the source of a carry: a final reads as in 1.8.0.
-          let byDivers = carryMaps.get(other);
-          if (byDivers === undefined) {
-            byDivers = new Map<string, BookletEntry>();
+        // A standings row is never the source of a carry: a final reads as in 1.8.0.
+        let byDivers = carryMaps.get(prelims);
+        if (byDivers === undefined) {
+          byDivers = new Map<string, BookletEntry>();
+          for (const other of prelims) {
             for (const found of other.entries) {
               if (found.dives.length === 0) continue;
               const foundKey = diversKey(found);
               if (!byDivers.has(foundKey)) byDivers.set(foundKey, found);
             }
-            carryMaps.set(other, byDivers);
           }
-          prelim = byDivers.get(key);
-          if (prelim !== undefined) break;
+          carryMaps.set(prelims, byDivers);
         }
+        const prelim: BookletEntry | undefined = byDivers.get(key);
         let explained = false;
         if (prelim !== undefined) {
           const printedTotal = hundredths(prelim.total);
