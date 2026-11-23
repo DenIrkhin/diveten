@@ -81,6 +81,7 @@ export interface DiverTable {
   display_name: string;
   sex: "F" | "M" | "X";
   hidden: number; // 0 | 1
+  hidden_by_reread: Generated<number>; // 0 | 1: hidden by a re-read, waiting on /admin/status
 }
 
 export interface DiverAliasTable {

@@ -1122,6 +1122,63 @@ function renderStatusProblems(booklets) {
   }
 }
 
+function renderStatusHidden(list) {
+  const el = document.getElementById("status-hidden");
+  if (!el) return;
+  el.textContent = "";
+  if (list.length === 0) {
+    appendParagraph(el, "empty-state", T.statusHiddenNone);
+    return;
+  }
+  const ul = document.createElement("ul");
+  ul.className = "item-list";
+  for (const d of list) {
+    const item = document.createElement("li");
+    item.className = "item-row";
+    const text = document.createElement("div");
+    text.className = "item-text";
+    const name = document.createElement("div");
+    name.className = "item-name";
+    const link = document.createElement("a");
+    link.href = `/admin/divers?q=${encodeURIComponent(d.id)}`;
+    link.textContent = d.displayName;
+    name.appendChild(link);
+    text.appendChild(name);
+    if (d.meets.length > 0) {
+      const meta = document.createElement("div");
+      meta.className = "item-meta";
+      meta.textContent = d.meets.map((m) => m.name).join(", ");
+      text.appendChild(meta);
+    }
+    const actions = document.createElement("div");
+    actions.className = "row-actions";
+    for (const [label, route, notice] of [
+      [T.keepHidden, "hide", T.diverHidden],
+      [T.unhide, "unhide", T.diverUnhidden],
+    ]) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "btn btn-secondary btn-sm";
+      btn.textContent = label;
+      btn.addEventListener("click", async () => {
+        btn.disabled = true;
+        try {
+          await postJson(`/admin/api/divers/${d.id}/${route}`, {});
+          showNotice(fmt(notice, { name: d.displayName }));
+          await loadStatus();
+        } catch (err) {
+          btn.disabled = false;
+          await actionFailed(err, loadStatus);
+        }
+      });
+      actions.appendChild(btn);
+    }
+    item.append(text, actions);
+    ul.appendChild(item);
+  }
+  el.appendChild(ul);
+}
+
 async function loadStatus() {
   try {
     const res = await fetch("/admin/api/status", { credentials: "same-origin" });
@@ -1131,8 +1188,15 @@ async function loadStatus() {
     renderStatusCalendar(status.calendar);
     renderStatusRuns(status.days);
     renderStatusProblems(status.booklets);
+    renderStatusHidden(status.hiddenByReread);
   } catch (err) {
-    for (const id of ["status-budget", "status-calendar", "status-runs", "status-problems"]) {
+    for (const id of [
+      "status-budget",
+      "status-calendar",
+      "status-runs",
+      "status-problems",
+      "status-hidden",
+    ]) {
       const el = document.getElementById(id);
       if (el) el.textContent = "";
     }

@@ -782,7 +782,11 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
     }
 
     await executeBatch(env.DB, [
-      db.updateTable("diver").set({ hidden: 1 }).where("id", "=", diverId).compile(),
+      db
+        .updateTable("diver")
+        .set({ hidden: 1, hidden_by_reread: 0 })
+        .where("id", "=", diverId)
+        .compile(),
       bumpDataVersion(db),
     ]);
     return Response.json(
@@ -991,7 +995,11 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
 
     const diverId = unhideMatch[1];
     const results = await executeBatch(env.DB, [
-      db.updateTable("diver").set({ hidden: 0 }).where("id", "=", diverId).compile(),
+      db
+        .updateTable("diver")
+        .set({ hidden: 0, hidden_by_reread: 0 })
+        .where("id", "=", diverId)
+        .compile(),
       bumpDataVersion(db),
     ]);
     if ((results[0]?.meta.changes ?? 0) === 0) {
