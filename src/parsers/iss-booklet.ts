@@ -46,6 +46,8 @@ import { normalizeName } from "../match/names.ts";
 // earlier pages and print totals above their dives (the prelim carried), starts the event's final:
 // that page and the later pages of the title are read as a new event, round `final` (1.12.0).
 // Platform events of one sex and age group with a dive printed above 10 m are high diving (1.12.0).
+// A line over 512 characters, once leading form feeds and trailing blanks are cut, is skipped with
+// one `line too long: <n> characters` problem at its line; its form feeds still break pages.
 
 const RESULTS_HEADER = /^\s*Ex\.\s+Range\s+Nom\b/;
 // Bilingual booklets print the English column header next to the French one; English-only
@@ -89,10 +91,15 @@ const LONE_HEIGHT = /^\s*\d+(?:\.\d)?M$/;
 // A dive slot with no dive code: 0.0 scores and 0 or 0.00 points, sometimes behind a DD or the
 // clipped words of "Not performed" (`Not`, `. No 10M t F`), with or without a running total.
 const NOT_PERFORMED =
-  /^\s*(?:(?:\d+(?:\.\d)?M|Not|\.|No|t|F|\d\.\d)\s+)*?(?:0\.0\s+)+(?:0|0\.00)(?:\s+(\d{1,4}\.\d{2})\s+\(\d+\))?$/;
+  /^\s*(?:(?:\d+(?:\.\d)?M|Not|\.|No|t|F|\d\.\d)\s+){0,16}?(?:0\.0\s+){1,40}(?:0|0\.00)(?:\s+(\d{1,4}\.\d{2})\s+\(\d+\))?$/;
 const SCORE = /\d{1,2}\.\d/g;
 // `[EX]` (exhibition) or `[V]` (visitor) before the rank.
 const MARKS: Readonly<Record<string, EntryStatus>> = { "[EX]": "exhibition", "[V]": "visitor" };
+// The four entry patterns below keep every capture index and avoid backtracking blowups: the mark
+// sits inside its optional group (`^\s*(?:(mark)\s*)?`), and each lazy name or club capture that
+// a whitespace delimiter follows must end on a non-space (`(?<=\S)`), which only drops split
+// points the old pattern could never return. ENTRY and ENTRY_LETTER_GROUP also cap a name at 120
+// characters and a club at 64; longer ones fall to `unrecognized line`.
 // [mark]rank. name group [club] total. The group is matched by its shape because one space can
 // separate it from the name or the club; the club can be empty or two words (`RIVE SUD`).
 // `Mixed`/`Mixe` is a group too (Manitoba high diving, a Repentigny relay), and `Autre` is the
@@ -100,7 +107,7 @@ const MARKS: Readonly<Record<string, EntryStatus>> = { "[EX]": "exhibition", "[V
 // `High Dive` is the group of the Nations Challenge 2021 high-dive entries
 // (`1.   LAST, First   High Dive   CAN   134.60`).
 const ENTRY =
-  /^\s*(\[EX\]|\[V\])?\s*(\d+)\.\s+(\S.*?)\s+((?:[A-F]\d? - Groupe?(?: T2| ES)?|(?:Senior|Junior|Open|Other|Autre|Mixed?|High Dive)(?: T2| ESP)?|\d{1,2}-\d{1,2} (?:ESP|PROV)))(?:\s+(\S.*?))?\s+(\d{1,4}\.\d{2})$/;
+  /^\s*(?:(\[EX\]|\[V\])\s*)?(\d+)\.\s+(\S.{0,119}?)(?<=\S)\s+((?:[A-F]\d? - Groupe?(?: T2| ES)?|(?:Senior|Junior|Open|Other|Autre|Mixed?|High Dive)(?: T2| ESP)?|\d{1,2}-\d{1,2} (?:ESP|PROV)))(?:\s+(\S.{0,63}?)(?<=\S))?\s+(\d{1,4}\.\d{2})$/;
 // Older booklets print the group as a bare letter: `1. LAST, First   B   CLUB   424.40`. The letter
 // stands between gaps of 2+ spaces, so a name's middle initial (`LAST, First A   CLUB`) is not
 // taken for it. Some print the sex before the letter and a number in the club column
@@ -108,12 +115,15 @@ const ENTRY =
 // Two such letters with no number after them are a club (`1. LAST, First   MA   300.00`), read
 // by ENTRY_NO_GROUP below.
 const ENTRY_LETTER_GROUP =
-  /^\s*(\[EX\]|\[V\])?\s*(\d+)\.\s+(\S.*?)\s{2,}([A-F]|[MF][A-F](?=\s{2,}\d+\s{2,}\d{1,4}\.\d{2}$))(?:\s{2,}(?:\d+|(\S.*?)))?\s{2,}(\d{1,4}\.\d{2})$/;
+  /^\s*(?:(\[EX\]|\[V\])\s*)?(\d+)\.\s+(\S.{0,119}?)(?<=\S)\s{2,}([A-F]|[MF][A-F](?=\s{2,}\d+\s{2,}\d{1,4}\.\d{2}$))(?:\s{2,}(?:\d+|(\S.{0,63}?)(?<=\S)))?\s{2,}(\d{1,4}\.\d{2})$/;
 // An entry printed without a group (synchro pairs, Canada Games, an Edmonton final):
 // `[mark]rank. LAST, First  CLUB  total`. The name holds `, `; a club written with commas has no
 // space after them (`CAMO,ARO`). Name and club split at the first run of 2+ spaces, and a name of
 // the full ISS name width touches the club with one space.
-const ENTRY_NO_GROUP = /^\s*(\[EX\]|\[V\])?\s*(\d+)\.\s+([^,\s][^,]*, \S.*?)\s+(\d{1,4}\.\d{2})$/;
+const ENTRY_NO_GROUP =
+  /^\s*(?:(\[EX\]|\[V\])\s*)?(\d+)\.\s+([^,\s][^,]*, \S.*?)(?<=\S)\s+(\d{1,4}\.\d{2})$/;
+// Longest printed line the parser reads, after leading form feeds and trailing blanks are cut.
+const MAX_LINE_LENGTH = 512;
 const NAME_WIDTH = 28;
 // A synchro pair on one line: `1.  LAST, First / LAST, First CAMO   366.48`. The pair's names are
 // cut to 40 characters and touch the club with one space, on either side of the cut.
@@ -139,7 +149,7 @@ const CODELESS_DIVE =
 // Team pages: `[mark]rank. TEAM total`, then one line per dive `LAST, First height code DD scores
 // points [penalty]` with no running total and no rank. A long name can touch the height with one
 // space. A synchro dive prints the partner's name alone on the next line.
-const TEAM_ENTRY = /^\s*(\[EX\]|\[V\])?\s*(\d+)\.\s+(\S.*?)\s+(\d{1,4}\.\d{2})$/;
+const TEAM_ENTRY = /^\s*(?:(\[EX\]|\[V\])\s*)?(\d+)\.\s+(\S.*?)(?<=\S)\s+(\d{1,4}\.\d{2})$/;
 const TEAM_DIVE =
   /^\s*(\S[^,]*,.*?)\s+(\d+(?:\.\d)?M)\s+\.?(\d{3,4}[A-DF])\s+(\d\.\d)\s+((?:\d{1,2}\.\d\s*)+?)\s+(\d{1,3}\.\d{2})(?:\s+(-\d+(?:\.\d+)?))?$/;
 const TEAM_PARTNER = /^\s*(\p{L}[^,\d]*,[^\d]*\S)$/u;
@@ -289,9 +299,9 @@ interface Line {
 }
 
 /** pdftotext starts every page after the first with a form feed. */
-function splitPages(text: string): Line[][] {
+function splitPages(lines: readonly string[]): Line[][] {
   const pages: Line[][] = [[]];
-  for (const [index, raw] of text.split("\n").entries()) {
+  for (const [index, raw] of lines.entries()) {
     let rest = raw;
     while (rest.startsWith("\f")) {
       pages.push([]);
@@ -416,12 +426,27 @@ function readTeamEntry(match: RegExpExecArray, line: number): BookletEntry {
 }
 
 /** Index of a team member in the entry's divers, added on first sight. */
-function memberIndex(entry: BookletEntry, raw: string): number {
+function memberIndex(
+  entry: BookletEntry,
+  raw: string,
+  memberMaps: Map<BookletEntry, Map<string, number>>,
+): number {
   const name = raw.replace(/\s+/g, " ").trim();
   const key = normalizeName(name);
-  const at = entry.divers.findIndex((diver) => normalizeName(diver) === key);
-  if (at !== -1) return at;
+  let byKey = memberMaps.get(entry);
+  if (byKey === undefined) {
+    const seeded = new Map<string, number>();
+    for (const [at, diver] of entry.divers.entries()) {
+      const seedKey = normalizeName(diver);
+      if (!seeded.has(seedKey)) seeded.set(seedKey, at);
+    }
+    byKey = seeded;
+    memberMaps.set(entry, byKey);
+  }
+  const at = byKey.get(key);
+  if (at !== undefined) return at;
   entry.divers.push(name);
+  byKey.set(key, entry.divers.length - 1);
   return entry.divers.length - 1;
 }
 
@@ -431,6 +456,7 @@ function readTeamDive(
   line: number,
   entry: BookletEntry,
   problems: BookletProblem[],
+  memberMaps: Map<BookletEntry, Map<string, number>>,
 ): BookletDive {
   const [, name, height, code, dd, scoresText, points, penalty] = match;
   const scores = (scoresText.match(SCORE) ?? []).map(Number);
@@ -439,7 +465,7 @@ function readTeamDive(
     line,
     roundNo: entry.dives.length + 1,
     height,
-    diverIndexes: [memberIndex(entry, name)],
+    diverIndexes: [memberIndex(entry, name, memberMaps)],
     code,
     dd: Number(dd),
     scores,
@@ -582,6 +608,13 @@ function diversKey(entry: BookletEntry): string {
   return entry.divers.map(normalizeName).join("|");
 }
 
+/** The earlier entries of one event that `startsFinal` has already counted (the first `counted`). */
+interface FinalCache {
+  counted: number;
+  performedDivers: Set<string>;
+  prints: Set<string>;
+}
+
 /**
  * Whether a results page that repeats a roundless title starts that event's final (1.12.0).
  * `firstNew` is the index of the page's first entry, `firstDive` the line of the page's first dive
@@ -594,20 +627,25 @@ function startsFinal(
   entries: readonly BookletEntry[],
   firstNew: number,
   firstDive: number | null,
+  cache: FinalCache,
 ): boolean {
-  const earlier = entries.slice(0, firstNew);
   const added = entries.slice(firstNew);
   if (added.length === 0) return false;
   if (firstDive !== null && firstDive < added[0].line) return false;
   const performed = (entry: BookletEntry): boolean => entry.dives.some((dive) => dive.performed);
   const scored = added.filter(performed);
   if (scored.length === 0) return false;
-  const earlierDivers = new Set(earlier.filter(performed).map(diversKey));
-  const earlierPrints = new Set(earlier.map(printedContent));
+  // Earlier entries are settled by now: a page that continues the entry before it returned above.
+  for (let at = cache.counted; at < firstNew; at++) {
+    const earlier = entries[at];
+    if (performed(earlier)) cache.performedDivers.add(diversKey(earlier));
+    cache.prints.add(printedContent(earlier));
+  }
+  cache.counted = firstNew;
   return scored.every(
     (entry) =>
-      earlierDivers.has(diversKey(entry)) &&
-      !earlierPrints.has(printedContent(entry)) &&
+      cache.performedDivers.has(diversKey(entry)) &&
+      !cache.prints.has(printedContent(entry)) &&
       hundredths(entry.total) > entry.dives.reduce((sum, dive) => sum + hundredths(dive.points), 0),
   );
 }
@@ -674,14 +712,25 @@ function sameMeet(a: string, b: string): boolean {
 
 /** Reads the `pdftotext -layout` text of one ISS results booklet. */
 export function parseIssBooklet(text: string): ParsedBooklet {
-  const pages = splitPages(text);
+  const lines = text.split("\n");
+  // Lines over MAX_LINE_LENGTH are never matched: each is replaced by its form feeds alone.
+  const problems: BookletProblem[] = [];
+  for (const [index, raw] of lines.entries()) {
+    if (raw.length <= MAX_LINE_LENGTH) continue;
+    let feeds = 0;
+    while (raw.startsWith("\f", feeds)) feeds++;
+    const length = raw.slice(feeds).trimEnd().length;
+    if (length <= MAX_LINE_LENGTH) continue;
+    problems.push({ line: index + 1, reason: `line too long: ${length} characters` });
+    lines[index] = raw.slice(0, feeds);
+  }
+  const pages = splitPages(lines);
   const meet: BookletMeet = { name: "", venue: "", ...readDates(pages[0]) };
   // Events in order of their first printed line, keyed by title; a final that a repeated roundless
   // title starts (1.12.0) is keyed `${title}\n1`, which no one-line title can equal.
   const events = new Map<string, BookletEvent>();
   // Per title: the event its later pages go to (the first event, or the final the title started).
   const current = new Map<string, BookletEvent>();
-  const problems: BookletProblem[] = [];
   let previousTitle: string | null = null;
   let entry: BookletEntry | null = null;
   // The last team dive, until the next line: a lone name right under it is the synchro partner.
@@ -690,6 +739,10 @@ export function parseIssBooklet(text: string): ParsedBooklet {
   let emptySlot = false;
   // Per event: the distinct printed lines of slots with no diver name (`1. Nom   226.20`).
   const placeholderSlots = new Map<BookletEvent, Set<string>>();
+  // Per team entry: normalized member name -> index in its divers.
+  const memberMaps = new Map<BookletEntry, Map<string, number>>();
+  // Per event: the earlier entries startsFinal has already counted.
+  const finalCaches = new Map<BookletEvent, FinalCache>();
   // Per event: the dive lines that failed the synchro rule, for the individual-rule switch.
   const synchroMisses = new Map<BookletEvent, SynchroMiss[]>();
   const teamEntries = new Set<BookletEntry>();
@@ -740,14 +793,14 @@ export function parseIssBooklet(text: string): ParsedBooklet {
           if (entry === null)
             problems.push({ line: line.no, reason: "dive line without an entry" });
           else {
-            partnerFor = readTeamDive(teamDive, line.no, entry, problems);
+            partnerFor = readTeamDive(teamDive, line.no, entry, problems, memberMaps);
             entry.dives.push(partnerFor);
           }
           continue;
         }
         const partner = TEAM_PARTNER.exec(line.text);
         if (partner !== null && entry !== null && partnerFor !== null) {
-          partnerFor.diverIndexes.push(memberIndex(entry, partner[1]));
+          partnerFor.diverIndexes.push(memberIndex(entry, partner[1], memberMaps));
           partnerFor = null;
           continue;
         }
@@ -968,8 +1021,12 @@ export function parseIssBooklet(text: string): ParsedBooklet {
     const entriesBefore = event.entries.length;
     const problemsBefore = problems.length;
     const judgesBefore = event.judges;
-    const slotsBefore = placeholderSlots.get(event);
-    const slotsCopy = slotsBefore === undefined ? undefined : new Set(slotsBefore);
+    const slotsSizeBefore = placeholderSlots.get(event)?.size ?? 0;
+    let finalCache = finalCaches.get(event);
+    if (finalCache === undefined) {
+      finalCache = { counted: 0, performedDivers: new Set<string>(), prints: new Set<string>() };
+      finalCaches.set(event, finalCache);
+    }
     const emptySlotBefore: boolean = emptySlot;
     const firstDive = readPageLines(page, headerAt, secondAt, teamPage, event);
     if (
@@ -978,15 +1035,21 @@ export function parseIssBooklet(text: string): ParsedBooklet {
       event.round === null &&
       event.apparatus !== "synchro_3m" &&
       event.apparatus !== "synchro_10m" &&
-      startsFinal(event.entries, entriesBefore, firstDive)
+      startsFinal(event.entries, entriesBefore, firstDive, finalCache)
     ) {
       // The repeated title's page is the final (1.12.0): undo the page and read it again into a
       // new event, so its first-dive carry and its judges are the final's.
       event.entries.length = entriesBefore;
       problems.length = problemsBefore;
       event.judges = judgesBefore;
-      if (slotsCopy === undefined) placeholderSlots.delete(event);
-      else placeholderSlots.set(event, slotsCopy);
+      if (slotsSizeBefore === 0) placeholderSlots.delete(event);
+      else {
+        // Drop the slots this page added; a Set keeps its insertion order.
+        let kept = 0;
+        for (const slot of placeholderSlots.get(event) ?? []) {
+          if (kept++ >= slotsSizeBefore) placeholderSlots.get(event)?.delete(slot);
+        }
+      }
       const final: BookletEvent = {
         line: titleLine.no,
         title,
@@ -1038,15 +1101,15 @@ export function parseIssBooklet(text: string): ParsedBooklet {
   // boys' event repeats those results, or copies them with all-zero totals: it is dropped, so no
   // result is read twice. With no such event it is the only print of the results: a mixed event.
   const droppedCombined = new Set<string>();
+  const perSexKinds = new Set<string>();
+  for (const other of events.values()) {
+    if (other.sex === "F" || other.sex === "M") {
+      perSexKinds.add(`${other.ageGroup}\n${other.apparatus}`);
+    }
+  }
   for (const [key, event] of events) {
     if (!COMBINED_TITLE.test(event.title)) continue;
-    const printedPerSex = [...events.values()].some(
-      (other) =>
-        (other.sex === "F" || other.sex === "M") &&
-        other.ageGroup === event.ageGroup &&
-        other.apparatus === event.apparatus,
-    );
-    if (printedPerSex) {
+    if (perSexKinds.has(`${event.ageGroup}\n${event.apparatus}`)) {
       events.delete(key);
       droppedCombined.add(event.title);
     }
@@ -1117,6 +1180,16 @@ export function parseIssBooklet(text: string): ParsedBooklet {
       problems.push({ line: event.line, reason: `${slots} entries without names skipped` });
   }
   // Pass 2, events with entries: team events, carried points, entry totals.
+  // Events by sex, age group and apparatus, in event order: the prelims a final's carry reads.
+  const eventsByKind = new Map<string, BookletEvent[]>();
+  for (const other of events.values()) {
+    const kindKey = `${other.sex}\n${other.ageGroup}\n${other.apparatus}`;
+    const bucket = eventsByKind.get(kindKey);
+    if (bucket === undefined) eventsByKind.set(kindKey, [other]);
+    else bucket.push(other);
+  }
+  // Per prelim event: divers key -> its first entry with dives, built when first needed.
+  const carryMaps = new Map<BookletEvent, Map<string, BookletEntry>>();
   for (const event of events.values()) {
     if (event.entries.length === 0) continue;
     // A relay of teams prints its team names as entries under the group `Mixed`/`Mixe`: such an
@@ -1134,12 +1207,7 @@ export function parseIssBooklet(text: string): ParsedBooklet {
     // come from: the entry total is checked as before. Older booklets title the prelim with no
     // round word (`Womens-Femmes A - Group Platform`, then `… Platform Finals`): with no prelim,
     // such a roundless event is the prelim.
-    const sameKind = [...events.values()].filter(
-      (other) =>
-        other.sex === event.sex &&
-        other.ageGroup === event.ageGroup &&
-        other.apparatus === event.apparatus,
-    );
+    const sameKind = eventsByKind.get(`${event.sex}\n${event.ageGroup}\n${event.apparatus}`) ?? [];
     let prelims = sameKind.filter((other) => other.round === "prelim");
     if (prelims.length === 0) prelims = sameKind.filter((other) => other.round === null);
     if (event.round === "final" && prelims.length > 0) {
@@ -1160,9 +1228,17 @@ export function parseIssBooklet(text: string): ParsedBooklet {
         let prelim: BookletEntry | undefined;
         for (const other of prelims) {
           // A standings row is never the source of a carry: a final reads as in 1.8.0.
-          prelim = other.entries.find(
-            (found) => found.dives.length > 0 && diversKey(found) === key,
-          );
+          let byDivers = carryMaps.get(other);
+          if (byDivers === undefined) {
+            byDivers = new Map<string, BookletEntry>();
+            for (const found of other.entries) {
+              if (found.dives.length === 0) continue;
+              const foundKey = diversKey(found);
+              if (!byDivers.has(foundKey)) byDivers.set(foundKey, found);
+            }
+            carryMaps.set(other, byDivers);
+          }
+          prelim = byDivers.get(key);
           if (prelim !== undefined) break;
         }
         let explained = false;

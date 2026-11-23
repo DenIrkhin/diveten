@@ -1573,3 +1573,240 @@ describe("parseIssBooklet on a high-dive final printed under its prelim's title 
     expect(problems.map((problem) => problem.reason)).toEqual(UNCARRIED);
   });
 });
+
+describe("parseIssBooklet bounds: line cap, name and club caps, linear scale", () => {
+  const HEAD = [
+    "Filles A - Groupe 1 M Finales",
+    "Rencontre Test 2026",
+    "Piscine Test",
+    " Ex. Range Nom                                    Groupe           Club                                Total",
+    "",
+  ];
+
+  function entryLines(rank: number, name: string): string[] {
+    const lines = [
+      `     ${rank}.   ${name.padEnd(36)}A - Groupe       CLUBX                              112.50`,
+    ];
+    for (let dive = 1; dive <= 5; dive++) {
+      const running = (22.5 * dive).toFixed(2);
+      lines.push(
+        `                   401B    1.5           5.0 5.0 5.0                               22.50      ${running} (${rank})`,
+      );
+    }
+    return lines;
+  }
+
+  const base = [...HEAD, ...entryLines(1, "ALPHAX, Anna"), ...entryLines(2, "BETAX, Bea")];
+  const longLines = [
+    "x".repeat(200_000),
+    "x".repeat(200_000),
+    "x".repeat(200_000),
+    "x".repeat(1000),
+  ];
+
+  test("the base text is one event with two entries and no problems", () => {
+    expect(base).toHaveLength(17);
+    const { events, problems } = parseIssBooklet(base.join("\n"));
+    expect(events).toHaveLength(1);
+    expect(events[0].entries.map((entry) => entry.divers)).toEqual([
+      ["ALPHAX, Anna"],
+      ["BETAX, Bea"],
+    ]);
+    expect(events[0].entries.map((entry) => entry.total)).toEqual([112.5, 112.5]);
+    expect(problems).toEqual([]);
+    console.log(
+      `CHECK A1 base events=${events.length} entries=${events[0].entries.length} problems=${problems.length}`,
+    );
+  });
+
+  test("skips plain lines over 512 characters with one problem each, in time", () => {
+    const text = [...base, ...longLines].join("\n");
+    const started = performance.now();
+    const { events, problems } = parseIssBooklet(text);
+    const ms = performance.now() - started;
+    expect(events).toHaveLength(1);
+    expect(events[0].entries).toHaveLength(2);
+    expect(problems).toEqual([
+      { line: 18, reason: "line too long: 200000 characters" },
+      { line: 19, reason: "line too long: 200000 characters" },
+      { line: 20, reason: "line too long: 200000 characters" },
+      { line: 21, reason: "line too long: 1000 characters" },
+    ]);
+    expect(ms).toBeLessThan(1000);
+    console.log(
+      `CHECK A1 events=${events.length} entries=${events[0].entries.length} problems=${problems.length} kinds=line too long lines=${problems.map((problem) => problem.line).join(",")} ms=${ms.toFixed(1)}`,
+    );
+  });
+
+  test("parses a line of exactly 512 characters and skips one of 513", () => {
+    const row = (length: number): string => `${base[5]}${" ".repeat(0)}`.padEnd(length, "y");
+    const at = parseIssBooklet([...base, row(512)].join("\n"));
+    expect(at.problems.map((problem) => problem.reason)).toEqual(["unrecognized line"]);
+    const over = parseIssBooklet([...base, row(513)].join("\n"));
+    expect(over.problems).toEqual([{ line: 18, reason: "line too long: 513 characters" }]);
+    console.log(
+      `CHECK A1 limit at512=${at.problems.map((problem) => problem.reason).join("|")} at513=${over.problems.map((problem) => problem.reason).join("|")}`,
+    );
+  });
+
+  test("a skipped line inside an entry leaves the entry's other dives in place", () => {
+    const text = [...base.slice(0, 7), "z".repeat(5000), ...base.slice(7)].join("\n");
+    const { events, problems } = parseIssBooklet(text);
+    expect(events[0].entries[0].dives).toHaveLength(5);
+    expect(events[0].entries[1].dives).toHaveLength(5);
+    expect(problems).toEqual([{ line: 8, reason: "line too long: 5000 characters" }]);
+    expect(problems.some((problem) => problem.reason === "dive line without an entry")).toBe(false);
+    console.log(
+      `CHECK A1 continued dives=${events[0].entries[0].dives.length} problems=${problems.map((problem) => `${problem.line}:${problem.reason}`).join(",")}`,
+    );
+  });
+
+  test("a skipped line keeps its form feeds, so the page break stays", () => {
+    const second = [...HEAD, ...entryLines(1, "GAMMAX, Gia")].map((line) =>
+      line.replace("Filles A -", "Filles B -"),
+    );
+    const text = [...base, `\f${"w".repeat(4000)}`, ...second].join("\n");
+    const { events, problems } = parseIssBooklet(text);
+    expect(events.map((event) => event.title)).toEqual([
+      "Filles A - Groupe 1 M Finales",
+      "Filles B - Groupe 1 M Finales",
+    ]);
+    expect(problems).toEqual([{ line: 18, reason: "line too long: 4000 characters" }]);
+    console.log(
+      `CHECK A1 page break events=${events.length} problems=${problems.map((problem) => `${problem.line}:${problem.reason}`).join(",")}`,
+    );
+  });
+
+  const NAME_LIMIT = 120;
+  const CLUB_LIMIT = 64;
+  // Standings only: an unreadable first row adds no entry, the second row is read.
+  const ROW_FORMATS = {
+    ENTRY: (name: string, club: string) => `1.   ${name}   A - Groupe   ${club}   100.00`,
+    ENTRY_LETTER_GROUP: (name: string, club: string) => `1.   ${name}   A   ${club}   100.00`,
+  } as const;
+
+  for (const [format, row] of Object.entries(ROW_FORMATS)) {
+    const parseRow = (name: string, club: string) =>
+      parseIssBooklet(
+        [...HEAD, row(name, club), "2.   OTHERX   A - Groupe   CLUBX   90.00"].join("\n"),
+      );
+
+    for (const [what, limit, make] of [
+      ["name", NAME_LIMIT, (n: number): [string, string] => ["N".repeat(n), "CLUBX"]],
+      ["club", CLUB_LIMIT, (n: number): [string, string] => ["NAMEX", "C".repeat(n)]],
+    ] as const) {
+      test(`${format}: a ${what} of ${limit} characters reads, one of ${limit + 1} does not`, () => {
+        const at = parseRow(...make(limit));
+        const [name, club] = make(limit);
+        expect(at.problems).toEqual([]);
+        expect(
+          at.events[0].entries.map((entry) => [
+            entry.rank,
+            entry.divers[0],
+            entry.club,
+            entry.total,
+          ]),
+        ).toEqual([
+          [1, name, club, 100],
+          [2, "OTHERX", "CLUBX", 90],
+        ]);
+        const over = parseRow(...make(limit + 1));
+        expect(over.problems).toEqual([{ line: 6, reason: "unrecognized line" }]);
+        expect(over.events[0].entries.map((entry) => entry.rank)).toEqual([2]);
+        console.log(
+          `CHECK A1 ${format} ${what} at=${limit} read=${at.events[0].entries.length} over=${limit + 1} problems=${over.problems.map((problem) => problem.reason).join("|")} entries=${over.events[0].entries.length}`,
+        );
+      });
+    }
+  }
+
+  /** A made-up diver name from letters only: 1 -> `AAAB, Bea`. */
+  function diver(index: number): string {
+    let rest = index;
+    let letters = "";
+    do {
+      letters = String.fromCharCode(65 + (rest % 26)) + letters;
+      rest = Math.floor(rest / 26);
+    } while (rest > 0);
+    return `${letters.padStart(5, "A")}, Bea`;
+  }
+
+  const PAGE_HEAD = (title: string): string => `${title}\nMeetX\nPiscineX\nEx. Range Nom\n`;
+  const DIVE = "101C 1.2 5.0 5.0 5.0 18.00";
+  const SCALE_LIMIT_MS = 1000;
+
+  test("scale: a team of 20,000 members parses in under a second", () => {
+    const lines = [
+      "Mixed Team Event",
+      "MeetX",
+      "PiscineX",
+      "Ex. Rank Total",
+      "Ex. # Total",
+      "1. CLUBX 9999.99",
+    ];
+    for (let member = 0; member < 20_000; member++)
+      lines.push(`${diver(member)} 3M 401B 2.0 5.0 30.00`);
+    const text = lines.join("\n");
+    const started = performance.now();
+    const { events } = parseIssBooklet(text);
+    const ms = performance.now() - started;
+    expect(events).toHaveLength(1);
+    expect(events[0].entries).toHaveLength(1);
+    expect(events[0].entries[0].divers).toHaveLength(20_000);
+    expect(ms).toBeLessThan(SCALE_LIMIT_MS);
+    console.log(`CHECK A1 scale team members=20000 entries=1 ms=${ms.toFixed(1)}`);
+  });
+
+  test("scale: a prelim and a final of 12,000 entries each carry the prelim's points", () => {
+    const pageOf = (title: string, from: number, to: number): string => {
+      const rows: string[] = [];
+      for (let at = from; at < to; at++) rows.push(`1. ${diver(at)} A - Group CX 18.00\n${DIVE}`);
+      return `\f${PAGE_HEAD(title)}${rows.join("\n")}\n`;
+    };
+    const final = (from: number, to: number): string => {
+      const rows: string[] = [];
+      for (let at = from; at < to; at++) rows.push(`1. ${diver(at)} A - Group CX 36.00\n${DIVE}`);
+      return `\f${PAGE_HEAD("Filles A - Groupe 1 M Finals")}${rows.join("\n")}\n`;
+    };
+    const parts: string[] = [];
+    for (let from = 0; from < 12_000; from += 1000) {
+      parts.push(pageOf("Filles A - Groupe 1 M Prelims", from, from + 1000));
+    }
+    for (let from = 0; from < 12_000; from += 1000) parts.push(final(from, from + 1000));
+    const text = parts.join("");
+    const started = performance.now();
+    const { events, problems } = parseIssBooklet(text);
+    const ms = performance.now() - started;
+    expect(events.map((event) => [event.round, event.entries.length])).toEqual([
+      ["prelim", 12_000],
+      ["final", 12_000],
+    ]);
+    const carried = events[1].entries.map((entry) => entry.carriedTotal);
+    expect(carried.every((points) => points === 18)).toBe(true);
+    expect(events[1].entries[11_999].dives[0].runningTotal).toBe(36);
+    expect(problems).toEqual([]);
+    expect(ms).toBeLessThan(SCALE_LIMIT_MS);
+    console.log(
+      `CHECK A1 scale carry prelim=${events[0].entries.length} final=${events[1].entries.length} carried=${carried[0]} ms=${ms.toFixed(1)}`,
+    );
+  });
+
+  test("scale: one roundless title over 6,000 pages with a new diver on each", () => {
+    const parts: string[] = [];
+    for (let page = 0; page < 6000; page++) {
+      parts.push(
+        `\f${PAGE_HEAD("Filles A - Groupe 1 M")}1. ${diver(page)} A - Group CX 18.00\n${DIVE}\n`,
+      );
+    }
+    const text = parts.join("");
+    const started = performance.now();
+    const { events } = parseIssBooklet(text);
+    const ms = performance.now() - started;
+    expect(events).toHaveLength(1);
+    expect(events[0].entries).toHaveLength(6000);
+    expect(ms).toBeLessThan(SCALE_LIMIT_MS);
+    console.log(
+      `CHECK A1 scale roundless events=1 entries=${events[0].entries.length} ms=${ms.toFixed(1)}`,
+    );
+  });
+});
