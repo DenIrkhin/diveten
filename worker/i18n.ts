@@ -1,3 +1,4 @@
+import { fromOtherSite } from "./admin/auth.ts";
 import type { EventTable } from "./db.ts";
 
 export type Lang = "fr" | "en";
@@ -5,7 +6,7 @@ export type Lang = "fr" | "en";
 export function resolveLang(request: Request): { lang: Lang; setCookie: string | null } {
   const url = new URL(request.url);
   const queryLang = url.searchParams.get("lang");
-  if (queryLang === "fr" || queryLang === "en") {
+  if (!fromOtherSite(request) && (queryLang === "fr" || queryLang === "en")) {
     const secure = url.protocol === "https:" ? "; Secure" : "";
     return {
       lang: queryLang,

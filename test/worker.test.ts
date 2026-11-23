@@ -2928,6 +2928,31 @@ describe("Worker admin API and security", () => {
     expect(enHtml).toContain('<html lang="en">');
   });
 
+  test("an admin lang parameter from another site keeps the cookie's language", async () => {
+    const ownerToken = await jwtIssuer.signToken({ email: "owner@example.com" });
+    const crossRes = await worker.fetch("/admin?lang=en", {
+      headers: {
+        "cf-access-jwt-assertion": ownerToken,
+        cookie: "lang=fr",
+        "sec-fetch-site": "cross-site",
+      },
+    });
+    expect(crossRes.status).toBe(200);
+    expect(crossRes.headers.has("set-cookie")).toBe(false);
+    expect(await crossRes.text()).toContain('<html lang="fr"');
+
+    const ownRes = await worker.fetch("/admin?lang=en", {
+      headers: {
+        "cf-access-jwt-assertion": ownerToken,
+        cookie: "lang=fr",
+        "sec-fetch-site": "same-origin",
+      },
+    });
+    expect(ownRes.status).toBe(200);
+    expect(ownRes.headers.get("set-cookie")).toContain("lang=en");
+    expect(await ownRes.text()).toContain('<html lang="en"');
+  });
+
   test("owner meets list reports quality checks for each meet", async () => {
     const ownerToken = await jwtIssuer.signToken({ email: "owner@example.com" });
     const run = (sql: string, ...values: unknown[]) =>
@@ -5552,6 +5577,30 @@ describe("Worker results pages behind Cloudflare Access", () => {
     expect(enHtml).toContain("Girls A 1\u00A0m Final");
   });
 
+  test("a lang parameter from another site is ignored and sets no cookie", async () => {
+    const base = { cookie: "lang=fr" };
+    for (const site of ["cross-site", "same-site"]) {
+      for (const path of ["/meets", "/"]) {
+        const res = await worker.fetch(`${path}?lang=en`, {
+          headers: await viewerHeaders({ ...base, "sec-fetch-site": site }),
+          redirect: "manual",
+        });
+        expect(res.status).toBe(302);
+        expect(res.headers.get("location")).toBe(`${worker.url.origin}${path}`);
+        expect(res.headers.has("set-cookie")).toBe(false);
+      }
+    }
+    for (const site of ["same-origin", "none", undefined]) {
+      const res = await worker.fetch("/meets?lang=en", {
+        headers: await viewerHeaders({ ...base, ...(site ? { "sec-fetch-site": site } : {}) }),
+        redirect: "manual",
+      });
+      expect(res.status).toBe(200);
+      expect(res.headers.get("set-cookie")).toContain("lang=en");
+      expect(await res.text()).toContain('<html lang="en"');
+    }
+  });
+
   test("canonical athlete and club routes require Access and legacy athlete URLs redirect", async () => {
     // Unauthenticated requests are denied
     expect((await worker.fetch("/athletes", { redirect: "manual" })).status).toBe(401);
@@ -6100,6 +6149,25 @@ describe("Worker results pages behind Cloudflare Access", () => {
     expect(locAfterFollow.searchParams.has("rail")).toBe(false);
   });
 
+  test("a rail parameter from another site sets no rail cookie", async () => {
+    for (const site of ["cross-site", "same-site"]) {
+      const res = await worker.fetch("/meets?rail=collapsed", {
+        headers: await viewerHeaders({ "sec-fetch-site": site }),
+        redirect: "manual",
+      });
+      expect(res.status).toBe(302);
+      expect(new URL(res.headers.get("location") ?? "").pathname).toBe("/meets");
+      expect(new URL(res.headers.get("location") ?? "").search).toBe("");
+      expect(res.headers.has("set-cookie")).toBe(false);
+    }
+    const own = await worker.fetch("/meets?rail=collapsed", {
+      headers: await viewerHeaders({ "sec-fetch-site": "same-origin" }),
+      redirect: "manual",
+    });
+    expect(own.status).toBe(302);
+    expect(own.headers.get("set-cookie")).toContain("diveten-app-rail=collapsed");
+  });
+
   test("invalid dates render a readable profile and meet without disclosing owner email", async () => {
     const shaA = `${"d".repeat(63)}1`;
     const shaB = `${"d".repeat(63)}2`;
@@ -6353,6 +6421,62 @@ describe("Worker results pages behind Cloudflare Access", () => {
     );
     expect(doubleRes.status).toBe(302);
     expect(new URL(doubleRes.headers.get("location") ?? "").origin).toBe(worker.url.origin);
+  });
+
+  test("follow and unfollow parameters from another site set no cookie", async () => {
+    const shaA = "a".repeat(64);
+    await ingest(meetFixtureText, shaA);
+    await publish(shaA, true);
+    const idOf = async (normalized: string) =>
+      (
+        await worker.db
+          .prepare("SELECT diver_id FROM diver_alias WHERE normalized = ?")
+          .bind(normalized)
+          .first<{ diver_id: string }>()
+      )?.diver_id ?? "";
+    const aliceId = await idOf("EXEMPLE, ALICE");
+    const bobId = await idOf("MODELE, CHLOE");
+    expect(aliceId).not.toBe("");
+    expect(bobId).not.toBe("");
+    const withSite = (site?: string) =>
+      viewerHeaders({
+        cookie: `diveten-follow=${aliceId}`,
+        ...(site ? { "sec-fetch-site": site } : {}),
+      });
+
+    for (const site of ["cross-site", "same-site"]) {
+      const follow = await worker.fetch(`/athletes/${bobId}?follow=${bobId}`, {
+        headers: await withSite(site),
+        redirect: "manual",
+      });
+      expect(follow.status).toBe(302);
+      expect(follow.headers.get("location")).toBe(`${worker.url.origin}/athletes/${bobId}`);
+      expect(follow.headers.has("set-cookie")).toBe(false);
+      const unfollow = await worker.fetch(`/athletes/${aliceId}?unfollow=${aliceId}`, {
+        headers: await withSite(site),
+        redirect: "manual",
+      });
+      expect(unfollow.status).toBe(302);
+      expect(unfollow.headers.get("location")).toBe(`${worker.url.origin}/athletes/${aliceId}`);
+      expect(unfollow.headers.has("set-cookie")).toBe(false);
+    }
+
+    const follow = await worker.fetch(`/athletes/${bobId}?follow=${bobId}`, {
+      headers: await withSite("same-origin"),
+      redirect: "manual",
+    });
+    expect(follow.status).toBe(302);
+    expect(follow.headers.get("set-cookie")).toContain(
+      `diveten-follow=${bobId}.${aliceId}; Path=/; Max-Age=31536000; SameSite=Lax; HttpOnly`,
+    );
+    const unfollow = await worker.fetch(`/athletes/${aliceId}?unfollow=${aliceId}`, {
+      headers: await withSite("same-origin"),
+      redirect: "manual",
+    });
+    expect(unfollow.status).toBe(302);
+    const unfollowCookie = unfollow.headers.get("set-cookie") ?? "";
+    expect(unfollowCookie).toContain("diveten-follow=;");
+    expect(unfollowCookie).toContain("Max-Age=0");
   });
 
   test("followed divers keep 30 visible ids, newest first, and drop bad ids on the next write", async () => {

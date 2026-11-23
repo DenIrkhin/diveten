@@ -52,6 +52,18 @@ self.addEventListener("fetch", (event) => {
   if (request.method !== "GET") return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
+  // A navigation carrying a follow, unfollow, lang or rail parameter that was not started
+  // from one of DiveTen's own pages is left to the browser: only then does the Worker see
+  // the browser's real Sec-Fetch-Site. (Safari and Firefox report "same-origin" for a
+  // cross-site navigation this worker passes through with fetch(request).) An empty
+  // referrer (a typed URL, a bookmark) takes the same path; the Worker honors its
+  // parameter as the reader's own.
+  if (
+    ["follow", "unfollow", "lang", "rail"].some((name) => url.searchParams.has(name)) &&
+    !request.referrer.startsWith(self.location.origin + "/")
+  ) {
+    return;
+  }
   // Owner pages, the ingest API and Cloudflare's `/cdn-cgi/` endpoints (Access login, challenges)
   // never go through the worker (the Worker routes `/admin*`). The diver index goes straight to
   // the network too: the page keeps its own copy in INDEX_CACHE, never in the page cache.

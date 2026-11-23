@@ -150,3 +150,11 @@ export function verifyMutationOrigin(request: Request): Response | null {
 
   return null;
 }
+
+/** True when the browser says this request was started from another site. A request with no
+ * `Sec-Fetch-Site` header (curl, browsers before 2023) counts as DiveTen's own, as does one
+ * the browser itself started (`none`: a typed URL, a bookmark). */
+export function fromOtherSite(request: Request): boolean {
+  const site = request.headers.get("sec-fetch-site");
+  return site !== null && site !== "same-origin" && site !== "none";
+}
