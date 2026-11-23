@@ -2928,6 +2928,31 @@ describe("Worker admin API and security", () => {
     expect(enHtml).toContain('<html lang="en">');
   });
 
+  test("an admin lang parameter from another site keeps the cookie's language", async () => {
+    const ownerToken = await jwtIssuer.signToken({ email: "owner@example.com" });
+    const crossRes = await worker.fetch("/admin?lang=en", {
+      headers: {
+        "cf-access-jwt-assertion": ownerToken,
+        cookie: "lang=fr",
+        "sec-fetch-site": "cross-site",
+      },
+    });
+    expect(crossRes.status).toBe(200);
+    expect(crossRes.headers.has("set-cookie")).toBe(false);
+    expect(await crossRes.text()).toContain('<html lang="fr"');
+
+    const ownRes = await worker.fetch("/admin?lang=en", {
+      headers: {
+        "cf-access-jwt-assertion": ownerToken,
+        cookie: "lang=fr",
+        "sec-fetch-site": "same-origin",
+      },
+    });
+    expect(ownRes.status).toBe(200);
+    expect(ownRes.headers.get("set-cookie")).toContain("lang=en");
+    expect(await ownRes.text()).toContain('<html lang="en"');
+  });
+
   test("owner meets list reports quality checks for each meet", async () => {
     const ownerToken = await jwtIssuer.signToken({ email: "owner@example.com" });
     const run = (sql: string, ...values: unknown[]) =>
@@ -5552,6 +5577,30 @@ describe("Worker results pages behind Cloudflare Access", () => {
     expect(enHtml).toContain("Girls A 1\u00A0m Final");
   });
 
+  test("a lang parameter from another site is ignored and sets no cookie", async () => {
+    const base = { cookie: "lang=fr" };
+    for (const site of ["cross-site", "same-site"]) {
+      for (const path of ["/meets", "/"]) {
+        const res = await worker.fetch(`${path}?lang=en`, {
+          headers: await viewerHeaders({ ...base, "sec-fetch-site": site }),
+          redirect: "manual",
+        });
+        expect(res.status).toBe(302);
+        expect(res.headers.get("location")).toBe(`${worker.url.origin}${path}`);
+        expect(res.headers.has("set-cookie")).toBe(false);
+      }
+    }
+    for (const site of ["same-origin", "none", undefined]) {
+      const res = await worker.fetch("/meets?lang=en", {
+        headers: await viewerHeaders({ ...base, ...(site ? { "sec-fetch-site": site } : {}) }),
+        redirect: "manual",
+      });
+      expect(res.status).toBe(200);
+      expect(res.headers.get("set-cookie")).toContain("lang=en");
+      expect(await res.text()).toContain('<html lang="en"');
+    }
+  });
+
   test("canonical athlete and club routes require Access and legacy athlete URLs redirect", async () => {
     // Unauthenticated requests are denied
     expect((await worker.fetch("/athletes", { redirect: "manual" })).status).toBe(401);
@@ -6100,6 +6149,25 @@ describe("Worker results pages behind Cloudflare Access", () => {
     expect(locAfterFollow.searchParams.has("rail")).toBe(false);
   });
 
+  test("a rail parameter from another site sets no rail cookie", async () => {
+    for (const site of ["cross-site", "same-site"]) {
+      const res = await worker.fetch("/meets?rail=collapsed", {
+        headers: await viewerHeaders({ "sec-fetch-site": site }),
+        redirect: "manual",
+      });
+      expect(res.status).toBe(302);
+      expect(new URL(res.headers.get("location") ?? "").pathname).toBe("/meets");
+      expect(new URL(res.headers.get("location") ?? "").search).toBe("");
+      expect(res.headers.has("set-cookie")).toBe(false);
+    }
+    const own = await worker.fetch("/meets?rail=collapsed", {
+      headers: await viewerHeaders({ "sec-fetch-site": "same-origin" }),
+      redirect: "manual",
+    });
+    expect(own.status).toBe(302);
+    expect(own.headers.get("set-cookie")).toContain("diveten-app-rail=collapsed");
+  });
+
   test("invalid dates render a readable profile and meet without disclosing owner email", async () => {
     const shaA = `${"d".repeat(63)}1`;
     const shaB = `${"d".repeat(63)}2`;
@@ -6353,6 +6421,62 @@ describe("Worker results pages behind Cloudflare Access", () => {
     );
     expect(doubleRes.status).toBe(302);
     expect(new URL(doubleRes.headers.get("location") ?? "").origin).toBe(worker.url.origin);
+  });
+
+  test("follow and unfollow parameters from another site set no cookie", async () => {
+    const shaA = "a".repeat(64);
+    await ingest(meetFixtureText, shaA);
+    await publish(shaA, true);
+    const idOf = async (normalized: string) =>
+      (
+        await worker.db
+          .prepare("SELECT diver_id FROM diver_alias WHERE normalized = ?")
+          .bind(normalized)
+          .first<{ diver_id: string }>()
+      )?.diver_id ?? "";
+    const aliceId = await idOf("EXEMPLE, ALICE");
+    const bobId = await idOf("MODELE, CHLOE");
+    expect(aliceId).not.toBe("");
+    expect(bobId).not.toBe("");
+    const withSite = (site?: string) =>
+      viewerHeaders({
+        cookie: `diveten-follow=${aliceId}`,
+        ...(site ? { "sec-fetch-site": site } : {}),
+      });
+
+    for (const site of ["cross-site", "same-site"]) {
+      const follow = await worker.fetch(`/athletes/${bobId}?follow=${bobId}`, {
+        headers: await withSite(site),
+        redirect: "manual",
+      });
+      expect(follow.status).toBe(302);
+      expect(follow.headers.get("location")).toBe(`${worker.url.origin}/athletes/${bobId}`);
+      expect(follow.headers.has("set-cookie")).toBe(false);
+      const unfollow = await worker.fetch(`/athletes/${aliceId}?unfollow=${aliceId}`, {
+        headers: await withSite(site),
+        redirect: "manual",
+      });
+      expect(unfollow.status).toBe(302);
+      expect(unfollow.headers.get("location")).toBe(`${worker.url.origin}/athletes/${aliceId}`);
+      expect(unfollow.headers.has("set-cookie")).toBe(false);
+    }
+
+    const follow = await worker.fetch(`/athletes/${bobId}?follow=${bobId}`, {
+      headers: await withSite("same-origin"),
+      redirect: "manual",
+    });
+    expect(follow.status).toBe(302);
+    expect(follow.headers.get("set-cookie")).toContain(
+      `diveten-follow=${bobId}.${aliceId}; Path=/; Max-Age=31536000; SameSite=Lax; HttpOnly`,
+    );
+    const unfollow = await worker.fetch(`/athletes/${aliceId}?unfollow=${aliceId}`, {
+      headers: await withSite("same-origin"),
+      redirect: "manual",
+    });
+    expect(unfollow.status).toBe(302);
+    const unfollowCookie = unfollow.headers.get("set-cookie") ?? "";
+    expect(unfollowCookie).toContain("diveten-follow=;");
+    expect(unfollowCookie).toContain("Max-Age=0");
   });
 
   test("followed divers keep 30 visible ids, newest first, and drop bad ids on the next write", async () => {
@@ -7876,6 +8000,134 @@ describe("Worker re-read of stored booklets and one meet per set of results", ()
     expect(await dump(ALL_TABLES)).toBe(settled);
   });
 
+  // A booklet whose printed `from` name reads `to` everywhere.
+  const renamed = (from: string, to: string): ParsedBooklet => {
+    const booklet = fresh();
+    for (const event of booklet.events) {
+      for (const entry of event.entries) {
+        entry.divers = entry.divers.map((name) => (name === from ? to : name));
+      }
+    }
+    return booklet;
+  };
+  const flagsOf = async (normalized: string) => {
+    const alias = await aliasOf(normalized);
+    return worker.db
+      .prepare("SELECT hidden, hidden_by_reread FROM diver WHERE id = ?")
+      .bind(alias.diver_id)
+      .first<{ hidden: number; hidden_by_reread: number }>();
+  };
+  interface RereadStatus {
+    hiddenByReread: Array<{
+      id: string;
+      displayName: string;
+      meets: Array<{ slug: string; name: string }>;
+    }>;
+  }
+  const rereadStatus = async () => {
+    const token = await jwtIssuer.signToken({ email: "owner@example.com" });
+    const res = await worker.fetch("/admin/api/status", {
+      headers: { "cf-access-jwt-assertion": token },
+    });
+    expect(res.status).toBe(200);
+    const body: RereadStatus = await res.json();
+    return body.hiddenByReread;
+  };
+
+  test("a re-read that renames a hidden diver creates the new diver hidden and flagged", async () => {
+    expect((await post(SHA_A, fresh(), { version: "1.0.0" })).status).toBe(201);
+    await publish(SHA_A);
+    const zo = await aliasOf("CALQUE, ZO");
+    expect((await adminPost(`/admin/api/divers/${zo.diver_id}/hide`, {})).status).toBe(200);
+
+    const res = await post(SHA_A, renamed("CALQUE, Zo", "CALQUE, Zora"), {
+      version: "1.1.0",
+      reread: true,
+    });
+    expect(res.status).toBe(201);
+    expect(await res.json()).toMatchObject({ operation: "reread" });
+
+    expect(await flagsOf("CALQUE, ZORA")).toEqual({ hidden: 1, hidden_by_reread: 1 });
+    expect(await flagsOf("CALQUE, ZO")).toEqual({ hidden: 1, hidden_by_reread: 0 });
+
+    const headers = await viewer();
+    for (const path of [`/meets/${SHA_A}`, `/meets/${SHA_A}/0`, "/athletes/index.json"]) {
+      const page = await worker.fetch(path, { headers });
+      expect(page.status).toBe(200);
+      expect((await page.text()).toLowerCase()).not.toContain("zora");
+    }
+    // The search page echoes the query, so it is checked for its empty result instead.
+    const search = await worker.fetch("/athletes?q=zora", { headers });
+    expect(await search.text()).toContain("Aucun athlète trouvé.");
+    const api = await worker.fetch("/api/v1/athletes?q=zora", { headers });
+    const apiBody: { athletes: unknown[] } = await api.json();
+    expect(apiBody.athletes).toEqual([]);
+    const eventHtml = await (await worker.fetch(`/meets/${SHA_A}/0`, { headers })).text();
+    expect(eventHtml).toContain("FICTIF");
+
+    const listed = await rereadStatus();
+    expect(listed).toHaveLength(1);
+    expect(listed[0]).toMatchObject({
+      id: (await aliasOf("CALQUE, ZORA")).diver_id,
+      displayName: "CALQUE, Zora",
+    });
+    expect(listed[0].meets).toEqual([{ slug: SHA_A, name: "Rencontre Test 2026" }]);
+  });
+
+  test("a re-read that renames a diver in a meet with nobody hidden shows the new diver", async () => {
+    expect((await post(SHA_A, fresh(), { version: "1.0.0" })).status).toBe(201);
+    await publish(SHA_A);
+    expect(
+      (await post(SHA_A, renamed("CALQUE, Zo", "CALQUE, Zora"), { version: "1.1.0", reread: true }))
+        .status,
+    ).toBe(201);
+    expect(await flagsOf("CALQUE, ZORA")).toEqual({ hidden: 0, hidden_by_reread: 0 });
+    const eventHtml = await (
+      await worker.fetch(`/meets/${SHA_A}/0`, { headers: await viewer() })
+    ).text();
+    expect(eventHtml).toContain("CALQUE, Zora");
+    expect(await rereadStatus()).toEqual([]);
+  });
+
+  test("a re-read that adds a name to a meet holding a hidden diver hides the new diver", async () => {
+    expect((await post(SHA_A, fresh(), { version: "1.0.0" })).status).toBe(201);
+    await publish(SHA_A);
+    const zo = await aliasOf("CALQUE, ZO");
+    expect((await adminPost(`/admin/api/divers/${zo.diver_id}/hide`, {})).status).toBe(200);
+
+    const added = fresh();
+    const extra = structuredClone(added.events[0].entries[0]);
+    extra.divers = ["NOUVEAU, Alex"];
+    extra.rank = 6;
+    added.events[0].entries.push(extra);
+    expect((await post(SHA_A, added, { version: "1.1.0", reread: true })).status).toBe(201);
+
+    expect(await flagsOf("NOUVEAU, ALEX")).toEqual({ hidden: 1, hidden_by_reread: 1 });
+    expect(await flagsOf("CALQUE, ZO")).toEqual({ hidden: 1, hidden_by_reread: 0 });
+    const listed = await rereadStatus();
+    expect(listed.map((d) => d.displayName)).toEqual(["NOUVEAU, Alex"]);
+  });
+
+  test("a re-read that merges two meets, one holding a hidden diver, creates and flags no diver", async () => {
+    await seedLegacyPair();
+    const zo = await aliasOf("CALQUE, ZO");
+    expect((await adminPost(`/admin/api/divers/${zo.diver_id}/hide`, {})).status).toBe(200);
+    await publish(SHA_B);
+    const divers = () =>
+      worker.db.prepare("SELECT id, hidden, hidden_by_reread FROM diver ORDER BY id").all();
+    const before = JSON.stringify((await divers()).results);
+    const countBefore = await count("diver");
+
+    expect((await post(SHA_A, fresh(), { version: "1.1.0", reread: true })).status).toBe(201);
+    expect((await post(SHA_B, shifted(fresh()), { version: "1.1.0", reread: true })).status).toBe(
+      201,
+    );
+    expect(await count("meet")).toBe(1);
+    expect(await count("diver")).toBe(countBefore);
+    expect(JSON.stringify((await divers()).results)).toBe(before);
+    expect(await rereadStatus()).toEqual([]);
+  });
+
   test("migration 0005 empties the results, keeps every decision, and a re-read restores the meet", async () => {
     // A database at schema 0004, the shape production has before 0005.
     await worker.dispose();
@@ -7898,6 +8150,7 @@ describe("Worker re-read of stored booklets and one meet per set of results", ()
     await applyMigration(worker.db, "0011_results_version.sql");
     await applyMigration(worker.db, "0012_dates_from_print.sql");
     await applyMigration(worker.db, "0013_results_change.sql");
+    await applyMigration(worker.db, "0014_hidden_by_reread.sql");
     const eventSql = async () =>
       (
         await worker.db
@@ -8050,6 +8303,7 @@ describe("Worker re-read of stored booklets and one meet per set of results", ()
     await applyMigration(worker.db, "0011_results_version.sql");
     await applyMigration(worker.db, "0012_dates_from_print.sql");
     await applyMigration(worker.db, "0013_results_change.sql");
+    await applyMigration(worker.db, "0014_hidden_by_reread.sql");
     expect((await post(SHA_A, fresh(), { version: "1.2.0" })).status).toBe(201);
     const zoe = await aliasOf("CALQUE, ZOE");
     const zo = await aliasOf("CALQUE, ZO");
@@ -8918,6 +9172,7 @@ describe("Worker ingest log and the admin status page", () => {
       days: Array<Record<string, unknown>>;
       calendar: Record<string, unknown>;
       booklets: { files: number; withProblems: number; list: Array<Record<string, unknown>> };
+      hiddenByReread: unknown[];
     };
     expect(status.budget).toEqual({
       utcDate: utcDay(0),
@@ -8967,6 +9222,65 @@ describe("Worker ingest log and the admin status page", () => {
         { kind: "unrecognized line", count: 1, lines: [7] },
       ],
     });
+    expect(status.hiddenByReread).toEqual([]);
+  });
+
+  test("status lists a diver hidden by a re-read until the owner keeps or unhides it", async () => {
+    expect((await postBooklet(parseIssBooklet(fixtureText))).status).toBe(201);
+    const alias = await worker.db
+      .prepare("SELECT diver_id FROM diver_alias WHERE normalized = 'CALQUE, ZO'")
+      .first<{ diver_id: string }>();
+    const diverId = alias?.diver_id ?? "";
+    expect(diverId).not.toBe("");
+    const listed = async () => {
+      const res = await worker.fetch("/admin/api/status", { headers: await owner() });
+      const body: {
+        hiddenByReread: Array<{
+          id: string;
+          displayName: string;
+          meets: Array<{ slug: string; name: string }>;
+        }>;
+      } = await res.json();
+      return body.hiddenByReread;
+    };
+    const flagIt = () =>
+      worker.db
+        .prepare("UPDATE diver SET hidden = 1, hidden_by_reread = 1 WHERE id = ?")
+        .bind(diverId)
+        .run();
+    const flags = () =>
+      worker.db
+        .prepare("SELECT hidden, hidden_by_reread FROM diver WHERE id = ?")
+        .bind(diverId)
+        .first<{ hidden: number; hidden_by_reread: number }>();
+    const route = async (name: "hide" | "unhide") =>
+      worker.fetch(`/admin/api/divers/${diverId}/${name}`, {
+        method: "POST",
+        headers: {
+          ...(await owner()),
+          "content-type": "application/json",
+          origin: worker.url.origin,
+        },
+        body: "{}",
+      });
+
+    await flagIt();
+    expect(await listed()).toEqual([
+      {
+        id: diverId,
+        displayName: "CALQUE, Zo",
+        meets: [{ slug: SHA, name: "Rencontre Test 2026" }],
+      },
+    ]);
+
+    expect((await route("hide")).status).toBe(200);
+    expect(await flags()).toEqual({ hidden: 1, hidden_by_reread: 0 });
+    expect(await listed()).toEqual([]);
+
+    await flagIt();
+    expect((await route("unhide")).status).toBe(200);
+    expect(await flags()).toEqual({ hidden: 0, hidden_by_reread: 0 });
+    expect(await listed()).toEqual([]);
   });
 
   test("the status API is owner-only and GET-only", async () => {

@@ -1,3 +1,4 @@
+import { fromOtherSite } from "./admin/auth.ts";
 import type { EventTable } from "./db.ts";
 
 export type Lang = "fr" | "en";
@@ -5,7 +6,7 @@ export type Lang = "fr" | "en";
 export function resolveLang(request: Request): { lang: Lang; setCookie: string | null } {
   const url = new URL(request.url);
   const queryLang = url.searchParams.get("lang");
-  if (queryLang === "fr" || queryLang === "en") {
+  if (!fromOtherSite(request) && (queryLang === "fr" || queryLang === "en")) {
     const secure = url.protocol === "https:" ? "; Secure" : "";
     return {
       lang: queryLang,
@@ -292,7 +293,11 @@ export type AdminKey =
   | "statusKindTimesSingle"
   | "statusKindTimesPlural"
   | "statusKindLinesSingle"
-  | "statusKindLinesPlural";
+  | "statusKindLinesPlural"
+  | "statusHiddenTitle"
+  | "statusHiddenDesc"
+  | "statusHiddenNone"
+  | "keepHidden";
 
 export const ADMIN_TEXT: Record<Lang, Record<AdminKey, string>> = {
   fr: {
@@ -573,6 +578,11 @@ export const ADMIN_TEXT: Record<Lang, Record<AdminKey, string>> = {
     statusKindTimesPlural: "{count} fois",
     statusKindLinesSingle: "ligne {lines}",
     statusKindLinesPlural: "lignes {lines}",
+    statusHiddenTitle: "Athlètes masqués par une relecture",
+    statusHiddenDesc:
+      "Une relecture a créé ces athlètes dans une compétition qui comptait un athlète masqué. Ils restent masqués. Gardez-les masqués, ou réaffichez-les s'il s'agit d'un autre athlète.",
+    statusHiddenNone: "Aucun athlète en attente.",
+    keepHidden: "Garder masqué",
   },
   en: {
     navMeets: "Meets",
@@ -848,6 +858,11 @@ export const ADMIN_TEXT: Record<Lang, Record<AdminKey, string>> = {
     statusKindTimesPlural: "{count} times",
     statusKindLinesSingle: "line {lines}",
     statusKindLinesPlural: "lines {lines}",
+    statusHiddenTitle: "Athletes hidden by a re-read",
+    statusHiddenDesc:
+      "A re-read created these athletes in a meet that held a hidden athlete. They stay hidden. Keep them hidden, or unhide them if they are someone else.",
+    statusHiddenNone: "No athlete waiting.",
+    keepHidden: "Keep hidden",
   },
 };
 

@@ -84,6 +84,7 @@ function buildResultStatements(
   booklet: ParsedBooklet,
   slug: string,
   meetId: string,
+  oldAliasIds: string[] = [],
 ): ResultStatements {
   const queries: CompiledQuery[] = [];
 
@@ -194,10 +195,22 @@ function buildResultStatements(
   });
 
   if (diverList.length > 0) {
+    // A diver this insert creates in a meet that held a hidden athlete is created hidden, flagged
+    // for /admin/status. Read inside the batch, from the current owner of each old alias, so an
+    // admin hide or merge between the read and the write still counts. The new-file path passes
+    // no ids (its meet starts unpublished).
+    const heldHidden = chunkJsonArray(oldAliasIds).map(
+      (chunk) =>
+        sql`EXISTS (SELECT 1 FROM json_each(${chunk}) j JOIN diver_alias da ON da.id = j.value JOIN diver d ON d.id = da.diver_id WHERE d.hidden = 1)`,
+    );
+    const flag =
+      heldHidden.length === 0
+        ? sql`0`
+        : sql`CASE WHEN ${sql.join(heldHidden, sql` OR `)} THEN 1 ELSE 0 END`;
     for (const chunk of chunkJsonArray(diverList)) {
       queries.push(
-        sql`INSERT INTO diver (id, display_name, sex, hidden)
-             SELECT json_extract(value, '$.diver_id'), json_extract(value, '$.raw_name'), json_extract(value, '$.initial_sex'), 0
+        sql`INSERT INTO diver (id, display_name, sex, hidden, hidden_by_reread)
+             SELECT json_extract(value, '$.diver_id'), json_extract(value, '$.raw_name'), json_extract(value, '$.initial_sex'), ${flag}, ${flag}
              FROM json_each(${chunk})
              WHERE NOT EXISTS (SELECT 1 FROM diver_alias WHERE normalized = json_extract(value, '$.normalized'))`.compile(
           db,
@@ -664,7 +677,7 @@ export async function storeBookletAtomic(
                 results_fingerprint = ${fingerprint}, source_file_id = ${sha256}
             WHERE id = ${survivor.id}`.compile(db),
       );
-      results = buildResultStatements(db, booklet, slug, meetId);
+      results = buildResultStatements(db, booklet, slug, meetId, oldAliasIds);
       queries.push(...results.queries);
     }
   }

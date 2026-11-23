@@ -182,8 +182,8 @@ Migrations live in `db/migrations/*.sql` and are applied before running code:
   `wrangler deploy`. If a migration fails, deployment halts. Deployments do not cancel in-progress runs.
 - **Order**: `0001_booklet_store`, `0002_meet_published`, `0003_results_fingerprint`,
   `0004_visitor_team_handstand`, `0005_reload_results`, `0006_calendar_diver_merge`,
-  `0007_admin_edits`, `0008_ingest_log`, `0009_data_version`, `0010_hand_merge_undo`, `0011_results_version`, `0012_dates_from_print`, then
-  `0013_results_change`. `0003` adds
+  `0007_admin_edits`, `0008_ingest_log`, `0009_data_version`, `0010_hand_merge_undo`, `0011_results_version`, `0012_dates_from_print`, `0013_results_change`, then
+  `0014_hidden_by_reread`. `0003` adds
   `meet.results_fingerprint` (NULL until a real parse supplies it) and the `meet_source` table, and
   links every existing meet to its file. `0004` rebuilds `event`, `entry`, `entry_diver` and `dive` to
   allow the `handstand` event kind, the `visitor` entry status and team members past position 1, and
@@ -193,7 +193,7 @@ Migrations live in `db/migrations/*.sql` and are applied before running code:
   picked by hand) and keeps every row and id. `0011` only adds `data_version.results_version` (0), which the admin
   Meets list's stored result checks are checked against. `0012` only adds `meet.dates_from_print` (0); the next re-read of each
   booklet dated by print stamps sets it. `0013` only adds the empty `results_change` table, the change log the admin
-  Meets list reads to recompute only the meets a results write touched. Applying the migrations twice leaves the second run with nothing to apply.
+  Meets list reads to recompute only the meets a results write touched. `0014` adds `diver.hidden_by_reread`: a re-read that creates a diver in a meet that held a hidden athlete inserts it hidden with the flag set, and /admin/status lists it until the owner keeps it hidden or unhides it. Applying the migrations twice leaves the second run with nothing to apply.
 - **`0005` empties the results and the nightly reloads them.** `0005` creates `event`, `entry`,
   `entry_diver` and `dive` again with no value list on `event.apparatus` and `event.round` (for
   `high_diving`, `rip` and `repechage`); from then on the Worker checks both, and a new kind needs no
@@ -336,7 +336,7 @@ Access the owner-only admin interface across five pages under `https://diveten.c
 - **Doublons / Duplicates** (`/admin/matches`): review, merge, or reject open duplicate-diver candidates, and undo one of the 20 newest diver merges. When an action is refused, for example a candidate already merged in another tab, the page says why in its language and reloads the list. Opening `/admin/matches?candidate=<id>` scrolls to that duplicate and outlines it, or says it is no longer open.
 - **Clubs** (`/admin/clubs`): merge a source club into a target club, and rename a club. Opening `/admin/clubs?club=<id>` scrolls to that club and outlines it, or says it no longer exists.
 - **Plongeurs / Divers** (`/admin/divers`): search divers, rename a diver, hide or unhide a diver, and merge a diver into another (Fusionner dans… / Merge into…).
-- **État / Status** (`/admin/status`): the last 14 UTC days of ingest requests as the Worker received them, today's rows against the nightly's 500,000, when the calendar last changed and was last checked, and each booklet's parse problems.
+- **État / Status** (`/admin/status`): the last 14 UTC days of ingest requests as the Worker received them, today's rows against the nightly's 500,000, when the calendar last changed and was last checked, each booklet's parse problems, and each athlete a re-read hid, with Keep hidden and Unhide buttons.
 
 On desktop screens (`1280 px` and wider), a sticky `240 px` left sidebar lists the five pages, `View results` (`/meets`), and an account footer with the signed-in email, FR/EN switch, and **Sign out** (`/cdn-cgi/access/logout`). On phone widths (`< 640 px`), the sticky top bar holds only the menu button and `DiveTen Admin`; the menu button opens a left drawer holding the five pages, `View results`, the FR/EN switch, and **Sign out**. On tablet widths (`640–1279 px`), all five page links stay visible as tabs beside the brand in the sticky top bar, and the menu button opens the same drawer.
 
@@ -353,7 +353,7 @@ On desktop screens (`1280 px` and wider), a sticky `240 px` left sidebar lists t
 - **Conflict and retry semantics**: Retrying a completed merge returns 200 only if both aliases currently resolve to the requested `keepDiverId`. A retry with a discarded, unrelated, or stale diver ID returns 409 Conflict. Concurrent opposite merge choices resolve with one winner (200) and one conflict (409); identical concurrent choices both return 200 with a single committed resolution.
   A hand merge retried after it succeeded answers 409 `changed`, because the discarded diver no longer exists.
 - **Reject action**: Marks candidate `rejected`. Preserved across all future nightly ingestion runs.
-- **Hide diver**: Idempotently sets `hidden = 1` for a diver. The public view excludes hidden divers.
+- **Hide diver**: Idempotently sets `hidden = 1` for a diver. The public view excludes hidden divers. It also clears `hidden_by_reread`.
 - **Publish a meet**: New meets arrive with `published = 0` and remain hidden from the results pages until published. On Compétitions / Meets (`/admin`), each stored meet lists its source, dates, event/dive/problem counts, a Checks badge, status, and a Publish / Unpublish toggle (`POST /admin/api/meets/<slug>/publish`). The Checks column says "Clean" or "N to review" and lists each failing check (events with no results, standings-only events, totals not matching the dives, results with no club, no start date, venue repeating the name, results whose diver name is not written "LAST, First", divers under two clubs, clubs seen in no other meet, open duplicate candidates with both names in the meet, divers in women's and men's events, events with a diver entered twice, no venue, another meet with the same name and start date, a start date taken from the results pages' print date, events printed in the booklet but not imported (each counted once per title), parse problems; team events are left out of the diver and club checks); `GET /admin/api/meets` returns the counts as `checks`. Filters for status (all, published, unpublished), season (September to August, or no date) and checks (all, clean, to review) stay in the URL (`status`, `season`, `checks`); on phones they sit under **Filtres et tri / Filters and sort**, which shows how many are set. Ticking rows, **Select all shown**, or **Select from list** (paste any text holding meet slugs, such as a review's pass list; it clears the filters, `checks` included) selects up to 100 meets; the bar at the bottom, shown while at least one meet is selected, publishes or unpublishes them after an inline confirmation (`POST /admin/api/meets/publish` with `{ "slugs": [...], "published": true | false }`, answering `{ "changed", "notFound" }`; a meet already in the asked state counts in neither).
   The checks that read results are kept as a stored copy. After a write that changes results, divers, clubs or duplicate candidates, the next load recomputes only the meets that write touched (every meet when the change log misses a write, the copy is more than 1,000 writes behind, or the writes reach more than half the meets); publishing, unpublishing and editing a meet show at once without a rebuild.
   Voir le détail / Show details opens a dialog that reads `GET /admin/api/meets/<slug>/checks` live: the divers, clubs, duplicates, events, results, twin meets and parse problems behind each check (the four checks about the meet itself have no list), linked to Plongeurs (`?q=<diver id>`), Clubs (`?club=<id>`), Doublons (`?candidate=<id>`) and, for a twin, the Meets list filtered to it.
@@ -369,7 +369,7 @@ On desktop screens (`1280 px` and wider), a sticky `240 px` left sidebar lists t
   meet's booklet keeps its name, venue and dates and still replaces its results. When a re-read
   merges two meets, the kept meet takes the edited one's values.
 - **Rename**: a diver (`POST /admin/api/divers/<id>/rename`) or a club (`POST /admin/api/clubs/<id>/rename`), 1 to 120 characters. Ingest never rewrites these names, so a rename stays.
-- **Unhide diver**: sets `hidden = 0` (`POST /admin/api/divers/<id>/unhide`).
+- **Unhide diver**: sets `hidden = 0` (`POST /admin/api/divers/<id>/unhide`). It also clears `hidden_by_reread`.
 - **Undo a merge**: Duplicates lists the 20 newest diver merges, from candidates or by hand. Undo
   (`POST /admin/api/merges/<id>/undo`):
   - brings the merged diver back with its name, sex, hidden flag, aliases and results;

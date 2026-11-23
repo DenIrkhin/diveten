@@ -1,5 +1,5 @@
 import { normalizeName } from "../../src/match/names.ts";
-import { ADMIN_HEADERS, verifyAccessAssertion } from "../admin/auth.ts";
+import { ADMIN_HEADERS, fromOtherSite, verifyAccessAssertion } from "../admin/auth.ts";
 import { type Lang, resolveLang } from "../i18n.ts";
 import type { Bindings } from "../index.ts";
 import { parseCalendarState, torontoToday } from "./calendar.ts";
@@ -145,6 +145,16 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
 
   const url = new URL(request.url);
   const { lang, setCookie } = resolveLang(request);
+
+  // A follow, unfollow, language or rail link opened from another site applies nothing: the
+  // reader lands on the same page with the parameter gone and no cookie set, so the parameter
+  // cannot ride along on a later same-origin link either.
+  if (
+    fromOtherSite(request) &&
+    ["follow", "unfollow", "lang", "rail"].some((name) => url.searchParams.has(name))
+  ) {
+    return paramRedirect(url, ["follow", "unfollow", "lang", "rail"], []);
+  }
   const { pathname } = url;
 
   if (pathname === "/") {
@@ -438,7 +448,7 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
 
     const dir: ClubsListState["dir"] = dirParam === "asc" || dirParam === "desc" ? dirParam : "asc";
 
-    let clubs = await listVisibleClubs(env.DB);
+    let clubs = await listVisibleClubs(env.DB, env.RAW);
 
     if (query) {
       const norm = normalizeName(query);

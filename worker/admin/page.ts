@@ -458,6 +458,11 @@ function renderSection(t: (typeof ADMIN_TEXT)[Lang], page: AdminPage): string {
           <h2>${escapeHtml(t.statusProblemsTitle)}</h2>
           <p class="section-desc">${escapeHtml(t.statusProblemsDesc)}</p>
           <div id="status-problems"><p class="loading-state">${escapeHtml(t.loading)}</p></div>
+        </section>
+        <section class="admin-card" id="status-hidden-section">
+          <h2>${escapeHtml(t.statusHiddenTitle)}</h2>
+          <p class="section-desc">${escapeHtml(t.statusHiddenDesc)}</p>
+          <div id="status-hidden"><p class="loading-state">${escapeHtml(t.loading)}</p></div>
         </section>`;
   }
 }
