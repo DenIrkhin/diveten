@@ -726,7 +726,7 @@ export function parseIssBooklet(text: string): ParsedBooklet {
     const length = raw.slice(feeds).trimEnd().length;
     if (length <= MAX_LINE_LENGTH) continue;
     problems.push({ line: index + 1, reason: `line too long: ${length} characters` });
-    if (ENTRY_LIKE.test(raw.slice(feeds, feeds + MAX_LINE_LENGTH).trimStart())) {
+    if (ENTRY_LIKE.test(raw.slice(feeds).trimStart().slice(0, MAX_LINE_LENGTH))) {
       skippedEntries ??= new Set<number>();
       skippedEntries.add(index + 1);
     }

@@ -1704,6 +1704,33 @@ describe("parseIssBooklet bounds: line cap, name and club caps, linear scale", (
     );
   });
 
+  test("a skipped ranked heading with long indentation still ends the entry before it", () => {
+    const heading = entryLines(2, "BETAX, Bea")[0];
+    const long = `${" ".repeat(600)}${heading}`;
+    expect(long.length).toBeGreaterThan(512);
+    const text = [
+      ...base.slice(0, 11),
+      long,
+      ...entryLines(2, "BETAX, Bea").slice(1),
+      ...entryLines(3, "GAMMAX, Gia"),
+    ].join("\n");
+    const { events, problems } = parseIssBooklet(text);
+    expect(events).toHaveLength(1);
+    expect(events[0].entries.map((entry) => entry.rank)).toEqual([1, 3]);
+    expect(events[0].entries.map((entry) => entry.dives.length)).toEqual([5, 5]);
+    expect(events[0].entries.map((entry) => entry.total)).toEqual([112.5, 112.5]);
+    expect(problems).toEqual([
+      { line: 12, reason: `line too long: ${600 + heading.length} characters` },
+      ...[13, 14, 15, 16, 17].map((line) => ({ line, reason: "dive line without an entry" })),
+    ]);
+    console.log(
+      `CHECK A1 indented-entry-boundary ranks=${events[0].entries.map((entry) => entry.rank)} dives=${events[0].entries.map((entry) => entry.dives.length)} totals=${events[0].entries.map((entry) => entry.total.toFixed(2))}`,
+    );
+    console.log(
+      `CHECK A1 indented-entry-boundary problems=${problems.map((problem) => `${problem.line}:${problem.reason}`).join(",")}`,
+    );
+  });
+
   test("on a team page a skipped ranked heading ends the entry and its dive", () => {
     const long = `[V] 2. ${"C".repeat(500)} 30.00`;
     expect(long).toHaveLength(513);
