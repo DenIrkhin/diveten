@@ -25,8 +25,12 @@ policy:
 
 - Name: `GHA 725 diveten deploy`.
 - Account: the personal account only (not "All accounts").
-- Permissions: Workers Scripts · Edit; D1 · Edit; Workers R2 Storage · Edit.
+- Permissions: Workers Scripts · Edit; D1 · Edit; Workers R2 Storage · Edit. These apply to every
+  Workers script, D1 database and R2 bucket in that account, not only DiveTen's.
 - Expiration: none.
+
+This section records how the token was documented; it does not check the live token's settings.
+Its scope, expiry and rotation are for the team to discuss separately.
 
 Keep it separate from `CF_API_TOKEN`, which deploys the Pages projects.
 
@@ -174,12 +178,37 @@ Migrations live in `db/migrations/*.sql` and are applied before running code:
 - **Local development / CI**:
   `bunx wrangler d1 migrations apply diveten --local`
   Applies migrations to local D1 SQLite before `bun test` runs.
-  The `ci` workflow runs on the self-hosted formik Mac and, before `bun test`, checks that `pdftotext`
-  from Homebrew's poppler is installed, so booklet-import regression tests use the real extractor.
-  On a runner without it, that step fails with a `brew install poppler` hint.
+  The `ci` and `biome` workflows run on the self-hosted formik Mac, except for a Renovate pull
+  request (a `renovate/` branch), which runs them on GitHub's `ubuntu-24.04` runner. Before
+  `bun test`, `ci` checks that `pdftotext` is installed, so booklet-import regression tests use the
+  real extractor. On Formik it comes from Homebrew's poppler (`brew install poppler`). On Ubuntu
+  the `Install Poppler if missing (Linux)` step installs `poppler-utils` (Poppler `24.02.0`). That
+  is separate from the nightly's `.poppler-version` pin (`26.10`), which is unchanged. On any other
+  runner without it, the check fails with a hint naming both packages.
+- **Runner split**: ordinary pull requests keep `ci`, `biome`, the Claude review and the `ios`
+  checks on Formik. A Renovate pull request runs `ci`, `biome`, the review guard and the review on
+  `ubuntu-24.04`, and skips the `ios` test job even when it changes `ios.yml`; an ordinary pull
+  request that changes `ios.yml` still gets the Xcode checks. A trusted `/claude-review` comment
+  runs its guard on `ubuntu-24.04` and its review on `ubuntu-24.04` for a `renovate/` head or on
+  Formik otherwise; GitHub runs comment workflows from `main`, so they use its action pins. A
+  Renovate pull request that changes the reviewer workflow gets no automatic review: it takes a
+  trusted `/claude-review` comment. Release and TestFlight work stays on Formik, with unchanged
+  path rules. If a dependency update needs iOS app or API changes, the team reviews those on an
+  ordinary branch.
 - **Production deploy**:
   `deploy.yml` applies remote migrations (`--remote`) before running
   `wrangler deploy`. If a migration fails, deployment halts. Deployments do not cancel in-progress runs.
+  It runs on every push to `main`. A manual run needs `main` too: the job's `if` skips any other
+  ref. Older branches carry no guard until they merge `main`; only a production environment, and
+  deploy credentials, limited to `main` close that gap, which is for a later change.
+- **Renovate pull requests**: nothing merges automatically (`.github/renovate.json`), and
+  GitHub Actions are pinned to commit hashes with a version comment. A person merges a Renovate
+  pull request with a merge commit after green hosted checks, the advisory Claude review where it
+  is eligible, and team review of the release notes, the manifest and lockfile diff and any action
+  pin. A new digest with an unchanged version comment means the tag moved: reject it unless
+  upstream explains it. The Claude review never replaces the team review. Renovate pull requests
+  never go through `/ultra-ship` or its merge gate. Until the team agrees who reviews and merges,
+  how often, and how quickly for security updates, they stay open on the Dependency Dashboard.
 - **Order**: `0001_booklet_store`, `0002_meet_published`, `0003_results_fingerprint`,
   `0004_visitor_team_handstand`, `0005_reload_results`, `0006_calendar_diver_merge`,
   `0007_admin_edits`, `0008_ingest_log`, `0009_data_version`, `0010_hand_merge_undo`, `0011_results_version`, `0012_dates_from_print`, `0013_results_change`, then

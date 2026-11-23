@@ -5,8 +5,10 @@ name: Renovate
 # RENOVATE_TOKEN is the owner's fine-grained token for this repository (contents, issues, pull
 # requests, commit statuses and workflows read/write; Dependabot alerts read). Pull requests it
 # opens start CI, which ones opened with GITHUB_TOKEN would not, and they show the owner as
-# author: the Claude reviewer skips them by their `renovate/` branch prefix. Groups the config
-# marks for automerge are merged by Renovate on a later run, once every check passed.
+# author. Their web checks run on GitHub-hosted runners (never the Formik Mac), and the Claude
+# reviewer reviews them as advisory feedback where eligible: it skips a pull request that changes
+# its own workflow, and a trusted /claude-review comment covers that one. Nothing merges
+# automatically: a person merges after the team reviews.
 on:
   schedule:
     - cron: '0 6 * * 1'

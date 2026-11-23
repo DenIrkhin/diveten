@@ -100,7 +100,7 @@ GitHub (in `005ultra` at the time; since the split the workflows are in `.github
 
 - [x] `ci.yml`, on pull requests and pushes to `main`:
   install, build, Biome, typecheck.
-- [x] `deploy.yml`, on push to `main` or manual: build, then
+- [x] `deploy.yml`, on push to `main` or manual (the job runs only on `main`): build, then
   `wrangler deploy`. Deploy from CI only, never locally, as for `717ai-prod`.
 - [x] Secret `DIVETEN_CF_API_TOKEN`. `CF_ACCOUNT_ID` already exists.
 

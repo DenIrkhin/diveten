@@ -5,9 +5,11 @@ name: ios
 # ios/scripts/check-archive.sh checks for the App Store keys. The archive's build number is this
 # workflow's run number, so a later upload from here rises with no stored counter. The UI tests
 # run only on a Mac (ios/README.md).
-# On a pull request it runs when the app, the package, the API fixtures or this file change. On a
-# push to main it runs, and uploads to TestFlight, only when the app, the package or the API
-# fixtures change: Markdown under ios/, or a change to this file alone, uploads nothing.
+# On a pull request it runs when the app, the package, the API fixtures or this file change, except
+# a Renovate pull request (`renovate/` branch), which skips it even when the path trigger matches;
+# an ordinary pull request that changes this file still gets the Xcode checks. On a push to main it
+# runs, and uploads to TestFlight, only when the app, the package or the API fixtures change:
+# Markdown under ios/, or a change to this file alone, uploads nothing.
 
 on:
   pull_request:
@@ -25,13 +27,13 @@ jobs:
     # self-hosted formik Mac has both and costs no Actions minutes.
     runs-on: [self-hosted, formik]
     timeout-minutes: 15
-    if: github.actor != 'dependabot[bot]'
+    if: github.actor != 'dependabot[bot]' && (github.event_name != 'pull_request' || !startsWith(github.head_ref, 'renovate/'))
     concurrency:
       group: ios-${{ github.ref }}
       cancel-in-progress: true
     steps:
       - name: Checkout code
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
 
       - name: Test DiveTenKit
         run: swift test --package-path ios/DiveTenKit
@@ -64,7 +66,7 @@ jobs:
       APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
     steps:
       - name: Checkout code
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
 
       - name: Write the App Store Connect key
         env:
