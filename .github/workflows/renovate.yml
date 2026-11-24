@@ -24,8 +24,9 @@ concurrency:
 jobs:
   renovate:
     name: Renovate
-    # Stays on GitHub-hosted Linux: the Renovate action runs a Docker image.
-    runs-on: ubuntu-latest
+    # Runs on the formik runner, like every other DiveTen job: the Renovate action runs a Docker
+    # image there (Docker is installed on the Mac).
+    runs-on: [self-hosted, formik]
     timeout-minutes: 30
     steps:
       # No checkout: Renovate clones the repository itself and reads .github/renovate.json from
