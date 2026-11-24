@@ -1,0 +1,13 @@
+{
+  "applinks": {
+    "details": [
+      {
+        "appIDs": ["HXL56ACCD7.click.i-den.diveten"],
+        "components": [{ "/": "/api/v1/app-sign-in/callback" }]
+      }
+    ]
+  },
+  "webcredentials": {
+    "apps": ["HXL56ACCD7.click.i-den.diveten"]
+  }
+}

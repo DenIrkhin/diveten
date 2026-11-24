@@ -150,6 +150,15 @@ export async function createTestWorker(options: TestWorkerOptions = {}): Promise
   try {
     adminCss = readFileSync(adminCssPath, "utf-8");
   } catch {}
+  // The file has no extension: the mock serves it as bytes so the tests prove the Worker forces
+  // application/json.
+  let appSiteAssociation = "";
+  try {
+    appSiteAssociation = readFileSync(
+      resolve(__dirname, "../../web/public/.well-known/apple-app-site-association"),
+      "utf-8",
+    );
+  } catch {}
   const faviconSvg = readFileSync(faviconSvgPath, "utf-8");
   const faviconPngB64 = readFileSync(faviconPngPath).toString("base64");
   const appleTouchIconB64 = readFileSync(appleTouchIconPath).toString("base64");
@@ -252,6 +261,12 @@ export async function createTestWorker(options: TestWorkerOptions = {}): Promise
                       return new Response(${JSON.stringify(adminCss)}, {
                         status: 200,
                         headers: { "content-type": "text/css; charset=utf-8" }
+                      });
+                    }
+                    if (url.pathname === "/.well-known/apple-app-site-association") {
+                      return new Response(${JSON.stringify(appSiteAssociation)}, {
+                        status: 200,
+                        headers: { "content-type": "application/octet-stream" }
                       });
                     }
                     if (url.pathname === "/favicon.svg") {
