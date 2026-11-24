@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# Checks the signed app inside an exported DiveTen .ipa: its entitlements list exactly the two
+# associated domains, its application identifier is the one web/public/.well-known/
+# apple-app-site-association lists, and its Info.plist registers no custom URL scheme. The ios
+# workflow runs this on the exported artifact before it uploads that same artifact.
+# Usage: bash ios/scripts/check-signed-app.sh <path/to/DiveTen.ipa>
+set -euo pipefail
+
+ipa=${1:?usage: check-signed-app.sh <DiveTen.ipa>}
+expected_domains='["applinks:diveten.com","webcredentials:diveten.com"]'
+expected_id="HXL56ACCD7.click.i-den.diveten"
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+unzip -q "$ipa" -d "$work"
+app=$(find "$work/Payload" -maxdepth 1 -name '*.app' | head -1)
+if [ -z "$app" ]; then
+  echo "check-signed-app: no Payload/*.app in $ipa" >&2
+  exit 1
+fi
+
+failed=0
+fail() {
+  echo "check-signed-app: $1" >&2
+  failed=1
+}
+
+# The entitlements the signature carries, as a property list.
+entitlements="$work/entitlements.plist"
+codesign -d --entitlements :- "$app" >"$entitlements" 2>/dev/null || true
+
+[ "$(plutil -extract 'com\.apple\.developer\.associated-domains' json -o - "$entitlements" 2>/dev/null || true)" = "$expected_domains" ] ||
+  fail "com.apple.developer.associated-domains must be exactly $expected_domains"
+[ "$(plutil -extract application-identifier raw -o - "$entitlements" 2>/dev/null || true)" = "$expected_id" ] ||
+  fail "application-identifier must be $expected_id, the id in the association file"
+if /usr/libexec/PlistBuddy -c "Print :CFBundleURLTypes" "$app/Info.plist" >/dev/null 2>&1; then
+  fail "CFBundleURLTypes is in the Info.plist: the app must register no custom URL scheme"
+fi
+
+[ "$failed" -eq 0 ] || exit 1
+echo "check-signed-app: $expected_id passed"
