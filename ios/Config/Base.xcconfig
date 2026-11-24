@@ -14,20 +14,22 @@ PRODUCT_BUNDLE_IDENTIFIER = $(DIVETEN_BUNDLE_ID_PREFIX).diveten
 INFOPLIST_KEY_CFBundleDisplayName = DiveTen
 INFOPLIST_KEY_UILaunchScreen_Generation = YES
 
-// The URL scheme diveten, for Safari's login sheet (ios/README.md, Sign-in). CFBundleURLTypes has no
-// INFOPLIST_KEY_ setting, so it comes from this file; Xcode merges it into the generated Info.plist.
+// No custom URL scheme: the sign-in callback is the HTTPS associated domain listed in
+// Config/DiveTen.entitlements (ios/README.md, Sign-in). Config/Info.plist holds the Info.plist keys
+// that have no INFOPLIST_KEY_ setting; Xcode merges it into the generated Info.plist.
 INFOPLIST_FILE = Config/Info.plist
+CODE_SIGN_ENTITLEMENTS = Config/DiveTen.entitlements
 
 // The App Store version and build number. The version is MAJOR.MINOR.PATCH (three parts, as the
 // other apps use), and the App Store Connect version record must use the same string;
 // scripts/check-archive.sh reads it from here. CI's Release archive replaces the build number with
 // the ios workflow's run number (.github/workflows/ios.yml), so it keeps rising.
-MARKETING_VERSION = 1.0.3
+MARKETING_VERSION = 1.0.4
 CURRENT_PROJECT_VERSION = 1
 
 // Export compliance: the app uses only exempt encryption (HTTPS through URLSession and Safari's
-// login sheet, SHA-256 for the kept replies' file names), so App Store Connect asks nothing at each
-// upload.
+// login sheet, SHA-256 for the kept replies' file names and the sign-in code challenge), so App
+// Store Connect asks nothing at each upload.
 INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO
 
 CODE_SIGN_STYLE = Automatic

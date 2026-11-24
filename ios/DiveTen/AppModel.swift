@@ -10,6 +10,14 @@ enum Fetch<Value: Sendable> {
     case failed(APIError)
 }
 
+#if DEBUG
+/// What the UI tests' stand-in for the browser session returns (`AppModel.uiTestSignIn`).
+enum UITestSignInOutcome {
+    case callback(URL)
+    case canceled
+}
+#endif
+
 /// What the whole app shares: the Access token, the API client built on it with the offline store,
 /// the followed divers, the signed-in reply, whether the sign-in sheet shows, and sample-data mode.
 @Observable
@@ -32,6 +40,17 @@ final class AppModel {
     /// `-ui-testing` (Debug builds only): replies come from `api/v1/fixtures/`, the token stays
     /// in memory: the Keychain is never touched.
     let isUITesting: Bool
+    #if DEBUG
+    /// `-ui-testing-signin-*` (Debug builds only): what the browser session returns, given the attempt's
+    /// `state`. nil outside those runs.
+    var uiTestSignIn: ((String) -> UITestSignInOutcome)? = nil
+    nonisolated static let uiTestSignInCode = "ui-test-sign-in-code"
+    nonisolated static let uiTestRejectedCode = "ui-test-rejected-code"
+    nonisolated static let uiTestExchangedToken = "ui-test-exchanged-token"
+    private static func uiTestCallback(code: String, state: String) -> URL {
+        URL(string: "https://\(siteHost)/api/v1/app-sign-in/callback#code=\(code)&state=\(state)")!
+    }
+    #endif
     private let transport: any HTTPTransport
     /// The last good replies, in the app's caches: device backups leave them out.
     private let store: OfflineStore
@@ -70,15 +89,29 @@ final class AppModel {
                 try? FileManager.default.removeItem(at: indexFile)
             }
             isUITesting = true
+            let signInRequested = ["-ui-testing-signin-callback", "-ui-testing-signin-cancel", "-ui-testing-signin-rejected"]
+                .contains(where: arguments.contains)
             transport = UITestTransport.make(
                 fixtures: environment["DIVETEN_FIXTURES"] ?? "",
                 signedOut: arguments.contains("-ui-testing-signed-out"),
-                offline: offline)
+                offline: offline,
+                signIn: signInRequested)
             fixedToday = environment["DIVETEN_TODAY"]
             if let ids = environment["DIVETEN_FOLLOWS"] {
                 follows = FollowList(ids: ids.split(separator: ",").map(String.init))
             }
-            token = "ui-testing"
+            // The seam stands in for the browser session only: the callback parser, the exchange
+            // request and the token flow are the production code.
+            if arguments.contains("-ui-testing-signin-callback") {
+                uiTestSignIn = { .callback(Self.uiTestCallback(code: Self.uiTestSignInCode, state: $0)) }
+            } else if arguments.contains("-ui-testing-signin-rejected") {
+                uiTestSignIn = { .callback(Self.uiTestCallback(code: Self.uiTestRejectedCode, state: $0)) }
+            } else if arguments.contains("-ui-testing-signin-cancel") {
+                uiTestSignIn = { _ in .canceled }
+            }
+            // A sign-in run starts signed out with the sheet up, as a real launch with no Keychain token.
+            token = signInRequested ? nil : "ui-testing"
+            isSignInShown = signInRequested
             return
         }
         #endif
@@ -188,11 +221,19 @@ final class AppModel {
         saveFollows()
     }
 
-    /// Safari's login sheet handed over the Access token (`SignInView`).
+    /// The sign-in sheet traded its code for the Access token (`SignInView`).
     func signedIn(token: String) {
         if !isUITesting { Keychain.save(token: token) }
         self.token = token
         isSignInShown = false
+    }
+
+    /// Trades the one-time code from the HTTPS callback and the PKCE verifier for the Access token,
+    /// on the model's transport (it never follows a redirect). nil for any refusal or failure.
+    func exchangeSignInCode(_ code: String, codeVerifier: String) async -> String? {
+        let request = AccessToken.exchangeRequest(site: Self.siteURL, code: code, codeVerifier: codeVerifier)
+        guard let (data, response) = try? await transport.send(request) else { return nil }
+        return AccessToken.token(fromExchangeReply: data, response: response)
     }
 
     /// "Explorer avec des données d'exemple": closes the sign-in sheet, and every screen reloads from
