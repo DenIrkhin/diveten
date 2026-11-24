@@ -125,7 +125,7 @@ The whole prototype site sits behind Cloudflare Access. A dedicated Bypass appli
    - Rename `DiveTen Admin` to `DiveTen`.
    - Clear the `admin*` destination path so it covers the whole hostname `diveten.i-den.click`. The same `DiveTen` application also has the whole host `diveten.com` as a destination, so both names share one AUD (added 2026-11-22; never a second application).
    - Keep its `Allow` policy restricted to the owner's email until the Worker deploy with `OWNER_EMAIL` is live, then add viewer emails to the `DiveTen` Allow policy.
-4. **Stage the separate admin application** (Zero Trust → Access controls → Applications → Add an application → Self-hosted): destinations `/admin` **and** `/admin/*` on both `diveten.com` and `diveten.i-den.click` (the wildcard alone excludes the parent path), the existing admin-only `Allow` policy, path-scoped cookies, and its own Audience tag. Keep the existing `DiveTen` application and its AUD. See "Admin cutover" below for the order.
+4. **Stage the separate admin application** (Zero Trust → Access controls → Applications → Add an application → Self-hosted): give it just the exact unused destination `diveten.com/_diveten-admin-access-staging` (no wildcard), so the team can read its own Audience tag. Use the existing admin-only `Allow` policy and path-scoped cookies. Keep the existing `DiveTen` application and its AUD. Do not attach `/admin`, `/admin/*`, or either host root at this step: Access matches the more specific path first, so the Worker, still in `shared` mode, would receive the admin application's token and refuse it. After staging, a logged-out `/admin` request on either host still redirects to the `DiveTen` application. See "Admin cutover" below for the order.
 5. **Configure GitHub variables and owner secret**:
    - `DIVETEN_ACCESS_ISSUER`: `https://<team>.cloudflareaccess.com` (no trailing slash)
    - `DIVETEN_ACCESS_AUD`: the Application Audience (AUD) tag from the `DiveTen` application
@@ -148,12 +148,14 @@ The whole prototype site sits behind Cloudflare Access. A dedicated Bypass appli
 The first deploy keeps `ACCESS_ADMIN_MODE=shared` and `LEGACY_APP_SIGNIN=on`: nothing changes for the site, the app or `/admin`, except that the admin stylesheet and script now live at `/admin/admin.css` and `/admin/admin.js`. Then, in this order:
 
 1. Set `DIVETEN_ACCESS_ADMIN_MODE=separate` and `DIVETEN_ACCESS_ADMIN_AUD=<the new AUD>`, and run the deploy workflow on `main`.
-2. Move `/admin` and `/admin/*` on both hosts to the new Access application.
+2. On the **same** admin Access application from step 4, replace the staging destination with exactly `/admin` and `/admin/*` on both `diveten.com` and `diveten.i-den.click` (the wildcard alone excludes the parent path).
 3. Check `/admin`, `/admin/admin.css` and `/admin/admin.js` on both hosts, signed in as the administrator.
+
+Admin can be unavailable between the Worker deploy (step 1) and the edge update (step 2); the site and the app keep working.
 
 A mismatch denies admin while the site and the app keep working. Never accept both AUDs as a bridge. The rollback for an admin lockout, if the team agrees it in advance, restores `shared` and the previous edge routing together; that brings back the pre-split exposure. Retirement of the old app sign-in route: at the date the team agrees (proposed: 30 days after the fixed app release), set `DIVETEN_LEGACY_APP_SIGNIN=off` and run the deploy; old builds then see the `410` update page.
 
-Check (logged out), on both host names: `/`, `/meets`, and `/admin` each return `302` to Cloudflare Access login with `kid=<DIVETEN_ACCESS_AUD>`, `/api/health` returns `200` JSON, `/privacy` and `/support` return `200` HTML, and `GET /api/ingest/state` without a token returns `401` JSON from the Worker. On `diveten.com`, once the bypass of step 2 exists, `/.well-known/apple-app-site-association` returns `200` JSON and `/api/v1/app-sign-in/callback` returns its static page; on `diveten.i-den.click` both return `404` from the Worker once past Access (before the bypass exists they return the Access `302` like everything else).
+Check (logged out), on both host names: `/` and `/meets` each return `302` to Cloudflare Access login with `kid=<DIVETEN_ACCESS_AUD>`, `/admin` returns `302` with that same site audience before the edge update and with `kid=<DIVETEN_ACCESS_ADMIN_AUD>` after it, `/api/health` returns `200` JSON, `/privacy` and `/support` return `200` HTML, and `GET /api/ingest/state` without a token returns `401` JSON from the Worker. On `diveten.com`, once the bypass of step 2 exists, `/.well-known/apple-app-site-association` returns `200` JSON and `/api/v1/app-sign-in/callback` returns its static page; on `diveten.i-den.click` both return `404` from the Worker once past Access (before the bypass exists they return the Access `302` like everything else).
 
 ### Installable app behind Access
 
