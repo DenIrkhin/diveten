@@ -13,6 +13,9 @@ export interface Bindings extends Env {
   ACCESS_ISSUER?: string;
   ACCESS_AUD?: string;
   OWNER_EMAIL?: string;
+  ACCESS_ADMIN_MODE?: string;
+  ACCESS_ADMIN_AUD?: string;
+  LEGACY_APP_SIGNIN?: string;
 }
 
 type Part = "d1" | "r2";
