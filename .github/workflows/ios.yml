@@ -19,7 +19,7 @@ on:
   push:
     branches: [main]
     paths: ["ios/**", "!ios/**/*.md", "api/**"]
-  # The owner can also start it by hand on main; that run uploads to TestFlight too.
+  # The owner can also start it by hand on main; that run uploads to TestFlight too, unless DIVETEN_HOLD_TESTFLIGHT is not exactly 0 (the checks still run).
   workflow_dispatch:
 
 jobs:

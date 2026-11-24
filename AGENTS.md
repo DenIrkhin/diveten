@@ -33,7 +33,9 @@ the app build, and the unsigned Release archive with `ios/scripts/check-archive.
 `.github/workflows/ios.yml` on a pull request that changes `ios/`, `api/` or that workflow, and on a
 push to `main` that changes `ios/` (Markdown aside) or `api/`. After those pass, on such a push or a
 run the owner starts by hand on `main`, its `testflight` job signs the archive and uploads a build to
-TestFlight. A push that changes only Markdown under `ios/`, or only the workflow, uploads nothing.
+TestFlight only when the repository variable `DIVETEN_HOLD_TESTFLIGHT` is exactly `0`; if it is unset
+or any other value, the checks still run and nothing is signed or uploaded. A push that changes only
+Markdown under `ios/`, or only the workflow, uploads nothing.
 Pull requests never upload; `ios/README.md` "TestFlight" has the details.
 The UI tests run only on a Mac, on the simulators `diveten-iPhone` and `diveten-iPad`; `ios/README.md`
 says how to make them.
