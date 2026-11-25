@@ -621,6 +621,15 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
       reportCommand: ["mock-report"],
     });
     const statePath = join(stateHome, ".config", "diveten-nightly", "state.json");
+    const corrGoodHash = "d".repeat(64);
+    const corrRecord = (sha256: unknown, problems: unknown) =>
+      JSON.stringify({ kind: "booklet", sha256, problems });
+    const corrStdout = [
+      corrRecord(corrGoodHash, 1),
+      corrRecord(`${SRC_MARKER}${"0".repeat(64)}`.slice(0, 64), 2),
+      corrRecord(SRC_MARKER, 1),
+      corrRecord("b".repeat(64), "3"),
+    ].join("\n");
     const reports: string[][] = [];
     const lines: string[] = [];
     const code = await runNightly(["--local"], {
@@ -642,8 +651,8 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
           return {
             exitCode: 0,
             signal: null,
-            stdout: ingestSummaryLine({ skipped: 1 }),
-            stderr: "",
+            stdout: `${corrStdout}\n${ingestSummaryLine({ skipped: 1 })}`,
+            stderr: `fetch failed https://source.invalid/${SRC_MARKER}/booklet.pdf?x=1`,
             timedOut: false,
           };
         }
@@ -668,9 +677,20 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
     expect(summary).not.toContain(statePath);
     expect(summary).not.toContain("EISDIR");
     expect(isAbsolute(details)).toBe(true);
-    expect(readFileSync(details, "utf8")).toContain("Failed to persist final state:");
+    const logText = readFileSync(details, "utf8");
+    expect(logText).toContain("Failed to persist final state:");
+    expect(logText).toContain(SRC_MARKER);
+    const firstReport = reports[0];
+    const firstSummary = firstReport[firstReport.indexOf("--summary") + 1];
+    expect(firstSummary).not.toContain(SRC_MARKER);
+    expect(summary).not.toContain(SRC_MARKER);
+    expect(summary).toContain(corrGoodHash);
     expect(lines.filter((l) => l.startsWith("failed"))).toEqual([`failed at state log=${details}`]);
     a1.correction = correction[correction.indexOf("--outcome") + 1];
+    a1.corrSourceInSummary = String(summary.includes(SRC_MARKER) ? 1 : 0);
+    a1.corrFirstSourceInSummary = String(firstSummary.includes(SRC_MARKER) ? 1 : 0);
+    a1.corrSourceInLog = String(logText.includes(SRC_MARKER) ? 1 : 0);
+    a1.corrValidHash = summary.includes(corrGoodHash) ? "kept" : "dropped";
   });
 
   test("the report formatter keeps valid counts, bounds hashes, drops invalid data and names a known stage", () => {
@@ -838,6 +858,10 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
       `CHECK A1 normal=${a1.normal} correction=${a1.correction} sourceInSummary=${a1.sourceInSummary} ` +
         `sourceInLog=${a1.sourceInLog} detail=${a1.detail} success=${a1.success} counts=${a1.counts} ` +
         `hashes=${a1.hashes} more=${a1.more} foreground=${a1.foreground}`,
+    );
+    console.log(
+      `CHECK A1 correction sourceInSummary=${a1.corrSourceInSummary} firstSourceInSummary=${a1.corrFirstSourceInSummary} ` +
+        `sourceInLog=${a1.corrSourceInLog} validHash=${a1.corrValidHash}`,
     );
     console.log(
       `CHECK A1 env passKeys=${a1.passEnvKeys} popplerKeys=${a1.popplerEnvKeys} localApiUrl=${a1.localApiUrl} ` +
