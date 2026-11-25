@@ -119,23 +119,43 @@ The whole prototype site sits behind Cloudflare Access. A dedicated Bypass appli
 2. **Add the bypass application before you widen the main one** (Zero Trust → Access controls → Applications → Add an application → Self-hosted):
    - Application name: `DiveTen API bypass`
    - Destinations: `diveten.i-den.click` path `api/health`, `diveten.i-den.click` path `api/ingest*`, `diveten.i-den.click` path `privacy`, and `diveten.i-den.click` path `support`; plus `diveten.com` path `api/health`, `diveten.com` path `api/ingest*`, `diveten.com` path `privacy`, and `diveten.com` path `support`
+   - Destinations on `diveten.com` only, as exact paths with no wildcard: `.well-known/apple-app-site-association` (Apple fetches the file without a login), `api/v1/app-sign-in/callback` (the universal link must not bounce to a login page) and `api/v1/app-sign-in/exchange` (the app holds no token yet at that step)
    - Policy: Action `Bypass`, include `Everyone`.
 3. **Widen the main application** (do not delete and recreate it, so its Audience tag stays unchanged):
    - Rename `DiveTen Admin` to `DiveTen`.
    - Clear the `admin*` destination path so it covers the whole hostname `diveten.i-den.click`. The same `DiveTen` application also has the whole host `diveten.com` as a destination, so both names share one AUD (added 2026-11-22; never a second application).
    - Keep its `Allow` policy restricted to the owner's email until the Worker deploy with `OWNER_EMAIL` is live, then add viewer emails to the `DiveTen` Allow policy.
-4. **Configure GitHub variables and owner secret**:
+4. **Stage the separate admin application** (Zero Trust → Access controls → Applications → Add an application → Self-hosted): give it just the exact unused destination `diveten.com/_diveten-admin-access-staging` (no wildcard), so the team can read its own Audience tag. Use the existing admin-only `Allow` policy and path-scoped cookies. Keep the existing `DiveTen` application and its AUD. Do not attach `/admin`, `/admin/*`, or either host root at this step: Access matches the more specific path first, so the Worker, still in `shared` mode, would receive the admin application's token and refuse it. After staging, a logged-out `/admin` request on either host still redirects to the `DiveTen` application. See "Admin cutover" below for the order.
+5. **Configure GitHub variables and owner secret**:
    - `DIVETEN_ACCESS_ISSUER`: `https://<team>.cloudflareaccess.com` (no trailing slash)
    - `DIVETEN_ACCESS_AUD`: the Application Audience (AUD) tag from the `DiveTen` application
+   - `DIVETEN_ACCESS_ADMIN_MODE`: `shared` at the first deploy, later `separate`
+   - `DIVETEN_ACCESS_ADMIN_AUD`: the AUD of the separate admin application; required, and different from `DIVETEN_ACCESS_AUD`, when the mode is `separate`
+   - `DIVETEN_LEGACY_APP_SIGNIN`: `on` at the first deploy, `off` at the retirement date
    - `DIVETEN_OWNER_EMAIL`: repository secret holding the owner's Access login email
 
    ```bash
    gh variable set DIVETEN_ACCESS_ISSUER --body "https://<team>.cloudflareaccess.com" -R DenIrkhin/diveten
    gh variable set DIVETEN_ACCESS_AUD --body "<audience-tag>" -R DenIrkhin/diveten
+   gh variable set DIVETEN_ACCESS_ADMIN_MODE --body shared -R DenIrkhin/diveten
+   gh variable set DIVETEN_ACCESS_ADMIN_AUD --body "<admin-audience-tag>" -R DenIrkhin/diveten
+   gh variable set DIVETEN_LEGACY_APP_SIGNIN --body on -R DenIrkhin/diveten
    gh secret set DIVETEN_OWNER_EMAIL -R DenIrkhin/diveten
    ```
 
-Check (logged out), on both host names: `/`, `/meets`, and `/admin` each return `302` to Cloudflare Access login with `kid=<DIVETEN_ACCESS_AUD>`, `/api/health` returns `200` JSON, `/privacy` and `/support` return `200` HTML, and `GET /api/ingest/state` without a token returns `401` JSON from the Worker.
+### Admin cutover
+
+The first deploy keeps `ACCESS_ADMIN_MODE=shared` and `LEGACY_APP_SIGNIN=on`: nothing changes for the site, the app or `/admin`, except that the admin stylesheet and script now live at `/admin/admin.css` and `/admin/admin.js`. Then, in this order:
+
+1. Set `DIVETEN_ACCESS_ADMIN_MODE=separate` and `DIVETEN_ACCESS_ADMIN_AUD=<the new AUD>`, and run the deploy workflow on `main`.
+2. On the **same** admin Access application from step 4, replace the staging destination with exactly `/admin` and `/admin/*` on both `diveten.com` and `diveten.i-den.click` (the wildcard alone excludes the parent path).
+3. Check `/admin`, `/admin/admin.css` and `/admin/admin.js` on both hosts, signed in as the administrator.
+
+Admin can be unavailable between the Worker deploy (step 1) and the edge update (step 2); the site and the app keep working.
+
+A mismatch denies admin while the site and the app keep working. Never accept both AUDs as a bridge. The rollback for an admin lockout, if the team agrees it in advance, restores `shared` and the previous edge routing together; that brings back the pre-split exposure. Retirement of the old app sign-in route: at the date the team agrees (proposed: 30 days after the fixed app release), set `DIVETEN_LEGACY_APP_SIGNIN=off` and run the deploy; old builds then see the `410` update page.
+
+Check (logged out), on both host names: `/` and `/meets` each return `302` to Cloudflare Access login with `kid=<DIVETEN_ACCESS_AUD>`, `/admin` returns `302` with that same site audience before the edge update and with `kid=<DIVETEN_ACCESS_ADMIN_AUD>` after it, `/api/health` returns `200` JSON, `/privacy` and `/support` return `200` HTML, and `GET /api/ingest/state` without a token returns `401` JSON from the Worker. On `diveten.com`, once the bypass of step 2 exists, `/.well-known/apple-app-site-association` returns `200` JSON and `/api/v1/app-sign-in/callback` returns its static page; on `diveten.i-den.click` both return `404` from the Worker once past Access (before the bypass exists they return the Access `302` like everything else).
 
 ### Installable app behind Access
 
@@ -198,6 +218,8 @@ Migrations live in `db/migrations/*.sql` and are applied before running code:
 - **Production deploy**:
   `deploy.yml` applies remote migrations (`--remote`) before running
   `wrangler deploy`. If a migration fails, deployment halts. Deployments do not cancel in-progress runs.
+  Before the migration step it validates the Access variables, including a distinct admin AUD in
+  separate mode, so a bad variable stops the deploy with production untouched.
   It runs on every push to `main`. A manual run needs `main` too: the job's `if` skips any other
   ref. Older branches carry no guard until they merge `main`; only a production environment, and
   deploy credentials, limited to `main` close that gap, which is for a later change.

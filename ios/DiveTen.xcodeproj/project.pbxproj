@@ -25,6 +25,7 @@
 		03A99F2D30A9020D009C327B /* DiveTenUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = DiveTenUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		03A99F4130A9020D009C327B /* Base.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Base.xcconfig; sourceTree = "<group>"; };
 		03A99F4230A9020D009C327B /* Local.example.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Local.example.xcconfig; sourceTree = "<group>"; };
+		03A99F4730A9020D009C327B /* DiveTen.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = DiveTen.entitlements; sourceTree = "<group>"; };
 		03A99F4330A9020D009C327B /* UITests.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = UITests.xcconfig; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -81,6 +82,7 @@
 				03A99F4130A9020D009C327B /* Base.xcconfig */,
 				03A99F4230A9020D009C327B /* Local.example.xcconfig */,
 				03A99F4330A9020D009C327B /* UITests.xcconfig */,
+				03A99F4730A9020D009C327B /* DiveTen.entitlements */,
 			);
 			path = Config;
 			sourceTree = "<group>";

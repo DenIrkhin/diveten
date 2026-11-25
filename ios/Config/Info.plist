@@ -1,19 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!-- Keys that have no INFOPLIST_KEY_ setting; Xcode merges them into the generated Info.plist
-     (Base.xcconfig). diveten: is the scheme Safari's login sheet returns to (ios/README.md, Sign-in). -->
+     (Base.xcconfig). None today: the app registers no custom URL scheme, and its sign-in callback
+     is the HTTPS associated domain in Config/DiveTen.entitlements (ios/README.md, Sign-in). -->
 <plist version="1.0">
 <dict>
-	<key>CFBundleURLTypes</key>
-	<array>
-		<dict>
-			<key>CFBundleURLName</key>
-			<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
-			<key>CFBundleURLSchemes</key>
-			<array>
-				<string>diveten</string>
-			</array>
-		</dict>
-	</array>
 </dict>
 </plist>

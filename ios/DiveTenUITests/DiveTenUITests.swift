@@ -122,101 +122,76 @@ final class DiveTenUITests: XCTestCase {
         XCTAssertTrue(app.buttons["load.signIn"].waitForExistence(timeout: 10))
     }
 
-    /// Se connecter shows iOS's prompt naming the site; Annuler leaves the sign-in sheet with no
-    /// error.
+    /// The sign-in run's stand-in for the browser session returns a fixed callback: the app trades
+    /// its code for a fake token, and Réglages names the account the test network answers for it.
+    /// The real site is never opened (the seam is `AppModel.uiTestSignIn`).
     @MainActor
-    func testSignInPromptNamesTheSite() throws {
-        let app = launch(["-ui-testing-signed-out"])
+    func testSignInExchangesTheCallbackCode() throws {
+        let app = launch(["-ui-testing-signin-callback"], language: "en")
         let start = app.buttons["signin.start"]
         XCTAssertTrue(start.waitForExistence(timeout: 10), "signin.start")
+        _ = assertEnglishSignInLaunch(app, start)
         start.tap()
-
-        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        let host = NSPredicate(
-            format: "label CONTAINS[c] 'i-den.click' OR label CONTAINS[c] 'diveten.com'")
-        // Touch nothing while polling: XCTest's automatic alert handling would close the prompt.
-        var kind = ""
-        var prompt: XCUIElement?
-        let deadline = Date().addingTimeInterval(30)
-        while Date() < deadline && prompt == nil {
-            let candidates: [(String, XCUIElement)] = [
-                ("app-alert", app.alerts.firstMatch),
-                ("springboard-alert", springboard.alerts.firstMatch),
-                ("springboard-text", springboard.descendants(matching: .any).matching(host).firstMatch),
-                ("app-text", app.descendants(matching: .any).matching(host).firstMatch),
-            ]
-            for (name, element) in candidates where element.exists {
-                kind = name
-                prompt = element
-                break
-            }
-            if prompt == nil { Thread.sleep(forTimeInterval: 0.5) }
-        }
-        guard let prompt else {
-            logCheck(
-                "A4",
-                "no-prompt start.enabled=\(start.isEnabled) signin.error=\(app.staticTexts["signin.error"].exists) signin.sheet=\(app.descendants(matching: .any)["signin.sheet"].firstMatch.exists)"
-            )
-            let missing = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-            missing.name = "\(isPhone ? "iphone" : "ipad")-no-prompt"
-            missing.lifetime = .keepAlways
-            add(missing)
-            print(springboard.debugDescription)
-            XCTFail("no iOS prompt within 30 s")
-            return
-        }
-
-        let isAlert = kind.hasSuffix("alert")
-        let shown =
-            isAlert
-            ? ([prompt.label] + prompt.staticTexts.allElementsBoundByIndex.map(\.label))
-                .joined(separator: " | ")
-            : prompt.label
-        logCheck("A4", "prompt (\(kind)) \(shown)")
+        openTab(app, "tab.settings")
+        let email = app.staticTexts["settings.email"]
+        XCTAssertTrue(email.waitForExistence(timeout: 10), "settings.email")
+        XCTAssertEqual(email.label, "viewer@example.test")
+        logCheck("A6", "\(isPhone ? "diveten-iPhone" : "diveten-iPad") email=\(email.label) signed_in=yes")
         let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        shot.name = "\(isPhone ? "iphone" : "ipad")-prompt"
+        shot.name = "signed-in-settings"
         shot.lifetime = .keepAlways
         add(shot)
-        XCTAssertTrue(shown.contains("diveten.com"), "prompt: \(shown)")
+    }
 
-        // Only Annuler or Cancel is tapped; the sheet's own Annuler (signin.cancel) never is.
-        let searched: XCUIElement
-        let cancelButton: XCUIElement
-        switch kind {
-        case "app-alert", "springboard-alert":
-            searched = prompt
-            cancelButton =
-                prompt.buttons["Annuler"].exists ? prompt.buttons["Annuler"] : prompt.buttons["Cancel"]
-        case "springboard-text":
-            searched = springboard
-            cancelButton =
-                springboard.buttons["Annuler"].exists
-                ? springboard.buttons["Annuler"] : springboard.buttons["Cancel"]
-        default:
-            searched = app
-            cancelButton = app.buttons.matching(
-                NSPredicate(
-                    format:
-                        "(label == 'Annuler' OR label == 'Cancel') AND identifier != 'signin.cancel'"
-                )
-            ).firstMatch
-        }
-        guard cancelButton.exists else {
-            XCTFail(
-                "no Annuler or Cancel: \(searched.buttons.allElementsBoundByIndex.map(\.label))")
-            return
-        }
-        cancelButton.tap()
-
-        let sheetExists = app.descendants(matching: .any)["signin.sheet"].firstMatch.waitForExistence(timeout: 10)
+    /// Closing the browser session leaves the sign-in sheet open with no error.
+    @MainActor
+    func testSignInCancelLeavesTheSheetWithoutError() throws {
+        let app = launch(["-ui-testing-signin-cancel"], language: "en")
+        let start = app.buttons["signin.start"]
+        XCTAssertTrue(start.waitForExistence(timeout: 10), "signin.start")
+        _ = assertEnglishSignInLaunch(app, start)
+        start.tap()
+        let sheetExists = element(app, "signin.sheet").waitForExistence(timeout: 10)
         XCTAssertTrue(sheetExists)
         let startEnabled = eventually { start.isEnabled }
         XCTAssertTrue(startEnabled, "signin.start enabled")
         let errorExists = app.staticTexts["signin.error"].exists
         XCTAssertFalse(errorExists)
+        let zero = ["current_token=none", "exchange_requests=0", "authenticated_requests=0", "api_requests=0"]
+        let noRequests = eventually { zero.allSatisfy { signInProof(app).contains($0) } }
+        let proof = signInProof(app)
+        XCTAssertTrue(noRequests, proof)
         logCheck(
-            "A4",
-            "after cancel: sheet=\(sheetExists) start.enabled=\(startEnabled) signin.error=\(errorExists)")
+            "A6",
+            "\(isPhone ? "diveten-iPhone" : "diveten-iPad") cancel sheet=\(sheetExists) start.enabled=\(startEnabled) signin.error=\(errorExists) \(proof)")
+    }
+
+    /// A refused exchange shows the retry message. The test transport records every request and the
+    /// test asserts the counts: one exchange, no other API request and none with a token, and no
+    /// signed-in state.
+    @MainActor
+    func testSignInRejectedExchangeShowsRetryMessage() throws {
+        let app = launch(["-ui-testing-signin-rejected"], language: "en")
+        let start = app.buttons["signin.start"]
+        XCTAssertTrue(start.waitForExistence(timeout: 10), "signin.start")
+        _ = assertEnglishSignInLaunch(app, start)
+        start.tap()
+        let error = app.staticTexts["signin.error"]
+        XCTAssertTrue(error.waitForExistence(timeout: 10), "signin.error")
+        XCTAssertEqual(error.label, "Sign-in did not finish. Try again.")
+        let sheetExists = element(app, "signin.sheet").exists
+        XCTAssertTrue(sheetExists)
+        let expected = [
+            "initial_token=none", "current_token=none", "apple_languages=(en)",
+            "exchange_requests=1", "authenticated_requests=0", "api_requests=0",
+        ]
+        let refused = eventually { expected.allSatisfy { signInProof(app).contains($0) } }
+        let proof = signInProof(app)
+        XCTAssertTrue(refused, proof)
+        guard refused else { return }
+        logCheck(
+            "A6",
+            "\(isPhone ? "diveten-iPhone" : "diveten-iPad") failure=\"\(error.label)\" sheet=\(sheetExists) \(proof) failed_exchange_api=not-sent")
     }
 
     /// Sign out in Réglages shows the sign-in sheet.

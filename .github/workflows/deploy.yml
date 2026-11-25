@@ -5,7 +5,9 @@ name: deploy (diveten Worker)
 # Runs on every push to main, or by hand; a manual run also needs `main` (the job's `if`).
 # Deploy from CI only, never locally.
 # Needs repo secrets DIVETEN_CF_API_TOKEN, CF_ACCOUNT_ID, DIVETEN_OWNER_EMAIL, and repository
-# variables DIVETEN_ACCESS_ISSUER and DIVETEN_ACCESS_AUD; see docs/SETUP.md.
+# variables DIVETEN_ACCESS_ISSUER, DIVETEN_ACCESS_AUD, DIVETEN_ACCESS_ADMIN_MODE (shared or
+# separate), DIVETEN_ACCESS_ADMIN_AUD (separate mode only) and DIVETEN_LEGACY_APP_SIGNIN (on or
+# off); see docs/SETUP.md.
 
 on:
   workflow_dispatch:
@@ -40,12 +42,39 @@ jobs:
         env:
           ACCESS_ISSUER: ${{ vars.DIVETEN_ACCESS_ISSUER }}
           ACCESS_AUD: ${{ vars.DIVETEN_ACCESS_AUD }}
+          ACCESS_ADMIN_MODE: ${{ vars.DIVETEN_ACCESS_ADMIN_MODE }}
+          ACCESS_ADMIN_AUD: ${{ vars.DIVETEN_ACCESS_ADMIN_AUD }}
+          LEGACY_APP_SIGNIN: ${{ vars.DIVETEN_LEGACY_APP_SIGNIN }}
           OWNER_EMAIL: ${{ secrets.DIVETEN_OWNER_EMAIL }}
         run: |
           if [ -z "$ACCESS_ISSUER" ] || [ -z "$ACCESS_AUD" ] || [ -z "$OWNER_EMAIL" ]; then
             echo "::error::Repository variables DIVETEN_ACCESS_ISSUER and DIVETEN_ACCESS_AUD and secret DIVETEN_OWNER_EMAIL must be set before deploy."
             exit 1
           fi
+          case "$ACCESS_ADMIN_MODE" in
+            shared) ;;
+            separate)
+              if [ -z "$ACCESS_ADMIN_AUD" ]; then
+                echo "::error::DIVETEN_ACCESS_ADMIN_AUD must be set when DIVETEN_ACCESS_ADMIN_MODE is separate."
+                exit 1
+              fi
+              if [ "$ACCESS_ADMIN_AUD" = "$ACCESS_AUD" ]; then
+                echo "::error::DIVETEN_ACCESS_ADMIN_AUD must differ from DIVETEN_ACCESS_AUD in separate mode."
+                exit 1
+              fi
+              ;;
+            *)
+              echo "::error::DIVETEN_ACCESS_ADMIN_MODE must be shared or separate."
+              exit 1
+              ;;
+          esac
+          case "$LEGACY_APP_SIGNIN" in
+            on|off) ;;
+            *)
+              echo "::error::DIVETEN_LEGACY_APP_SIGNIN must be on or off."
+              exit 1
+              ;;
+          esac
 
       - name: Apply remote D1 migrations
         env:
@@ -60,6 +89,9 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
           DIVETEN_ACCESS_ISSUER: ${{ vars.DIVETEN_ACCESS_ISSUER }}
           DIVETEN_ACCESS_AUD: ${{ vars.DIVETEN_ACCESS_AUD }}
+          DIVETEN_ACCESS_ADMIN_MODE: ${{ vars.DIVETEN_ACCESS_ADMIN_MODE }}
+          DIVETEN_ACCESS_ADMIN_AUD: ${{ vars.DIVETEN_ACCESS_ADMIN_AUD }}
+          DIVETEN_LEGACY_APP_SIGNIN: ${{ vars.DIVETEN_LEGACY_APP_SIGNIN }}
           DIVETEN_OWNER_EMAIL: ${{ secrets.DIVETEN_OWNER_EMAIL }}
           WRANGLER_SEND_METRICS: 'false'
-        run: bunx wrangler deploy --var "ACCESS_ISSUER:$DIVETEN_ACCESS_ISSUER" --var "ACCESS_AUD:$DIVETEN_ACCESS_AUD" --var "OWNER_EMAIL:$DIVETEN_OWNER_EMAIL"
+        run: bunx wrangler deploy --var "ACCESS_ISSUER:$DIVETEN_ACCESS_ISSUER" --var "ACCESS_AUD:$DIVETEN_ACCESS_AUD" --var "OWNER_EMAIL:$DIVETEN_OWNER_EMAIL" --var "ACCESS_ADMIN_MODE:$DIVETEN_ACCESS_ADMIN_MODE" --var "ACCESS_ADMIN_AUD:$DIVETEN_ACCESS_ADMIN_AUD" --var "LEGACY_APP_SIGNIN:$DIVETEN_LEGACY_APP_SIGNIN"

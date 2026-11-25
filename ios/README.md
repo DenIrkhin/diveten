@@ -96,11 +96,20 @@ At first launch the app shows a sign-in sheet. "Se connecter" opens the Cloudfla
 Safari's login sheet (`ASWebAuthenticationSession`, sharing Safari's cookies): iOS first asks to let
 DiveTen use the site to sign in, then Access offers a passkey or an emailed code. A passkey cannot
 work in a web view inside the app, because its relying party, the Access team domain on
-`cloudflareaccess.com`, cannot name the app. Once Access lets the sheet through, the Worker's
-`/api/v1/app-sign-in` sends the Access token back to `diveten://signed-in` with the `state` the app
-sent (`api/v1/README.md`, App sign-in). The app checks the state, keeps the token in the Keychain,
-and sends it as the `cf-access-token` header on every request. There is no service token in the app.
-`Config/Info.plist` registers the `diveten` scheme.
+`cloudflareaccess.com`, cannot name the app. The sheet opens the Worker's
+`/api/v1/app-sign-in/start` with a `state` and a PKCE challenge. Once Access lets it through, the
+Worker redirects to the fixed HTTPS callback `https://diveten.com/api/v1/app-sign-in/callback`, a
+universal link (the associated domains `applinks` and `webcredentials` for `diveten.com` in
+`Config/DiveTen.entitlements`) that only DiveTen can claim, with a one-time code and the `state` in
+the URL fragment. The app checks the state, trades the code and its verifier at
+`/api/v1/app-sign-in/exchange` for the Access token (`api/v1/README.md`, App sign-in), keeps the
+token in the Keychain, and sends it as the `cf-access-token` header on every request. There is no
+service token in the app, and the app registers no custom URL scheme.
+
+The App ID needs the Associated Domains capability and a refreshed provisioning profile before a
+signed build can claim the link. Before anyone installs the build, the team checks Apple's cached
+copy of the association file, `https://app-site-association.cdn-apple.com/a/v1/diveten.com`: a
+device that installs too early can keep the failed association for about a week.
 
 When Access wants a new login (the session ended), the sheet comes back. Réglages shows the signed-in
 email. Sign out deletes the token, the kept replies and the diver list; Safari keeps its own Access session, so the
@@ -141,6 +150,13 @@ Debug builds read these launch arguments and environment variables:
   sign-in, starts with no saved settings, no kept replies and no diver list, and stops when `Localizable.xcstrings`
   lacks a word;
 - `-ui-testing-signed-out`: every request also gets a 401, so the sign-in sheet shows;
+- `-ui-testing-signin-callback`, `-ui-testing-signin-cancel`, `-ui-testing-signin-rejected`: the app
+  starts signed out with the sign-in sheet up, and a stand-in for the browser session answers
+  "Se connecter" with a fixed HTTPS callback (a cancel, or a callback whose code the exchange
+  refuses). The test transport exchanges the fixed code for a fake token and answers
+  `/api/v1/info` as `viewer@example.test` only for that token; every other request gets a 401. The
+  callback parser, the exchange request and the token flow are the production code. The UI tests
+  never open the real site;
 - `-ui-testing-offline`: every request fails as with no network, so the screens show the replies the
   run before kept, and name search reads the diver list it saved;
 - `DIVETEN_TODAY` (`YYYY-MM-DD`): the calendar's today, so its order does not change with the date;
@@ -180,7 +196,9 @@ The replies are the JSON files in `api/v1/fixtures/`, described in `api/v1/READM
   - `UserDefaults` (reason `CA92.1`), and the kept replies' and the diver list's file dates (reason `C617.1`).
 - **Archive check.** `scripts/check-archive.sh` fails when the archived app has another bundle id
   than `click.i-den.diveten`, a wrong build or version number, or lacks the export answer, the icon
-  or the privacy manifest. It also fails when the app holds UI-test code.
+  or the privacy manifest. It also fails when the app registers a custom URL scheme
+  (`CFBundleURLTypes`), when `Config/DiveTen.entitlements` does not list exactly the two associated
+  domains, or when the app holds UI-test code.
 - **Listing.** The listing went out with 1.0.0 (build 37), released on 2026-11-19 (UTC); 1.0.1
   (build 39) has been on the App Store in Canada since 2026-11-20. `AppStore/listing.md` is the
   first draft of its texts; the live texts are in App Store Connect. An update reuses the previous
@@ -193,14 +211,27 @@ The replies are the JSON files in `api/v1/fixtures/`, described in `api/v1/READM
 
 ## TestFlight
 
-After the tests pass, the `testflight` job in `.github/workflows/ios.yml` uploads a build. It runs on
-every push to `main` that changes `ios/` (Markdown aside) or `api/`.
-- It archives the app again, unsigned, and checks it with `scripts/check-archive.sh`.
-- `xcodebuild -exportArchive` with `Config/ExportOptions.plist` then signs the app and uploads it to
-  App Store Connect.
+After the tests pass, the `testflight` job in `.github/workflows/ios.yml` uploads a build, but only
+when the repository variable `DIVETEN_HOLD_TESTFLIGHT` is exactly `0`. Otherwise the
+`testflight-held` job runs instead and says in a notice that the upload is held: the checks still
+run and pass, and nothing is signed or uploaded. When it runs, it is on every push to `main` that
+changes `ios/` (Markdown aside) or `api/`.
+- It archives the app unsigned, as the `test` job does, and checks the archive with
+  `scripts/check-archive.sh`. The runner keeps no signing identity or profile, so the job then
+  signs the app ad hoc with `Config/DiveTen.entitlements`: that gives the export the associated
+  domains to sign with.
+- `xcodebuild -exportArchive` with `Config/ExportOptionsExport.plist` (destination `export`) then
+  writes the signed `.ipa` without uploading it.
+- `scripts/check-signed-app.sh` checks that `.ipa`: the entitlements are exactly the two associated
+  domains, the signed application identifier matches the one in the association file, and the
+  Info.plist has no custom URL scheme. A failure stops the job before any upload.
+- `xcrun altool` then uploads that same `.ipa` to App Store Connect. `altool` is deprecated by
+  Apple; if a later Xcode drops it, the held run fails red and a workflow-only change fixes it.
+- `Config/ExportOptions.plist` (destination `upload`) is kept for a manual one-step export.
 - Signing is automatic. With the App Store Connect API key, Xcode uses an Apple-managed (cloud)
   distribution certificate and makes the App Store profile itself, so no certificate or profile is
-  stored anywhere.
+  stored anywhere. The App ID needs the Associated Domains capability and a refreshed provisioning
+  profile before a signed build can claim the link.
 - The build number is the `ios` run number, so it rises with every upload. The version is
   `MARKETING_VERSION` in `Config/Base.xcconfig`, written MAJOR.MINOR.PATCH;
   `scripts/check-archive.sh` fails an archive whose version differs from it or has another form.
@@ -208,8 +239,9 @@ every push to `main` that changes `ios/` (Markdown aside) or `api/`.
   builds for a version already released, so the first change after a release raises PATCH first
   (1.0.1 to 1.0.2 in PR #88). A change made while a version is in App Review also goes to the next
   PATCH, so its builds never join the reviewed version's (1.0.2 to 1.0.3 for the diveten.com
-  change). Once that change is on `main`, no 1.0.2 build comes from it: if App Review rejects 1.0.2,
-  the fix ships as a 1.0.3 build on a 1.0.3 version record, for the team to agree.
+  change). This change, the HTTPS sign-in callback, raises `MARKETING_VERSION` to 1.0.4. Once it is
+  on `main`, no 1.0.2 build comes from it: if App Review rejects 1.0.2, the fix ships on the 1.0.4
+  version record, for the team to agree.
 
 The job reads three repository secrets, which the owner sets:
 
@@ -230,5 +262,6 @@ for a version already on the App Store.
 To upload again without a code change, or after a change to the workflow alone, the owner opens
 Actions, then `ios`, then Run workflow on `main`. Pull requests never upload.
 
-The app has no entitlements file. When a capability arrives (notifications, for example), the
-export must keep its entitlements: exporting an unsigned archive keeps only the profile's defaults.
+The app has `Config/DiveTen.entitlements` (the associated domains `applinks:diveten.com` and
+`webcredentials:diveten.com`). The export keeps its entitlements because the archive is signed;
+`scripts/check-signed-app.sh` proves it on the exported `.ipa`.

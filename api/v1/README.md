@@ -7,44 +7,70 @@ contract: the Worker serves every route below (`worker/api/v1.ts`, since `divete
 
 ## Access
 
-Every route sits behind the same Cloudflare Access application as the app pages: the same people
-who can open the site. The app signs in through Access in Safari's login sheet, gets its Access
-token from `/api/v1/app-sign-in` (App sign-in, below), and sends it as the `cf-access-token`
-header; Access then adds `Cf-Access-Jwt-Assertion`, which the Worker checks as for the pages
-(`worker/admin/auth.ts:44`).
+Every route except the three public paths below sits behind the same Cloudflare Access application
+as the app pages: the same people who can open the site. The app signs in through Access in Safari's
+login sheet, gets its Access token from the one-time code at `/api/v1/app-sign-in/exchange` (App
+sign-in, below), and sends it as the `cf-access-token` header; Access then adds
+`Cf-Access-Jwt-Assertion`, which the Worker checks as for the pages (`worker/admin/auth.ts:44`).
 The API answers under `https://diveten.com` and `https://diveten.i-den.click`: both names are in
 the same Access application and neither redirects to the other. App versions 1.0.0 to 1.0.2 call
 `diveten.i-den.click`; 1.0.3 and later call `diveten.com`.
-No route is public, and the app holds no service token (Den, 2026-11-14). A missing or expired
-session gets Access's redirect to its login page, or a 401/403; the app shows sign-in.
+Three exact paths on `diveten.com` only are public, through a Cloudflare Access bypass:
+`/.well-known/apple-app-site-association` (Apple fetches the file without a login),
+`/api/v1/app-sign-in/callback` (the universal link must not bounce to a login page) and
+`/api/v1/app-sign-in/exchange` (the app holds no token yet at that step). There is no wildcard
+bypass. The start, the legacy route and every read stay behind Access, and the app holds no service
+token (Den, 2026-11-14). A missing or expired session gets Access's redirect to its login page, or a
+401/403; the app shows sign-in.
 A request that reaches the Worker without a valid assertion gets `401` JSON, and `503` when the
 Worker's Access settings are missing.
 
 ## App sign-in
 
-The app's "Se connecter" opens `GET /api/v1/app-sign-in?state=<state>` in Safari's login sheet
-(`ASWebAuthenticationSession`, sharing Safari's cookies), with a new `state` of 64 lower-case hex
-digits that the app keeps in memory. Access asks for the login first, where a passkey or an emailed
-code both work. A passkey cannot work in a web view inside the app: its relying party is the Access
-team domain on `cloudflareaccess.com`, which cannot name the app as a `webcredentials` app. The
-Worker then answers `302` to `diveten://signed-in?state=<state>&token=<the Cf-Access-Jwt-Assertion
-value>` with `cache-control: no-store`. The sheet hands that URL to the app, which keeps the token
-only when `state` is the one it sent. A missing or malformed `state` gets `400`
-`{ "error": "bad_state" }`; a request without a valid assertion gets the `401` or `503` above.
+The app's "Se connecter" opens `GET /api/v1/app-sign-in/start` in Safari's login sheet
+(`ASWebAuthenticationSession`, sharing Safari's cookies). The query has exactly three parameters:
+`state` (64 lower-case hex digits the app keeps in memory), `code_challenge` (43 base64url
+characters: the URL-safe SHA-256 of a secret verifier the app keeps in memory, the PKCE challenge)
+and `code_challenge_method=S256`. Any other query gets `400` `{ "error": "invalid_request" }` and
+never a redirect. Access asks for the login first, where a passkey or an emailed code both work. A
+passkey cannot work in a web view inside the app: its relying party is the Access team domain on
+`cloudflareaccess.com`, which cannot name the app as a `webcredentials` app.
 
-Known risk: only the app checks `state`. The Worker hands the token to any request that Access lets
-through with a well-formed `state`, so a page or a link that sends a signed-in person here makes the
-browser offer the token to whichever app claims `diveten://`. A hostile app that claims the scheme
-gets that person's Access token if they accept the "Open in …?" prompt, and the owner's token also
-opens `/admin`. Signing in from the app leaves an Access session in Safari, so this works in Safari
-afterwards too. An `https` callback that only this app can claim would close the gap. It needs an
-associated-domains entitlement, an `apple-app-site-association` file, and an Access bypass for that
-file. This change keeps the custom scheme and adds no entitlement, so the risk stays until the owner
-decides on that.
+The Worker stores the verified Access token encrypted (AES-256-GCM, a key derived from a new
+one-time code) and answers `302` to the fixed callback
+`https://diveten.com/api/v1/app-sign-in/callback#code=<code>&state=<state>`. The code is 32 random
+bytes, base64url without padding (43 characters), valid once, for at most 60 seconds and never past
+the Access token's expiry. It travels in the URL fragment, which a browser never sends to a
+server; the Worker stores only its hash and logs nothing. The callback is a universal link only
+DiveTen can claim (associated domains `applinks` and `webcredentials` for `diveten.com`); the sheet
+hands it to the app, which checks the scheme, host, path and its own `state`.
+
+The app then sends `POST /api/v1/app-sign-in/exchange` with a JSON body of exactly `code` and
+`code_verifier` (43 to 128 characters of `A-Za-z0-9-._~`; the app sends 32 random bytes in
+base64url). The Worker answers `200` `{ "token": … }` once. `400` `invalid_request` means a bad
+content type, body (over 1 KB, not JSON, other keys) or value, and is answered before any database
+call. `400` `invalid_grant` means an unknown, expired or already used code, or a wrong verifier; a
+wrong verifier does not use up the code. The reply has `cache-control: no-store` and no CORS
+headers.
+
+A browser that opens the callback shows only the page "Open DiveTen to sign in."; nothing from the
+request is reflected. The start, the exchange, the callback and
+`/.well-known/apple-app-site-association` answer `404` on `diveten.i-den.click`.
+
+Legacy route: while `LEGACY_APP_SIGNIN` is `on`, `GET /api/v1/app-sign-in?state=<state>` still
+answers `302` to `diveten://signed-in?state=<state>&token=<the Cf-Access-Jwt-Assertion value>` on
+both hosts, for builds 1.0.0 to 1.0.3, which sign in only that way. While it is `on`, the risk
+remains for every signed-in Access user on both hosts, whatever app version they run: the route
+hands the token to whichever app claims `diveten://`, and a signed-in person who accepts the "Open
+in …?" prompt gives it away. We propose to retire the route 30 days after the fixed release; the
+team then sets `LEGACY_APP_SIGNIN` to `off`. After that the route answers `410` with the page
+"Mettez DiveTen à jour pour vous connecter. / Update DiveTen to sign in.", no redirect and no token.
+Tokens already stored keep working until they expire. A new-route error never falls back to the
+legacy route.
 
 ## Conventions
 
-- GET and HEAD only (another method gets `405`); camelCase keys; every key always present, `null` when empty.
+- GET and HEAD only (another method gets `405`), except `POST /api/v1/app-sign-in/exchange`; camelCase keys; every key always present, `null` when empty.
 - Dates are `YYYY-MM-DD` strings; `updatedAt` and the diver list's `generatedAt` are ISO 8601 UTC times; numbers are JSON numbers.
 - `scores` is an array (judges in printed order). `diverPositions` lists, for a team dive, the
   1-based places in the entry's `divers` list of the divers who did it, or is `null` when every
@@ -82,7 +108,10 @@ decides on that.
 | Route | Query | Fixture | Reply |
 |---|---|---|---|
 | `GET /api/v1/info` | | `info.json` | `apiVersion` (1) and `signedInAs`, the Access email or `null` |
-| `GET /api/v1/app-sign-in` | `state`, 64 lower-case hex | | `302` to `diveten://signed-in?state=…&token=…` (App sign-in); `400` `bad_state` |
+| `GET /api/v1/app-sign-in/start` | `state` (64 lower-case hex), `code_challenge` (43 base64url), `code_challenge_method=S256`; nothing else | | `302` to the fixed HTTPS callback with `code` and `state` in the fragment; `400` `invalid_request` (App sign-in) |
+| `POST /api/v1/app-sign-in/exchange` | JSON body `code`, `code_verifier`; public | | `200` `{ "token": … }`; `400` `invalid_request` or `invalid_grant`; `405` with `allow: POST` |
+| `GET /api/v1/app-sign-in/callback` | public | | `200` page "Open DiveTen to sign in."; nothing from the request is reflected |
+| `GET /api/v1/app-sign-in` | `state`, 64 lower-case hex | | Legacy, for builds 1.0.0 to 1.0.3: `302` to `diveten://signed-in?state=…&token=…` while `LEGACY_APP_SIGNIN` is `on`; `410` update page when it is not; `400` `bad_state` |
 | `GET /api/v1/meets` | | `meets.json` | Published meets, newest start date first, undated last, each with its `level` |
 | `GET /api/v1/meets/{slug}` | | `meet.json` | The meet and its events in booklet order |
 | `GET /api/v1/meets/{slug}/events/{ordinal}` | | `event.json`, `event-standings.json` | The event and its visible entries, ranked and visitor by rank, then exhibition |

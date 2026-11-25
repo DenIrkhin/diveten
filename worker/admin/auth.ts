@@ -27,9 +27,13 @@ export function clearRemoteJWKSetCache(): void {
 export async function verifyAccessAssertion(
   request: Request,
   env: Bindings,
-): Promise<{ ok: true; email?: string; token: string } | { ok: false; response: Response }> {
+  audienceOverride?: string,
+): Promise<
+  | { ok: true; email?: string; token: string; expiresAt?: number }
+  | { ok: false; response: Response }
+> {
   const issuer = env.ACCESS_ISSUER;
-  const audience = env.ACCESS_AUD;
+  const audience = audienceOverride ?? env.ACCESS_AUD;
 
   if (!issuer || !audience) {
     return {
@@ -62,7 +66,8 @@ export async function verifyAccessAssertion(
     });
 
     const email = typeof payload.email === "string" ? payload.email : undefined;
-    return { ok: true, email, token };
+    const expiresAt = typeof payload.exp === "number" ? payload.exp : undefined;
+    return { ok: true, email, token, expiresAt };
   } catch (err: unknown) {
     const isServiceError =
       err instanceof TypeError ||
@@ -94,11 +99,30 @@ export async function verifyAccessAssertion(
   }
 }
 
+// Admin audience. `ACCESS_ADMIN_MODE=shared` verifies the site audience (ACCESS_AUD) as before;
+// `separate` requires ACCESS_ADMIN_AUD, a distinct audience, as the only audience. A missing or
+// unknown mode, or in separate mode a missing or site-equal admin audience, answers 503: bad
+// configuration fails closed and never falls back to the site token. The owner email check follows.
 export async function verifyAdminAuth(
   request: Request,
   env: Bindings,
 ): Promise<{ ok: true; email?: string } | { ok: false; response: Response }> {
-  const auth = await verifyAccessAssertion(request, env);
+  const configMissing = {
+    ok: false as const,
+    response: Response.json(
+      { error: "Access authentication configuration missing" },
+      { status: 503, headers: ADMIN_HEADERS },
+    ),
+  };
+  const mode = env.ACCESS_ADMIN_MODE;
+  if (mode !== "shared" && mode !== "separate") return configMissing;
+  let audienceOverride: string | undefined;
+  if (mode === "separate") {
+    const adminAud = env.ACCESS_ADMIN_AUD;
+    if (!adminAud || adminAud === env.ACCESS_AUD) return configMissing;
+    audienceOverride = adminAud;
+  }
+  const auth = await verifyAccessAssertion(request, env, audienceOverride);
   if (!auth.ok) return auth;
 
   const owner = env.OWNER_EMAIL?.trim().toLowerCase();

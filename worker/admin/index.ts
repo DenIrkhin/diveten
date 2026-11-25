@@ -40,7 +40,7 @@ async function readJsonObject(request: Request): Promise<Record<string, unknown>
   return body as Record<string, unknown>;
 }
 
-/** Why an admin action was refused; web/public/admin.js shows each as a French or English sentence. */
+/** Why an admin action was refused; web/public/admin/admin.js shows each as a French or English sentence. */
 type ConflictCode =
   | "candidate_merged"
   | "candidate_rejected"
@@ -1173,10 +1173,18 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
     return Response.json({ error: "Not Found" }, { status: 404, headers: ADMIN_HEADERS });
   }
 
+  if (pathname === "/admin/admin.css" || pathname === "/admin/admin.js") {
+    return serveAdminAsset(request, env);
+  }
+
   if (pathname.startsWith("/admin/")) {
     return Response.json({ error: "Not Found" }, { status: 404, headers: ADMIN_HEADERS });
   }
 
+  return serveAdminAsset(request, env);
+}
+
+async function serveAdminAsset(request: Request, env: Bindings): Promise<Response> {
   const assetRes = await env.ASSETS.fetch(request);
   const headers = new Headers(assetRes.headers);
   headers.set("cache-control", "no-store");

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Checks an archived DiveTen app before it can go to App Store Connect: the bundle id, the build and
-# version numbers, the export answer, the icon, the privacy manifest, and no UI-test code in the
-# binary.
+# version numbers, the export answer, the icon, the privacy manifest, no custom URL scheme, the
+# configured associated domains, and no UI-test code in the binary.
 # Usage: bash ios/scripts/check-archive.sh <path/to/DiveTen.xcarchive> <build number>
 set -euo pipefail
 
@@ -39,6 +39,11 @@ fi
   fail "CFBundleShortVersionString is '$(value CFBundleShortVersionString)', expected $version from Config/Base.xcconfig"
 [ "$(value ITSAppUsesNonExemptEncryption)" = "false" ] ||
   fail "ITSAppUsesNonExemptEncryption is '$(value ITSAppUsesNonExemptEncryption)', expected false"
+[ -z "$(value CFBundleURLTypes)" ] ||
+  fail "CFBundleURLTypes is in the Info.plist: the app must register no custom URL scheme"
+entitlements="$(cd "$(dirname "$0")/.." && pwd)/Config/DiveTen.entitlements"
+[ "$(plutil -extract 'com\.apple\.developer\.associated-domains' json -o - "$entitlements" 2>/dev/null)" = '["applinks:diveten.com","webcredentials:diveten.com"]' ] ||
+  fail "Config/DiveTen.entitlements must list exactly applinks:diveten.com and webcredentials:diveten.com"
 [ "$(value CFBundleIcons:CFBundlePrimaryIcon:CFBundleIconName)" = "AppIcon" ] ||
   fail "CFBundleIcons names no AppIcon"
 if [ ! -f "$app/PrivacyInfo.xcprivacy" ]; then

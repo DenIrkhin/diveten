@@ -1264,8 +1264,8 @@ describe("Worker admin API and security", () => {
     expect(res.status).toBe(200);
     expect(res.headers.get("content-security-policy")).toContain("default-src 'none'");
 
-    // /admin.js serves JS asset wrapped with no-store/noindex
-    const jsRes = await worker.fetch("/admin.js", {
+    // /admin/admin.js serves JS asset wrapped with no-store/noindex
+    const jsRes = await worker.fetch("/admin/admin.js", {
       headers: { "cf-access-jwt-assertion": validToken },
     });
     expect(jsRes.status).toBe(200);
@@ -1273,14 +1273,20 @@ describe("Worker admin API and security", () => {
     expect(jsRes.headers.get("cache-control")).toBe("no-store");
     expect(jsRes.headers.get("x-robots-tag")).toBe("noindex");
 
-    // /admin.css serves CSS asset wrapped with no-store/noindex
-    const cssRes = await worker.fetch("/admin.css", {
+    // /admin/admin.css serves CSS asset wrapped with no-store/noindex
+    const cssRes = await worker.fetch("/admin/admin.css", {
       headers: { "cf-access-jwt-assertion": validToken },
     });
     expect(cssRes.status).toBe(200);
     expect(cssRes.headers.get("content-type")).toContain("css");
     expect(cssRes.headers.get("cache-control")).toBe("no-store");
     expect(cssRes.headers.get("x-robots-tag")).toBe("noindex");
+
+    // The old /admin.css path no longer exists
+    const oldCssRes = await worker.fetch("/admin.css", {
+      headers: { "cf-access-jwt-assertion": validToken },
+    });
+    expect(oldCssRes.status).toBe(404);
 
     // Unknown /admin/api path returns JSON 404, not assets
     const unknownRes = await worker.fetch("/admin/api/nonexistent", {
@@ -9307,8 +9313,8 @@ describe("Worker ingest log and the admin status page", () => {
 
 describe("Admin status counts take the singular or the plural", () => {
   type CountText = (key: string, n: number, vars?: Record<string, string>) => string;
-  const adminScript = readFileSync(resolve(__dirname, "../web/public/admin.js"), "utf-8");
-  /** Runs web/public/admin.js on a stub page in `lang` and returns its `countText`. */
+  const adminScript = readFileSync(resolve(__dirname, "../web/public/admin/admin.js"), "utf-8");
+  /** Runs web/public/admin/admin.js on a stub page in `lang` and returns its `countText`. */
   const countTextIn = (lang: "fr" | "en"): CountText =>
     runInNewContext(`${adminScript}\ncountText;`, {
       document: {
@@ -9375,7 +9381,7 @@ describe("Admin status counts take the singular or the plural", () => {
 });
 
 describe("Admin meets season and pasted slugs", () => {
-  const adminScript = readFileSync(resolve(__dirname, "../web/public/admin.js"), "utf-8");
+  const adminScript = readFileSync(resolve(__dirname, "../web/public/admin/admin.js"), "utf-8");
   type MeetRecord = {
     slug: string;
     name: string;

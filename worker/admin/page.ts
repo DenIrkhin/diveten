@@ -500,7 +500,7 @@ export function renderAdminPage(
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="icon" type="image/png" sizes="32x32" href="/favicon.png">
   <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
-  <link rel="stylesheet" href="/admin.css">
+  <link rel="stylesheet" href="/admin/admin.css">
 </head>
 <body>
   <a href="#main" class="skip-link">${escapeHtml(t.skipContent)}</a>
@@ -553,7 +553,7 @@ export function renderAdminPage(
   </div>
   <div id="notice-container" class="toast-stack"></div>
   <script type="application/json" id="admin-text">${textJson}</script>
-  <script src="/admin.js" type="module"></script>
+  <script src="/admin/admin.js" type="module"></script>
 </body>
 </html>`;
 
