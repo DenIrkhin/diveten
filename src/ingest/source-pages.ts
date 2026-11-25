@@ -6,6 +6,17 @@ export const SEASON_INDEX_PAGE = "https://www.plongeon.qc.ca/competitions-result
 /** Oldest season read, by start year: 2010 reads 2010-2011 and every later season. */
 export const FIRST_SEASON_START_YEAR = 2010;
 
+/**
+ * Inclusive start-year range of calendar seasons: `FIRST_SEASON_START_YEAR` through the current
+ * season's start year plus one. A season starts on 1 September at 00:00 UTC.
+ */
+export function seasonStartYearBounds(now: Date): { min: number; max: number } {
+  return {
+    min: FIRST_SEASON_START_YEAR,
+    max: now.getUTCFullYear() + (now.getUTCMonth() >= 8 ? 1 : 0),
+  };
+}
+
 /** Seasons run 1 September to 31 August: the first day of the oldest season read. */
 export const FIRST_SEASON_START_DATE = `${FIRST_SEASON_START_YEAR}-09-01`;
 

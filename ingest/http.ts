@@ -32,6 +32,35 @@ export class IngestDailyBudgetError extends NonRetriableError {
   }
 }
 
+/** Largest source HTML response read (2 MiB). */
+export const MAX_HTML_BYTES = 2_097_152;
+/** Largest source or stored PDF read (25 MiB, the Worker's raw upload limit). */
+export const MAX_PDF_BYTES = 26_214_400;
+/** Distinct season links accepted on one season index. */
+export const MAX_SEASON_LINKS = 64;
+/** Distinct eligible PDF links accepted on one source page. */
+export const MAX_PDF_LINKS_PER_PAGE = 512;
+/** Distinct eligible PDF links accepted across all source pages of one pass. */
+export const MAX_PDF_LINKS_PER_PASS = 2048;
+
+export type IntakeLimit =
+  | "html-bytes"
+  | "pdf-bytes"
+  | "season-links"
+  | "page-pdf-links"
+  | "pass-pdf-links";
+
+/** A source response or link list went over its intake limit: refused whole, never retried. */
+export class IntakeLimitError extends NonRetriableError {
+  readonly limit: IntakeLimit;
+
+  constructor(limit: IntakeLimit, message: string) {
+    super(message);
+    this.name = "IntakeLimitError";
+    this.limit = limit;
+  }
+}
+
 export class HttpStatusError extends Error {
   readonly status: number;
   readonly retriable: boolean;
@@ -98,6 +127,53 @@ export async function cancelResponseBody(res: Response): Promise<void> {
   } catch {
     // Ignore cancellation errors on discarded responses
   }
+}
+
+/**
+ * Reads a response body of at most `maxBytes`. A digits-only `Content-Length` over the cap refuses
+ * before any read; every delivered byte is counted either way. The first chunk that would pass the
+ * cap cancels the stream and throws `refusal()`; no partial bytes are returned.
+ */
+export async function readCappedBytes(
+  res: Response,
+  maxBytes: number,
+  refusal: () => IntakeLimitError,
+): Promise<Uint8Array> {
+  const declared = res.headers.get("content-length");
+  if (declared !== null && /^\d+$/.test(declared) && Number(declared) > maxBytes) {
+    await cancelResponseBody(res);
+    throw refusal();
+  }
+  if (!res.body) return new Uint8Array(0);
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (total + value.byteLength > maxBytes) {
+        await reader.cancel().catch(() => undefined);
+        throw refusal();
+      }
+      total += value.byteLength;
+      chunks.push(value);
+    }
+  } finally {
+    try {
+      reader.releaseLock();
+    } catch {
+      // The stream already closed.
+    }
+  }
+  if (chunks.length === 1) return chunks[0];
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return bytes;
 }
 
 export function sleepWithSignal(ms: number, signal?: AbortSignal): Promise<void> {

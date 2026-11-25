@@ -7,6 +7,7 @@ import {
   INGEST_DAILY_WRITE_BUDGET_CODE,
   INGEST_REQUEST_ROW_CEILING_CODE,
 } from "../src/ingest/budget.ts";
+import { seasonStartYearBounds } from "../src/ingest/source-pages.ts";
 import {
   type CalendarEntry,
   type CalendarLink,
@@ -448,6 +449,7 @@ const MAX_CALENDAR_LINKS = 10;
 
 function validateCalendarPayload(
   payload: unknown,
+  now: Date,
 ): { ok: true; data: CalendarRequestBody } | { ok: false; error: string } {
   if (!isNonNullableObject(payload)) {
     return { ok: false, error: "Malformed payload: must be a JSON object" };
@@ -456,6 +458,11 @@ function validateCalendarPayload(
   const seasonMatch = typeof season === "string" ? /^(\d{4})-(\d{4})$/.exec(season) : null;
   if (!seasonMatch || Number(seasonMatch[2]) !== Number(seasonMatch[1]) + 1) {
     return { ok: false, error: "Invalid season: expected YYYY-YYYY with consecutive years" };
+  }
+  const startYear = Number(seasonMatch[1]);
+  const bounds = seasonStartYearBounds(now);
+  if (startYear < bounds.min || startYear > bounds.max) {
+    return { ok: false, error: "Invalid season: start year outside supported range" };
   }
   if (typeof sourceUrl !== "string" || sourceUrl.length > 2000 || !isValidSourceUrl(sourceUrl)) {
     return { ok: false, error: "Invalid sourceUrl: must be HTTPS or loopback HTTP" };
@@ -986,7 +993,7 @@ async function routeIngest(request: Request, env: Bindings): Promise<Response> {
         { status: 400, headers: COMMON_HEADERS },
       );
     }
-    const validation = validateCalendarPayload(payload);
+    const validation = validateCalendarPayload(payload, new Date());
     if (!validation.ok) {
       return Response.json({ error: validation.error }, { status: 400, headers: COMMON_HEADERS });
     }

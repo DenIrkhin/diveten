@@ -1,7 +1,11 @@
 import { FIRST_SEASON_START_YEAR } from "../src/ingest/source-pages.ts";
 import {
   cancelResponseBody,
+  type FetchLike,
   type HttpRetryOptions,
+  IntakeLimitError,
+  MAX_PDF_LINKS_PER_PAGE,
+  MAX_SEASON_LINKS,
   NonRetriableError,
   requestWithRetry,
 } from "./http.ts";
@@ -141,11 +145,18 @@ export async function extractPdfLinksFromHtml(
 
       const stored = results.get(resolved.href);
       if (stored === undefined) {
+        if (results.size >= MAX_PDF_LINKS_PER_PAGE) {
+          throw new IntakeLimitError(
+            "page-pdf-links",
+            `PDF links exceed ${MAX_PDF_LINKS_PER_PAGE} per page`,
+          );
+        }
         results.set(resolved.href, year);
       } else if (year !== null && (stored === null || year > stored)) {
         results.set(resolved.href, year);
       }
-    } catch {
+    } catch (err) {
+      if (err instanceof IntakeLimitError) throw err;
       // Ignore invalid URLs
     }
   }
@@ -216,8 +227,17 @@ export async function extractSeasonLinksFromHtml(
       }
       if (resolved.hostname !== indexHost) continue;
       if (!resolved.pathname.toLowerCase().includes("saison")) continue;
-      results.add(resolved.href);
-    } catch {
+      if (!results.has(resolved.href)) {
+        if (results.size >= MAX_SEASON_LINKS) {
+          throw new IntakeLimitError(
+            "season-links",
+            `Season links exceed ${MAX_SEASON_LINKS} per index`,
+          );
+        }
+        results.add(resolved.href);
+      }
+    } catch (err) {
+      if (err instanceof IntakeLimitError) throw err;
       // Ignore invalid URLs
     }
   }
@@ -276,7 +296,9 @@ function validateRequestUrl(
     }
   } else {
     if (url.protocol !== "https:") {
-      throw new NonRetriableError(`Refusing non-HTTPS URL in production mode: ${url.href}`);
+      throw new NonRetriableError(
+        `Refusing non-HTTPS source request in production mode: ${url.hostname}`,
+      );
     }
     // A booklet download may follow a redirect to the file host, or start at a Plongeon Québec file.
     const bookletFileHost =
@@ -316,6 +338,18 @@ export async function fetchWithBoundedRedirects<T>(
     const urlObj = new URL(currentUrl);
     validateRequestUrl(urlObj, allowLoopback, redirects > 0, allowFileHostRedirects);
 
+    const host = urlObj.hostname;
+    const baseFetch: FetchLike = http?.fetch ?? globalThis.fetch;
+    // A failed request gets a fixed message: a generic fetch exception can quote the URL.
+    const hopFetch: FetchLike = async (input, init) => {
+      try {
+        return await baseFetch(input, init);
+      } catch (err) {
+        if (init?.signal?.aborted) throw err;
+        throw new Error(`Source request to ${host} failed: network error`);
+      }
+    };
+
     const hop = await requestWithRetry<
       { kind: "redirect"; nextUrl: string } | { kind: "final"; value: T }
     >(
@@ -326,20 +360,30 @@ export async function fetchWithBoundedRedirects<T>(
           const location = res.headers.get("location");
           await cancelResponseBody(res);
           if (!location) {
-            throw new NonRetriableError(`Redirect status ${res.status} missing Location header`);
+            throw new NonRetriableError(
+              `Source redirect from ${host} (HTTP ${res.status}): no Location header`,
+            );
           }
           let nextUrlObj: URL;
           try {
             nextUrlObj = new URL(location, currentUrl);
           } catch {
-            throw new NonRetriableError(`Invalid redirect Location header: ${location}`);
+            throw new NonRetriableError(
+              `Source redirect from ${host} (HTTP ${res.status}): invalid Location header`,
+            );
           }
-          validateRequestUrl(nextUrlObj, allowLoopback, true, allowFileHostRedirects);
+          try {
+            validateRequestUrl(nextUrlObj, allowLoopback, true, allowFileHostRedirects);
+          } catch {
+            throw new NonRetriableError(
+              `Source redirect from ${host} (HTTP ${res.status}): target not allowed`,
+            );
+          }
           return { kind: "redirect", nextUrl: nextUrlObj.href };
         }
         return { kind: "final", value: await consume(res, currentUrl) };
       },
-      http,
+      { ...http, fetch: hopFetch, safeUrl: host },
     );
 
     if (hop.kind === "final") {
