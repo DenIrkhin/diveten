@@ -2110,6 +2110,11 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
     };
     expect(isAlive(recorded.parentPid)).toBe(false);
     expect(isAlive(recorded.childPid)).toBe(false);
+    const parentDead = isAlive(recorded.parentPid) ? 0 : 1;
+    const childDead = isAlive(recorded.childPid) ? 0 : 1;
+    console.log(
+      `CHECK A4 backstop parentDead=${parentDead} childDead=${childDead} groupKilledAtDeadline=${parentDead && childDead ? 1 : 0}`,
+    );
   });
 
   test("cancellation stops a SIGTERM-ignoring descendant even when its leader closes first", async () => {

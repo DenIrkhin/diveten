@@ -3963,25 +3963,52 @@ describe("intake stops and capped PDFs through the CLI (A2, A3)", () => {
   }, 120_000);
 });
 
-/** A PATH directory holding a made-up `pdftotext` that records what it sees. */
+/**
+ * A PATH directory holding a made-up `pdftotext` that records what it sees. It is a single Bun
+ * process, so the pid it records is the process that holds the converter's pipes. In HOLD-OPEN mode
+ * it traps every signal it can and appends the name to `<pidFile>.signals`, so only SIGKILL can
+ * end it without leaving a name there.
+ */
 async function installFakeConverter(binDir: string, pidFile: string): Promise<void> {
   const real = Bun.which("pdftotext");
   if (!real) throw new Error("pdftotext is not installed");
   await mkdir(binDir, { recursive: true });
-  const script = `#!/bin/sh
-pdf="$2"
-dir=$(dirname "$pdf")
-if grep -q HOLD-OPEN "$pdf" 2>/dev/null; then
-  echo "$$ $(ps -o pgid= -p $$ | tr -d ' ')" >> "${pidFile}"
-  exec sleep 600
-fi
-if grep -q ENV-PROBE "$pdf" 2>/dev/null; then
-  /usr/bin/env | cut -d= -f1 | sort > "$dir/env-names.txt"
-  if read -r _line; then echo open > "$dir/stdin.txt"; else echo eof > "$dir/stdin.txt"; fi
-  echo "made-up text"
-  exit 0
-fi
-exec "${real}" "$@"
+  const script = `#!/usr/bin/env bun
+import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
+
+const pidFile = ${JSON.stringify(pidFile)};
+const real = ${JSON.stringify(real)};
+const pdf = process.argv[3];
+const dir = dirname(pdf);
+let marker = "";
+try {
+  marker = readFileSync(pdf, "latin1");
+} catch {}
+
+if (marker.includes("HOLD-OPEN")) {
+  const pgid = Bun.spawnSync(["ps", "-o", "pgid=", "-p", String(process.pid)])
+    .stdout.toString()
+    .trim();
+  appendFileSync(pidFile, process.pid + " " + pgid + "\\n");
+  for (const name of ["SIGTERM", "SIGINT", "SIGHUP", "SIGQUIT", "SIGPIPE"]) {
+    process.on(name, () => appendFileSync(pidFile + ".signals", name + "\\n"));
+  }
+  setInterval(() => {}, 1_000_000);
+} else if (marker.includes("ENV-PROBE")) {
+  writeFileSync(dir + "/env-names.txt", Object.keys(process.env).sort().join("\\n") + "\\n");
+  const stdin = await Bun.stdin.text();
+  writeFileSync(dir + "/stdin.txt", stdin === "" ? "eof\\n" : "open\\n");
+  console.log("made-up text");
+  process.exit(0);
+} else {
+  const child = Bun.spawn([real, ...process.argv.slice(2)], {
+    stdin: "inherit",
+    stdout: "inherit",
+    stderr: "inherit",
+  });
+  process.exit(await child.exited);
+}
 `;
   const path = join(binDir, "pdftotext");
   await writeFile(path, script);
@@ -4163,6 +4190,13 @@ describe("converter environment, deadline and process cleanup (A4)", () => {
       }
     }
     expect(gone).toBe(2);
+    // No trappable signal reached either converter, yet both are gone: SIGKILL, the one
+    // terminating signal the converter's handlers cannot record, ended them.
+    const signalsFile = `${pidFile}.signals`;
+    const trapped = existsSync(signalsFile)
+      ? readFileSync(signalsFile, "utf-8").split("\n").filter(Boolean)
+      : [];
+    expect(trapped).toEqual([]);
     expect(Math.max(...elapsed)).toBeLessThan(45_000);
     expect(Math.min(...elapsed)).toBeGreaterThanOrEqual(1000);
 
@@ -4176,6 +4210,8 @@ describe("converter environment, deadline and process cleanup (A4)", () => {
       newApiState.rawPuts.filter((s) => s === holdSha).length +
       rereadApi.posted.filter((s) => s === holdSha).length;
     a4.elapsedMs = Math.round(Math.max(...elapsed));
+    a4.trappedSignals = trapped.length === 0 ? "none" : trapped.join(",");
+    a4.killSignal = gone === 2 && trapped.length === 0 ? "SIGKILL" : "other";
     console.log(
       `CHECK A4 converterEnv=${a4.converterEnv} defaultTimeoutMs=${a4.defaultTimeoutMs} injectedTimeoutMs=${a4.injectedTimeoutMs} ` +
         `elapsedUnder45s=${a4.elapsedUnder45s} childExited=${a4.childExited} newFailed=${a4.newFailed} ` +
@@ -4183,6 +4219,7 @@ describe("converter environment, deadline and process cleanup (A4)", () => {
     );
     console.log(`OBSERVED A4 elapsedMs=${a4.elapsedMs}`);
     console.log(`OBSERVED A4 envNames=${a4.envNames} stdin=eof`);
+    console.log(`CHECK A4 killSignal=${a4.killSignal} trappedSignals=${a4.trappedSignals}`);
   }, 120_000);
 });
 
