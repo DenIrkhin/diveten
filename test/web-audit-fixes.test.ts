@@ -18,9 +18,9 @@ const ingestFixtureText = readFileSync(
   resolve(__dirname, "fixtures/iss-booklet-ingest.txt"),
   "utf-8",
 );
-const adminScript = readFileSync(resolve(__dirname, "../web/public/admin.js"), "utf-8");
+const adminScript = readFileSync(resolve(__dirname, "../web/public/admin/admin.js"), "utf-8");
 
-/** Runs web/public/admin.js on a stub page in `lang`, with `extra` globals, and returns the value of `last`. */
+/** Runs web/public/admin/admin.js on a stub page in `lang`, with `extra` globals, and returns the value of `last`. */
 const runAdminScript = <T>(
   lang: "fr" | "en",
   last: string,

@@ -12,6 +12,11 @@ export interface TestWorkerOptions {
   ownerEmail?: string;
   /** Last migration file to apply (e.g. `0004_visitor_team_handstand.sql`); every one when unset. */
   migrationsThrough?: string;
+  /** Admin audience mode; `shared` when unset, binding omitted when `null` (set with `accessAud`). */
+  accessAdminMode?: string | null;
+  accessAdminAud?: string;
+  /** Legacy app sign-in flag; `on` when unset, binding omitted when `null` (set with `accessAud`). */
+  legacyAppSignin?: string | null;
 }
 
 const MIGRATIONS_DIR = resolve(__dirname, "../../db/migrations");
@@ -127,8 +132,8 @@ export async function createTestWorker(options: TestWorkerOptions = {}): Promise
   const id = crypto.randomUUID();
 
   const appCssPath = resolve(__dirname, "../../web/public/app.css");
-  const adminJsPath = resolve(__dirname, "../../web/public/admin.js");
-  const adminCssPath = resolve(__dirname, "../../web/public/admin.css");
+  const adminJsPath = resolve(__dirname, "../../web/public/admin/admin.js");
+  const adminCssPath = resolve(__dirname, "../../web/public/admin/admin.css");
   const faviconSvgPath = resolve(__dirname, "../../web/public/favicon.svg");
   const faviconPngPath = resolve(__dirname, "../../web/public/favicon.png");
   const appleTouchIconPath = resolve(__dirname, "../../web/public/apple-touch-icon.png");
@@ -144,6 +149,15 @@ export async function createTestWorker(options: TestWorkerOptions = {}): Promise
   } catch {}
   try {
     adminCss = readFileSync(adminCssPath, "utf-8");
+  } catch {}
+  // The file has no extension: the mock serves it as bytes so the tests prove the Worker forces
+  // application/json.
+  let appSiteAssociation = "";
+  try {
+    appSiteAssociation = readFileSync(
+      resolve(__dirname, "../../web/public/.well-known/apple-app-site-association"),
+      "utf-8",
+    );
   } catch {}
   const faviconSvg = readFileSync(faviconSvgPath, "utf-8");
   const faviconPngB64 = readFileSync(faviconPngPath).toString("base64");
@@ -175,6 +189,15 @@ export async function createTestWorker(options: TestWorkerOptions = {}): Promise
   }
   if (options.accessAud !== undefined) {
     envBindings.ACCESS_AUD = { type: "text", value: options.accessAud };
+    if (options.accessAdminMode !== null) {
+      envBindings.ACCESS_ADMIN_MODE = { type: "text", value: options.accessAdminMode ?? "shared" };
+    }
+    if (options.legacyAppSignin !== null) {
+      envBindings.LEGACY_APP_SIGNIN = { type: "text", value: options.legacyAppSignin ?? "on" };
+    }
+    if (options.accessAdminAud !== undefined) {
+      envBindings.ACCESS_ADMIN_AUD = { type: "text", value: options.accessAdminAud };
+    }
   }
   if (options.ownerEmail !== undefined) {
     envBindings.OWNER_EMAIL = { type: "text", value: options.ownerEmail };
@@ -228,16 +251,22 @@ export async function createTestWorker(options: TestWorkerOptions = {}): Promise
                         headers: { "content-type": "text/css; charset=utf-8" }
                       });
                     }
-                    if (url.pathname === "/admin.js") {
+                    if (url.pathname === "/admin/admin.js") {
                       return new Response(${JSON.stringify(adminJs)}, {
                         status: 200,
                         headers: { "content-type": "application/javascript; charset=utf-8" }
                       });
                     }
-                    if (url.pathname === "/admin.css") {
+                    if (url.pathname === "/admin/admin.css") {
                       return new Response(${JSON.stringify(adminCss)}, {
                         status: 200,
                         headers: { "content-type": "text/css; charset=utf-8" }
+                      });
+                    }
+                    if (url.pathname === "/.well-known/apple-app-site-association") {
+                      return new Response(${JSON.stringify(appSiteAssociation)}, {
+                        status: 200,
+                        headers: { "content-type": "application/octet-stream" }
                       });
                     }
                     if (url.pathname === "/favicon.svg") {

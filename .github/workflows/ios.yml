@@ -8,8 +8,10 @@ name: ios
 # On a pull request it runs when the app, the package, the API fixtures or this file change, except
 # a Renovate pull request (`renovate/` branch), which skips it even when the path trigger matches;
 # an ordinary pull request that changes this file still gets the Xcode checks. On a push to main it
-# runs, and uploads to TestFlight, only when the app, the package or the API fixtures change:
-# Markdown under ios/, or a change to this file alone, uploads nothing.
+# runs only when the app, the package or the API fixtures change: Markdown under ios/, or a change
+# to this file alone, runs nothing. The TestFlight upload is held unless the repository variable
+# DIVETEN_HOLD_TESTFLIGHT is `0`; then the testflight job archives signed, exports, checks the
+# signed app with ios/scripts/check-signed-app.sh and uploads that exported artifact.
 
 on:
   pull_request:
@@ -17,7 +19,7 @@ on:
   push:
     branches: [main]
     paths: ["ios/**", "!ios/**/*.md", "api/**"]
-  # The owner can also start it by hand on main; that run uploads to TestFlight too.
+  # The owner can also start it by hand on main; that run uploads to TestFlight too, unless DIVETEN_HOLD_TESTFLIGHT is not exactly 0 (the checks still run).
   workflow_dispatch:
 
 jobs:
@@ -49,11 +51,13 @@ jobs:
 
   testflight:
     name: Sign and upload to TestFlight
-    # After `test` passes, on a push to main or a run started by hand on main: archive the app
-    # again, then Xcode signs it with an Apple-managed (cloud) distribution certificate through the
-    # App Store Connect API key and uploads it to TestFlight (ios/README.md, TestFlight).
+    # After `test` passes, on a push to main or a run started by hand on main, and only when the
+    # repository variable DIVETEN_HOLD_TESTFLIGHT is exactly `0` (otherwise `testflight-held` runs):
+    # archive the app signed with an Apple-managed (cloud) distribution certificate through the App
+    # Store Connect API key, export it without uploading, check the signed app's entitlements, and
+    # upload that same .ipa (ios/README.md, TestFlight).
     needs: test
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && vars.DIVETEN_HOLD_TESTFLIGHT == '0'
     # The self-hosted formik Mac, as for `test`: it has Xcode 27 and costs no Actions minutes.
     runs-on: [self-hosted, formik]
     timeout-minutes: 30
@@ -83,14 +87,23 @@ jobs:
           umask 077
           printf '%s\n' "$APP_STORE_CONNECT_KEY_P8" > "$RUNNER_TEMP/AuthKey.p8"
 
-      - name: Archive the app (Release, unsigned)
-        run: xcodebuild archive -project ios/DiveTen.xcodeproj -scheme DiveTen -configuration Release -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/DiveTen.xcarchive" CODE_SIGNING_ALLOWED=NO DEVELOPMENT_TEAM=HXL56ACCD7 CURRENT_PROJECT_VERSION=${{ github.run_number }}
+      - name: Archive the app (Release, signed)
+        run: xcodebuild archive -project ios/DiveTen.xcodeproj -scheme DiveTen -configuration Release -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/DiveTen.xcarchive" DEVELOPMENT_TEAM=HXL56ACCD7 CURRENT_PROJECT_VERSION=${{ github.run_number }} -allowProvisioningUpdates -authenticationKeyPath "$RUNNER_TEMP/AuthKey.p8" -authenticationKeyID "$APP_STORE_CONNECT_KEY_ID" -authenticationKeyIssuerID "$APP_STORE_CONNECT_ISSUER_ID"
 
       - name: Check the archived app
         run: bash ios/scripts/check-archive.sh "$RUNNER_TEMP/DiveTen.xcarchive" "${{ github.run_number }}"
 
-      - name: Sign and upload to TestFlight
-        run: xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/DiveTen.xcarchive" -exportOptionsPlist ios/Config/ExportOptions.plist -exportPath "$RUNNER_TEMP/export" -allowProvisioningUpdates -authenticationKeyPath "$RUNNER_TEMP/AuthKey.p8" -authenticationKeyID "$APP_STORE_CONNECT_KEY_ID" -authenticationKeyIssuerID "$APP_STORE_CONNECT_ISSUER_ID"
+      - name: Export the signed app
+        run: xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/DiveTen.xcarchive" -exportOptionsPlist ios/Config/ExportOptionsExport.plist -exportPath "$RUNNER_TEMP/export" -allowProvisioningUpdates -authenticationKeyPath "$RUNNER_TEMP/AuthKey.p8" -authenticationKeyID "$APP_STORE_CONNECT_KEY_ID" -authenticationKeyIssuerID "$APP_STORE_CONNECT_ISSUER_ID"
+
+      - name: Check the signed app
+        run: bash ios/scripts/check-signed-app.sh "$RUNNER_TEMP/export/DiveTen.ipa"
+
+      - name: Upload to TestFlight
+        run: |
+          mkdir -p "$RUNNER_TEMP/private_keys"
+          cp "$RUNNER_TEMP/AuthKey.p8" "$RUNNER_TEMP/private_keys/AuthKey_$APP_STORE_CONNECT_KEY_ID.p8"
+          (cd "$RUNNER_TEMP" && xcrun altool --upload-app --type ios --file "$RUNNER_TEMP/export/DiveTen.ipa" --apiKey "$APP_STORE_CONNECT_KEY_ID" --apiIssuer "$APP_STORE_CONNECT_ISSUER_ID")
 
       - name: Show what was uploaded
         if: always()
@@ -104,3 +117,14 @@ jobs:
       - name: Delete the App Store Connect key
         if: always()
         run: rm -f "$RUNNER_TEMP/AuthKey.p8"
+
+  testflight-held:
+    name: TestFlight upload held
+    needs: test
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && vars.DIVETEN_HOLD_TESTFLIGHT != '0'
+    runs-on: [self-hosted, formik]
+    timeout-minutes: 5
+    steps:
+      - name: Say why nothing uploads
+        run: |
+          echo "::notice::DIVETEN_HOLD_TESTFLIGHT is not '0': the TestFlight upload is held (ios/README.md, TestFlight). The checks ran; nothing was signed or uploaded."

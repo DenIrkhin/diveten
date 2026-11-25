@@ -324,6 +324,10 @@ async function startWorker(
       `ACCESS_AUD:${settings.accessAud}`,
       "--var",
       `OWNER_EMAIL:${settings.ownerEmail}`,
+      "--var",
+      "ACCESS_ADMIN_MODE:shared",
+      "--var",
+      "LEGACY_APP_SIGNIN:on",
     ],
     {
       cwd: root,
