@@ -134,6 +134,8 @@ push to `main` that changes `ios/` (not its Markdown) or `api/`. A Renovate pull
 changes the file still gets them. The push and TestFlight upload paths are unchanged. Its archive
 takes the workflow's run number as the build number.
 
+On formik, the iOS build jobs wait up to 45 minutes for the shared Swift build lock. If the wait expires, the job fails and the log names the holder or says `unknown`. While a job waits, the `formik-diveten` runner is busy: `ci`, `biome`, deploys and pull request reviews queue behind it.
+
 The UI tests run only on a Mac. Make the two simulators once, then run the tests on each:
 
 ```sh
@@ -242,6 +244,8 @@ changes `ios/` (Markdown aside) or `api/`.
   change). This change, the HTTPS sign-in callback, raises `MARKETING_VERSION` to 1.0.4. Once it is
   on `main`, no 1.0.2 build comes from it: if App Review rejects 1.0.2, the fix ships on the 1.0.4
   version record, for the team to agree.
+
+The TestFlight job uses the same shared Swift build lock as the test job and local Swift builds on formik. Swift and Xcode build commands run at background priority. Both jobs release the lock at the end, even on failure. A person must remove a stuck lock left by a chat or another repository.
 
 The job reads three repository secrets, which the owner sets:
 

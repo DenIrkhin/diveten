@@ -13,6 +13,7 @@ name: ios
 # DIVETEN_HOLD_TESTFLIGHT is `0`; then the testflight job archives unsigned, seeds the app's
 # entitlements with an ad hoc signature, exports it signed in Apple's cloud, checks the signed app
 # with ios/scripts/check-signed-app.sh and uploads that exported artifact.
+# Both build jobs take the shared Swift build lock and run Swift and Xcode at background priority.
 
 on:
   pull_request:
@@ -29,26 +30,80 @@ jobs:
     # DiveTenKit needs Swift 6.2 and macOS 26 or later, and the app's project needs Xcode 27; the
     # self-hosted formik Mac has both and costs no Actions minutes.
     runs-on: [self-hosted, formik]
-    timeout-minutes: 15
+    timeout-minutes: 75 # 45-minute lock wait plus a background-priority build
+    permissions:
+      contents: read
+      actions: read
     if: github.actor != 'dependabot[bot]' && (github.event_name != 'pull_request' || !startsWith(github.head_ref, 'renovate/'))
     concurrency:
       group: ios-${{ github.ref }}
       cancel-in-progress: true
+    env:
+      L: /Users/Shared/01dev/temp/swift-build.lock
     steps:
       - name: Checkout code
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
 
+      - name: Take the shared Swift build lock
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          command -v gh >/dev/null || echo "::warning::gh is not on PATH: a stale run lock cannot be cleared"
+          [ -d "${L%/*}" ] || { echo "::error::${L%/*} does not exist"; exit 1; }
+          tries=0
+          while :; do
+            line="$GITHUB_RUN_ID $(date -u +%FT%TZ) $GITHUB_REPOSITORY $GITHUB_JOB#$GITHUB_RUN_ATTEMPT"
+            trap '' INT TERM
+            if mkdir "$L" 2>/dev/null; then
+              printf '%s\n' "$line" > "$L/owner"
+              trap - INT TERM
+              echo "took swift-build lock for run $GITHUB_RUN_ID"
+              exit 0
+            fi
+            trap - INT TERM
+            lock=$(stat -f '%i %m' "$L" 2>/dev/null) || lock=
+            owner=$(cat "$L/owner" 2>/dev/null) || owner=
+            read -r id _ repo _ <<< "$owner"
+            if [ "$tries" -ge 45 ]; then
+              echo "::error::swift-build lock held for 45 min by ${owner:-unknown}"
+              exit 1
+            fi
+            if [ -n "$lock" ] && [ $(( $(date +%s) - ${lock##* } )) -gt 5400 ] &&
+               [[ "$id" =~ ^[0-9]+$ ]] && [ "$repo" = "$GITHUB_REPOSITORY" ] &&
+               [ "$(gh run view "$id" --repo "$GITHUB_REPOSITORY" --json status -q .status 2>/dev/null)" = completed ] &&
+               [ "$(stat -f '%i %m' "$L" 2>/dev/null)" = "$lock" ] &&
+               [ "$(cat "$L/owner" 2>/dev/null)" = "$owner" ]; then
+              rm -rf -- "$L"
+              echo "::warning::removed stale swift-build lock of run $id"
+              continue
+            fi
+            sleep 60
+            tries=$((tries + 1))
+          done
+
       - name: Test DiveTenKit
-        run: swift test --package-path ios/DiveTenKit
+        run: taskpolicy -b swift test --package-path ios/DiveTenKit
 
       - name: Build the app
-        run: xcodebuild build -project ios/DiveTen.xcodeproj -scheme DiveTen -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO
+        run: taskpolicy -b xcodebuild build -project ios/DiveTen.xcodeproj -scheme DiveTen -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO
 
       - name: Archive the app (Release, unsigned)
-        run: xcodebuild archive -project ios/DiveTen.xcodeproj -scheme DiveTen -configuration Release -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/DiveTen.xcarchive" CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION=${{ github.run_number }}
+        run: taskpolicy -b xcodebuild archive -project ios/DiveTen.xcodeproj -scheme DiveTen -configuration Release -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/DiveTen.xcarchive" CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION=${{ github.run_number }}
 
       - name: Check the archived app
         run: bash ios/scripts/check-archive.sh "$RUNNER_TEMP/DiveTen.xcarchive" "${{ github.run_number }}"
+
+      - name: Release the shared Swift build lock
+        if: always()
+        shell: bash
+        run: |
+          owner=$(cat "$L/owner" 2>/dev/null) || owner=
+          read -r id _ repo job _ <<< "$owner"
+          if [ "$id" = "$GITHUB_RUN_ID" ] && [ "$repo" = "$GITHUB_REPOSITORY" ] && [ "$job" = "$GITHUB_JOB#$GITHUB_RUN_ATTEMPT" ]; then
+            rm -rf -- "${L:?}" || true
+            if [ -e "$L" ]; then echo "::warning::could not remove the swift-build lock $L"; else echo "released swift-build lock for run $GITHUB_RUN_ID"; fi
+          fi
 
   testflight:
     name: Sign and upload to TestFlight
@@ -65,7 +120,10 @@ jobs:
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && format('{0}', vars.DIVETEN_HOLD_TESTFLIGHT) == '0'
     # The self-hosted formik Mac, as for `test`: it has Xcode 27 and costs no Actions minutes.
     runs-on: [self-hosted, formik]
-    timeout-minutes: 30
+    timeout-minutes: 90 # 45-minute lock wait plus a background-priority build
+    permissions:
+      contents: read
+      actions: read
     # A newer merge waits for this upload instead of cancelling it halfway.
     concurrency:
       group: testflight
@@ -73,9 +131,48 @@ jobs:
     env:
       APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
       APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+      L: /Users/Shared/01dev/temp/swift-build.lock
     steps:
       - name: Checkout code
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      - name: Take the shared Swift build lock
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          command -v gh >/dev/null || echo "::warning::gh is not on PATH: a stale run lock cannot be cleared"
+          [ -d "${L%/*}" ] || { echo "::error::${L%/*} does not exist"; exit 1; }
+          tries=0
+          while :; do
+            line="$GITHUB_RUN_ID $(date -u +%FT%TZ) $GITHUB_REPOSITORY $GITHUB_JOB#$GITHUB_RUN_ATTEMPT"
+            trap '' INT TERM
+            if mkdir "$L" 2>/dev/null; then
+              printf '%s\n' "$line" > "$L/owner"
+              trap - INT TERM
+              echo "took swift-build lock for run $GITHUB_RUN_ID"
+              exit 0
+            fi
+            trap - INT TERM
+            lock=$(stat -f '%i %m' "$L" 2>/dev/null) || lock=
+            owner=$(cat "$L/owner" 2>/dev/null) || owner=
+            read -r id _ repo _ <<< "$owner"
+            if [ "$tries" -ge 45 ]; then
+              echo "::error::swift-build lock held for 45 min by ${owner:-unknown}"
+              exit 1
+            fi
+            if [ -n "$lock" ] && [ $(( $(date +%s) - ${lock##* } )) -gt 5400 ] &&
+               [[ "$id" =~ ^[0-9]+$ ]] && [ "$repo" = "$GITHUB_REPOSITORY" ] &&
+               [ "$(gh run view "$id" --repo "$GITHUB_REPOSITORY" --json status -q .status 2>/dev/null)" = completed ] &&
+               [ "$(stat -f '%i %m' "$L" 2>/dev/null)" = "$lock" ] &&
+               [ "$(cat "$L/owner" 2>/dev/null)" = "$owner" ]; then
+              rm -rf -- "$L"
+              echo "::warning::removed stale swift-build lock of run $id"
+              continue
+            fi
+            sleep 60
+            tries=$((tries + 1))
+          done
 
       - name: Write the App Store Connect key
         env:
@@ -93,7 +190,7 @@ jobs:
           printf '%s\n' "$APP_STORE_CONNECT_KEY_P8" > "$RUNNER_TEMP/AuthKey.p8"
 
       - name: Archive the app (Release, unsigned)
-        run: xcodebuild archive -project ios/DiveTen.xcodeproj -scheme DiveTen -configuration Release -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/DiveTen.xcarchive" CODE_SIGNING_ALLOWED=NO DEVELOPMENT_TEAM=HXL56ACCD7 CURRENT_PROJECT_VERSION=${{ github.run_number }}
+        run: taskpolicy -b xcodebuild archive -project ios/DiveTen.xcodeproj -scheme DiveTen -configuration Release -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/DiveTen.xcarchive" CODE_SIGNING_ALLOWED=NO DEVELOPMENT_TEAM=HXL56ACCD7 CURRENT_PROJECT_VERSION=${{ github.run_number }}
 
       - name: Check the archived app
         run: bash ios/scripts/check-archive.sh "$RUNNER_TEMP/DiveTen.xcarchive" "${{ github.run_number }}"
@@ -105,7 +202,7 @@ jobs:
         run: codesign --force --sign - --entitlements ios/Config/DiveTen.entitlements "$RUNNER_TEMP/DiveTen.xcarchive/Products/Applications/DiveTen.app"
 
       - name: Export the signed app
-        run: xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/DiveTen.xcarchive" -exportOptionsPlist ios/Config/ExportOptionsExport.plist -exportPath "$RUNNER_TEMP/export" -allowProvisioningUpdates -authenticationKeyPath "$RUNNER_TEMP/AuthKey.p8" -authenticationKeyID "$APP_STORE_CONNECT_KEY_ID" -authenticationKeyIssuerID "$APP_STORE_CONNECT_ISSUER_ID"
+        run: taskpolicy -b xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/DiveTen.xcarchive" -exportOptionsPlist ios/Config/ExportOptionsExport.plist -exportPath "$RUNNER_TEMP/export" -allowProvisioningUpdates -authenticationKeyPath "$RUNNER_TEMP/AuthKey.p8" -authenticationKeyID "$APP_STORE_CONNECT_KEY_ID" -authenticationKeyIssuerID "$APP_STORE_CONNECT_ISSUER_ID"
 
       - name: Check the signed app
         run: bash ios/scripts/check-signed-app.sh "$RUNNER_TEMP/export/DiveTen.ipa"
@@ -128,6 +225,17 @@ jobs:
       - name: Delete the App Store Connect key
         if: always()
         run: rm -f "$RUNNER_TEMP/AuthKey.p8"
+
+      - name: Release the shared Swift build lock
+        if: always()
+        shell: bash
+        run: |
+          owner=$(cat "$L/owner" 2>/dev/null) || owner=
+          read -r id _ repo job _ <<< "$owner"
+          if [ "$id" = "$GITHUB_RUN_ID" ] && [ "$repo" = "$GITHUB_REPOSITORY" ] && [ "$job" = "$GITHUB_JOB#$GITHUB_RUN_ATTEMPT" ]; then
+            rm -rf -- "${L:?}" || true
+            if [ -e "$L" ]; then echo "::warning::could not remove the swift-build lock $L"; else echo "released swift-build lock for run $GITHUB_RUN_ID"; fi
+          fi
 
   testflight-held:
     name: TestFlight upload held
