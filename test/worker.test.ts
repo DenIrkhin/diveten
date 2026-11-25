@@ -3,12 +3,18 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { runInNewContext } from "node:vm";
 import { generateKeyPair, SignJWT } from "jose";
-import { DAILY_ROW_BUDGET } from "../scripts/nightly.ts";
 import type { BookletDive, BookletEntry, ParsedBooklet } from "../src/domain/types.ts";
+import { BOOKLET_PARSER_VERSION } from "../src/ingest/booklet.ts";
+import {
+  countPlannedBookletRows,
+  DAILY_INGEST_ROW_BUDGET,
+  INGEST_REQUEST_ROW_CEILING,
+} from "../src/ingest/budget.ts";
 import { DEFAULT_SOURCE_PAGES } from "../src/ingest/source-pages.ts";
 import type { DiverObservation } from "../src/ingest/types.ts";
 import { generateCandidates } from "../src/match/names.ts";
 import { parseIssBooklet } from "../src/parsers/iss-booklet.ts";
+import { buildAdminStatus } from "../worker/admin/status.ts";
 import {
   calendarMonthRange,
   calendarSpan,
@@ -26,7 +32,7 @@ import { type DiverResultRow, getVisibleClub, listEvents } from "../worker/app/d
 import { meetLevel } from "../worker/app/level.ts";
 import { bestTotals } from "../worker/app/render.ts";
 import { ADMIN_TEXT, formatDateRange, formatMonth } from "../worker/i18n.ts";
-import { storeBookletAtomic } from "../worker/store.ts";
+import { IngestRequestRowCeilingError, storeBookletAtomic } from "../worker/store.ts";
 import {
   applyMigration,
   createTestJwtIssuer,
@@ -7549,6 +7555,671 @@ describe("Worker calendar ingest route (/api/ingest/calendar)", () => {
   });
 });
 
+describe("ingest write budget", () => {
+  let worker: TestWorker;
+  const auth = { authorization: "Bearer budget-ingest-token", "content-type": "application/json" };
+  const BUDGET_REFUSAL = {
+    code: "ingest_daily_write_budget",
+    error: "Daily ingest write budget exceeded",
+  };
+  const CEILING_REFUSAL = {
+    code: "ingest_request_row_ceiling",
+    error: "Ingest request exceeds 50000 planned rows",
+  };
+  const SHA_A = "a1".repeat(32);
+  const SHA_B = "b2".repeat(32);
+  const SHA_C = "c3".repeat(32);
+  const DUMP_TABLES = [
+    "source_file",
+    "meet",
+    "meet_source",
+    "club",
+    "club_alias",
+    "diver",
+    "diver_alias",
+    "event",
+    "entry",
+    "entry_diver",
+    "dive",
+    "merge_candidate",
+    "calendar_season",
+    "calendar_entry",
+    "data_version",
+    "results_change",
+    "ingest_write_budget",
+    "ingest_row_ceiling_guard",
+  ];
+  // Refusal snapshots include the audit log because a coded refusal must not write one.
+  const AUDIT_DUMP_TABLES = [...DUMP_TABLES, "ingest_log"];
+
+  const today = () => new Date().toISOString().slice(0, 10);
+  const yesterday = () => new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
+  const fresh = (): ParsedBooklet => parseIssBooklet(fixtureText);
+  // Same printed results laid out differently: a different file with equal results.
+  const shifted = (booklet: ParsedBooklet): ParsedBooklet => {
+    const copy = structuredClone(booklet);
+    for (const event of copy.events) {
+      event.line += 40;
+      for (const entry of event.entries) {
+        entry.line += 40;
+        for (const dive of entry.dives) dive.line += 40;
+      }
+    }
+    return copy;
+  };
+  // One event of generated entries cloned from the fixture's first event, entry and dive.
+  const synthetic = (
+    tag: string,
+    entries: number,
+    diversPerEntry: number,
+    divesPerEntry: number,
+  ): ParsedBooklet => {
+    const booklet = fresh();
+    const event = booklet.events[0];
+    const entryTemplate = event.entries[0];
+    const diveTemplate = entryTemplate.dives[0];
+    event.entries = Array.from({ length: entries }, (_, i) => ({
+      ...entryTemplate,
+      line: i + 1,
+      rank: i + 1,
+      club: "CLUBX",
+      group: "",
+      divers: Array.from({ length: diversPerEntry }, (_, j) => `Budget Diver ${tag} ${i} ${j}`),
+      dives: Array.from({ length: divesPerEntry }, (_, r) => ({
+        ...diveTemplate,
+        line: r + 1,
+        roundNo: r + 1,
+        diverIndexes: [0],
+      })),
+    }));
+    booklet.events = [event];
+    booklet.problems = [];
+    return booklet;
+  };
+
+  const setBudget = (date: string, rows: number) =>
+    worker.db
+      .prepare(
+        "INSERT INTO ingest_write_budget (utc_date, rows_written) VALUES (?1, ?2) " +
+          "ON CONFLICT(utc_date) DO UPDATE SET rows_written = excluded.rows_written",
+      )
+      .bind(date, rows)
+      .run();
+  const budgetRows = async (date: string): Promise<number | null> =>
+    (
+      await worker.db
+        .prepare("SELECT rows_written FROM ingest_write_budget WHERE utc_date = ?1")
+        .bind(date)
+        .first<{ rows_written: number }>()
+    )?.rows_written ?? null;
+  const calendarEntry = (title: string) => ({
+    section: "provincial",
+    title,
+    dateText: "4 au 6 décembre 2026",
+    startDate: "2026-12-04",
+    endDate: "2026-12-06",
+    place: "Piscine Test",
+    sportityCode: null,
+    links: [{ label: "Invitation", url: "https://www.plongeon.qc.ca/s/invitation.pdf" }],
+  });
+  const putCalendar = (season: string, title: string) =>
+    worker.fetch("/api/ingest/calendar", {
+      method: "PUT",
+      headers: auth,
+      body: JSON.stringify({
+        season,
+        sourceUrl: "https://www.plongeon.qc.ca/saison-copie",
+        entries: [calendarEntry(title)],
+      }),
+    });
+  const postBooklet = async (
+    sha: string,
+    booklet: ParsedBooklet,
+    options: { reread?: boolean; version?: string } = {},
+  ) => {
+    await worker.raw.put(`iss_booklet/${sha}.pdf`, `bytes ${sha}`);
+    return worker.fetch("/api/ingest", {
+      method: "POST",
+      headers: auth,
+      body: JSON.stringify({
+        source: {
+          url: `https://diving.ca/${sha.slice(0, 8)}.pdf`,
+          sha256: sha,
+          fetchedAt: "2026-03-02T16:00:00Z",
+          parserVersion: options.version ?? BOOKLET_PARSER_VERSION,
+        },
+        booklet,
+        ...(options.reread === undefined ? {} : { reread: options.reread }),
+      }),
+    });
+  };
+  const postCandidates = (candidates: unknown[]) =>
+    worker.fetch("/api/ingest/candidates", {
+      method: "POST",
+      headers: auth,
+      body: JSON.stringify({ candidates }),
+    });
+  const dumpTables = async (tables: string[] = DUMP_TABLES): Promise<string> => {
+    const hasher = new Bun.CryptoHasher("sha256");
+    for (const table of tables) {
+      const rows = (await worker.db.prepare(`SELECT * FROM ${table} ORDER BY rowid`).all()).results;
+      hasher.update(`${table}:${JSON.stringify(rows)}\n`);
+    }
+    return hasher.digest("hex");
+  };
+  const count = async (table: string, where = "1 = 1"): Promise<number> =>
+    (
+      await worker.db.prepare(`SELECT count(*) AS c FROM ${table} WHERE ${where}`).first<{
+        c: number;
+      }>()
+    )?.c ?? -1;
+  const rowsOf = async (res: Response): Promise<number> =>
+    ((await res.json()) as { rowsWritten: number }).rowsWritten;
+
+  beforeEach(async () => {
+    resetWorkerBundleCache();
+    worker = await createTestWorker({ ingestToken: "budget-ingest-token" });
+  });
+
+  afterEach(async () => {
+    await worker.dispose();
+  });
+
+  test("calendar crossing the daily budget commits, the next change is refused, an unchanged resend still succeeds", async () => {
+    await setBudget(today(), 499_999);
+    const first = await putCalendar("2025-2026", "Alpha");
+    expect(first.status).toBe(200);
+    const firstBody = (await first.json()) as { status: string; rowsWritten: number };
+    expect(firstBody.status).toBe("replaced");
+    expect(firstBody.rowsWritten).toBeGreaterThan(0);
+    const counter = await budgetRows(today());
+    expect(counter).toBe(499_999 + firstBody.rowsWritten);
+    expect(counter).toBeGreaterThan(500_000);
+
+    const dumpBefore = await dumpTables([
+      "calendar_season",
+      "calendar_entry",
+      "ingest_write_budget",
+    ]);
+    const logBefore = await count("ingest_log");
+    const refused = await putCalendar("2025-2026", "Alpha changed");
+    expect(refused.status).toBe(429);
+    const refusedBody = (await refused.json()) as Record<string, unknown>;
+    expect(refusedBody).toEqual(BUDGET_REFUSAL);
+    const dumpAfter = await dumpTables([
+      "calendar_season",
+      "calendar_entry",
+      "ingest_write_budget",
+    ]);
+    expect(dumpAfter).toBe(dumpBefore);
+    const logAfterRefusal = await count("ingest_log");
+    expect(logAfterRefusal).toBe(logBefore);
+
+    const again = await putCalendar("2025-2026", "Alpha");
+    expect(again.status).toBe(200);
+    const againBody = (await again.json()) as { status: string; rowsWritten: number };
+    expect(againBody).toMatchObject({ status: "unchanged", rowsWritten: 0 });
+
+    console.log(
+      `CHECK A1 statuses=${first.status},${refused.status},${again.status} crossed=${(counter ?? 0) > 500_000} ` +
+        `charged=${counter === 499_999 + firstBody.rowsWritten ? "reported" : "mismatch"} ` +
+        `body=${refusedBody.code === "ingest_daily_write_budget" ? "daily-budget" : String(refusedBody.code)} ` +
+        `refused-writes=${logAfterRefusal - logBefore} ` +
+        `calendar=${dumpAfter === dumpBefore ? "unchanged" : "changed"} zero=${againBody.rowsWritten}`,
+    );
+  });
+
+  test("two calendars admitted under the daily budget both charge the counter", async () => {
+    await setBudget(today(), 499_990);
+    const [one, two] = await Promise.all([
+      putCalendar("2025-2026", "Alpha"),
+      putCalendar("2026-2027", "Beta"),
+    ]);
+    expect(one.status).toBe(200);
+    expect(two.status).toBe(200);
+    const rowsOne = ((await one.json()) as { rowsWritten: number }).rowsWritten;
+    const rowsTwo = ((await two.json()) as { rowsWritten: number }).rowsWritten;
+    expect(await count("calendar_season")).toBe(2);
+    expect(await budgetRows(today())).toBe(499_990 + rowsOne + rowsTwo);
+
+    console.log(
+      `CHECK A2 statuses=${one.status},${two.status} seasons=${await count("calendar_season")} ` +
+        `charged=${(await budgetRows(today())) === 499_990 + rowsOne + rowsTwo ? "sum-of-both" : "mismatch"}`,
+    );
+  });
+
+  test("a full day refuses new and re-read booklets and leaves stored results untouched", async () => {
+    expect((await postBooklet(SHA_A, fresh())).status).toBe(201);
+    const older = fresh();
+    older.events[0].entries[0].total += 1;
+    expect((await postBooklet(SHA_B, older, { version: "1.0.0" })).status).toBe(201);
+    await setBudget(today(), 500_000);
+
+    const before = await dumpTables(AUDIT_DUMP_TABLES);
+    const auditBefore = await count("ingest_log");
+    const changed = fresh();
+    changed.events[0].entries[0].total += 2;
+    const newRes = await postBooklet(SHA_C, changed);
+    expect(newRes.status).toBe(429);
+    const newBody = await newRes.json();
+    expect(newBody).toEqual(BUDGET_REFUSAL);
+    const rereadRes = await postBooklet(SHA_B, changed, { reread: true });
+    expect(rereadRes.status).toBe(429);
+    const rereadBody = await rereadRes.json();
+    expect(rereadBody).toEqual(BUDGET_REFUSAL);
+    const after = await dumpTables(AUDIT_DUMP_TABLES);
+    const auditAfter = await count("ingest_log");
+    expect(auditAfter).toBe(auditBefore);
+    expect(await count("source_file", `id = '${SHA_C}'`)).toBe(0);
+    expect(after).toBe(before);
+    expect(await count("source_file", "parser_version = '1.0.0'")).toBe(1);
+
+    const known = await postBooklet(SHA_A, fresh());
+    expect(known.status).toBe(200);
+    const knownBody = (await known.json()) as { status: string; rowsWritten: number };
+    expect(knownBody).toMatchObject({ status: "skipped", rowsWritten: 0 });
+
+    console.log(
+      `CHECK A3 new=${newRes.status} reread=${rereadRes.status} refused-writes=${auditAfter - auditBefore} ` +
+        `snapshots=${after === before ? "unchanged" : "changed"} known=${known.status} zero=${knownBody.rowsWritten} count=${await budgetRows(today())}`,
+    );
+  });
+
+  test("a full day refuses candidates and over-large candidate requests are refused by pair count", async () => {
+    expect((await postBooklet(SHA_A, fresh())).status).toBe(201);
+    const aliases = (
+      await worker.db
+        .prepare("SELECT id FROM diver_alias GROUP BY diver_id ORDER BY id LIMIT 2")
+        .all<{ id: string }>()
+    ).results.map((row) => row.id);
+    expect(aliases).toHaveLength(2);
+    const [aliasA, aliasB] = aliases.sort();
+    await setBudget(today(), 500_000);
+
+    const before = await dumpTables(AUDIT_DUMP_TABLES);
+    const auditBefore = await count("ingest_log");
+    const refused = await postCandidates([{ aliasA, aliasB, score: 0.9 }]);
+    expect(refused.status).toBe(429);
+    expect(await refused.json()).toEqual(BUDGET_REFUSAL);
+    expect(await count("merge_candidate")).toBe(0);
+    const after = await dumpTables(AUDIT_DUMP_TABLES);
+    expect(after).toBe(before);
+
+    const tooMany = await postCandidates(
+      Array.from({ length: 19_001 }, () => ({ aliasA: "a", aliasB: "b", score: 1 })),
+    );
+    expect(tooMany.status).toBe(413);
+    expect(await tooMany.json()).toEqual({
+      code: "ingest_candidate_pair_ceiling",
+      error: "Candidate request exceeds 19000 pairs",
+    });
+    const auditAfterAll = await count("ingest_log");
+    expect(auditAfterAll).toBe(auditBefore);
+
+    const writes = (await count("merge_candidate")) + (auditAfterAll - auditBefore);
+    expect(writes).toBe(0);
+
+    console.log(
+      `CHECK A4 candidates=${refused.status} over-pairs=${tooMany.status} writes=${writes} ` +
+        `snapshots=${after === before ? "unchanged" : "changed"} count=${await budgetRows(today())}`,
+    );
+  });
+
+  test("booklets over the planned-row ceiling are refused before and inside the batch", async () => {
+    // Over-new: refused before any statement is compiled.
+    const huge = synthetic("new", 4_500, 4, 1);
+    expect(countPlannedBookletRows(huge).incomingRows + 5).toBeGreaterThan(
+      INGEST_REQUEST_ROW_CEILING,
+    );
+    const emptySnapshot = await dumpTables(AUDIT_DUMP_TABLES);
+    const auditBeforeNew = await count("ingest_log");
+    const overNew = await postBooklet(SHA_A, huge);
+    expect(overNew.status).toBe(413);
+    expect(await overNew.json()).toEqual(CEILING_REFUSAL);
+    const auditAfterNew = await count("ingest_log");
+    const overNewUnchanged = (await dumpTables(AUDIT_DUMP_TABLES)) === emptySnapshot;
+    expect(overNewUnchanged).toBe(true);
+    expect(await worker.raw.head(`iss_booklet/${SHA_A}.pdf`)).not.toBeNull();
+
+    // Over-re-read by deletions: the incoming rows fit, the incoming rows plus the stored rows do not.
+    const stored = synthetic("old", 800, 1, 20);
+    expect((await postBooklet(SHA_B, stored, { version: "1.0.0" })).status).toBe(201);
+    const storedResultRows =
+      (await count("event")) +
+      (await count("entry")) +
+      (await count("entry_diver")) +
+      (await count("dive"));
+    const replacement = synthetic("new", 2_200, 4, 1);
+    const oldAliases = await count("diver_alias");
+    const fixed = countPlannedBookletRows(replacement).incomingRows + oldAliases + 4;
+    expect(fixed).toBeLessThanOrEqual(INGEST_REQUEST_ROW_CEILING);
+    expect(fixed + storedResultRows).toBeGreaterThan(INGEST_REQUEST_ROW_CEILING);
+    const storedSnapshot = await dumpTables(AUDIT_DUMP_TABLES);
+    const auditBeforeReread = await count("ingest_log");
+    const overReread = await postBooklet(SHA_B, replacement, { reread: true });
+    expect(overReread.status).toBe(413);
+    expect(await overReread.json()).toEqual(CEILING_REFUSAL);
+    const auditAfterReread = await count("ingest_log");
+    const overRereadUnchanged = (await dumpTables(AUDIT_DUMP_TABLES)) === storedSnapshot;
+    expect(overRereadUnchanged).toBe(true);
+    expect(await count("source_file", "parser_version = '1.0.0'")).toBe(1);
+
+    // In-batch: a re-read that fit when planned meets rows linked to its loser meet before the batch runs.
+    await worker.dispose();
+    worker = await createTestWorker({ ingestToken: "budget-ingest-token" });
+    expect((await postBooklet(SHA_A, fresh(), { version: "1.0.0" })).status).toBe(201);
+    const other = fresh();
+    other.events[0].entries[0].total += 1;
+    expect((await postBooklet(SHA_B, other, { version: "1.0.0" })).status).toBe(201);
+    await worker.db.prepare("UPDATE meet SET results_fingerprint = NULL").run();
+    expect((await postBooklet(SHA_A, fresh(), { version: "1.1.0", reread: true })).status).toBe(
+      201,
+    );
+    const incoming = shifted(fresh());
+    const source = {
+      url: `https://diving.ca/${SHA_B.slice(0, 8)}.pdf`,
+      sha256: SHA_B,
+      fetchedAt: "2026-03-02T16:00:00Z",
+      parserVersion: "1.1.0",
+    };
+    const atBatch = Promise.withResolvers<void>();
+    const gate = Promise.withResolvers<void>();
+    const heldDb = {
+      prepare: (query: string) => worker.db.prepare(query),
+      batch: async (statements: D1PreparedStatement[]) => {
+        atBatch.resolve();
+        await gate.promise;
+        return worker.db.batch(statements);
+      },
+    } as unknown as D1Database;
+    const pending = storeBookletAtomic(heldDb, source, incoming, { reread: true });
+    // The rejection is awaited below; attach a handler now so it is never reported unhandled.
+    const outcome = pending.then(
+      () => null,
+      (error: unknown) => error,
+    );
+    await atBatch.promise;
+    const affected = `('${SHA_A}:meet', '${SHA_B}:meet')`;
+    const entryIds = `SELECT en.id FROM entry en JOIN event ev ON ev.id = en.event_id WHERE ev.meet_id IN ${affected}`;
+    const aliasCount = await count(
+      "(SELECT DISTINCT ed.alias_id FROM entry_diver ed JOIN entry en ON en.id = ed.entry_id JOIN event ev ON ev.id = en.event_id" +
+        ` WHERE ev.meet_id IN ${affected})`,
+    );
+    const deletions =
+      (await count("dive", `entry_id IN (${entryIds})`)) +
+      (await count("entry_diver", `entry_id IN (${entryIds})`)) +
+      (await count("entry", `event_id IN (SELECT id FROM event WHERE meet_id IN ${affected})`)) +
+      (await count("event", `meet_id IN ${affected}`)) +
+      (await count("meet_source", `meet_id = '${SHA_B}:meet'`));
+    const fixedMerge = countPlannedBookletRows(incoming).incomingRows + aliasCount + 6;
+    const extra = INGEST_REQUEST_ROW_CEILING + 1 - (fixedMerge + deletions);
+    expect(extra).toBeGreaterThan(0);
+    expect(fixedMerge).toBeLessThanOrEqual(INGEST_REQUEST_ROW_CEILING);
+    // The survivor/loser pick compares MIN(fetched_at) per meet. Date the extras after the
+    // booklets so SHA_B's meet stays the loser on replay and its links trip the in-batch guard.
+    await worker.db
+      .prepare(
+        `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?1)
+         INSERT INTO source_file (id, url, sha256, fetched_at, kind, parser_version, status, raw_key, problems)
+         SELECT 'extra-' || i, 'https://diving.ca/extra', 'extra-' || i, '2026-03-02T17:00:00Z',
+                'iss_booklet', '1.1.0', 'ingested', 'iss_booklet/extra-' || i || '.pdf', '[]'
+         FROM n`,
+      )
+      .bind(extra)
+      .run();
+    await worker.db
+      .prepare(
+        `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?1)
+         INSERT INTO meet_source (meet_id, source_file_id)
+         SELECT ?2, 'extra-' || i FROM n`,
+      )
+      .bind(extra, `${SHA_B}:meet`)
+      .run();
+    const linkedSnapshot = await dumpTables(AUDIT_DUMP_TABLES);
+    gate.resolve();
+    const inBatchError = await outcome;
+    expect(inBatchError).toBeInstanceOf(IngestRequestRowCeilingError);
+    const inBatchUnchanged = (await dumpTables(AUDIT_DUMP_TABLES)) === linkedSnapshot;
+    expect(inBatchUnchanged).toBe(true);
+
+    // The same in-batch guard through the route: the extra links are now stored, so the Worker's
+    // own batch trips the same CHECK and the coded 413 is observed as a real HTTP response (a test
+    // cannot hold the Worker's D1 batch; worker.db is the test-side handle only).
+    const auditBeforeHttp = await count("ingest_log");
+    const inBatchHttp = await postBooklet(SHA_B, incoming, { version: "1.1.0", reread: true });
+    expect(inBatchHttp.status).toBe(413);
+    expect(await inBatchHttp.json()).toEqual(CEILING_REFUSAL);
+    const auditAfterHttp = await count("ingest_log");
+    const inBatchHttpUnchanged = (await dumpTables(AUDIT_DUMP_TABLES)) === linkedSnapshot;
+    expect(inBatchHttpUnchanged).toBe(true);
+    const refusedWrites =
+      auditAfterNew -
+      auditBeforeNew +
+      (auditAfterReread - auditBeforeReread) +
+      (auditAfterHttp - auditBeforeHttp);
+    expect(refusedWrites).toBe(0);
+
+    // The small booklet still goes through and is charged what it reports.
+    const chargedBefore = (await budgetRows(today())) ?? 0;
+    const small = await postBooklet(SHA_C, synthetic("small", 3, 1, 1));
+    expect(small.status).toBe(201);
+    const smallRows = await rowsOf(small);
+    expect(smallRows).toBeGreaterThan(0);
+    expect(await budgetRows(today())).toBe(chargedBefore + smallRows);
+
+    console.log(
+      `CHECK A5 over-booklet=${overNew.status} over-reread=${overReread.status} ` +
+        `in-batch=${inBatchHttp.status} refused-writes=${refusedWrites} ` +
+        `snapshots=${overNewUnchanged && overRereadUnchanged && inBatchUnchanged && inBatchHttpUnchanged ? "unchanged" : "changed"} small=${small.status} ` +
+        `charged=${(await budgetRows(today())) === chargedBefore + smallRows ? "reported" : "mismatch"}`,
+    );
+  }, 120_000);
+
+  test("yesterday's full budget does not block today", async () => {
+    await setBudget(yesterday(), 500_000);
+    const res = await putCalendar("2025-2026", "Alpha");
+    expect(res.status).toBe(200);
+    const reported = (await res.json()) as { rowsWritten: number };
+    expect(reported.rowsWritten).toBeGreaterThan(0);
+    expect(await budgetRows(today())).toBe(reported.rowsWritten);
+    expect(await budgetRows(yesterday())).toBe(500_000);
+
+    console.log(
+      `CHECK A7 status=${res.status} prior=${await budgetRows(yesterday())} ` +
+        `current=${(await budgetRows(today())) === reported.rowsWritten ? "reported" : "mismatch"}`,
+    );
+  });
+
+  test("a failed budget charge reports 500 once and the resend is unchanged", async () => {
+    expect((await putCalendar("2025-2026", "Alpha")).status).toBe(200);
+    await worker.db
+      .prepare(
+        "CREATE TRIGGER fail_budget_insert BEFORE INSERT ON ingest_write_budget BEGIN SELECT RAISE(ABORT, 'budget charge blocked'); END",
+      )
+      .run();
+    await worker.db
+      .prepare(
+        "CREATE TRIGGER fail_budget_update BEFORE UPDATE ON ingest_write_budget BEGIN SELECT RAISE(ABORT, 'budget charge blocked'); END",
+      )
+      .run();
+    await worker.db
+      .prepare("DELETE FROM ingest_write_budget WHERE utc_date = ?1")
+      .bind(today())
+      .run();
+
+    const failed = await putCalendar("2025-2026", "Alpha changed");
+    expect(failed.status).toBe(500);
+    expect(await failed.json()).toEqual({ error: "Internal Server Error" });
+    expect(await count("calendar_season")).toBe(1);
+    const committed = await count("calendar_entry", "title = 'Alpha changed'");
+    expect(committed).toBe(1);
+    expect(await count("calendar_entry")).toBe(1);
+    const counter = await budgetRows(today());
+    expect(counter).toBeNull();
+    const audit = await worker.db
+      .prepare("SELECT status FROM ingest_log WHERE kind = 'calendar' ORDER BY id DESC LIMIT 1")
+      .first<{ status: number }>();
+    expect(audit?.status).toBe(500);
+
+    const retry = await putCalendar("2025-2026", "Alpha changed");
+    expect(retry.status).toBe(200);
+    const retryBody = (await retry.json()) as { status: string };
+    expect(retryBody.status).toBe("unchanged");
+
+    console.log(
+      `CHECK A9 status=${failed.status} committed=${committed} counter=${counter === null && (await budgetRows(today())) === null ? "unchanged" : "changed"} ` +
+        `audit=${audit?.status} retry=${retryBody.status}`,
+    );
+  });
+
+  test("migration 0016 seeds today's counter from successful ingest log rows", async () => {
+    const old = await createTestWorker({
+      ingestToken: "budget-ingest-token",
+      migrationsThrough: "0015_app_signin_code.sql",
+    });
+    try {
+      const seeded: Array<[string, string, number, number]> = [
+        [`${today()}T01:00:00.000Z`, "booklet", 201, 100],
+        [`${today()}T01:01:00.000Z`, "calendar", 200, 20],
+        [`${today()}T01:02:00.000Z`, "candidates", 200, 3],
+        [`${today()}T01:03:00.000Z`, "booklet", 500, 999],
+        [`${today()}T01:04:00.000Z`, "state", 200, 888],
+        [`${yesterday()}T01:05:00.000Z`, "booklet", 200, 777],
+      ];
+      for (const [at, kind, status, rows] of seeded) {
+        await old.db
+          .prepare(
+            "INSERT INTO ingest_log (at, kind, status, rows_written) VALUES (?1, ?2, ?3, ?4)",
+          )
+          .bind(at, kind, status, rows)
+          .run();
+      }
+      await applyMigration(old.db, "0016_ingest_write_budget.sql");
+      const rows = (
+        await old.db
+          .prepare("SELECT utc_date, rows_written FROM ingest_write_budget ORDER BY utc_date")
+          .all<{ utc_date: string; rows_written: number }>()
+      ).results;
+      expect(rows).toEqual([{ utc_date: today(), rows_written: 123 }]);
+      const guard = await old.db
+        .prepare("SELECT count(*) AS c FROM ingest_row_ceiling_guard")
+        .first<{ c: number }>();
+      expect(guard?.c).toBe(0);
+
+      console.log(
+        `CHECK A10 seeded=${rows[0]?.rows_written === 123 ? "sum-today-2xx" : String(rows[0]?.rows_written)} ` +
+          `excluded=${rows.length === 1 && rows[0].utc_date === today() ? "error,state,yesterday" : "leaked"}`,
+      );
+    } finally {
+      await old.dispose();
+    }
+  });
+
+  test("admin status shows the enforcement counter and limit apart from the audit history", async () => {
+    await setBudget(yesterday(), 600_000);
+    await setBudget(today(), 500_001);
+    await worker.db
+      .prepare(
+        "INSERT INTO ingest_log (at, kind, status, outcome, rows_written) VALUES (?1, 'booklet', 201, 'inserted', 12)",
+      )
+      .bind(new Date().toISOString())
+      .run();
+    const sqls: string[] = [];
+    const batchSizes: number[] = [];
+    const spy = {
+      prepare: (query: string) => {
+        sqls.push(query);
+        return worker.db.prepare(query);
+      },
+      batch: (statements: D1PreparedStatement[]) => {
+        batchSizes.push(statements.length);
+        return worker.db.batch(statements);
+      },
+    } as unknown as D1Database;
+    const status = await buildAdminStatus(spy, new Date());
+    expect(status.budget).toEqual({
+      utcDate: today(),
+      rowsWritten: 500_001,
+      dailyLimit: 500_000,
+    });
+    expect(status.days[0].rowsWritten).toBe(12);
+    const budgetSqls = sqls.filter((query) => query.includes("ingest_write_budget"));
+    expect(budgetSqls).toEqual([
+      "SELECT rows_written FROM ingest_write_budget WHERE utc_date = ?1",
+    ]);
+    expect(batchSizes).toEqual([9]);
+    const counterReads = budgetSqls.length;
+
+    console.log(
+      `CHECK A12 today=${status.budget.rowsWritten} limit=${status.budget.dailyLimit} ` +
+        `history=${status.days[0].rowsWritten} counter-reads=${counterReads}`,
+    );
+  });
+
+  test("a booklet repeating a round or a diver name in one entry is refused before any write", async () => {
+    const sendRaw = (booklet: ParsedBooklet) =>
+      worker.fetch("/api/ingest", {
+        method: "POST",
+        headers: auth,
+        body: JSON.stringify({
+          source: {
+            url: "https://diving.ca/dup.pdf",
+            sha256: SHA_A,
+            fetchedAt: "2026-03-02T16:00:00Z",
+            parserVersion: BOOKLET_PARSER_VERSION,
+          },
+          booklet,
+        }),
+      });
+    // The known file makes a later request skip with 200 if any database read ran first.
+    expect((await postBooklet(SHA_A, fresh())).status).toBe(201);
+    const sumRows = async (): Promise<number> => {
+      let total = 0;
+      for (const table of DUMP_TABLES.filter((name) => name !== "data_version")) {
+        total += await count(table);
+      }
+      return total;
+    };
+    // ingest_log is left out on purpose: a 400 gets its audit row only after the response is
+    // built (worker/ingest.ts:1217), and the brief counts domain writes.
+    const before = await dumpTables();
+    const writesBefore = await sumRows();
+
+    // The route validates (worker/ingest.ts:689) before its first database read, the known-file
+    // select (:700); had that read run first, the known SHA_A would have skipped with 200
+    // instead of returning these 400s.
+    const sameRound = fresh();
+    const dives = sameRound.events[0].entries[0].dives;
+    dives.push({ ...structuredClone(dives[0]), line: dives[0].line + 1 });
+    const roundRes = await sendRaw(sameRound);
+    expect(roundRes.status).toBe(400);
+    expect(await roundRes.json()).toEqual({ error: "Entry dives must not repeat a roundNo" });
+
+    const sameName = fresh();
+    const entry = sameName.events[0].entries[0];
+    entry.divers = [entry.divers[0], entry.divers[0]];
+    const nameRes = await sendRaw(sameName);
+    expect(nameRes.status).toBe(400);
+    expect(await nameRes.json()).toEqual({
+      error: "Entry divers must not repeat a normalized diver name",
+    });
+
+    const after = await dumpTables();
+    expect(after).toBe(before);
+    const writes = (await sumRows()) - writesBefore;
+    expect(writes).toBe(0);
+
+    // Control: the known-file path is live, so it would have masked the validation.
+    const control = await sendRaw(fresh());
+    expect(control.status).toBe(200);
+    expect(await control.json()).toMatchObject({ status: "skipped", rowsWritten: 0 });
+
+    console.log(
+      `CHECK A13 duplicate-round=${roundRes.status} duplicate-name=${nameRes.status} domain-writes=${writes}`,
+    );
+  });
+});
+
 describe("Worker raw PDF upload (/api/ingest/raw/:sha256)", () => {
   let worker: TestWorker;
 
@@ -8157,6 +8828,7 @@ describe("Worker re-read of stored booklets and one meet per set of results", ()
     await applyMigration(worker.db, "0012_dates_from_print.sql");
     await applyMigration(worker.db, "0013_results_change.sql");
     await applyMigration(worker.db, "0014_hidden_by_reread.sql");
+    await applyMigration(worker.db, "0016_ingest_write_budget.sql");
     const eventSql = async () =>
       (
         await worker.db
@@ -8310,6 +8982,7 @@ describe("Worker re-read of stored booklets and one meet per set of results", ()
     await applyMigration(worker.db, "0012_dates_from_print.sql");
     await applyMigration(worker.db, "0013_results_change.sql");
     await applyMigration(worker.db, "0014_hidden_by_reread.sql");
+    await applyMigration(worker.db, "0016_ingest_write_budget.sql");
     expect((await post(SHA_A, fresh(), { version: "1.2.0" })).status).toBe(201);
     const zoe = await aliasOf("CALQUE, ZOE");
     const zo = await aliasOf("CALQUE, ZO");
@@ -9166,6 +9839,11 @@ describe("Worker ingest log and the admin status page", () => {
         .bind(at, kind, status, outcome, rows)
         .run();
     }
+    // Today's enforcement counter starts apart from the audit rows, so the two stay distinguishable.
+    await worker.db
+      .prepare("INSERT INTO ingest_write_budget (utc_date, rows_written) VALUES (?1, 1000)")
+      .bind(utcDay(0))
+      .run();
     expect((await getState()).status).toBe(200);
     expect((await getReconcileState()).status).toBe(200);
     const insertedRows = await rowsOf(await postBooklet(withProblems()));
@@ -9182,8 +9860,8 @@ describe("Worker ingest log and the admin status page", () => {
     };
     expect(status.budget).toEqual({
       utcDate: utcDay(0),
-      rowsWritten: insertedRows + replacedRows,
-      nightlyCeiling: DAILY_ROW_BUDGET,
+      rowsWritten: 1000 + insertedRows + replacedRows,
+      dailyLimit: DAILY_INGEST_ROW_BUDGET,
     });
     expect(status.days.map((day) => day.date)).toEqual(
       Array.from({ length: 14 }, (_, i) => utcDay(i)),

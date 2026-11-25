@@ -1,7 +1,6 @@
+import { DAILY_INGEST_ROW_BUDGET } from "../../src/ingest/budget.ts";
 import { problemKind } from "../../src/ingest/problems.ts";
 
-/** The nightly's rows per UTC day: `DAILY_ROW_BUDGET` in scripts/nightly.ts (a test keeps them equal). */
-export const NIGHTLY_ROW_BUDGET = 500_000;
 /** UTC days the status page lists, today first. ingest_log keeps 15 (worker/ingest.ts). */
 export const STATUS_DAYS = 14;
 
@@ -41,7 +40,7 @@ export interface StatusBooklet {
 }
 
 export interface AdminStatus {
-  budget: { utcDate: string; rowsWritten: number; nightlyCeiling: number };
+  budget: { utcDate: string; rowsWritten: number; dailyLimit: number };
   days: StatusDay[];
   calendar: {
     season: string | null;
@@ -207,38 +206,47 @@ function groupProblems(
 
 export async function buildAdminStatus(d1: D1Database, now: Date): Promise<AdminStatus> {
   const windowStart = `${utcDate(now.getTime() - (STATUS_DAYS - 1) * DAY_MS)}T00:00:00.000Z`;
-  const [logRes, startRes, seasonRes, checkedRes, failedRes, totalsRes, filesRes, hiddenRes] =
-    await d1.batch([
-      d1
-        .prepare(
-          "SELECT at, kind, status, outcome, rows_written FROM ingest_log WHERE at >= ?1 AND kind <> 'start' ORDER BY at, id",
-        )
-        .bind(windowStart),
-      d1.prepare("SELECT min(at) AS at FROM ingest_log WHERE kind = 'start'"),
-      d1.prepare(
-        `SELECT s.season, s.updated_at,
+  const [
+    logRes,
+    startRes,
+    seasonRes,
+    checkedRes,
+    failedRes,
+    totalsRes,
+    filesRes,
+    hiddenRes,
+    budgetRes,
+  ] = await d1.batch([
+    d1
+      .prepare(
+        "SELECT at, kind, status, outcome, rows_written FROM ingest_log WHERE at >= ?1 AND kind <> 'start' ORDER BY at, id",
+      )
+      .bind(windowStart),
+    d1.prepare("SELECT min(at) AS at FROM ingest_log WHERE kind = 'start'"),
+    d1.prepare(
+      `SELECT s.season, s.updated_at,
               (SELECT count(*) FROM calendar_entry e WHERE e.season = s.season) AS entries
        FROM calendar_season s ORDER BY s.season DESC LIMIT 1`,
-      ),
-      d1.prepare(
-        "SELECT at, status, outcome FROM ingest_log WHERE kind = 'calendar' AND status >= 200 AND status < 300 ORDER BY at DESC, id DESC LIMIT 1",
-      ),
-      d1.prepare(
-        "SELECT at, status, outcome FROM ingest_log WHERE kind = 'calendar' AND status >= 400 ORDER BY at DESC, id DESC LIMIT 1",
-      ),
-      d1.prepare(
-        "SELECT count(*) AS files, sum(json_array_length(problems) > 0) AS with_problems FROM source_file",
-      ),
-      d1.prepare(
-        `SELECT sf.sha256, sf.url, sf.parser_version, sf.fetched_at, sf.problems, m.slug, m.name
+    ),
+    d1.prepare(
+      "SELECT at, status, outcome FROM ingest_log WHERE kind = 'calendar' AND status >= 200 AND status < 300 ORDER BY at DESC, id DESC LIMIT 1",
+    ),
+    d1.prepare(
+      "SELECT at, status, outcome FROM ingest_log WHERE kind = 'calendar' AND status >= 400 ORDER BY at DESC, id DESC LIMIT 1",
+    ),
+    d1.prepare(
+      "SELECT count(*) AS files, sum(json_array_length(problems) > 0) AS with_problems FROM source_file",
+    ),
+    d1.prepare(
+      `SELECT sf.sha256, sf.url, sf.parser_version, sf.fetched_at, sf.problems, m.slug, m.name
        FROM source_file sf
        LEFT JOIN meet_source ms ON ms.source_file_id = sf.id
        LEFT JOIN meet m ON m.id = ms.meet_id
        WHERE json_array_length(sf.problems) > 0
        ORDER BY json_array_length(sf.problems) DESC, sf.fetched_at DESC, sf.sha256`,
-      ),
-      d1.prepare(
-        `SELECT DISTINCT d.id, d.display_name, m.slug, m.name
+    ),
+    d1.prepare(
+      `SELECT DISTINCT d.id, d.display_name, m.slug, m.name
        FROM diver d
        LEFT JOIN entry_diver ed ON ed.diver_id = d.id
        LEFT JOIN entry en ON en.id = ed.entry_id
@@ -246,8 +254,11 @@ export async function buildAdminStatus(d1: D1Database, now: Date): Promise<Admin
        LEFT JOIN meet m ON m.id = e.meet_id
        WHERE d.hidden_by_reread = 1 AND d.hidden = 1
        ORDER BY d.display_name, d.id, m.name`,
-      ),
-    ]);
+    ),
+    d1
+      .prepare("SELECT rows_written FROM ingest_write_budget WHERE utc_date = ?1")
+      .bind(utcDate(now.getTime())),
+  ]);
 
   const startAt = (startRes.results[0] as { at: string | null } | undefined)?.at ?? null;
   const days = summarizeDays(logRes.results as LogRow[], startAt, now);
@@ -288,8 +299,10 @@ export async function buildAdminStatus(d1: D1Database, now: Date): Promise<Admin
   return {
     budget: {
       utcDate: days[0].date,
-      rowsWritten: days[0].rowsWritten,
-      nightlyCeiling: NIGHTLY_ROW_BUDGET,
+      rowsWritten: Number(
+        (budgetRes.results[0] as { rows_written: number } | undefined)?.rows_written ?? 0,
+      ),
+      dailyLimit: DAILY_INGEST_ROW_BUDGET,
     },
     days,
     calendar: {

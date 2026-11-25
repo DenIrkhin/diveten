@@ -527,7 +527,7 @@ export const ADMIN_TEXT: Record<Lang, Record<AdminKey, string>> = {
     navStatus: "État",
     statusBudgetTitle: "Écritures D1 aujourd’hui",
     statusBudgetDesc:
-      "Lignes écrites aujourd’hui (jour UTC) par les requêtes d’ingestion que le Worker a reçues. La nuit compte aussi un plafond pour chaque requête restée sans réponse, donc son propre total peut être plus haut. La nuit s’arrête à 500\u202F000 lignes par jour.",
+      "Lignes écrites aujourd’hui (jour UTC) par les lots d’ingestion acceptés par le Worker. Le Worker refuse les nouveaux lots dès que le jour atteint 500\u202F000 lignes\u202F; le lot qui dépasse la limite reste enregistré, donc le compteur peut la dépasser. La nuit garde son propre compteur par course et peut s’arrêter plus tôt.",
     statusBudgetLineSingle: "{count} ligne sur {ceiling} (jour UTC {date})",
     statusBudgetLinePlural: "{count} lignes sur {ceiling} (jour UTC {date})",
     statusCalendarTitle: "Calendrier",
@@ -807,7 +807,7 @@ export const ADMIN_TEXT: Record<Lang, Record<AdminKey, string>> = {
     navStatus: "Status",
     statusBudgetTitle: "D1 writes today",
     statusBudgetDesc:
-      "Rows written today (UTC day) by the ingest requests the Worker received. The nightly also charges a ceiling for each request left unanswered, so its own count can be higher. The nightly stops at 500,000 rows a day.",
+      "Rows written today (UTC day) by the ingest batches the Worker accepted. The Worker refuses new ingest batches once today reaches 500,000 rows; the batch that crosses the limit still commits, so the count can pass it. The nightly keeps its own per-run count and can stop earlier.",
     statusBudgetLineSingle: "{count} of {ceiling} rows (UTC day {date})",
     statusBudgetLinePlural: "{count} of {ceiling} rows (UTC day {date})",
     statusCalendarTitle: "Calendar",

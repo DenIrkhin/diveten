@@ -6,7 +6,6 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { IngestSummary } from "../ingest/index.ts";
 import {
-  DAILY_ROW_BUDGET,
   evaluateEligibility,
   KEYCHAIN_HC_URL,
   KEYCHAIN_INGEST_TOKEN,
@@ -22,6 +21,7 @@ import {
   runProcessGroup,
   writeJsonAtomic,
 } from "../scripts/nightly.ts";
+import { DAILY_INGEST_ROW_BUDGET } from "../src/ingest/budget.ts";
 
 const TEST_SESSION_ID = "00000000-0000-4000-8000-000000000001";
 const REPO_ROOT = resolve(import.meta.dir, "..");
@@ -813,7 +813,7 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
       "0 stored; 26 skipped; 0 unsupported; 0 deferred; 0 failed; 0 candidate pairs added";
 
     test("both passes share the UTC day's rows across clock and manual runs; 00:00 UTC resets them", async () => {
-      expect(DAILY_ROW_BUDGET).toBe(500_000);
+      expect(DAILY_INGEST_ROW_BUDGET).toBe(500_000);
       const shaA = "a".repeat(64);
 
       // 1. Clock run, 2026-11-11 10:00 local = 01:00 UTC: the re-read pass goes first and uses
@@ -920,6 +920,68 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
       expect(run4.ingestCalls.map((c) => maxRowsOf(c.args))).toEqual(["500000", "470000"]);
       expect(run4.state?.budgetUtcDate).toBe("2026-11-12");
       expect(run4.state?.rowsWrittenToday).toBe(30_000);
+    });
+
+    test("a Worker-refused run reports the daily-limit phrase once and still succeeds", async () => {
+      const phrase = "Worker daily write limit reached; 2 booklets deferred";
+      const now = new Date(2026, 10, 11, 10, 0, 0);
+      const occurrences = (text: string) => text.split(phrase).length - 1;
+
+      // 1. The new-booklet pass is refused by the Worker.
+      const refusedNew = await runWithFakeIngest({
+        homeDir,
+        now,
+        newPass: {
+          exitCode: 0,
+          stdout: ingestSummaryLine({
+            deferred: 2,
+            workerBudgetRefused: true,
+            workerDeferredBooklets: 2,
+          }),
+        },
+      });
+      expect(refusedNew.code).toBe(0);
+      expect(occurrences(refusedNew.summary)).toBe(1);
+      expect(refusedNew.outcome).toBe("update");
+      expect(refusedNew.logText).toContain("Healthchecks success pinged");
+      expect(pings).toEqual(["/hc/budget/start", "/hc/budget"]);
+
+      // 2. The re-read pass is refused; the new pass has nothing to do.
+      const refusedReread = await runWithFakeIngest({
+        homeDir,
+        now,
+        manual: true,
+        newPass: nothingNew,
+        rereadPass: {
+          exitCode: 0,
+          stdout: ingestSummaryLine({
+            deferred: 2,
+            workerBudgetRefused: true,
+            workerDeferredBooklets: 2,
+          }),
+        },
+      });
+      expect(refusedReread.code).toBe(0);
+      expect(occurrences(refusedReread.summary)).toBe(1);
+      expect(refusedReread.outcome).toBe("update");
+      expect(refusedReread.logText).toContain("Healthchecks success pinged");
+
+      // 3. Deferrals of the run's own allowance carry no Worker phrase.
+      const localOnly = await runWithFakeIngest({
+        homeDir,
+        now,
+        manual: true,
+        newPass: { exitCode: 0, stdout: ingestSummaryLine({ deferred: 2 }) },
+      });
+      expect(localOnly.code).toBe(0);
+      expect(localOnly.summary).not.toContain("Worker daily write limit");
+
+      console.log(
+        `CHECK A11 phrase=${refusedNew.summary.includes(phrase) ? phrase : "missing"} ` +
+          `outcome=${refusedNew.outcome} ` +
+          `healthchecks=${refusedNew.logText.includes("Healthchecks success pinged") ? "success" : "missing"} ` +
+          `local-only-phrase=${localOnly.summary.includes("Worker daily write limit") ? "present" : "absent"}`,
+      );
     });
 
     test("a pass that dies without a summary spends the rest of the UTC day before failing", async () => {
@@ -1057,7 +1119,7 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
       await legacy("2026-11-11");
       expect(await loadNightlyState(statePath, now)).toMatchObject({
         budgetUtcDate: "2026-11-11",
-        rowsWrittenToday: DAILY_ROW_BUDGET,
+        rowsWrittenToday: DAILY_INGEST_ROW_BUDGET,
       });
       const run1 = await runWithFakeIngest({ homeDir, now, newPass: nothingNew });
       expect(run1.ingestCalls.map((c) => maxRowsOf(c.args))).toEqual(["0", "0"]);
@@ -1157,7 +1219,7 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
       await writeJsonAtomic(statePath, {
         ...readState(),
         budgetUtcDate: "2026-11-12",
-        rowsWrittenToday: DAILY_ROW_BUDGET,
+        rowsWrittenToday: DAILY_INGEST_ROW_BUDGET,
       });
       const run2 = await runWithFakeIngest({
         homeDir,
@@ -2190,6 +2252,12 @@ process.exit(code);
       join(repoDir, "scripts", "nightly.ts"),
     );
     await copyFile(join(REPO_ROOT, "ingest", "http.ts"), join(repoDir, "ingest", "http.ts"));
+    // nightly.ts imports the shared budget module, which imports the club and name normalizers.
+    await mkdir(join(repoDir, "src", "ingest"), { recursive: true });
+    await mkdir(join(repoDir, "src", "match"), { recursive: true });
+    for (const file of ["ingest/budget.ts", "match/clubs.ts", "match/names.ts"]) {
+      await copyFile(join(REPO_ROOT, "src", file), join(repoDir, "src", file));
+    }
 
     // Controlled ingest child in the temp repo that waits on the test server gate before returning summary
     const controlledIngest = `

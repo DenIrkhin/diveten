@@ -7,11 +7,11 @@ import { parseFrenchDateRange, parseSeasonCalendar } from "../ingest/calendar.ts
 import {
   BOOKLET_ROW_CEILING,
   CALENDAR_ROW_CEILING,
-  DEFAULT_MAX_ROWS,
   discoverPdfs,
   downloadPdf,
   expandSeasonIndex,
   extractTextFromPdf,
+  type IngestRunSummary,
   OversizedTextError,
   parseCliArgs,
   problemsLogLine,
@@ -22,7 +22,9 @@ import {
   fetchWithBoundedRedirects,
   isHostAllowed,
 } from "../ingest/sources.ts";
+import { formatReportOutcomeAndSummary, parseIngestStdout } from "../scripts/nightly.ts";
 import { BOOKLET_PARSER_VERSION } from "../src/ingest/booklet.ts";
+import { DAILY_INGEST_ROW_BUDGET } from "../src/ingest/budget.ts";
 import { DEFAULT_SOURCE_PAGES, SEASON_INDEX_PAGE } from "../src/ingest/source-pages.ts";
 import type { CalendarEntry, IngestStateResponse } from "../src/ingest/types.ts";
 import { parseIssBooklet } from "../src/parsers/iss-booklet.ts";
@@ -1644,6 +1646,8 @@ describe("ingest resilience, raw PUT upload, and failure isolation", () => {
         failed: 0,
         candidatesInserted: 1,
         rowsWritten: bookletRows,
+        workerBudgetRefused: false,
+        workerDeferredBooklets: 0,
       });
       const rawObj = await worker.raw.get(`iss_booklet/${pdfSha}.pdf`);
       expect(rawObj).not.toBeNull();
@@ -1813,6 +1817,8 @@ describe("ingest resilience, raw PUT upload, and failure isolation", () => {
         failed: 2,
         candidatesInserted: 0,
         rowsWritten: 0,
+        workerBudgetRefused: false,
+        workerDeferredBooklets: 0,
       });
     } finally {
       try {
@@ -2194,6 +2200,8 @@ describe("ingest --reread of stored booklets", () => {
   let sitePages: Map<string, string | Uint8Array>;
   let rawPuts: number;
   let candidatePosts: number;
+  // Every request that reached the Worker, in order; `coded` marks its daily-write-budget 429.
+  let workerLog: Array<{ key: string; coded: boolean }>;
   let postHook: ((req: Request, bodyText: string) => Promise<Response | null>) | undefined;
 
   const baseFixture = readFileSync(resolve(__dirname, "fixtures/iss-booklet-ingest.txt"), "utf-8");
@@ -2265,6 +2273,7 @@ describe("ingest --reread of stored booklets", () => {
     candidatePosts = 0;
     postHook = undefined;
     logged = [];
+    workerLog = [];
     sitePages = new Map();
     logSpy = spyOn(console, "log").mockImplementation((msg?: unknown) => {
       logged.push(String(msg ?? ""));
@@ -2295,11 +2304,21 @@ describe("ingest --reread of stored booklets", () => {
           const hooked = await postHook(req, bodyText);
           if (hooked) return hooked;
         }
-        return worker.fetch(url.pathname + url.search, {
+        const forwarded = await worker.fetch(url.pathname + url.search, {
           method: req.method,
           headers: req.headers,
           body: bodyText ?? req.body,
         });
+        let coded = false;
+        if (forwarded.status === 429) {
+          const refusal = (await forwarded
+            .clone()
+            .json()
+            .catch(() => null)) as { code?: string } | null;
+          coded = refusal?.code === "ingest_daily_write_budget";
+        }
+        workerLog.push({ key: `${req.method} ${url.pathname}`, coded });
+        return forwarded;
       },
     });
   });
@@ -2367,6 +2386,8 @@ describe("ingest --reread of stored booklets", () => {
       failed: 0,
       candidatesInserted: 0,
       rowsWritten: 0,
+      workerBudgetRefused: false,
+      workerDeferredBooklets: 0,
     });
     expect(candidatePosts).toBe(postsBefore);
     expect(bookletLines()).toEqual([]);
@@ -2498,6 +2519,8 @@ describe("ingest --reread of stored booklets", () => {
       failed: 0,
       candidatesInserted: 0,
       rowsWritten: 0,
+      workerBudgetRefused: false,
+      workerDeferredBooklets: 0,
     });
     expect(candidatePosts).toBe(1);
     expect(bookletLines()).toEqual([]);
@@ -2621,6 +2644,235 @@ describe("ingest --reread of stored booklets", () => {
       ]);
       expect(await storedEntries()).toEqual([]);
     });
+
+    test("a full Worker day defers the rest of every pass after one coded refusal", async () => {
+      const base = () => `http://127.0.0.1:${server?.port}`;
+      const today = () => new Date().toISOString().slice(0, 10);
+      const fullDay = () =>
+        worker.db
+          .prepare(
+            "INSERT INTO ingest_write_budget (utc_date, rows_written) VALUES (?1, 500000) " +
+              "ON CONFLICT(utc_date) DO UPDATE SET rows_written = 500000",
+          )
+          .bind(today())
+          .run();
+      const fresh = async () => {
+        await worker.dispose();
+        worker = await createTestWorker({ ingestToken: "test-token" });
+        logged.length = 0;
+        workerLog.length = 0;
+        sitePages.clear();
+      };
+      const withAuth = { authorization: "Bearer test-token", "content-type": "application/json" };
+      const bookletFiles = ["Un", "Deux"].map((name) => {
+        const text = baseFixture.replaceAll("Rencontre Test 2026", `Rencontre Test 2026 - ${name}`);
+        return { text, bytes: buildCourierPdf(text), sha256: "" };
+      });
+      for (const file of bookletFiles) file.sha256 = sha256Of(file.bytes);
+      const servePages = () => {
+        sitePages.set(
+          "/competitions-resultats",
+          `<a href="/saison-20262027-copie">SAISON 2026-2027</a>`,
+        );
+        sitePages.set(
+          "/saison-20262027-copie",
+          `<html><body><div><h1>SAISON 2026-2027</h1><p data-rte-preserve-empty="true"></p>${provincial}` +
+            `<p><a href="/results/booklet2.pdf">Résultats 2</a></p></div></body></html>`,
+        );
+        sitePages.set("/results/booklet.pdf", bookletFiles[0].bytes);
+        sitePages.set("/results/booklet2.pdf", bookletFiles[1].bytes);
+      };
+      const storeCalendarLikeTheCli = async () => {
+        const pageUrl = `${base()}/saison-20262027-copie`;
+        const html = sitePages.get("/saison-20262027-copie") as string;
+        const entries = await parseSeasonCalendar(html, pageUrl, true);
+        const res = await worker.fetch("/api/ingest/calendar", {
+          method: "PUT",
+          headers: withAuth,
+          body: JSON.stringify({ season: "2026-2027", sourceUrl: pageUrl, entries }),
+        });
+        expect(res.status).toBe(200);
+      };
+      const storeBooklet = async (file: (typeof bookletFiles)[number]) => {
+        await worker.raw.put(`iss_booklet/${file.sha256}.pdf`, file.bytes);
+        const res = await worker.fetch("/api/ingest", {
+          method: "POST",
+          headers: withAuth,
+          body: JSON.stringify({
+            source: {
+              url: "https://diving.ca/stored.pdf",
+              sha256: file.sha256,
+              fetchedAt: "2026-03-02T16:00:00Z",
+              parserVersion: BOOKLET_PARSER_VERSION,
+            },
+            booklet: parseIssBooklet(file.text),
+          }),
+        });
+        expect(res.status).toBe(201);
+      };
+      const guarded = (key: string) =>
+        key === "POST /api/ingest" ||
+        key === "PUT /api/ingest/calendar" ||
+        key === "POST /api/ingest/candidates" ||
+        key.startsWith("PUT /api/ingest/raw/") ||
+        key.startsWith("GET /api/ingest/raw/");
+      const kindLines = (kind: string) =>
+        logged
+          .filter((line) => line.includes(`"kind":"${kind}"`))
+          .map((line) => JSON.parse(line) as Record<string, unknown>);
+      const observe = (summary: IngestRunSummary) => {
+        const first = workerLog.findIndex((entry) => entry.coded);
+        const refused = workerLog.filter((entry) => entry.coded).length;
+        const after = workerLog.slice(first + 1).filter((entry) => guarded(entry.key)).length;
+        expect(refused).toBe(1);
+        expect(after).toBe(0);
+        expect(summary).toMatchObject({ failed: 0, rowsWritten: 0, workerBudgetRefused: true });
+        const candidates = kindLines("candidates");
+        expect(candidates).toEqual([
+          { kind: "candidates", status: "deferred", inserted: 0, rowsWritten: 0 },
+        ]);
+        return { refused, after, summary };
+      };
+      const results: Array<{ refused: number; after: number; summary: IngestRunSummary }> = [];
+
+      // (a) re-read pass: the first POST is refused, the second file is never downloaded.
+      await fresh();
+      const oldOnes = [await seedOld("A"), await seedOld("B")];
+      await fullDay();
+      workerLog.length = 0;
+      const runA = await reread();
+      results.push(observe(runA));
+      expect(runA).toMatchObject({ deferred: 2, workerDeferredBooklets: 2, ingested: 0 });
+      expect(Object.values(await versions())).toEqual(["1.0.0", "1.0.0"]);
+      expect(
+        workerLog.filter((entry) => entry.key.startsWith("GET /api/ingest/raw/")),
+      ).toHaveLength(1);
+      expect(oldOnes).toHaveLength(2);
+
+      // (b) new pass: the calendar is refused, both booklets are deferred before any upload.
+      await fresh();
+      servePages();
+      await fullDay();
+      const runB = await ingest();
+      results.push(observe(runB));
+      expect(runB).toMatchObject({ deferred: 2, workerDeferredBooklets: 2, ingested: 0 });
+      const calendarB = kindLines("calendar");
+      expect(calendarB).toEqual([{ kind: "calendar", season: "2026-2027", status: "deferred" }]);
+      expect(await storedEntries()).toEqual([]);
+      expect(workerLog.some((entry) => entry.key.startsWith("PUT /api/ingest/raw/"))).toBe(false);
+      expect(await versions()).toEqual({});
+
+      // (c) new pass, calendar already stored: the first booklet POST is refused after its raw upload.
+      await fresh();
+      servePages();
+      await storeCalendarLikeTheCli();
+      await fullDay();
+      workerLog.length = 0;
+      const runC = await ingest();
+      results.push(observe(runC));
+      expect(runC).toMatchObject({ deferred: 2, workerDeferredBooklets: 2, ingested: 0 });
+      expect(kindLines("calendar")).toMatchObject([{ status: "unchanged", rowsWritten: 0 }]);
+      expect(
+        workerLog.filter((entry) => entry.key.startsWith("PUT /api/ingest/raw/")),
+      ).toHaveLength(1);
+      expect(await versions()).toEqual({});
+
+      // (d) new pass, everything known: the candidate POST is the one refusal.
+      await fresh();
+      servePages();
+      await storeCalendarLikeTheCli();
+      for (const file of bookletFiles) await storeBooklet(file);
+      await fullDay();
+      workerLog.length = 0;
+      const runD = await ingest();
+      results.push(observe(runD));
+      expect(runD).toMatchObject({ skipped: 2, deferred: 0, workerDeferredBooklets: 0 });
+      expect(kindLines("calendar")).toMatchObject([{ status: "unchanged", rowsWritten: 0 }]);
+      expect(candidatePosts).toBeGreaterThan(0);
+      expect(
+        (
+          await worker.db
+            .prepare("SELECT count(*) AS c FROM merge_candidate")
+            .first<{ c: number }>()
+        )?.c,
+      ).toBe(0);
+
+      logSpy.mockRestore();
+      console.log(
+        `CHECK A6 refused=${results.map((r) => r.refused).join(",")} ` +
+          `after-refusal-requests=${results.map((r) => r.after).join(",")} ` +
+          `booklet-deferrals=${results.map((r) => r.summary.workerDeferredBooklets).join(",")} ` +
+          `calendar=${String(calendarB[0]?.status)} candidates=deferred ` +
+          `failed=${results.map((r) => r.summary.failed).join(",")} ` +
+          `rows=${results.map((r) => r.summary.rowsWritten).join(",")}`,
+      );
+    }, 60_000);
+
+    test("real CLI summaries produce the nightly daily-limit report", async () => {
+      const today = new Date().toISOString().slice(0, 10);
+      await seedOld("A");
+      await seedOld("B");
+      await worker.db
+        .prepare(
+          "INSERT INTO ingest_write_budget (utc_date, rows_written) VALUES (?1, 500000) " +
+            "ON CONFLICT(utc_date) DO UPDATE SET rows_written = 500000",
+        )
+        .bind(today)
+        .run();
+      workerLog.length = 0;
+      const refused = await reread();
+      expect(refused).toMatchObject({
+        deferred: 2,
+        failed: 0,
+        workerBudgetRefused: true,
+        workerDeferredBooklets: 2,
+      });
+
+      await worker.db
+        .prepare("UPDATE ingest_write_budget SET rows_written = 0 WHERE utc_date = ?1")
+        .bind(today)
+        .run();
+      workerLog.length = 0;
+      const allowance = await reread(["--max-rows", "0"]);
+      expect(allowance).toMatchObject({
+        deferred: 2,
+        failed: 0,
+        workerBudgetRefused: false,
+        workerDeferredBooklets: 0,
+      });
+      expect(workerLog.filter((entry) => entry.coded)).toHaveLength(0);
+
+      // Parse the printed final summaries exactly as the nightly does.
+      const refusedSummary = parseIngestStdout(JSON.stringify(refused)).summary;
+      const allowanceSummary = parseIngestStdout(JSON.stringify(allowance)).summary;
+      if (!refusedSummary || !allowanceSummary) throw new Error("summary did not parse");
+
+      const phrase = "Worker daily write limit reached; 2 booklets deferred";
+      const mixed = formatReportOutcomeAndSummary({
+        summary: allowanceSummary,
+        booklets: [],
+        reread: refusedSummary,
+      });
+      expect(mixed.summaryText.split(phrase)).toHaveLength(2);
+      expect(mixed.outcome).toBe("update");
+
+      const localOnly = formatReportOutcomeAndSummary({
+        summary: allowanceSummary,
+        booklets: [],
+        reread: allowanceSummary,
+      });
+      expect(localOnly.summaryText).not.toContain("Worker daily write limit");
+
+      logSpy.mockRestore();
+      // Healthchecks ping rule (scripts/nightly.ts:1595-1620): success when summaries parsed and
+      // failed === 0; the actual ping is asserted in test/nightly.test.ts.
+      console.log(
+        `CHECK A11 phrase=${mixed.summaryText.includes(phrase) ? phrase : "missing"} ` +
+          `outcome=${mixed.outcome} ` +
+          `healthchecks=${refusedSummary.failed === 0 && allowanceSummary.failed === 0 ? "success" : "fail"} ` +
+          `local-only-phrase=${localOnly.summaryText.includes("Worker daily write limit") ? "present" : "absent"}`,
+      );
+    }, 60_000);
   });
 
   describe("past seasons", () => {
@@ -2756,8 +3008,12 @@ describe("ingest --reread of stored booklets", () => {
     const env = { INGEST_TOKEN: "tok" };
     const local = ["--local", "--api-url", "http://127.0.0.1:8787"];
     const parsed = parseCliArgs([...local, "--reread"], env);
-    expect(parsed).toMatchObject({ reread: true, maxRows: DEFAULT_MAX_ROWS, sourcePages: [] });
-    expect(DEFAULT_MAX_ROWS).toBe(500_000);
+    expect(parsed).toMatchObject({
+      reread: true,
+      maxRows: DAILY_INGEST_ROW_BUDGET,
+      sourcePages: [],
+    });
+    expect(DAILY_INGEST_ROW_BUDGET).toBe(500_000);
     expect(parseCliArgs([...local, "--reread", "--max-rows", "26000"], env).maxRows).toBe(26000);
     expect(parseCliArgs([...local, "--reread", "--max-rows", "0"], env).maxRows).toBe(0);
     const pages = ["--source-page", "http://127.0.0.1:8793/season"];

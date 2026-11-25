@@ -10,12 +10,25 @@ export interface HttpRetryOptions {
   retryDelaysMs?: readonly number[];
   signal?: AbortSignal;
   safeUrl?: string;
+  /**
+   * When set, a 429 whose JSON `code` equals it throws `IngestDailyBudgetError` instead of the
+   * generic retry. Pass it only for the Worker ingest mutations.
+   */
+  dailyBudgetCode?: string;
 }
 
 export class NonRetriableError extends Error {
   constructor(message: string) {
     super(message);
     this.name = "NonRetriableError";
+  }
+}
+
+/** The Worker answered 429 with its daily-write-budget code: an answered refusal, never retried. */
+export class IngestDailyBudgetError extends NonRetriableError {
+  constructor() {
+    super("Worker daily ingest write budget reached");
+    this.name = "IngestDailyBudgetError";
   }
 }
 
@@ -203,6 +216,19 @@ export async function requestWithRetry<T>(
           signal: attemptController.signal,
         };
         response = await fetchFn(url, attemptInit);
+
+        if (response.status === 429 && options.dailyBudgetCode !== undefined) {
+          let code: unknown;
+          try {
+            code = parseJsonObject(await response.text(), "Ingest refusal response").code;
+          } catch {
+            code = undefined;
+          }
+          if (code === options.dailyBudgetCode) {
+            throw new IngestDailyBudgetError();
+          }
+          // Some other 429 (or an unreadable body): the generic retry below handles it.
+        }
 
         if (response.status === 429 || (response.status >= 500 && response.status <= 599)) {
           await cancelResponseBody(response);
