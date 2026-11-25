@@ -115,7 +115,7 @@ device that installs too early can keep the failed association for about a week.
 When Access wants a new login (the session ended), the sheet comes back. Réglages shows the signed-in
 email. Sign out deletes the token, the kept replies and the diver list. The login sheet is ephemeral, so no Access
 cookie stays in Safari and every sign-in asks for a passkey or an emailed code again; sign-out needs no logout call.
-A Safari cookie left by a sign-in made with an older version stays until Access expires it. The followed divers stay on the device and show again
+From version 1.0.4 the sign-in sheet is private and shares no cookies with Safari. Versions before 1.0.4 leave a Cloudflare Access cookie in Safari until Access expires it. The followed divers stay on the device and show again
 after the next sign-in.
 
 ## Test
