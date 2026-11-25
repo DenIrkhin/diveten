@@ -574,7 +574,7 @@ describe("parseIssBooklet on an English-only booklet", () => {
 });
 
 describe("parseIssBooklet on points-only dive lines", () => {
-  test("computes the running total, leaves the rank null and checks every dive", async () => {
+  test("reads printed ranks and computes totals for points-only dives", async () => {
     const { meet, events, problems } = await fixture("iss-booklet-points-only.txt");
     expect(problems).toEqual([]);
     // A page top of title and meet: no venue.
@@ -641,6 +641,34 @@ describe("parseIssBooklet on points-only dive lines", () => {
     ]);
     const checks = events.flatMap((event) => event.entries.flatMap((entry) => entry.dives));
     expect(checks.every((dive) => dive.check === "ok")).toBe(true);
+
+    // Points-only dives with no gap before 10.0; the first prints a penalty, total and rank.
+    const compact = [
+      "Filles A - Groupe 1 M Finales",
+      "MeetX",
+      "PiscineX",
+      "Ex. Rank Name",
+      "1. ZORBLE, Niva   A - Groupe   CLUBX   78.00",
+      "401B 2.0 5.010.0 6.0   36.00 -1   36.00 (1)",
+      "401B 2.0 5.010.0 6.0   42.00",
+    ].join("\n");
+    const parsed = parseIssBooklet(compact);
+    expect(parsed.events).toHaveLength(1);
+    expect(parsed.events[0].entries).toHaveLength(1);
+    expect(parsed.problems).toEqual([]);
+    const compactDives = parsed.events[0].entries[0].dives;
+    expect(compactDives).toHaveLength(2);
+    expect(compactDives.map((dive) => dive.scores)).toEqual([
+      [5, 10, 6],
+      [5, 10, 6],
+    ]);
+    expect(compactDives.map((dive) => dive.penalty)).toEqual([1, 0]);
+    expect(compactDives.map((dive) => dive.points)).toEqual([36, 42]);
+    expect(compactDives.map((dive) => dive.runningTotal)).toEqual([36, 78]);
+    expect(compactDives.map((dive) => dive.rankAfter)).toEqual([1, null]);
+    console.log(
+      `CHECK A1 dive-scores events=${parsed.events.length} entries=${parsed.events[0].entries.length} dives=${compactDives.length} problems=${parsed.problems.length} scores=${compactDives.map((dive) => dive.scores.join(",")).join("|")} penalties=${compactDives.map((dive) => dive.penalty).join(",")} points=${compactDives.map((dive) => dive.points.toFixed(2)).join(",")} totals=${compactDives.map((dive) => dive.runningTotal.toFixed(2)).join(",")} ranks=${compactDives.map((dive) => dive.rankAfter ?? "null").join(",")}`,
+    );
   });
 
   test("joins a dive code wrapped onto its own line with the line after it", async () => {
@@ -1830,9 +1858,11 @@ describe("parseIssBooklet bounds: line cap, name and club caps, linear scale", (
 
   const PAGE_HEAD = (title: string): string => `${title}\nMeetX\nPiscineX\nEx. Range Nom\n`;
   const DIVE = "101C 1.2 5.0 5.0 5.0 18.00";
-  const SCALE_LIMIT_MS = 1000;
+  // A loaded CI runner took 2,890 ms for 40,000 events on 2026-11-23 (#109).
+  // These tests guard against tenfold slowdowns, not small changes.
+  const SCALE_LIMIT_MS = 5000;
 
-  test("scale: a team of 20,000 members parses in under a second", () => {
+  test("scale: a team of 20,000 members parses in under five seconds", () => {
     const lines = [
       "Mixed Team Event",
       "MeetX",
@@ -1852,6 +1882,90 @@ describe("parseIssBooklet bounds: line cap, name and club caps, linear scale", (
     expect(events[0].entries[0].divers).toHaveLength(20_000);
     expect(ms).toBeLessThan(SCALE_LIMIT_MS);
     console.log(`CHECK A1 scale team members=20000 entries=1 ms=${ms.toFixed(1)}`);
+  });
+
+  const SCALE_HEADERS = ["Mixed Team Event", "MeetX", "PiscineX", "Ex. Rank Total", "Ex. # Total"];
+  const distinct = (values: string[]): string => [...new Set(values)].join("|");
+
+  test("scale: 4,096 padded 512-character team dive lines parse under five seconds", () => {
+    const parts = ["ZORBLE, Niva", "3M 401B 2.0 5.010.0", "6.0", "36.00 -1"];
+    const extra = 512 - parts.join("").length;
+    const row = parts
+      .map((part, at) =>
+        at === 0 ? part : `${" ".repeat(Math.floor((extra + at - 1) / 3))}${part}`,
+      )
+      .join("");
+    const lines = [...SCALE_HEADERS];
+    for (let i = 1; i <= 32; i++) {
+      lines.push(`${i}. CLUBX-${i} 4608.00`);
+      for (let copy = 0; copy < 128; copy++) lines.push(row);
+    }
+    const text = lines.join("\n");
+    const bytes = new TextEncoder().encode(text).length;
+    expect(row.length).toBe(512);
+    expect(bytes).toBe(2_101_960);
+    const started = performance.now();
+    const { events, problems } = parseIssBooklet(text);
+    const ms = performance.now() - started;
+    expect(ms).toBeLessThan(SCALE_LIMIT_MS);
+    expect(events).toHaveLength(1);
+    expect(events[0].entries).toHaveLength(32);
+    expect(problems).toEqual([]);
+    const dives = events[0].entries.flatMap((entry) => entry.dives);
+    for (const entry of events[0].entries) {
+      expect(entry.dives).toHaveLength(128);
+      expect(entry.divers).toHaveLength(1);
+      expect(entry.total).toBe(4608);
+      expect(entry.dives[127].runningTotal).toBe(4608);
+    }
+    for (const dive of dives) {
+      expect(dive.scores).toEqual([5, 10, 6]);
+      expect(dive.penalty).toBe(1);
+      expect(dive.points).toBe(36);
+    }
+    const totals = events[0].entries.flatMap((entry) => [
+      entry.total,
+      entry.dives[127].runningTotal,
+    ]);
+    console.log(
+      `CHECK A3 team-padded width=${row.length} bytes=${bytes} events=${events.length} entries=${events[0].entries.length} dives=${dives.length} problems=${problems.length} scores=${distinct(dives.map((dive) => dive.scores.join(",")))} penalties=${distinct(dives.map((dive) => String(dive.penalty)))} points=${distinct(dives.map((dive) => dive.points.toFixed(2)))} members=${distinct(events[0].entries.map((entry) => String(entry.divers.length)))} totals=${distinct(totals.map((total) => total.toFixed(2)))} ms=${ms.toFixed(2)}`,
+    );
+  });
+
+  test("scale: 4,096 compact team rows missing points are reported without slowing the parse", () => {
+    const valid = "ZORBLE, Niva 3M 401B 2.0 5.010.0 6.0 36.00 -1";
+    const malformed = "ZORBLE, Niva 3M 401B 2.0 5.010.0 6.0";
+    const lines = [...SCALE_HEADERS];
+    const malformedLines: number[] = [];
+    for (let i = 1; i <= 32; i++) {
+      lines.push(`${i}. CLUBX-${i} 36.00`);
+      lines.push(valid);
+      for (let copy = 0; copy < 128; copy++) {
+        lines.push(malformed);
+        malformedLines.push(lines.length);
+      }
+    }
+    const text = lines.join("\n");
+    const bytes = new TextEncoder().encode(text).length;
+    expect(malformed.length).toBe(36);
+    expect(bytes).toBe(153_672);
+    const started = performance.now();
+    const { events, problems } = parseIssBooklet(text);
+    const ms = performance.now() - started;
+    expect(ms).toBeLessThan(SCALE_LIMIT_MS);
+    expect(events).toHaveLength(1);
+    expect(events[0].entries).toHaveLength(32);
+    for (const entry of events[0].entries) {
+      expect(entry.dives).toHaveLength(1);
+      expect(entry.dives[0].runningTotal).toBe(36);
+      expect(entry.total).toBe(36);
+    }
+    expect(problems).toHaveLength(4096);
+    expect(problems).toEqual(malformedLines.map((line) => ({ line, reason: "unrecognized line" })));
+    const dives = events[0].entries.flatMap((entry) => entry.dives);
+    console.log(
+      `CHECK A3 team-malformed width=${malformed.length} bytes=${bytes} events=${events.length} entries=${events[0].entries.length} dives=${dives.length} problems=${problems.length} kinds=${distinct(problems.map((problem) => problem.reason))} ms=${ms.toFixed(2)}`,
+    );
   });
 
   test("scale: a prelim and a final of 12,000 entries each carry the prelim's points", () => {
@@ -1888,7 +2002,7 @@ describe("parseIssBooklet bounds: line cap, name and club caps, linear scale", (
     );
   });
 
-  test("scale: one kind with 40,000 events carries each final from its prelim in under a second", () => {
+  test("scale: one kind with 40,000 events carries each final from its prelim in under five seconds", () => {
     // Events are told apart by their printed title. The round word must end it, so the number
     // `at` is written as the width (1 to 8 spaces) of five gaps between words: every title reads as
     // the same sex, age group, apparatus and round.
