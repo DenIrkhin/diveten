@@ -93,7 +93,7 @@ device, copy `Config/Local.example.xcconfig` to `Config/Local.xcconfig`, which g
 ## Sign-in
 
 At first launch the app shows a sign-in sheet. "Se connecter" opens the Cloudflare Access login in
-Safari's login sheet (`ASWebAuthenticationSession`, sharing Safari's cookies): iOS first asks to let
+Safari's login sheet (`ASWebAuthenticationSession`, ephemeral: it shares no cookies with Safari): iOS first asks to let
 DiveTen use the site to sign in, then Access offers a passkey or an emailed code. A passkey cannot
 work in a web view inside the app, because its relying party, the Access team domain on
 `cloudflareaccess.com`, cannot name the app. The sheet opens the Worker's
@@ -112,8 +112,9 @@ copy of the association file, `https://app-site-association.cdn-apple.com/a/v1/d
 device that installs too early can keep the failed association for about a week.
 
 When Access wants a new login (the session ended), the sheet comes back. Réglages shows the signed-in
-email. Sign out deletes the token, the kept replies and the diver list; Safari keeps its own Access session, so the
-next sign-in may need only the iOS prompt. The followed divers stay on the device and show again
+email. Sign out deletes the token, the kept replies and the diver list. The login sheet is ephemeral, so no Access
+cookie stays in Safari and every sign-in asks for a passkey or an emailed code again; sign-out needs no logout call.
+A Safari cookie left by a sign-in made with an older version stays until Access expires it. The followed divers stay on the device and show again
 after the next sign-in.
 
 ## Test

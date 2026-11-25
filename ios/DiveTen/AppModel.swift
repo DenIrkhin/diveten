@@ -274,8 +274,9 @@ final class AppModel {
         isSignInShown = true
     }
 
-    /// Forgets the token, the kept replies and the diver list, then shows the sign-in sheet. Safari keeps its own
-    /// Access session. The follows stay: they are ids picked on this device and show nothing until
+    /// Forgets the token, the kept replies and the diver list, then shows the sign-in sheet. The login sheet is
+    /// ephemeral, so Safari holds no Access session and sign-out needs no logout call. The follows stay: they
+    /// are ids picked on this device and show nothing until
     /// someone signs in again. The kept replies and the list go after the token, so no load saves one
     /// again.
     func signOut() {
