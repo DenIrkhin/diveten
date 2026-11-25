@@ -10,8 +10,9 @@ name: ios
 # an ordinary pull request that changes this file still gets the Xcode checks. On a push to main it
 # runs only when the app, the package or the API fixtures change: Markdown under ios/, or a change
 # to this file alone, runs nothing. The TestFlight upload is held unless the repository variable
-# DIVETEN_HOLD_TESTFLIGHT is `0`; then the testflight job archives signed, exports, checks the
-# signed app with ios/scripts/check-signed-app.sh and uploads that exported artifact.
+# DIVETEN_HOLD_TESTFLIGHT is `0`; then the testflight job archives unsigned, seeds the app's
+# entitlements with an ad hoc signature, exports it signed in Apple's cloud, checks the signed app
+# with ios/scripts/check-signed-app.sh and uploads that exported artifact.
 
 on:
   pull_request:
@@ -53,9 +54,11 @@ jobs:
     name: Sign and upload to TestFlight
     # After `test` passes, on a push to main or a run started by hand on main, and only when the
     # repository variable DIVETEN_HOLD_TESTFLIGHT is exactly `0` (otherwise `testflight-held` runs):
-    # archive the app signed with an Apple-managed (cloud) distribution certificate through the App
-    # Store Connect API key, export it without uploading, check the signed app's entitlements, and
-    # upload that same .ipa (ios/README.md, TestFlight).
+    # archive the app unsigned, as `test` does, seed its entitlements with an ad hoc signature, export
+    # it signed with an Apple-managed (cloud) distribution certificate through the App Store Connect
+    # API key without uploading, check the signed app's entitlements, and upload that same .ipa
+    # (ios/README.md, TestFlight). The runner's HOME has no keychain, signing identity or profile, so
+    # nothing signs on the runner except the ad hoc seed.
     needs: test
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && vars.DIVETEN_HOLD_TESTFLIGHT == '0'
     # The self-hosted formik Mac, as for `test`: it has Xcode 27 and costs no Actions minutes.
@@ -87,11 +90,17 @@ jobs:
           umask 077
           printf '%s\n' "$APP_STORE_CONNECT_KEY_P8" > "$RUNNER_TEMP/AuthKey.p8"
 
-      - name: Archive the app (Release, signed)
-        run: xcodebuild archive -project ios/DiveTen.xcodeproj -scheme DiveTen -configuration Release -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/DiveTen.xcarchive" DEVELOPMENT_TEAM=HXL56ACCD7 CURRENT_PROJECT_VERSION=${{ github.run_number }} -allowProvisioningUpdates -authenticationKeyPath "$RUNNER_TEMP/AuthKey.p8" -authenticationKeyID "$APP_STORE_CONNECT_KEY_ID" -authenticationKeyIssuerID "$APP_STORE_CONNECT_ISSUER_ID"
+      - name: Archive the app (Release, unsigned)
+        run: xcodebuild archive -project ios/DiveTen.xcodeproj -scheme DiveTen -configuration Release -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/DiveTen.xcarchive" CODE_SIGNING_ALLOWED=NO DEVELOPMENT_TEAM=HXL56ACCD7 CURRENT_PROJECT_VERSION=${{ github.run_number }}
 
       - name: Check the archived app
         run: bash ios/scripts/check-archive.sh "$RUNNER_TEMP/DiveTen.xcarchive" "${{ github.run_number }}"
+
+      # An unsigned app carries no entitlements for the export to sign with. An ad hoc signature
+      # with Config/DiveTen.entitlements gives the cloud-signed export the associated domains;
+      # check-signed-app.sh then proves them on the .ipa.
+      - name: Seed the entitlements (ad hoc)
+        run: codesign --force --sign - --entitlements ios/Config/DiveTen.entitlements "$RUNNER_TEMP/DiveTen.xcarchive/Products/Applications/DiveTen.app"
 
       - name: Export the signed app
         run: xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/DiveTen.xcarchive" -exportOptionsPlist ios/Config/ExportOptionsExport.plist -exportPath "$RUNNER_TEMP/export" -allowProvisioningUpdates -authenticationKeyPath "$RUNNER_TEMP/AuthKey.p8" -authenticationKeyID "$APP_STORE_CONNECT_KEY_ID" -authenticationKeyIssuerID "$APP_STORE_CONNECT_ISSUER_ID"
