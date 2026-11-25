@@ -7523,6 +7523,55 @@ describe("Worker calendar ingest route (/api/ingest/calendar)", () => {
     expect(count?.n).toBe(0);
   });
 
+  test("refuses a season outside the supported start-year range before any lookup or budget charge", async () => {
+    // Expected bounds from the test's own UTC date: 2010 through the start year of the season
+    // that begins on 1 September of the current UTC year, or the one after once that day has passed.
+    const clock = new Date();
+    const maxStart = clock.getUTCMonth() >= 8 ? clock.getUTCFullYear() + 1 : clock.getUTCFullYear();
+    const seasonFrom = (startYear: number) => `${startYear}-${startYear + 1}`;
+    const tables = async () => {
+      const one = async (sql: string) =>
+        (await worker.db.prepare(sql).first<{ n: number }>())?.n ?? -1;
+      return {
+        seasons: await one("SELECT COUNT(*) AS n FROM calendar_season"),
+        entries: await one("SELECT COUNT(*) AS n FROM calendar_entry"),
+        counter: await one("SELECT COALESCE(SUM(rows_written), 0) AS n FROM ingest_write_budget"),
+      };
+    };
+    const refusal = '{"error":"Invalid season: start year outside supported range"}';
+
+    const low = await put(body([entry("Lowest")], { season: seasonFrom(2010) }));
+    const high = await put(body([entry("Highest")], { season: seasonFrom(maxStart) }));
+    expect([low.status, high.status]).toEqual([200, 200]);
+    const before = await tables();
+    expect(before.seasons).toBe(2);
+
+    const below = await put(body([entry("Too early")], { season: seasonFrom(2009) }));
+    expect(below.status).toBe(400);
+    expect(await below.text()).toBe(refusal);
+    expect(await tables()).toEqual(before);
+
+    const above = await put(body([entry("Too late")], { season: seasonFrom(maxStart + 1) }));
+    expect(above.status).toBe(400);
+    expect(await above.text()).toBe(refusal);
+    expect(await tables()).toEqual(before);
+
+    // A season that is not two consecutive years keeps its own message.
+    const malformed = await put(body([entry("A")], { season: "2026-2028" }));
+    expect(malformed.status).toBe(400);
+    expect(await malformed.text()).toBe(
+      '{"error":"Invalid season: expected YYYY-YYYY with consecutive years"}',
+    );
+    expect(await tables()).toEqual(before);
+
+    const after = await tables();
+    console.log(
+      `CHECK A5 worker maxStart=${maxStart} workerInRange=${low.status},${high.status} ` +
+        `workerBelow=${below.status} workerAbove=${above.status} ` +
+        `rejectedCalendarRows=${after.entries - before.entries} budgetCharged=${after.counter - before.counter}`,
+    );
+  });
+
   test("stores the calendar, then reports the same body unchanged, then replaces a change", async () => {
     const first = await put(body([entry("A"), entry("B", { section: "regional" })]));
     expect(first.status).toBe(200);

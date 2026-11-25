@@ -597,10 +597,8 @@ export function parseIngestStdout(stdout: string): {
       if (
         isPlainObject(parsed) &&
         parsed.kind === "booklet" &&
-        typeof parsed.sha256 === "string" &&
-        typeof parsed.problems === "number" &&
-        Number.isInteger(parsed.problems) &&
-        parsed.problems >= 0
+        isBookletHash(parsed.sha256) &&
+        isCount(parsed.problems)
       ) {
         booklets.push({ sha256: parsed.sha256, problems: parsed.problems });
       }
@@ -630,18 +628,13 @@ export function parseIngestStdout(stdout: string): {
     ] as const;
     for (const key of keys) {
       const val = parsed[key];
-      if (typeof val !== "number" || !Number.isInteger(val) || val < 0) {
+      if (!isCount(val)) {
         return { summary: null, booklets };
       }
     }
     const workerBudgetRefused = parsed.workerBudgetRefused ?? false;
     const workerDeferredBooklets = parsed.workerDeferredBooklets ?? 0;
-    if (
-      typeof workerBudgetRefused !== "boolean" ||
-      typeof workerDeferredBooklets !== "number" ||
-      !Number.isInteger(workerDeferredBooklets) ||
-      workerDeferredBooklets < 0
-    ) {
+    if (typeof workerBudgetRefused !== "boolean" || !isCount(workerDeferredBooklets)) {
       return { summary: null, booklets };
     }
     return {
@@ -663,18 +656,75 @@ export function parseIngestStdout(stdout: string): {
   }
 }
 
+const SHA256_HEX = /^[0-9a-f]{64}$/;
+
+/** Booklet hashes one report names; valid records past this many are counted as `; <n> more`. */
+const MAX_REPORTED_BOOKLETS = 32;
+
+/** The stages a report may name; any other stage is reported as `runner`. */
+const REPORT_STAGES: Record<string, true> = {
+  secrets: true,
+  "git-status": true,
+  "git-fetch": true,
+  "git-checkout": true,
+  install: true,
+  poppler: true,
+  health: true,
+  "healthchecks-start": true,
+  "healthchecks-success": true,
+  "healthchecks-fail": true,
+  reread: true,
+  ingest: true,
+  state: true,
+  signal: true,
+  deadline: true,
+  cleanup: true,
+  runner: true,
+};
+
+/** The stage a chat report or the foreground failure line names. */
+export function reportStage(stage: string | undefined): string {
+  return stage !== undefined && Object.hasOwn(REPORT_STAGES, stage) ? stage : "runner";
+}
+
+function isCount(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+
+function isBookletHash(value: unknown): value is string {
+  return typeof value === "string" && SHA256_HEX.test(value);
+}
+
+/** A pass summary whose counts are all nonnegative safe integers, else null. */
+function validSummary(summary: IngestSummary | null | undefined): IngestSummary | null {
+  if (!summary) return null;
+  const counts = [
+    summary.ingested,
+    summary.skipped,
+    summary.unsupported,
+    summary.deferred,
+    summary.failed,
+    summary.candidatesInserted,
+    summary.rowsWritten,
+    summary.workerDeferredBooklets ?? 0,
+  ];
+  return counts.every(isCount) ? summary : null;
+}
+
 export function formatSummaryCounts(summary: IngestSummary): string {
   return `${summary.ingested} stored; ${summary.skipped} skipped; ${summary.unsupported} unsupported; ${summary.deferred} deferred; ${summary.failed} failed; ${summary.candidatesInserted} candidate pairs added`;
 }
 
 /**
  * Re-read pass counts: booklets re-read, booklets still on an older parser version (deferred to a
- * later UTC day plus failed re-reads, which keep their old version), and failures.
+ * later UTC day plus failed re-reads, which keep their old version), and failures. An unsafe sum
+ * is left out, never rounded.
  */
 export function formatRereadCounts(reread: IngestSummary): string {
   const failedPart = reread.failed > 0 ? `, ${reread.failed} failed` : "";
   const outdated = reread.deferred + reread.failed;
-  return `re-read ${reread.ingested}, ${outdated} still outdated${failedPart}`;
+  const outdatedPart = Number.isSafeInteger(outdated) ? `, ${outdated} still outdated` : "";
+  return `re-read ${reread.ingested}${outdatedPart}${failedPart}`;
 }
 
 export function formatReportOutcomeAndSummary(input: {
@@ -684,27 +734,38 @@ export function formatReportOutcomeAndSummary(input: {
   reread?: IngestSummary | null;
   /** D1 rows counted for the UTC day after this run's passes; null or absent when unknown. */
   rowsWrittenToday?: number | null;
-  stageError?: { stage: string; message: string };
+  /** Only the stage is read: an error message never reaches a report. */
+  stageError?: { stage?: string };
 }): { outcome: ReportOutcome; summaryText: string } {
-  const { summary, booklets, stageError } = input;
-  const reread = input.reread ?? null;
-  const rowsWrittenToday = input.rowsWrittenToday ?? null;
-  const bookletParts = booklets.map(
-    (b) => `${b.sha256} (${b.problems} ${b.problems === 1 ? "problem" : "problems"})`,
+  const { stageError } = input;
+  const summary = validSummary(input.summary);
+  const reread = validSummary(input.reread);
+  const rowsWrittenToday = isCount(input.rowsWrittenToday) ? input.rowsWrittenToday : null;
+  const validBooklets = input.booklets.filter(
+    (b) => isBookletHash(b.sha256) && isCount(b.problems),
   );
+  const bookletParts = validBooklets
+    .slice(0, MAX_REPORTED_BOOKLETS)
+    .map((b) => `${b.sha256} (${b.problems} ${b.problems === 1 ? "problem" : "problems"})`);
+  const moreBooklets = validBooklets.length - bookletParts.length;
   const bookletsSuffix =
-    bookletParts.length > 0 ? ` New booklets: ${bookletParts.join(", ")}.` : "";
+    bookletParts.length > 0
+      ? ` New booklets: ${bookletParts.join(", ")}${moreBooklets > 0 ? `; ${moreBooklets} more` : ""}.`
+      : "";
   const workerRefused =
     summary?.workerBudgetRefused === true || reread?.workerBudgetRefused === true;
   const workerDeferred =
     (summary?.workerDeferredBooklets ?? 0) + (reread?.workerDeferredBooklets ?? 0);
+  const workerDeferredPart = Number.isSafeInteger(workerDeferred)
+    ? `; ${workerDeferred} booklets deferred`
+    : "";
   const counts = [
     summary ? formatSummaryCounts(summary) : null,
     reread ? formatRereadCounts(reread) : null,
     rowsWrittenToday === null
       ? null
       : `${rowsWrittenToday.toLocaleString("en-US")} rows written today of ${DAILY_INGEST_ROW_BUDGET.toLocaleString("en-US")}`,
-    workerRefused ? `Worker daily write limit reached; ${workerDeferred} booklets deferred` : null,
+    workerRefused ? `Worker daily write limit reached${workerDeferredPart}` : null,
   ]
     .filter((part) => part !== null)
     .join("; ");
@@ -713,7 +774,7 @@ export function formatReportOutcomeAndSummary(input: {
     const countsSuffix = counts.length > 0 ? ` ${counts}.` : "";
     return {
       outcome: "failed",
-      summaryText: `Nightly failed at ${stageError.stage}: ${stageError.message}.${countsSuffix}${bookletsSuffix}`,
+      summaryText: `Nightly failed at ${reportStage(stageError.stage)}. See run log.${countsSuffix}${bookletsSuffix}`,
     };
   }
 
@@ -916,6 +977,20 @@ function formatUtcTimestamp(date: Date): string {
 
 function formatSingleLine(line: string): string {
   return line.replace(/[\r\n]+/g, " ").trim();
+}
+
+/** The only runner variables an ingest or Poppler child inherits. */
+const INGEST_ENV_KEYS = ["PATH", "HOME", "TMPDIR", "LANG", "LC_ALL"] as const;
+
+function buildIngestEnv(
+  env: Record<string, string | undefined>,
+): Record<string, string | undefined> {
+  const fresh: Record<string, string | undefined> = {};
+  for (const key of INGEST_ENV_KEYS) {
+    const value = env[key];
+    if (value !== undefined) fresh[key] = value;
+  }
+  return fresh;
 }
 
 function buildSafeBaseEnv(
@@ -1251,7 +1326,7 @@ async function executeOwnedRun(params: {
     }
     const popplerRes = await runCommandFn("pdftotext", ["-v"], {
       cwd: repoDir,
-      env: buildSafeBaseEnv(env),
+      env: { PATH: buildIngestEnv(env).PATH ?? "/usr/bin:/bin" },
       signal: workController.signal,
     });
     if (popplerRes.timedOut || workController.signal.aborted) {
@@ -1304,7 +1379,7 @@ async function executeOwnedRun(params: {
     const runIngestPass = async (stage: "ingest" | "reread", extraArgs: readonly string[]) => {
       const label = stage === "ingest" ? "Ingest" : "Re-read";
       const passArgs = ["run", "ingest"];
-      const passEnv = buildSafeBaseEnv(env);
+      const passEnv = buildIngestEnv(env);
       passEnv.INGEST_TOKEN = ingestToken;
       if (localMode && config.local) {
         passArgs.push("--local", "--api-url", config.local.apiUrl);
@@ -1763,9 +1838,7 @@ async function executeOwnedRun(params: {
 
   if (emitForegroundStatus && startedState) {
     if (finalOutcome === "failed" || !reportDelivered || interruptedSignal !== undefined) {
-      stdoutFn(
-        formatSingleLine(`failed ${stageError?.message ?? "nightly run failed"} log=${logPath}`),
-      );
+      stdoutFn(formatSingleLine(`failed at ${reportStage(stageError?.stage)} log=${logPath}`));
     } else {
       stdoutFn(formatSingleLine(`completed ${runId} outcome=${finalOutcome} log=${logPath}`));
     }

@@ -1,17 +1,26 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { mkdtemp, rm } from "node:fs/promises";
+import { existsSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseFrenchDateRange, parseSeasonCalendar } from "../ingest/calendar.ts";
 import {
+  type HttpRetryOptions,
+  IntakeLimitError,
+  MAX_HTML_BYTES,
+  MAX_PDF_BYTES,
+} from "../ingest/http.ts";
+import {
   BOOKLET_ROW_CEILING,
   CALENDAR_ROW_CEILING,
+  CONVERTER_TIMEOUT_MS,
   discoverPdfs,
   downloadPdf,
   expandSeasonIndex,
   extractTextFromPdf,
+  type IngestRunOptions,
   type IngestRunSummary,
+  MAX_BOOKLET_TEXT_BYTES,
   OversizedTextError,
   parseCliArgs,
   problemsLogLine,
@@ -19,6 +28,7 @@ import {
 } from "../ingest/index.ts";
 import {
   extractPdfLinksFromHtml,
+  extractSeasonLinksFromHtml,
   fetchWithBoundedRedirects,
   isHostAllowed,
 } from "../ingest/sources.ts";
@@ -195,7 +205,7 @@ describe("ingest sources discovery and download", () => {
         if (url.pathname === "/redirect-to-external") {
           return new Response(null, {
             status: 302,
-            headers: { location: "https://worldaquatics.com/forbidden.pdf" },
+            headers: { location: "https://worldaquatics.com/forbidden.pdf?SRC-REDIRECT-MARKER=1" },
           });
         }
         if (url.pathname === "/final") {
@@ -215,13 +225,15 @@ describe("ingest sources discovery and download", () => {
     expect(validRes.text).toBe("final destination");
 
     // 2. Reject redirect pointing to non-allowlisted host
-    await expect(
-      fetchWithBoundedRedirects(
-        `http://127.0.0.1:${server.port}/redirect-to-external`,
-        async (res) => res.text(),
-        true,
-      ),
-    ).rejects.toThrow("Redirect target disallowed");
+    const refusedRedirect: unknown = await fetchWithBoundedRedirects(
+      `http://127.0.0.1:${server.port}/redirect-to-external`,
+      async (res) => res.text(),
+      true,
+    ).catch((err: unknown) => err);
+    expect((refusedRedirect as Error).message).toBe(
+      "Source redirect from 127.0.0.1 (HTTP 302): target not allowed",
+    );
+    expect((refusedRedirect as Error).message).not.toContain("SRC-REDIRECT-MARKER");
 
     // 3. Reject inherited properties on initial request and redirect
     await expect(
@@ -234,7 +246,7 @@ describe("ingest sources discovery and download", () => {
     // 4. Reject production downgrades (HTTP)
     await expect(
       fetchWithBoundedRedirects("http://plongeon.qc.ca/meet.pdf", async (res) => res.text(), false),
-    ).rejects.toThrow("Refusing non-HTTPS URL in production mode");
+    ).rejects.toThrow("Refusing non-HTTPS source request in production mode: plongeon.qc.ca");
   });
   test("booklet downloads may follow a publisher redirect to the Squarespace file host only", async () => {
     const pdfBytes = Buffer.from("%PDF-1.4\n%synthetic-squarespace-redirect\n%%EOF");
@@ -284,7 +296,7 @@ describe("ingest sources discovery and download", () => {
       // 3. A source page may not redirect to the file host.
       await expect(
         discoverPdfs(["https://www.plongeon.qc.ca/saison-fictive"], false),
-      ).rejects.toThrow("Redirect target disallowed: static1.squarespace.com");
+      ).rejects.toThrow("Source redirect from www.plongeon.qc.ca (HTTP 302): target not allowed");
 
       // 4. A booklet redirect to any other host still fails.
       await expect(
@@ -293,7 +305,7 @@ describe("ingest sources discovery and download", () => {
           join(tempDir, "ailleurs.pdf"),
           false,
         ),
-      ).rejects.toThrow("Redirect target disallowed: files.example.com");
+      ).rejects.toThrow("Source redirect from www.plongeon.qc.ca (HTTP 302): target not allowed");
 
       // No refused target was ever requested.
       for (const refused of [directFileUrl, pageFileUrl, elsewhereUrl]) {
@@ -395,7 +407,7 @@ describe("ingest sources discovery and download", () => {
 
       // 6. A redirect from such a file to any other host fails.
       await expect(downloadPdf(ownMoved, join(tempDir, "moved.pdf"), false)).rejects.toThrow(
-        "Redirect target disallowed: files.example.com",
+        "Source redirect from static1.squarespace.com (HTTP 302): target not allowed",
       );
 
       // 7. No refused target was ever requested.
@@ -648,14 +660,23 @@ describe("ingest sources discovery and download", () => {
       `${base}/index`,
       true,
       undefined,
-      2025,
+      new Date("2026-11-25T12:00:00Z"),
+      [],
     );
-    expect(seasons.map((s) => s.startYear)).toEqual([2027, 2026, 2025]);
-    expect(seasons.map((s) => s.season)).toEqual(["2027-2028", "2026-2027", "2025-2026"]);
+    expect(seasons.map((s) => s.startYear)).toEqual([2027, 2026, 2025, 2024, 2022]);
+    expect(seasons.map((s) => s.season)).toEqual([
+      "2027-2028",
+      "2026-2027",
+      "2025-2026",
+      "2024-2025",
+      "2022-2023",
+    ]);
     expect(pages).toEqual([
       `${base}/saison-nouvelle`,
       `${base}/saison-20262027-copie`,
       `${base}/saison-2025-2026`,
+      `${base}/saison-20242025`,
+      `${base}/saison-20222023`,
       other,
     ]);
     expect(seen).toEqual(["/index", "/saison-nouvelle"]);
@@ -695,13 +716,14 @@ describe("ingest sources discovery and download", () => {
       { path: "/saison-2025-ancienne", startYear: 2025 },
       { path: "/saison-20102011", startYear: 2010 },
       { path: "/saison-20092010", startYear: 2009 },
+      { path: "/saison-20282029", startYear: 2028 },
     ];
     const { pages, seasons } = await expandSeasonIndex(
       [`${base}/index`],
       `${base}/index`,
       true,
       undefined,
-      2010,
+      new Date("2026-11-25T12:00:00Z"),
       archive,
     );
     expect(seasons).toEqual([
@@ -722,9 +744,7 @@ describe("ingest sources discovery and download", () => {
         "/s/ancien.pdf",
       ]);
       expect(errSpy).toHaveBeenCalledTimes(1);
-      expect(errSpy).toHaveBeenCalledWith(
-        `Archive season page gone: HTTP 404 from ${base}/saison-20102011`,
-      );
+      expect(errSpy).toHaveBeenCalledWith("Archive season page gone: HTTP 404 from 127.0.0.1");
     } finally {
       errSpy.mockRestore();
     }
@@ -743,7 +763,7 @@ describe("ingest sources discovery and download", () => {
         if (url.pathname === "/index") {
           if (mode === "error") return new Response("Boom", { status: 500 });
           return new Response(
-            `<a href="/saison-20212022">2021-2022</a><a href="/saison-20222023">2022-2023</a>`,
+            `<a href="/saison-20082009">2008-2009</a><a href="/saison-20282029">2028-2029</a>`,
             { headers: { "content-type": "text/html" } },
           );
         }
@@ -756,8 +776,10 @@ describe("ingest sources discovery and download", () => {
       "HTTP 500 from",
     );
     mode = "old";
-    await expect(expandSeasonIndex([index], index, true, undefined, 2023)).rejects.toThrow(
-      "No season page from 2023-2024",
+    await expect(
+      expandSeasonIndex([index], index, true, undefined, new Date("2026-11-25T12:00:00Z")),
+    ).rejects.toThrow(
+      "No season page in supported range 2010-2011 to 2027-2028 found on 127.0.0.1",
     );
   });
 
@@ -3035,5 +3057,1300 @@ describe("ingest --reread of stored booklets", () => {
     ).toThrow("Refusing non-loopback source page");
     // Ordinary local ingest still needs a source page.
     expect(() => parseCliArgs(local, env)).toThrow("--local mode requires at least one");
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// Source intake limits, converter bounds and the season range (A2 to A5)
+// ---------------------------------------------------------------------------------------------
+
+const REPO_ROOT = resolve(__dirname, "..");
+const HTML_CAP = 2_097_152;
+const PDF_CAP = 26_214_400;
+const CHUNK = 65_536;
+const FAKE_BASE = "http://127.0.0.1:9";
+const FIXED_NOW = new Date("2026-11-25T12:00:00Z");
+const FIXTURE_TEXT = readFileSync(resolve(__dirname, "fixtures/iss-booklet-ingest.txt"), "utf-8");
+const encode = (text: string) => new TextEncoder().encode(text);
+
+function sha256Hex(bytes: Uint8Array): string {
+  const hasher = new Bun.CryptoHasher("sha256");
+  hasher.update(bytes);
+  return hasher.digest("hex").toLowerCase();
+}
+
+// Observed values for the CHECK lines, filled by the tests below and printed by the last of each row.
+const a2: Record<string, string | number> = {};
+const a3: Record<string, string | number> = {};
+const a4: Record<string, string | number> = {};
+const a5: Record<string, string | number> = {};
+
+type Variant = "exact" | "declared" | "streamed";
+
+interface BodyStats {
+  pulls: number;
+  delivered: number;
+  cancelled: boolean;
+  closed: boolean;
+}
+
+/**
+ * A response whose body the test can observe. `exact` is `cap` bytes with a matching
+ * `Content-Length`; `declared` announces `cap + 1` and must never be read; `streamed` is
+ * `cap + 1` bytes with no length, followed by one more chunk, so a reader that refuses at the
+ * crossing byte cancels before the stream ends.
+ */
+function cappedResponse(
+  variant: Variant,
+  cap: number,
+  head: Uint8Array,
+  pad: number,
+  stats: BodyStats,
+  contentType: string,
+): Response {
+  const sizes: number[] = Array(cap / CHUNK).fill(CHUNK);
+  if (variant !== "exact") sizes.push(1);
+  if (variant === "streamed") sizes.push(CHUNK);
+  let next = 0;
+  const stream = new ReadableStream<Uint8Array>(
+    {
+      pull(controller) {
+        stats.pulls++;
+        if (next >= sizes.length) {
+          stats.closed = true;
+          controller.close();
+          return;
+        }
+        const chunk = new Uint8Array(sizes[next]).fill(pad);
+        if (next === 0) chunk.set(head);
+        next++;
+        stats.delivered += chunk.byteLength;
+        controller.enqueue(chunk);
+      },
+      cancel() {
+        stats.cancelled = true;
+      },
+    },
+    { highWaterMark: 0 },
+  );
+  const headers: Record<string, string> = { "content-type": contentType };
+  if (variant === "exact") headers["content-length"] = String(cap);
+  if (variant === "declared") headers["content-length"] = String(cap + 1);
+  return new Response(stream, { status: 200, headers });
+}
+
+function newStats(): BodyStats {
+  return { pulls: 0, delivered: 0, cancelled: false, closed: false };
+}
+
+/** The same bytes `cappedResponse` serves for `exact`, for hashing. */
+function exactBytes(cap: number, head: Uint8Array, pad: number): Uint8Array {
+  const bytes = new Uint8Array(cap).fill(pad);
+  bytes.set(head);
+  return bytes;
+}
+
+interface FakeApi {
+  /** Every request that reached the API, as `METHOD /path`. */
+  calls: string[];
+  rawPuts: string[];
+  posted: string[];
+  stateFiles: Array<{ sha256: string; url: string; parser_version: string }>;
+  rawGet: (sha256: string) => Response;
+}
+
+function newApi(): FakeApi {
+  return {
+    calls: [],
+    rawPuts: [],
+    posted: [],
+    stateFiles: [],
+    rawGet: () => new Response("Not Found", { status: 404 }),
+  };
+}
+
+/** The Worker's ingest routes, as far as the client uses them; null for any other path. */
+async function apiResponse(api: FakeApi, req: Request): Promise<Response | null> {
+  const url = new URL(req.url);
+  if (!url.pathname.startsWith("/api/")) return null;
+  api.calls.push(`${req.method} ${url.pathname}`);
+  if (url.pathname === "/api/ingest/state") {
+    return Response.json({ files: api.stateFiles, observations: [] });
+  }
+  if (url.pathname.startsWith("/api/ingest/raw/")) {
+    const sha256 = url.pathname.slice("/api/ingest/raw/".length);
+    if (req.method === "GET") return api.rawGet(sha256);
+    api.rawPuts.push(sha256);
+    return Response.json({ status: "stored" });
+  }
+  if (url.pathname === "/api/ingest") {
+    const body = (await req.json()) as { source: { sha256: string } };
+    api.posted.push(body.source.sha256);
+    return Response.json({
+      status: "ingested",
+      operation: "inserted",
+      rowsWritten: 7,
+      problems: 0,
+    });
+  }
+  if (url.pathname === "/api/ingest/calendar") {
+    return Response.json({ status: "replaced", rowsWritten: 5 });
+  }
+  if (url.pathname === "/api/ingest/candidates") {
+    return Response.json({ inserted: 0, rowsWritten: 0 });
+  }
+  return new Response("Not Found", { status: 404 });
+}
+
+function injectedHttp(router: (req: Request) => Response | Promise<Response>): HttpRetryOptions {
+  return {
+    retryDelaysMs: [1, 1],
+    fetch: async (input, init) => router(new Request(input, init)),
+  };
+}
+
+/** `runIngest` with its output captured and a fake credential in the environment. */
+async function runCaptured(args: string[], options: IngestRunOptions) {
+  const logs: string[] = [];
+  const errors: string[] = [];
+  const logSpy = spyOn(console, "log").mockImplementation((msg?: unknown) => {
+    logs.push(String(msg ?? ""));
+  });
+  const errSpy = spyOn(console, "error").mockImplementation((msg?: unknown) => {
+    errors.push(String(msg ?? ""));
+  });
+  const origEnv = process.env.INGEST_TOKEN;
+  process.env.INGEST_TOKEN = "test-token";
+  try {
+    const summary = await runIngest(args, options);
+    return { summary, logs, errors };
+  } finally {
+    logSpy.mockRestore();
+    errSpy.mockRestore();
+    if (origEnv !== undefined) process.env.INGEST_TOKEN = origEnv;
+    else delete process.env.INGEST_TOKEN;
+  }
+}
+
+const CALENDAR_HTML = `<html><body><div><h1>SAISON 2026-2027</h1><h2><strong>Compétitions provinciales (par ordre chronologique)</strong></h2>
+  <p><strong>Championnat provincial Test 1</strong></p>
+  <ul><li><p><strong>Dates: </strong>4 au 6 décembre 2026</p></li></ul>
+  <ul><li><p><strong>Lieu : </strong>Piscine Test</p></li></ul>
+  <p><a href="/results/booklet.pdf">Résultats</a></p></div>`;
+
+interface Probe {
+  refused: boolean;
+  error: string;
+  fetches: number;
+  stats: BodyStats;
+}
+
+function isCapRefusal(err: unknown, kind: "html-bytes" | "pdf-bytes"): boolean {
+  return err instanceof IntakeLimitError && err.limit === kind;
+}
+
+/** One of the four HTML reads, answered with `variant` bytes at the cap. */
+async function probeHtml(
+  path: "discover" | "index" | "heading" | "calendar",
+  variant: Variant,
+): Promise<Probe> {
+  const api = newApi();
+  const stats = newStats();
+  let fetches = 0;
+  const targetPath = {
+    discover: "/page",
+    index: "/index",
+    heading: "/saison-nouvelle",
+    calendar: "/saison-20262027-copie",
+  }[path];
+  const heads = {
+    discover: `<a href="/s/a.pdf">A</a>`,
+    index: `<a href="/saison-20262027">S</a>`,
+    heading: `<h1>SAISON 2026-2027</h1>`,
+    calendar: CALENDAR_HTML,
+  };
+  const html = (body: string) => new Response(body, { headers: { "content-type": "text/html" } });
+  const router = async (req: Request): Promise<Response> => {
+    const apiRes = await apiResponse(api, req);
+    if (apiRes) return apiRes;
+    const pathname = new URL(req.url).pathname;
+    if (pathname === targetPath) {
+      fetches++;
+      return cappedResponse(variant, HTML_CAP, encode(heads[path]), 0x20, stats, "text/html");
+    }
+    if (pathname === "/index" && path === "heading") {
+      return html(`<a href="/saison-nouvelle">Prochaine saison</a>`);
+    }
+    if (pathname === "/index" && path === "calendar") {
+      return html(`<a href="/saison-20262027-copie">SAISON 2026-2027</a>`);
+    }
+    return new Response("Not Found", { status: 404 });
+  };
+  const http = injectedHttp(router);
+  let error = "";
+  let accepted = false;
+  let refused = false;
+  try {
+    if (path === "discover") {
+      accepted = (await discoverPdfs([`${FAKE_BASE}/page`], true, http)).length === 1;
+    } else if (path === "index" || path === "heading") {
+      const result = await expandSeasonIndex(
+        [`${FAKE_BASE}/index`],
+        `${FAKE_BASE}/index`,
+        true,
+        http,
+        FIXED_NOW,
+        [],
+      );
+      accepted = result.seasons.map((s) => s.startYear).join() === "2026";
+    } else {
+      const { summary, errors } = await runCaptured(
+        ["--local", "--api-url", FAKE_BASE, "--season-index", `${FAKE_BASE}/index`],
+        { http },
+      );
+      accepted = api.calls.includes("PUT /api/ingest/calendar");
+      refused =
+        summary.failed === 1 && errors.some((line) => line.includes("HTML response exceeds"));
+      if (refused) {
+        error = errors.find((line) => line.includes("HTML response exceeds")) ?? "";
+        expect(api.calls).not.toContain("PUT /api/ingest/calendar");
+      }
+    }
+  } catch (err) {
+    error = err instanceof Error ? err.message : String(err);
+    refused = isCapRefusal(err, "html-bytes");
+  }
+  if (variant === "exact") expect(accepted).toBe(true);
+  return { refused, error, fetches, stats };
+}
+
+/** One of the two PDF reads, answered with `variant` bytes at the cap. */
+async function probePdf(
+  path: "source" | "stored",
+  variant: Variant,
+  tempDir: string,
+): Promise<Probe> {
+  const api = newApi();
+  const stats = newStats();
+  let fetches = 0;
+  const head = encode("%PDF-1.4\n%made-up-intake-probe\n");
+  const exactSha = sha256Hex(exactBytes(PDF_CAP, head, 0x0a));
+  const storedSha = variant === "exact" ? exactSha : "d".repeat(64);
+  const respond = () => {
+    fetches++;
+    return cappedResponse(variant, PDF_CAP, head, 0x0a, stats, "application/pdf");
+  };
+  let error = "";
+  let refused = false;
+  if (path === "source") {
+    const http = injectedHttp((req) =>
+      new URL(req.url).pathname === "/booklet.pdf"
+        ? respond()
+        : new Response("Not Found", { status: 404 }),
+    );
+    const dest = join(tempDir, `probe-${variant}.pdf`);
+    try {
+      const { sha256 } = await downloadPdf(`${FAKE_BASE}/booklet.pdf`, dest, true, http);
+      expect(sha256).toBe(exactSha);
+      expect(statSync(dest).size).toBe(PDF_CAP);
+      rmSync(dest);
+    } catch (err) {
+      error = err instanceof Error ? err.message : String(err);
+      refused = isCapRefusal(err, "pdf-bytes");
+      expect(existsSync(dest)).toBe(false);
+    }
+  } else {
+    api.stateFiles = [{ sha256: storedSha, url: `${FAKE_BASE}/x.pdf`, parser_version: "0.0.1" }];
+    api.rawGet = respond;
+    const { summary, errors } = await runCaptured(["--local", "--api-url", FAKE_BASE, "--reread"], {
+      http: injectedHttp(
+        async (req) => (await apiResponse(api, req)) ?? new Response("", { status: 404 }),
+      ),
+    });
+    expect(summary.failed).toBe(1);
+    const line = errors.find((entry) => entry.startsWith("Stored booklet failed")) ?? "";
+    error = line;
+    refused = line.includes("PDF response exceeds 26214400 bytes");
+  }
+  return { refused, error, fetches, stats };
+}
+
+describe("source intake byte caps (A2)", () => {
+  let tempDir: string;
+
+  beforeEach(async () => {
+    tempDir = await mkdtemp(join(tmpdir(), "test-intake-"));
+  });
+
+  afterEach(async () => {
+    await rm(tempDir, { recursive: true, force: true });
+  });
+
+  test("the four HTML reads and both PDF reads accept the exact cap and refuse cap + 1, declared or streamed", async () => {
+    expect([MAX_HTML_BYTES, MAX_PDF_BYTES]).toEqual([HTML_CAP, PDF_CAP]);
+    const observed: Record<string, Probe> = {};
+    for (const path of ["discover", "index", "heading", "calendar"] as const) {
+      for (const variant of ["exact", "declared", "streamed"] as const) {
+        observed[`${path}/${variant}`] = await probeHtml(path, variant);
+      }
+    }
+    for (const path of ["source", "stored"] as const) {
+      for (const variant of ["exact", "declared", "streamed"] as const) {
+        observed[`${path}/${variant}`] = await probePdf(path, variant, tempDir);
+      }
+    }
+
+    let cancelled = 0;
+    let maxAttempts = 0;
+    for (const [key, probe] of Object.entries(observed)) {
+      const variant = key.split("/")[1];
+      if (variant === "exact") {
+        expect(probe.refused, key).toBe(false);
+        expect(probe.stats.closed, key).toBe(true);
+        expect(probe.stats.cancelled, key).toBe(false);
+        expect(probe.stats.delivered, key).toBeGreaterThan(0);
+      } else {
+        expect(probe.refused, `${key}: ${probe.error}`).toBe(true);
+        expect(probe.stats.cancelled, key).toBe(true);
+        // One attempt: a cap refusal is never retried.
+        expect(probe.fetches, key).toBe(1);
+        maxAttempts = Math.max(maxAttempts, probe.fetches);
+        cancelled++;
+        if (variant === "declared") expect(probe.stats.pulls, key).toBe(0);
+        if (variant === "streamed") {
+          expect(probe.stats.closed, key).toBe(false);
+          expect(probe.stats.delivered, key).toBeLessThanOrEqual(
+            (key.startsWith("source") || key.startsWith("stored") ? PDF_CAP : HTML_CAP) + 1 + CHUNK,
+          );
+        }
+      }
+    }
+    expect(cancelled).toBe(12);
+    expect(Object.keys(observed)).toHaveLength(18);
+    a2.htmlPaths = 4;
+    a2.htmlCap = HTML_CAP;
+    a2.pdfPaths = 2;
+    a2.pdfCap = PDF_CAP;
+    a2.exact = Object.entries(observed).every(([k, p]) => !k.endsWith("/exact") || !p.refused)
+      ? "accepted"
+      : "refused";
+    a2.declaredOver = Object.entries(observed).every(
+      ([k, p]) => !k.endsWith("/declared") || p.refused,
+    )
+      ? "refused"
+      : "accepted";
+    a2.streamedOver = Object.entries(observed).every(
+      ([k, p]) => !k.endsWith("/streamed") || p.refused,
+    )
+      ? "refused"
+      : "accepted";
+    a2.cancelled = cancelled === 12 ? 1 : 0;
+    a2.attempts = maxAttempts;
+  }, 120_000);
+});
+
+describe("source diagnostics carry a hostname, a status and a fixed reason", () => {
+  const LEAK = "SRC-MARKER-DIAG";
+  const http = (
+    fetch: HttpRetryOptions["fetch"],
+    extra: HttpRetryOptions = {},
+  ): HttpRetryOptions => ({
+    retryDelaysMs: [1, 1],
+    fetch,
+    ...extra,
+  });
+
+  test("a failed request, a status, a timeout and every redirect failure name no URL, query or Location", async () => {
+    const page = `${FAKE_BASE}/path/${LEAK}?q=${LEAK}`;
+    let attempts = 0;
+    const networkFailure = await fetchWithBoundedRedirects(page, async (res) => res.text(), true, {
+      http: http(async () => {
+        attempts++;
+        throw new TypeError(`fetch failed for ${page} (${LEAK})`);
+      }),
+    }).catch((err: Error) => err);
+    expect((networkFailure as Error).message).toBe(
+      "Source request to 127.0.0.1 failed: network error",
+    );
+    // A network failure is still retried like before: three attempts.
+    expect(attempts).toBe(3);
+
+    const status = await fetchWithBoundedRedirects(page, async (res) => res.text(), true, {
+      http: http(async () => new Response("gone", { status: 404 })),
+    }).catch((err: Error) => err);
+    expect((status as Error).message).toBe("HTTP 404 from 127.0.0.1");
+
+    const timeout = await fetchWithBoundedRedirects(page, async (res) => res.text(), true, {
+      http: http(
+        (_input, init) => {
+          const { promise, reject } = Promise.withResolvers<Response>();
+          init?.signal?.addEventListener("abort", () => reject(init.signal?.reason), {
+            once: true,
+          });
+          return promise;
+        },
+        { timeoutMs: 20, retryDelaysMs: [] },
+      ),
+    }).catch((err: Error) => err);
+    expect((timeout as Error).message).toBe("Request to 127.0.0.1 timed out after 20 ms");
+
+    const redirect = (location: string | null) =>
+      fetchWithBoundedRedirects(page, async (res) => res.text(), true, {
+        http: http(
+          async () =>
+            new Response(null, {
+              status: 302,
+              headers: location === null ? {} : { location },
+            }),
+        ),
+      }).catch((err: Error) => err);
+    expect(((await redirect(null)) as Error).message).toBe(
+      "Source redirect from 127.0.0.1 (HTTP 302): no Location header",
+    );
+    expect(((await redirect(`http://[bad host/${LEAK}`)) as Error).message).toBe(
+      "Source redirect from 127.0.0.1 (HTTP 302): invalid Location header",
+    );
+    expect(((await redirect(`https://worldaquatics.com/${LEAK}?x=${LEAK}`)) as Error).message).toBe(
+      "Source redirect from 127.0.0.1 (HTTP 302): target not allowed",
+    );
+    for (const result of [networkFailure, status, timeout]) {
+      expect((result as Error).message).not.toContain(LEAK);
+    }
+  });
+});
+
+/** The ingest CLI as the nightly runs it, with a private temp root and only the variables it needs. */
+async function runCli(args: string[], tmpRoot: string) {
+  const proc = Bun.spawn([process.execPath, "ingest/index.ts", ...args], {
+    cwd: REPO_ROOT,
+    env: {
+      PATH: process.env.PATH ?? "/usr/bin:/bin",
+      HOME: process.env.HOME ?? "",
+      TMPDIR: tmpRoot,
+      INGEST_TOKEN: "test-token",
+    },
+    stdin: "ignore",
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  const [stdout, stderr, code] = await Promise.all([
+    new Response(proc.stdout).text(),
+    new Response(proc.stderr).text(),
+    proc.exited,
+  ]);
+  const lastLine = stdout.trim().split("\n").at(-1) ?? "";
+  return { code, stdout, stderr, summary: JSON.parse(lastLine) as IngestRunSummary, lastLine };
+}
+
+describe("intake stops and capped PDFs through the CLI (A2, A3)", () => {
+  let tmpRoot: string;
+  let server: ReturnType<typeof Bun.serve>;
+  let api: FakeApi;
+  let requested: string[];
+  let pages: Map<string, (req: Request) => Response | Promise<Response>>;
+  const base = () => `http://127.0.0.1:${server.port}`;
+  const html = (body: string) => new Response(body, { headers: { "content-type": "text/html" } });
+  const pdfRequests = () => requested.filter((entry) => entry.endsWith(".pdf")).length;
+
+  beforeEach(async () => {
+    tmpRoot = await mkdtemp(join(tmpdir(), "test-intake-cli-"));
+    api = newApi();
+    requested = [];
+    pages = new Map();
+    server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      async fetch(req) {
+        const url = new URL(req.url);
+        requested.push(`${req.method} ${url.pathname}`);
+        const apiRes = await apiResponse(api, req);
+        if (apiRes) return apiRes;
+        const handler = pages.get(url.pathname);
+        return handler ? handler(req) : new Response("Not Found", { status: 404 });
+      },
+    });
+  });
+
+  afterEach(async () => {
+    server.stop(true);
+    await rm(tmpRoot, { recursive: true, force: true });
+  });
+
+  /** Over the cap by one byte with a length header: the client refuses before reading. */
+  const declaredOver = (cap: number, pad: number) => () =>
+    new Response(new Uint8Array(cap + 1).fill(pad));
+
+  /** Over the cap by one byte with no length header; the stream goes on until the client cancels. */
+  const streamedOver = (cap: number, pad: number) => () => {
+    const sizes: number[] = [...Array(cap / CHUNK).fill(CHUNK), 1, ...Array(40).fill(CHUNK)];
+    let next = 0;
+    return new Response(
+      new ReadableStream<Uint8Array>(
+        {
+          pull(controller) {
+            if (next >= sizes.length) {
+              controller.close();
+              return;
+            }
+            controller.enqueue(new Uint8Array(sizes[next++]).fill(pad));
+          },
+        },
+        { highWaterMark: 0 },
+      ),
+    );
+  };
+
+  /** The files in the ingest's private temp directory while it is running. */
+  const ingestTempFiles = () =>
+    readdirSync(tmpRoot)
+      .filter((name) => name.startsWith("diveten-ingest-"))
+      .flatMap((name) => readdirSync(join(tmpRoot, name)));
+
+  test("a capped season index, heading page, list page or calendar page stops the pass with one failure", async () => {
+    const cases: Array<{ name: string; setup: () => void; reason: string; calendar: boolean }> = [
+      {
+        name: "index",
+        setup: () => pages.set("/index", declaredOver(HTML_CAP, 0x20)),
+        reason: "HTML response exceeds 2097152 bytes",
+        calendar: false,
+      },
+      {
+        name: "fallback",
+        setup: () => {
+          pages.set("/index", () => html(`<a href="/saison-nouvelle">Prochaine saison</a>`));
+          pages.set("/saison-nouvelle", streamedOver(HTML_CAP, 0x20));
+        },
+        reason: "HTML response exceeds 2097152 bytes",
+        calendar: false,
+      },
+      {
+        name: "list",
+        setup: () => {
+          pages.set("/index", () => html(`<a href="/saison-20262027-copie">SAISON 2026-2027</a>`));
+          let reads = 0;
+          // The calendar read gets the page; the later list read gets an over-limit body.
+          pages.set("/saison-20262027-copie", () =>
+            ++reads === 1 ? html(CALENDAR_HTML) : declaredOver(HTML_CAP, 0x20)(),
+          );
+        },
+        reason: "HTML response exceeds 2097152 bytes",
+        calendar: true,
+      },
+      {
+        name: "calendar",
+        setup: () => {
+          pages.set("/index", () => html(`<a href="/saison-20262027-copie">SAISON 2026-2027</a>`));
+          pages.set("/saison-20262027-copie", streamedOver(HTML_CAP, 0x20));
+        },
+        reason: "HTML response exceeds 2097152 bytes",
+        calendar: false,
+      },
+    ];
+
+    let stopped = 0;
+    for (const item of cases) {
+      api = newApi();
+      requested.length = 0;
+      pages.clear();
+      item.setup();
+      const run = await runCli(
+        ["--local", "--api-url", base(), "--season-index", `${base()}/index`],
+        tmpRoot,
+      );
+      expect(run.code, item.name).toBe(1);
+      expect(run.stderr, item.name).toContain(`Source intake stopped: ${item.reason}`);
+      expect(run.summary, item.name).toMatchObject({
+        ingested: 0,
+        skipped: 0,
+        unsupported: 0,
+        deferred: 0,
+        failed: 1,
+        candidatesInserted: 0,
+        workerBudgetRefused: false,
+      });
+      expect(JSON.parse(run.lastLine)).toEqual(run.summary);
+      expect(pdfRequests(), item.name).toBe(0);
+      expect(
+        api.calls.filter((call) => call === "GET /api/ingest/state"),
+        item.name,
+      ).toHaveLength(1);
+      expect(api.calls, item.name).not.toContain("POST /api/ingest/candidates");
+      expect(api.calls.includes("PUT /api/ingest/calendar"), item.name).toBe(item.calendar);
+      // Rows the acknowledged calendar already used stay in the summary.
+      expect(run.summary.rowsWritten, item.name).toBe(item.calendar ? 5 : 0);
+      stopped++;
+    }
+    a2.pageFailed = stopped === 4 ? 1 : 0;
+  }, 120_000);
+
+  test("a capped source PDF counts one unsupported and the pass exits 0; the next booklet is processed", async () => {
+    const known = encode("%PDF-1.4\n%made-up-known-booklet\n%%EOF");
+    const knownSha = sha256Hex(known);
+    const results: Record<string, { code: number; unsupported: number; skipped: number }> = {};
+    for (const variant of ["declared", "streamed"] as const) {
+      api = newApi();
+      api.stateFiles = [{ sha256: knownSha, url: `${base()}/known.pdf`, parser_version: "1.12.0" }];
+      requested.length = 0;
+      pages.clear();
+      let leftovers: string[] | undefined;
+      pages.set("/source", () => html(`<a href="/big.pdf">Big</a><a href="/known.pdf">Known</a>`));
+      pages.set("/big.pdf", (variant === "declared" ? declaredOver : streamedOver)(PDF_CAP, 0x0a));
+      pages.set("/known.pdf", () => {
+        leftovers = ingestTempFiles();
+        return new Response(known);
+      });
+      const run = await runCli(
+        ["--local", "--api-url", base(), "--source-page", `${base()}/source`],
+        tmpRoot,
+      );
+      expect(run.stderr, variant).toContain(
+        `Booklet refused (${base()}/big.pdf): PDF response exceeds 26214400 bytes from 127.0.0.1`,
+      );
+      expect(run.summary, variant).toMatchObject({
+        ingested: 0,
+        skipped: 1,
+        unsupported: 1,
+        failed: 0,
+      });
+      expect(run.code, variant).toBe(0);
+      // No temporary PDF was left when handling moved on, and nothing was uploaded or stored.
+      expect(leftovers, variant).toEqual([]);
+      expect(api.rawPuts, variant).toEqual([]);
+      expect(api.posted, variant).toEqual([]);
+      expect(
+        requested.filter((entry) => entry.startsWith("PUT")),
+        variant,
+      ).toEqual([]);
+      results[variant] = {
+        code: run.code,
+        unsupported: run.summary.unsupported,
+        skipped: run.summary.skipped,
+      };
+      a2.overLimitTempPdfs = leftovers?.length ?? -1;
+      a2.overLimitWrites = api.rawPuts.length + api.posted.length;
+    }
+    expect(results.declared).toEqual(results.streamed);
+    a2.sourcePdfUnsupported = results.declared.unsupported;
+    a2.sourcePdfExit = results.declared.code;
+  }, 120_000);
+
+  test("a capped stored PDF counts one failed re-read; the next stored booklet is re-read", async () => {
+    const good = buildCourierPdf(FIXTURE_TEXT);
+    const goodSha = sha256Hex(good);
+    const cappedSha = "0".repeat(64);
+    api.stateFiles = [
+      { sha256: goodSha, url: "https://diving.ca/good.pdf", parser_version: "0.0.1" },
+      { sha256: cappedSha, url: "https://diving.ca/capped.pdf", parser_version: "0.0.1" },
+    ];
+    let leftovers: string[] | undefined;
+    api.rawGet = (sha256) => {
+      if (sha256 === cappedSha) return declaredOver(PDF_CAP, 0x0a)();
+      leftovers = ingestTempFiles();
+      return new Response(good);
+    };
+    const run = await runCli(["--local", "--api-url", base(), "--reread"], tmpRoot);
+    expect(run.stderr).toContain(
+      `Stored booklet failed (${cappedSha}): PDF response exceeds 26214400 bytes for stored ${cappedSha}`,
+    );
+    expect(run.summary).toMatchObject({ ingested: 1, failed: 1, unsupported: 0 });
+    expect(run.code).toBe(1);
+    // Only the later booklet was written; the capped one left no file or parser-version write.
+    expect(api.posted).toEqual([goodSha]);
+    expect(leftovers).toEqual([]);
+    expect(readdirSync(tmpRoot)).toEqual([]);
+    a2.storedPdfFailed = run.summary.failed;
+    a2.overLimitWrites = api.posted.filter((sha) => sha === cappedSha).length;
+    console.log(
+      `CHECK A2 htmlPaths=${a2.htmlPaths} htmlCap=${a2.htmlCap} pdfPaths=${a2.pdfPaths} pdfCap=${a2.pdfCap} ` +
+        `exact=${a2.exact} declaredOver=${a2.declaredOver} streamedOver=${a2.streamedOver} ` +
+        `cancelled=${a2.cancelled} attempts=${a2.attempts} pageFailed=${a2.pageFailed} ` +
+        `sourcePdfUnsupported=${a2.sourcePdfUnsupported} sourcePdfExit=${a2.sourcePdfExit} ` +
+        `storedPdfFailed=${a2.storedPdfFailed} overLimitTempPdfs=${a2.overLimitTempPdfs} ` +
+        `overLimitWrites=${a2.overLimitWrites}`,
+    );
+  }, 120_000);
+
+  test("link limits: 64 season links and 512 PDF links per page pass with repeats ignored, one more is refused", async () => {
+    const seasonLinks = (count: number, repeats: boolean) =>
+      Array.from({ length: count }, (_, i) => `<a href="/saison-20262027-${i}">S</a>`)
+        .concat(
+          repeats
+            ? [`<a href="/saison-20262027-3?x=1">r</a>`, `<a href="/saison-20262027-0#f">r</a>`]
+            : [],
+        )
+        .join("");
+    const index = `${FAKE_BASE}/index`;
+    const at64 = await extractSeasonLinksFromHtml(seasonLinks(64, true), index, true);
+    expect(at64).toEqual(Array.from({ length: 64 }, (_, i) => `${FAKE_BASE}/saison-20262027-${i}`));
+    const over = extractSeasonLinksFromHtml(seasonLinks(65, true), index, true);
+    await expect(over).rejects.toBeInstanceOf(IntakeLimitError);
+    await expect(over).rejects.toThrow("Season links exceed 64 per index");
+    // A repeat after the 64th distinct link takes no slot.
+    expect(
+      await extractSeasonLinksFromHtml(
+        `${seasonLinks(64, false)}<a href="/saison-20262027-63?y=2">r</a>`,
+        index,
+        true,
+      ),
+    ).toHaveLength(64);
+
+    const pdfLinks = (count: number, repeats: boolean) =>
+      Array.from({ length: count }, (_, i) => `<a href="/s/p${i}.pdf">P</a>`)
+        .concat(repeats ? [`<a href="/s/p1.pdf#again">r</a>`, `<a href="./s/p2.pdf">r</a>`] : [])
+        .join("");
+    const page = `${FAKE_BASE}/page`;
+    const pdfsAt512 = await extractPdfLinksFromHtml(pdfLinks(512, true), page, true);
+    expect(pdfsAt512.map((link) => link.url)).toEqual(
+      Array.from({ length: 512 }, (_, i) => `${FAKE_BASE}/s/p${i}.pdf`),
+    );
+    const overPdfs = extractPdfLinksFromHtml(pdfLinks(513, true), page, true);
+    await expect(overPdfs).rejects.toBeInstanceOf(IntakeLimitError);
+    await expect(overPdfs).rejects.toThrow("PDF links exceed 512 per page");
+    // The newest year is kept across repeated anchors, with no extra slot.
+    expect(
+      await extractPdfLinksFromHtml(
+        `${pdfLinks(511, false)}<a href="/s/year.pdf">2019</a><a href="/s/year.pdf">2025</a><a href="/s/year.pdf">2021</a>`,
+        page,
+        true,
+      ).then((links) => links.at(-1)),
+    ).toEqual({ url: `${FAKE_BASE}/s/year.pdf`, newestYear: 2025 });
+    a3.seasonPage = 64;
+    a3.pdfPage = 512;
+    a3.duplicates = "ignored";
+  });
+
+  test("2,048 distinct PDFs across pages pass, repeats use no slot, and distinct PDF 2,049 is refused", async () => {
+    const pageHtml = (page: number, count: number) =>
+      Array.from({ length: count }, (_, i) => `<a href="/s/page${page}-${i}.pdf">P</a>`).join("");
+    const pageUrls = [1, 2, 3, 4, 5].map((n) => `${FAKE_BASE}/page${n}`);
+    const served = new Map<string, string>([
+      ["/page1", pageHtml(1, 512)],
+      ["/page2", pageHtml(2, 512)],
+      ["/page3", pageHtml(3, 512)],
+      ["/page4", pageHtml(4, 512)],
+      // Page 5 repeats page 1's links: no slot.
+      ["/page5", pageHtml(1, 512)],
+    ]);
+    const http = injectedHttp((req) => {
+      const body = served.get(new URL(req.url).pathname);
+      return body === undefined ? new Response("Not Found", { status: 404 }) : html(body);
+    });
+    const found = await discoverPdfs(pageUrls, true, http);
+    expect(found).toHaveLength(2048);
+    expect(found[0]).toBe(`${FAKE_BASE}/s/page1-0.pdf`);
+    expect(found[2047]).toBe(`${FAKE_BASE}/s/page4-511.pdf`);
+
+    served.set("/page5", `${pageHtml(1, 511)}<a href="/s/page5-new.pdf">N</a>`);
+    const refused = discoverPdfs(pageUrls, true, http);
+    await expect(refused).rejects.toBeInstanceOf(IntakeLimitError);
+    await expect(refused).rejects.toThrow("PDF links exceed 2048 per pass");
+  });
+
+  test("an index of 64 distinct links works; 65, 513 PDFs on a page and 2,049 across pages each stop with one failure and no PDF request", async () => {
+    const sources: Array<{
+      name: string;
+      args: () => string[];
+      reason: string;
+      setup: () => void;
+    }> = [
+      {
+        name: "season65",
+        args: () => ["--season-index", `${base()}/index`],
+        reason: "Season links exceed 64 per index",
+        setup: () => {
+          pages.set("/index", () =>
+            html(
+              Array.from({ length: 65 }, (_, i) => `<a href="/saison-20262027-${i}">S</a>`).join(
+                "",
+              ),
+            ),
+          );
+        },
+      },
+      {
+        name: "pdfPage513",
+        args: () => ["--source-page", `${base()}/page`],
+        reason: "PDF links exceed 512 per page",
+        setup: () => {
+          pages.set("/page", () =>
+            html(Array.from({ length: 513 }, (_, i) => `<a href="/s/p${i}.pdf">P</a>`).join("")),
+          );
+        },
+      },
+      {
+        name: "pdfPass2049",
+        args: () => [1, 2, 3, 4, 5].flatMap((n) => ["--source-page", `${base()}/page${n}`]),
+        reason: "PDF links exceed 2048 per pass",
+        setup: () => {
+          for (const n of [1, 2, 3, 4]) {
+            pages.set(`/page${n}`, () =>
+              html(
+                Array.from({ length: 512 }, (_, i) => `<a href="/s/page${n}-${i}.pdf">P</a>`).join(
+                  "",
+                ),
+              ),
+            );
+          }
+          pages.set("/page5", () => html(`<a href="/s/page5-new.pdf">N</a>`));
+        },
+      },
+    ];
+    let failures = 0;
+    let pdfs = 0;
+    for (const item of sources) {
+      api = newApi();
+      requested.length = 0;
+      pages.clear();
+      item.setup();
+      const run = await runCli(["--local", "--api-url", base(), ...item.args()], tmpRoot);
+      expect(run.code, item.name).toBe(1);
+      expect(run.stderr, item.name).toContain(`Source intake stopped: ${item.reason}`);
+      expect(run.summary, item.name).toMatchObject({
+        failed: 1,
+        ingested: 0,
+        candidatesInserted: 0,
+      });
+      expect(api.calls, item.name).not.toContain("POST /api/ingest/candidates");
+      expect(pdfRequests(), item.name).toBe(0);
+      failures += run.summary.failed;
+      pdfs += pdfRequests();
+    }
+    expect(failures).toBe(3);
+
+    // 64 distinct links (a supported season among them, repeats included) reach discovery.
+    api = newApi();
+    requested.length = 0;
+    pages.clear();
+    const known = encode("%PDF-1.4\n%made-up-known-season-booklet\n%%EOF");
+    api.stateFiles = [
+      { sha256: sha256Hex(known), url: `${base()}/results/booklet.pdf`, parser_version: "1.12.0" },
+    ];
+    pages.set("/index", () =>
+      html(
+        Array.from({ length: 64 }, (_, i) => `<a href="/saison-20262027-${i}">S</a>`)
+          .concat([`<a href="/saison-20262027-5?x=1">r</a>`])
+          .join(""),
+      ),
+    );
+    pages.set("/saison-20262027-0", () => html(CALENDAR_HTML));
+    pages.set("/results/booklet.pdf", () => new Response(known));
+    const ok = await runCli(
+      ["--local", "--api-url", base(), "--season-index", `${base()}/index`],
+      tmpRoot,
+    );
+    expect(ok.code).toBe(0);
+    expect(ok.summary).toMatchObject({ skipped: 1, failed: 0 });
+    expect(api.calls).toContain("PUT /api/ingest/calendar");
+    a3.excess = "refused";
+    a3.failuresEach = failures / 3;
+    a3.pdfRequests = pdfs;
+    a3.pdfPass = 2048;
+    console.log(
+      `CHECK A3 seasonPage=${a3.seasonPage} pdfPage=${a3.pdfPage} pdfPass=${a3.pdfPass} ` +
+        `duplicates=${a3.duplicates} excess=${a3.excess} failuresEach=${a3.failuresEach} pdfRequests=${a3.pdfRequests}`,
+    );
+  }, 120_000);
+});
+
+/**
+ * A PATH directory holding a made-up `pdftotext` that records what it sees. It is a single Bun
+ * process, so the pid it records is the process that holds the converter's pipes. In HOLD-OPEN mode
+ * it traps every signal it can and appends the name to `<pidFile>.signals`, so only SIGKILL can
+ * end it without leaving a name there.
+ */
+async function installFakeConverter(binDir: string, pidFile: string): Promise<void> {
+  const real = Bun.which("pdftotext");
+  if (!real) throw new Error("pdftotext is not installed");
+  await mkdir(binDir, { recursive: true });
+  const script = `#!/usr/bin/env bun
+import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
+
+const pidFile = ${JSON.stringify(pidFile)};
+const real = ${JSON.stringify(real)};
+const pdf = process.argv[3];
+const dir = dirname(pdf);
+let marker = "";
+try {
+  marker = readFileSync(pdf, "latin1");
+} catch {}
+
+if (marker.includes("HOLD-OPEN")) {
+  const pgid = Bun.spawnSync(["ps", "-o", "pgid=", "-p", String(process.pid)])
+    .stdout.toString()
+    .trim();
+  appendFileSync(pidFile, process.pid + " " + pgid + "\\n");
+  for (const name of ["SIGTERM", "SIGINT", "SIGHUP", "SIGQUIT", "SIGPIPE"]) {
+    process.on(name, () => appendFileSync(pidFile + ".signals", name + "\\n"));
+  }
+  setInterval(() => {}, 1_000_000);
+} else if (marker.includes("ENV-PROBE")) {
+  writeFileSync(dir + "/env-names.txt", Object.keys(process.env).sort().join("\\n") + "\\n");
+  const stdin = await Bun.stdin.text();
+  writeFileSync(dir + "/stdin.txt", stdin === "" ? "eof\\n" : "open\\n");
+  console.log("made-up text");
+  process.exit(0);
+} else {
+  const child = Bun.spawn([real, ...process.argv.slice(2)], {
+    stdin: "inherit",
+    stdout: "inherit",
+    stderr: "inherit",
+  });
+  process.exit(await child.exited);
+}
+`;
+  const path = join(binDir, "pdftotext");
+  await writeFile(path, script);
+  await chmod(path, 0o755);
+}
+
+function processGroupOf(pid: number): number {
+  const out = Bun.spawnSync(["ps", "-o", "pgid=", "-p", String(pid)])
+    .stdout.toString()
+    .trim();
+  return Number(out);
+}
+
+describe("converter environment, deadline and process cleanup (A4)", () => {
+  let tempDir: string;
+  let origPath: string | undefined;
+
+  beforeEach(async () => {
+    tempDir = await mkdtemp(join(tmpdir(), "test-converter-"));
+    origPath = process.env.PATH;
+  });
+
+  afterEach(async () => {
+    process.env.PATH = origPath;
+    delete process.env.FAKE_CRED_VAR;
+    delete process.env.UNRELATED_SETTING;
+    await rm(tempDir, { recursive: true, force: true });
+  });
+
+  test("the default deadline is 120,000 ms; a made-up booklet converts under it, in extraction and in a run", async () => {
+    expect(CONVERTER_TIMEOUT_MS).toBe(120_000);
+    expect(MAX_BOOKLET_TEXT_BYTES).toBe(8_388_608);
+    const good = buildCourierPdf(FIXTURE_TEXT);
+    const path = join(tempDir, "good.pdf");
+    await Bun.write(path, good);
+
+    const delays: unknown[] = [];
+    const timerSpy = spyOn(globalThis, "setTimeout");
+    try {
+      const text = await extractTextFromPdf(path);
+      expect(parseIssBooklet(text).events.length).toBeGreaterThan(0);
+      expect(timerSpy.mock.calls.map((call) => call[1])).toContain(120_000);
+      timerSpy.mockClear();
+
+      const api = newApi();
+      const router = async (req: Request) => {
+        const apiRes = await apiResponse(api, req);
+        if (apiRes) return apiRes;
+        const pathname = new URL(req.url).pathname;
+        if (pathname === "/source") {
+          return new Response(`<a href="/good.pdf">G</a>`, {
+            headers: { "content-type": "text/html" },
+          });
+        }
+        if (pathname === "/good.pdf") return new Response(good);
+        return new Response("Not Found", { status: 404 });
+      };
+      const { summary } = await runCaptured(
+        ["--local", "--api-url", FAKE_BASE, "--source-page", `${FAKE_BASE}/source`],
+        { http: injectedHttp(router) },
+      );
+      expect(summary).toMatchObject({ ingested: 1, failed: 0 });
+      delays.push(...timerSpy.mock.calls.map((call) => call[1]));
+      expect(delays).toContain(120_000);
+    } finally {
+      timerSpy.mockRestore();
+    }
+    a4.defaultTimeoutMs = CONVERTER_TIMEOUT_MS;
+    a4.normal = "ok";
+    a4.outputCap = MAX_BOOKLET_TEXT_BYTES;
+  });
+
+  test("the converter inherits only PATH and has no standard input", async () => {
+    await installFakeConverter(join(tempDir, "bin"), join(tempDir, "pids.txt"));
+    process.env.PATH = `${join(tempDir, "bin")}:${origPath}`;
+    process.env.FAKE_CRED_VAR = "fake-credential-value";
+    process.env.UNRELATED_SETTING = "unrelated";
+    const probe = join(tempDir, "probe.pdf");
+    await Bun.write(probe, "%PDF-1.4\n%ENV-PROBE\n");
+    const text = await extractTextFromPdf(probe);
+    expect(text).toBe("made-up text\n");
+    const names = readFileSync(join(tempDir, "env-names.txt"), "utf-8").split("\n").filter(Boolean);
+    expect(names).toContain("PATH");
+    expect(names).not.toContain("FAKE_CRED_VAR");
+    expect(names).not.toContain("UNRELATED_SETTING");
+    expect(names).not.toContain("HOME");
+    expect(readFileSync(join(tempDir, "stdin.txt"), "utf-8").trim()).toBe("eof");
+    a4.converterEnv =
+      names.includes("PATH") && !names.includes("FAKE_CRED_VAR") ? "path-only" : "other";
+    a4.envNames = names.join(",");
+  });
+
+  test("a converter past the deadline is killed in both passes, counts one failed booklet and the next one runs", async () => {
+    const pidFile = join(tempDir, "pids.txt");
+    await installFakeConverter(join(tempDir, "bin"), pidFile);
+    process.env.PATH = `${join(tempDir, "bin")}:${origPath}`;
+    const good = buildCourierPdf(FIXTURE_TEXT);
+    const goodSha = sha256Hex(good);
+    // A held booklet that sorts before the good one, so the re-read pass has one left to run.
+    let hold = encode("%PDF-1.4\n%HOLD-OPEN 0\n");
+    for (let n = 1; sha256Hex(hold) > goodSha; n++) hold = encode(`%PDF-1.4\n%HOLD-OPEN ${n}\n`);
+    const holdSha = sha256Hex(hold);
+    const errSink: string[] = [];
+    const elapsed: number[] = [];
+
+    // New-booklet pass
+    const newApiState = newApi();
+    const sourceRouter = async (req: Request) => {
+      const apiRes = await apiResponse(newApiState, req);
+      if (apiRes) return apiRes;
+      const pathname = new URL(req.url).pathname;
+      if (pathname === "/source") {
+        return new Response(`<a href="/hold.pdf">H</a><a href="/good.pdf">G</a>`, {
+          headers: { "content-type": "text/html" },
+        });
+      }
+      if (pathname === "/hold.pdf") return new Response(hold);
+      if (pathname === "/good.pdf") return new Response(good);
+      return new Response("Not Found", { status: 404 });
+    };
+    let started = performance.now();
+    const fresh = await runCaptured(
+      ["--local", "--api-url", FAKE_BASE, "--source-page", `${FAKE_BASE}/source`],
+      { http: injectedHttp(sourceRouter), converterTimeoutMs: 1000 },
+    );
+    elapsed.push(performance.now() - started);
+    errSink.push(...fresh.errors);
+    expect(fresh.summary).toMatchObject({ ingested: 1, failed: 1, unsupported: 0 });
+    expect(
+      fresh.errors.some((line) =>
+        line.includes(
+          `Booklet failed (${FAKE_BASE}/hold.pdf): pdftotext timed out after 1000 ms, sha256 ${holdSha}`,
+        ),
+      ),
+    ).toBe(true);
+    expect(newApiState.rawPuts).toEqual([goodSha]);
+    expect(newApiState.posted).toEqual([goodSha]);
+
+    // Re-read pass
+    const rereadApi = newApi();
+    rereadApi.stateFiles = [
+      { sha256: holdSha, url: "https://diving.ca/hold.pdf", parser_version: "0.0.1" },
+      { sha256: goodSha, url: "https://diving.ca/good.pdf", parser_version: "0.0.1" },
+    ];
+    rereadApi.rawGet = (sha256) => new Response(sha256 === holdSha ? hold : good);
+    started = performance.now();
+    const reread = await runCaptured(["--local", "--api-url", FAKE_BASE, "--reread"], {
+      http: injectedHttp(
+        async (req) => (await apiResponse(rereadApi, req)) ?? new Response("", { status: 404 }),
+      ),
+      converterTimeoutMs: 1000,
+    });
+    elapsed.push(performance.now() - started);
+    expect(reread.summary).toMatchObject({ ingested: 1, failed: 1 });
+    expect(
+      reread.errors.some((line) =>
+        line.startsWith(`Stored booklet failed (${holdSha}): pdftotext timed out after 1000 ms`),
+      ),
+    ).toBe(true);
+    // The held booklet's parser version is left alone: only the good one was posted.
+    expect(rereadApi.posted).toEqual([goodSha]);
+    expect(rereadApi.rawPuts).toEqual([]);
+
+    // Each timeout left no process behind and ran in our own process group.
+    const entries = readFileSync(pidFile, "utf-8")
+      .trim()
+      .split("\n")
+      .map((line) => line.split(" ").map(Number));
+    expect(entries).toHaveLength(2);
+    const ourGroup = processGroupOf(process.pid);
+    let gone = 0;
+    for (const [pid, group] of entries) {
+      expect(group).toBe(ourGroup);
+      expect(group).not.toBe(pid);
+      try {
+        process.kill(pid, 0);
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code === "ESRCH") gone++;
+      }
+    }
+    expect(gone).toBe(2);
+    // No trappable signal reached either converter, yet both are gone: SIGKILL, the one
+    // terminating signal the converter's handlers cannot record, ended them.
+    const signalsFile = `${pidFile}.signals`;
+    const trapped = existsSync(signalsFile)
+      ? readFileSync(signalsFile, "utf-8").split("\n").filter(Boolean)
+      : [];
+    expect(trapped).toEqual([]);
+    expect(Math.max(...elapsed)).toBeLessThan(45_000);
+    expect(Math.min(...elapsed)).toBeGreaterThanOrEqual(1000);
+
+    a4.injectedTimeoutMs = 1000;
+    a4.elapsedUnder45s = Math.max(...elapsed) < 45_000 ? 1 : 0;
+    a4.childExited = gone === 2 ? 1 : 0;
+    a4.newFailed = fresh.summary.failed;
+    a4.rereadFailed = reread.summary.failed;
+    a4.timedOutWrites =
+      newApiState.posted.filter((s) => s === holdSha).length +
+      newApiState.rawPuts.filter((s) => s === holdSha).length +
+      rereadApi.posted.filter((s) => s === holdSha).length;
+    a4.elapsedMs = Math.round(Math.max(...elapsed));
+    a4.trappedSignals = trapped.length === 0 ? "none" : trapped.join(",");
+    a4.killSignal = gone === 2 && trapped.length === 0 ? "SIGKILL" : "other";
+    console.log(
+      `CHECK A4 converterEnv=${a4.converterEnv} defaultTimeoutMs=${a4.defaultTimeoutMs} injectedTimeoutMs=${a4.injectedTimeoutMs} ` +
+        `elapsedUnder45s=${a4.elapsedUnder45s} childExited=${a4.childExited} newFailed=${a4.newFailed} ` +
+        `rereadFailed=${a4.rereadFailed} timedOutWrites=${a4.timedOutWrites} normal=${a4.normal} outputCap=${a4.outputCap}`,
+    );
+    console.log(`OBSERVED A4 elapsedMs=${a4.elapsedMs}`);
+    console.log(`OBSERVED A4 envNames=${a4.envNames} stdin=eof`);
+    console.log(`CHECK A4 killSignal=${a4.killSignal} trappedSignals=${a4.trappedSignals}`);
+  }, 120_000);
+});
+
+describe("calendar season range at index expansion (A5)", () => {
+  const SEP_1 = new Date("2026-09-01T00:00:00Z");
+  const html = (body: string) => new Response(body, { headers: { "content-type": "text/html" } });
+
+  function indexRouter(body: Record<string, string>, requested: string[]) {
+    return (req: Request) => {
+      const pathname = new URL(req.url).pathname;
+      requested.push(pathname);
+      const found = body[pathname];
+      return found === undefined ? new Response("Not Found", { status: 404 }) : html(found);
+    };
+  }
+
+  test("1 September 2026 keeps 2010-2011 and 2027-2028 and skips 2009-2010 and 2028-2029, by slug and by heading", async () => {
+    const requested: string[] = [];
+    const bySlug = await expandSeasonIndex(
+      [`${FAKE_BASE}/index`],
+      `${FAKE_BASE}/index`,
+      true,
+      injectedHttp(
+        indexRouter(
+          {
+            "/index": ["20092010", "20102011", "20272028", "20282029"]
+              .map((slug) => `<a href="/saison-${slug}">S</a>`)
+              .join(""),
+          },
+          requested,
+        ),
+      ),
+      SEP_1,
+      [],
+    );
+    expect(bySlug.seasons.map((s) => s.season)).toEqual(["2027-2028", "2010-2011"]);
+    // Out-of-range slugs got no request at all; the slugs needed none.
+    expect(requested).toEqual(["/index"]);
+    const slugOutOfRangeRequests = requested.filter(
+      (p) => p.includes("2009") || p.includes("2028-2029") || p.includes("20282029"),
+    ).length;
+
+    const headingRequested: string[] = [];
+    const headings: Record<string, string> = {
+      "/saison-p-a": "<h1>SAISON 2009-2010</h1>",
+      "/saison-p-b": "<h1>SAISON 2010-2011</h1>",
+      "/saison-p-c": "<h1>SAISON 2027-2028</h1>",
+      "/saison-p-d": "<h1>SAISON 2028-2029</h1>",
+    };
+    const byHeading = await expandSeasonIndex(
+      [`${FAKE_BASE}/index`],
+      `${FAKE_BASE}/index`,
+      true,
+      injectedHttp(
+        indexRouter(
+          {
+            "/index": Object.keys(headings)
+              .map((p) => `<a href="${p}">S</a>`)
+              .join(""),
+            ...headings,
+          },
+          headingRequested,
+        ),
+      ),
+      SEP_1,
+      [],
+    );
+    expect(byHeading.seasons.map((s) => s.season)).toEqual(["2027-2028", "2010-2011"]);
+    // Heading pages are read to learn their year; rejected ones are not kept.
+    expect(headingRequested.sort()).toEqual(["/index", ...Object.keys(headings)].sort());
+    const headingsOutOfRangeKept = byHeading.seasons.filter(
+      (s) => s.startYear < 2010 || s.startYear > 2027,
+    ).length;
+    expect(headingsOutOfRangeKept).toBe(0);
+
+    // Archive entries respect both bounds too.
+    const archive = await expandSeasonIndex(
+      [`${FAKE_BASE}/index`],
+      `${FAKE_BASE}/index`,
+      true,
+      injectedHttp(indexRouter({ "/index": `<a href="/saison-20262027">S</a>` }, [])),
+      SEP_1,
+      [
+        { path: "/a-2028", startYear: 2028 },
+        { path: "/a-2027", startYear: 2027 },
+        { path: "/a-2010", startYear: 2010 },
+        { path: "/a-2009", startYear: 2009 },
+      ],
+    );
+    expect(archive.seasons.map((s) => s.startYear)).toEqual([2027, 2026, 2010]);
+
+    a5.min = 2010;
+    a5.maxAtSep2026 = Math.max(...bySlug.seasons.map((s) => s.startYear));
+    a5.slugOutOfRangeRequests = slugOutOfRangeRequests;
+    a5.headingsOutOfRangeKept = headingsOutOfRangeKept;
+  });
+
+  test("2027-2028 is refused at 23:59:59.999 UTC on 31 August and accepted at midnight on 1 September", async () => {
+    const attempt = (now: Date) =>
+      expandSeasonIndex(
+        [`${FAKE_BASE}/index`],
+        `${FAKE_BASE}/index`,
+        true,
+        injectedHttp(
+          indexRouter(
+            { "/index": `<a href="/saison-20262027">S</a><a href="/saison-20272028">S</a>` },
+            [],
+          ),
+        ),
+        now,
+        [],
+      );
+    const august = await attempt(new Date("2026-08-31T23:59:59.999Z"));
+    expect(august.seasons.map((s) => s.season)).toEqual(["2026-2027"]);
+    const september = await attempt(new Date("2026-09-01T00:00:00.000Z"));
+    expect(september.seasons.map((s) => s.season)).toEqual(["2027-2028", "2026-2027"]);
+    a5.maxAtAug2026 = Math.max(...august.seasons.map((s) => s.startYear));
+  });
+
+  test("an index with only rejected seasons fails before any calendar request", async () => {
+    const api = newApi();
+    const requested: string[] = [];
+    const router = async (req: Request) => {
+      const apiRes = await apiResponse(api, req);
+      if (apiRes) return apiRes;
+      return indexRouter(
+        { "/index": `<a href="/saison-20082009">S</a><a href="/saison-20282029">S</a>` },
+        requested,
+      )(req);
+    };
+    const failure = runCaptured(
+      ["--local", "--api-url", FAKE_BASE, "--season-index", `${FAKE_BASE}/index`],
+      { http: injectedHttp(router) },
+    );
+    await expect(failure).rejects.toThrow("No season page in supported range 2010-2011 to");
+    expect(api.calls).not.toContain("PUT /api/ingest/calendar");
+    expect(requested).toEqual(["/index"]);
+    a5.noValidSeason = "failed";
+    console.log(
+      `CHECK A5 ingest min=${a5.min} maxAtSep2026=${a5.maxAtSep2026} maxAtAug2026=${a5.maxAtAug2026} ` +
+        `slugOutOfRangeRequests=${a5.slugOutOfRangeRequests} headingsOutOfRangeKept=${a5.headingsOutOfRangeKept} ` +
+        `noValidSeason=${a5.noValidSeason}`,
+    );
   });
 });

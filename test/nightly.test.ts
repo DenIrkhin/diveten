@@ -3,10 +3,11 @@ import { type ChildProcess, execSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, statSync, unlinkSync, watch } from "node:fs";
 import { chmod, copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { isAbsolute, join, resolve } from "node:path";
 import type { IngestSummary } from "../ingest/index.ts";
 import {
   evaluateEligibility,
+  formatReportOutcomeAndSummary,
   KEYCHAIN_HC_URL,
   KEYCHAIN_INGEST_TOKEN,
   loadNightlyConfig,
@@ -15,8 +16,10 @@ import {
   type NightlyState,
   normalizeTrigger,
   PRODUCTION_API_URL,
+  parseIngestStdout,
   parsePopplerVersion,
   REPORTER_SCRIPT_PATH,
+  reportStage,
   runNightly,
   runProcessGroup,
   writeJsonAtomic,
@@ -419,6 +422,453 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
     expect(executedCmds.some((c) => c.args.includes(REPORTER_SCRIPT_PATH))).toBe(false);
   });
 
+  // Observed values for the A1 CHECK line, filled by the A1 tests below and printed by the last one.
+  const a1: Record<string, string> = {};
+  const SRC_MARKER = "SRC-MARKER-A1";
+  const HEX_64 = /[0-9a-f]{64}/g;
+
+  function healthServer(): Bun.Server<unknown> {
+    return Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch(req) {
+        const url = new URL(req.url);
+        if (url.pathname === "/api/health") return Response.json({ ok: true });
+        return new Response("ok", { status: 200 });
+      },
+    });
+  }
+
+  test("a failed ingest reports fixed wording and valid hashes; the source marker stays in the private log", async () => {
+    server = healthServer();
+    await writeLocalConfig(homeDir, {
+      apiUrl: `http://127.0.0.1:${server.port}`,
+      sourcePages: [`http://127.0.0.1:${server.port}/season`],
+      healthchecksUrl: `http://127.0.0.1:${server.port}/hc/a1`,
+      reportCommand: ["mock-report"],
+    });
+    const goodHash = "c".repeat(64);
+    const record = (sha256: unknown, problems: unknown) =>
+      JSON.stringify({ kind: "booklet", sha256, problems });
+    const stdout = [
+      record(goodHash, 1),
+      record(`${SRC_MARKER}${"0".repeat(64)}`.slice(0, 64), 2),
+      record(SRC_MARKER, 1),
+      record("A".repeat(64), 1),
+      record("a".repeat(63), 1),
+      record("a".repeat(65), 1),
+      record(`${"a".repeat(64)}\n`, 1),
+      record("b".repeat(64), -1),
+      record("b".repeat(64), 1.5),
+      record("b".repeat(64), 2 ** 60),
+      record("b".repeat(64), "3"),
+    ].join("\n");
+    const lines: string[] = [];
+    const reports: string[][] = [];
+    const childEnvs: { cmd: string; reread: boolean; env: Record<string, string | undefined> }[] =
+      [];
+    const code = await runNightly(["--local"], {
+      homeDir,
+      repoDir: REPO_ROOT,
+      now: () => new Date(2026, 10, 12, 6, 0, 0),
+      env: {
+        PATH: "/fake/bin:/usr/bin",
+        HOME: "/fake/home",
+        TMPDIR: "/fake/tmp",
+        LANG: "C",
+        LC_ALL: "C",
+        FAKE_CRED_VAR: "fake-credential-value",
+        UNRELATED_SETTING: "unrelated",
+      },
+      runCommand: async (cmd, args, opts) => {
+        if (cmd === "pdftotext") {
+          childEnvs.push({ cmd, reread: false, env: opts.env });
+          return {
+            exitCode: 0,
+            signal: null,
+            stdout: "",
+            stderr: "pdftotext version 26.10.0",
+            timedOut: false,
+          };
+        }
+        if (args[0] === "run" && args[1] === "ingest") {
+          const reread = args.includes("--reread");
+          childEnvs.push({ cmd: "ingest", reread, env: opts.env });
+          return reread
+            ? {
+                exitCode: 0,
+                signal: null,
+                stdout: NOTHING_OUTDATED.stdout,
+                stderr: "",
+                timedOut: false,
+              }
+            : {
+                exitCode: 1,
+                signal: null,
+                stdout,
+                stderr: `fetch failed https://source.invalid/${SRC_MARKER}/booklet.pdf?x=1`,
+                timedOut: false,
+              };
+        }
+        if (cmd === "mock-report") reports.push(args);
+        return { exitCode: 0, signal: null, stdout: "", stderr: "", timedOut: false };
+      },
+      stdout: (line) => lines.push(line),
+    });
+
+    expect(code).toBe(1);
+    expect(reports).toHaveLength(1);
+    const report = reports[0];
+    const summary = report[report.indexOf("--summary") + 1];
+    const details = report[report.indexOf("--details") + 1];
+    expect(summary).toBe(
+      `Nightly failed at ingest. See run log. re-read 0, 0 still outdated; 500,000 rows written today of 500,000. New booklets: ${goodHash} (1 problem).`,
+    );
+    expect(summary).not.toContain(SRC_MARKER);
+    expect(isAbsolute(details)).toBe(true);
+    expect(report.filter((a) => a === "--details")).toHaveLength(1);
+    const logText = readFileSync(details, "utf8");
+    expect(logText).toContain(SRC_MARKER);
+    expect(lines.filter((l) => l.startsWith("failed"))).toEqual([
+      `failed at ingest log=${details}`,
+    ]);
+
+    // Pass environments: only the allowlisted runner variables plus the ingest settings.
+    const passes = childEnvs.filter((c) => c.cmd === "ingest");
+    expect(passes.map((p) => p.reread)).toEqual([true, false]);
+    for (const pass of passes) {
+      expect(Object.keys(pass.env).sort()).toEqual(
+        ["HOME", "INGEST_TOKEN", "LANG", "LC_ALL", "PATH", "TMPDIR"].sort(),
+      );
+      expect(pass.env.PATH).toBe("/fake/bin:/usr/bin");
+      expect(pass.env.INGEST_TOKEN).toBe("local-test-token-secret");
+      expect(pass.env.INGEST_API_URL).toBeUndefined();
+    }
+    const poppler = childEnvs.find((c) => c.cmd === "pdftotext");
+    expect(poppler?.env).toEqual({ PATH: "/fake/bin:/usr/bin" });
+
+    a1.normal = report[report.indexOf("--outcome") + 1];
+    a1.sourceInSummary = String(summary.includes(SRC_MARKER) ? 1 : 0);
+    a1.sourceInLog = String(logText.includes(SRC_MARKER) ? 1 : 0);
+    a1.detail = details === report[report.length - 1] && isAbsolute(details) ? "path" : "other";
+    a1.foreground = lines.includes(`failed at ingest log=${details}`) ? "fixed" : "other";
+    a1.passEnvKeys = Object.keys(passes[1].env).sort().join(",");
+    a1.popplerEnvKeys = Object.keys(poppler?.env ?? {}).join(",");
+    a1.localApiUrl = passes[1].env.INGEST_API_URL === undefined ? "absent" : "present";
+    a1.localSummaryHashes = String(summary.match(HEX_64)?.length ?? 0);
+  });
+
+  test("production passes get INGEST_API_URL, a PATH-only Poppler check, and no ambient credentials", async () => {
+    const prodHome = join(tempRoot, "prod-home");
+    await mkdir(prodHome, { recursive: true, mode: 0o700 });
+    await writeProdConfig(prodHome);
+    const childEnvs: { cmd: string; env: Record<string, string | undefined> }[] = [];
+    const code = await runNightly([], {
+      homeDir: prodHome,
+      repoDir: REPO_ROOT,
+      now: () => new Date(2026, 10, 12, 6, 0, 0),
+      // No PATH, TMPDIR or LC_ALL: the child gets none, and Poppler's check falls back.
+      env: { HOME: "/fake/home", LANG: "C", FAKE_CRED_VAR: "fake-credential-value" },
+      readKeychainSecret: async (itemName) =>
+        itemName === KEYCHAIN_HC_URL ? "https://hc.invalid/ping-id" : "fake-ingest-credential",
+      http: { fetch: async () => Response.json({ ok: true }), retryDelaysMs: [] },
+      runCommand: async (cmd, args, opts) => {
+        if (cmd === "pdftotext") {
+          childEnvs.push({ cmd, env: opts.env });
+          return {
+            exitCode: 0,
+            signal: null,
+            stdout: "",
+            stderr: "pdftotext version 26.10.0",
+            timedOut: false,
+          };
+        }
+        if (args[0] === "run" && args[1] === "ingest") {
+          childEnvs.push({ cmd: "ingest", env: opts.env });
+          return {
+            exitCode: 0,
+            signal: null,
+            stdout: ingestSummaryLine({ skipped: 1 }),
+            stderr: "",
+            timedOut: false,
+          };
+        }
+        return { exitCode: 0, signal: null, stdout: "", stderr: "", timedOut: false };
+      },
+      stdout: () => {},
+    });
+    expect(code).toBe(0);
+    const passes = childEnvs.filter((c) => c.cmd === "ingest");
+    expect(passes).toHaveLength(2);
+    for (const pass of passes) {
+      expect(Object.keys(pass.env).sort()).toEqual(
+        ["HOME", "INGEST_API_URL", "INGEST_TOKEN", "LANG"].sort(),
+      );
+      expect(pass.env.INGEST_API_URL).toBe(PRODUCTION_API_URL);
+    }
+    expect(childEnvs.find((c) => c.cmd === "pdftotext")?.env).toEqual({ PATH: "/usr/bin:/bin" });
+    a1.productionApiUrl = "set";
+    a1.popplerDefaultPath = "usr-bin:bin";
+  });
+
+  test("a final-state failure corrects the earlier report with fixed wording and the log path only", async () => {
+    const stateHome = join(tempRoot, "a1-state-home");
+    server = healthServer();
+    await writeLocalConfig(stateHome, {
+      apiUrl: `http://127.0.0.1:${server.port}`,
+      sourcePages: [`http://127.0.0.1:${server.port}/season`],
+      healthchecksUrl: `http://127.0.0.1:${server.port}/hc/a1-state`,
+      reportCommand: ["mock-report"],
+    });
+    const statePath = join(stateHome, ".config", "diveten-nightly", "state.json");
+    const corrGoodHash = "d".repeat(64);
+    const corrRecord = (sha256: unknown, problems: unknown) =>
+      JSON.stringify({ kind: "booklet", sha256, problems });
+    const corrStdout = [
+      corrRecord(corrGoodHash, 1),
+      corrRecord(`${SRC_MARKER}${"0".repeat(64)}`.slice(0, 64), 2),
+      corrRecord(SRC_MARKER, 1),
+      corrRecord("b".repeat(64), "3"),
+    ].join("\n");
+    const reports: string[][] = [];
+    const lines: string[] = [];
+    const code = await runNightly(["--local"], {
+      homeDir: stateHome,
+      repoDir: REPO_ROOT,
+      now: () => new Date(2026, 10, 12, 6, 0, 0),
+      stdout: (line) => lines.push(line),
+      runCommand: async (cmd, args) => {
+        if (cmd === "pdftotext") {
+          return {
+            exitCode: 0,
+            signal: null,
+            stdout: "",
+            stderr: "pdftotext version 26.10.0",
+            timedOut: false,
+          };
+        }
+        if (args[0] === "run" && args[1] === "ingest") {
+          return {
+            exitCode: 0,
+            signal: null,
+            stdout: `${corrStdout}\n${ingestSummaryLine({ skipped: 1 })}`,
+            stderr: `fetch failed https://source.invalid/${SRC_MARKER}/booklet.pdf?x=1`,
+            timedOut: false,
+          };
+        }
+        if (cmd === "mock-report") {
+          reports.push(args);
+          // The first report completes, then state.json is replaced by a directory.
+          if (reports.length === 1) {
+            if (existsSync(statePath)) unlinkSync(statePath);
+            mkdirSync(statePath);
+          }
+        }
+        return { exitCode: 0, signal: null, stdout: "", stderr: "", timedOut: false };
+      },
+    });
+    expect(code).toBe(1);
+    expect(reports).toHaveLength(2);
+    const correction = reports[1];
+    const summary = correction[correction.indexOf("--summary") + 1];
+    const details = correction[correction.indexOf("--details") + 1];
+    expect(correction[correction.indexOf("--outcome") + 1]).toBe("failed");
+    expect(summary).toStartWith("Nightly failed at state. See run log.");
+    expect(summary).not.toContain(statePath);
+    expect(summary).not.toContain("EISDIR");
+    expect(isAbsolute(details)).toBe(true);
+    const logText = readFileSync(details, "utf8");
+    expect(logText).toContain("Failed to persist final state:");
+    expect(logText).toContain(SRC_MARKER);
+    const firstReport = reports[0];
+    const firstSummary = firstReport[firstReport.indexOf("--summary") + 1];
+    expect(firstSummary).not.toContain(SRC_MARKER);
+    expect(summary).not.toContain(SRC_MARKER);
+    expect(summary).toContain(corrGoodHash);
+    expect(lines.filter((l) => l.startsWith("failed"))).toEqual([`failed at state log=${details}`]);
+    a1.correction = correction[correction.indexOf("--outcome") + 1];
+    a1.corrSourceInSummary = String(summary.includes(SRC_MARKER) ? 1 : 0);
+    a1.corrFirstSourceInSummary = String(firstSummary.includes(SRC_MARKER) ? 1 : 0);
+    a1.corrSourceInLog = String(logText.includes(SRC_MARKER) ? 1 : 0);
+    a1.corrValidHash = summary.includes(corrGoodHash) ? "kept" : "dropped";
+  });
+
+  test("the report formatter keeps valid counts, bounds hashes, drops invalid data and names a known stage", () => {
+    const base: IngestSummary = {
+      ingested: 1,
+      skipped: 2,
+      unsupported: 3,
+      deferred: 4,
+      failed: 0,
+      candidatesInserted: 5,
+      rowsWritten: 0,
+    };
+    const hashA = "a".repeat(64);
+
+    // Unknown, absent and spoofed stages become `runner`; every listed stage is kept.
+    expect(reportStage(undefined)).toBe("runner");
+    expect(reportStage(`ingest ${SRC_MARKER}`)).toBe("runner");
+    expect(reportStage("constructor")).toBe("runner");
+    for (const stage of [
+      "secrets",
+      "git-fetch",
+      "poppler",
+      "reread",
+      "ingest",
+      "state",
+      "cleanup",
+    ]) {
+      expect(reportStage(stage)).toBe(stage);
+    }
+    for (const stage of [undefined, "unknown-stage", `x ${SRC_MARKER}`]) {
+      const failed = formatReportOutcomeAndSummary({
+        summary: null,
+        booklets: [],
+        stageError: { stage },
+      });
+      expect(failed).toEqual({
+        outcome: "failed",
+        summaryText: "Nightly failed at runner. See run log.",
+      });
+    }
+
+    // Good result: counts, order and punctuation.
+    const good = formatReportOutcomeAndSummary({
+      summary: base,
+      booklets: [{ sha256: hashA, problems: 1 }],
+    });
+    expect(good.outcome).toBe("update");
+    expect(good.summaryText).toBe(
+      `1 stored; 2 skipped; 3 unsupported; 4 deferred; 0 failed; 5 candidate pairs added. New booklets: ${hashA} (1 problem).`,
+    );
+    expect(
+      formatReportOutcomeAndSummary({ summary: base, booklets: [{ sha256: hashA, problems: 2 }] })
+        .summaryText,
+    ).toContain("(2 problems)");
+
+    // 33 valid records among invalid ones: 32 complete hashes, then `; 1 more.`
+    const valid = Array.from({ length: 33 }, (_, i) => ({
+      sha256: i.toString(16).padStart(64, "0"),
+      problems: i,
+    }));
+    const invalid = [
+      { sha256: "G".repeat(64), problems: 1 },
+      { sha256: "a".repeat(63), problems: 1 },
+      { sha256: `${"a".repeat(64)}\n`, problems: 1 },
+      { sha256: "b".repeat(64), problems: -1 },
+      { sha256: "b".repeat(64), problems: Number.NaN },
+      { sha256: "b".repeat(64), problems: 2 ** 60 },
+    ];
+    const mixed = [
+      ...invalid.slice(0, 3),
+      ...valid.slice(0, 20),
+      ...invalid.slice(3),
+      ...valid.slice(20),
+    ];
+    const capped = formatReportOutcomeAndSummary({ summary: base, booklets: mixed });
+    const hashes = capped.summaryText.match(HEX_64) ?? [];
+    expect(hashes).toEqual(valid.slice(0, 32).map((v) => v.sha256));
+    expect(capped.summaryText).toEndWith("; 1 more.");
+    expect(capped.summaryText).toContain(`${valid[0].sha256} (0 problems), `);
+    expect(capped.summaryText).toContain(`${valid[1].sha256} (1 problem), `);
+    expect(
+      formatReportOutcomeAndSummary({ summary: base, booklets: valid.slice(0, 32) }).summaryText,
+    ).not.toContain("more");
+
+    // Bypassing the parser: invalid counts are dropped, unsafe aggregates are left out.
+    const badSummary = { ...base, rowsWritten: 2 ** 60 };
+    expect(formatReportOutcomeAndSummary({ summary: badSummary, booklets: [] })).toEqual({
+      outcome: "failed",
+      summaryText: "Nightly failed at ingest: missing or malformed final summary.",
+    });
+    const reread = { ...base, ingested: 7, deferred: Number.MAX_SAFE_INTEGER, failed: 1 };
+    const unsafeOutdated = formatReportOutcomeAndSummary({
+      summary: base,
+      reread,
+      rowsWrittenToday: -5,
+      booklets: [],
+    });
+    expect(unsafeOutdated.summaryText).toBe(
+      "Nightly failed: 1 stored; 2 skipped; 3 unsupported; 4 deferred; 0 failed; 5 candidate pairs added; re-read 7, 1 failed.",
+    );
+    expect(unsafeOutdated.outcome).toBe("failed");
+    const unsafeWorker = formatReportOutcomeAndSummary({
+      summary: {
+        ...base,
+        workerBudgetRefused: true,
+        workerDeferredBooklets: Number.MAX_SAFE_INTEGER,
+      },
+      reread: { ...base, workerDeferredBooklets: 1 },
+      rowsWrittenToday: 1.5,
+      booklets: [],
+    });
+    expect(unsafeWorker.summaryText).toContain("; Worker daily write limit reached.");
+    expect(unsafeWorker.summaryText).not.toContain("booklets deferred");
+    expect(unsafeWorker.summaryText).not.toContain("rows written today");
+    const safeWorker = formatReportOutcomeAndSummary({
+      summary: { ...base, workerBudgetRefused: true, workerDeferredBooklets: 2 },
+      rowsWrittenToday: 1234,
+      booklets: [],
+    });
+    expect(safeWorker.summaryText).toContain(
+      "1,234 rows written today of 500,000; Worker daily write limit reached; 2 booklets deferred.",
+    );
+    expect(
+      formatReportOutcomeAndSummary({ summary: null, booklets: [{ sha256: hashA, problems: 1 }] })
+        .summaryText,
+    ).toBe(
+      `Nightly failed at ingest: missing or malformed final summary. New booklets: ${hashA} (1 problem).`,
+    );
+    const countOnlyFailure = formatReportOutcomeAndSummary({
+      summary: { ...base, failed: 2 },
+      booklets: [],
+    });
+    expect(countOnlyFailure.summaryText).toBe(
+      "Nightly failed: 1 stored; 2 skipped; 3 unsupported; 4 deferred; 2 failed; 5 candidate pairs added.",
+    );
+
+    // The parser rejects the same bad data.
+    const parsed = parseIngestStdout(
+      [
+        JSON.stringify({ kind: "booklet", sha256: hashA, problems: 3 }),
+        JSON.stringify({ kind: "booklet", sha256: "A".repeat(64), problems: 1 }),
+        JSON.stringify({ kind: "booklet", sha256: `${hashA}\n`, problems: 1 }),
+        JSON.stringify({ kind: "booklet", sha256: hashA, problems: 2 ** 60 }),
+        ingestSummaryLine({}),
+      ].join("\n"),
+    );
+    expect(parsed.booklets).toEqual([{ sha256: hashA, problems: 3 }]);
+    expect(parsed.summary).not.toBeNull();
+    for (const key of ["ingested", "rowsWritten", "workerDeferredBooklets"]) {
+      const withBadCount = parseIngestStdout(
+        JSON.stringify({ ...JSON.parse(ingestSummaryLine({})), [key]: 2 ** 60 }),
+      );
+      expect(withBadCount.summary).toBeNull();
+    }
+
+    a1.success = good.outcome;
+    a1.counts = good.summaryText.startsWith(
+      "1 stored; 2 skipped; 3 unsupported; 4 deferred; 0 failed; 5 candidate pairs added.",
+    )
+      ? "kept"
+      : "changed";
+    a1.hashes = String(hashes.length);
+    a1.more = capped.summaryText.endsWith("; 1 more.") ? "1" : "0";
+    console.log(
+      `CHECK A1 normal=${a1.normal} correction=${a1.correction} sourceInSummary=${a1.sourceInSummary} ` +
+        `sourceInLog=${a1.sourceInLog} detail=${a1.detail} success=${a1.success} counts=${a1.counts} ` +
+        `hashes=${a1.hashes} more=${a1.more} foreground=${a1.foreground}`,
+    );
+    console.log(
+      `CHECK A1 correction sourceInSummary=${a1.corrSourceInSummary} firstSourceInSummary=${a1.corrFirstSourceInSummary} ` +
+        `sourceInLog=${a1.corrSourceInLog} validHash=${a1.corrValidHash}`,
+    );
+    console.log(
+      `CHECK A1 env passKeys=${a1.passEnvKeys} popplerKeys=${a1.popplerEnvKeys} localApiUrl=${a1.localApiUrl} ` +
+        `productionApiUrl=${a1.productionApiUrl} popplerDefaultPath=${a1.popplerDefaultPath}`,
+    );
+  });
+
   test("dirty checkout is refused without fetch, checkout, install, or ingest", async () => {
     await writeLocalConfig(homeDir);
     const reports: string[][] = [];
@@ -519,8 +969,10 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
     expect(commands.some((c) => c.includes("run ingest"))).toBe(false);
     expect(reports).toHaveLength(1);
     const summaryText = reports[0][reports[0].indexOf("--summary") + 1];
-    expect(summaryText).toContain("26.01.4");
-    expect(summaryText).toContain("26.10");
+    expect(summaryText).toBe("Nightly failed at poppler. See run log.");
+    const logText = readFileSync(reports[0][reports[0].indexOf("--details") + 1], "utf8");
+    expect(logText).toContain("26.01.4");
+    expect(logText).toContain("26.10");
 
     // Patch difference 26.10.9 succeeds on later hour
     const okCode = await runNightly(["--local"], {
@@ -595,8 +1047,10 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
       const outcome = reports[0][reports[0].indexOf("--outcome") + 1];
       const summary = reports[0][reports[0].indexOf("--summary") + 1];
       expect(outcome).toBe("failed");
-      expect(summary).toContain(`security add-generic-password -a "$USER" -s ${missingItem} -w`);
-      expect(summary).not.toContain("top-secret-keychain-value");
+      expect(summary).toBe("Nightly failed at secrets. See run log.");
+      const logText = readFileSync(reports[0][reports[0].indexOf("--details") + 1], "utf8");
+      expect(logText).toContain(`security add-generic-password -a "$USER" -s ${missingItem} -w`);
+      expect(logText).not.toContain("top-secret-keychain-value");
     }
   });
 
@@ -999,7 +1453,7 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
       expect(run1.outcome).toBe("failed");
       expect(run1.ingestCalls).toHaveLength(2);
       expect(run1.summary).toBe(
-        `Nightly failed at ingest: ingest crashed. re-read 0, 0 still outdated; 500,000 rows written today of 500,000. New booklets: ${shaD} (1 problem).`,
+        `Nightly failed at ingest. See run log. re-read 0, 0 still outdated; 500,000 rows written today of 500,000. New booklets: ${shaD} (1 problem).`,
       );
       expect(run1.state?.succeeded).toBe(false);
       expect(run1.state?.budgetUtcDate).toBe("2026-11-11");
@@ -1096,7 +1550,7 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
       expect(run3.outcome).toBe("failed");
       expect(run3.ingestCalls).toHaveLength(1);
       expect(run3.summary).toBe(
-        "Nightly failed at reread: R2 fetch failed. 500,000 rows written today of 500,000.",
+        "Nightly failed at reread. See run log. 500,000 rows written today of 500,000.",
       );
       expect(pings).toEqual(["/hc/budget/start", "/hc/budget/fail"]);
       expect(run3.state?.budgetUtcDate).toBe("2026-11-13");
@@ -1656,6 +2110,11 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
     };
     expect(isAlive(recorded.parentPid)).toBe(false);
     expect(isAlive(recorded.childPid)).toBe(false);
+    const parentDead = isAlive(recorded.parentPid) ? 0 : 1;
+    const childDead = isAlive(recorded.childPid) ? 0 : 1;
+    console.log(
+      `CHECK A4 backstop parentDead=${parentDead} childDead=${childDead} groupKilledAtDeadline=${parentDead && childDead ? 1 : 0}`,
+    );
   });
 
   test("cancellation stops a SIGTERM-ignoring descendant even when its leader closes first", async () => {

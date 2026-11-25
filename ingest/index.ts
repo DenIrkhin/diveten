@@ -13,9 +13,9 @@ import {
   ARCHIVE_SEASON_PAGES,
   type ArchiveSeasonPage,
   DEFAULT_SOURCE_PAGES,
-  FIRST_SEASON_START_YEAR,
   isBeforeFirstSeason,
   SEASON_INDEX_PAGE,
+  seasonStartYearBounds,
 } from "../src/ingest/source-pages.ts";
 import {
   type CalendarRequestBody,
@@ -34,8 +34,13 @@ import {
   type HttpRetryOptions,
   HttpStatusError,
   IngestDailyBudgetError,
+  IntakeLimitError,
+  MAX_HTML_BYTES,
+  MAX_PDF_BYTES,
+  MAX_PDF_LINKS_PER_PASS,
   NonRetriableError,
   parseJsonObject,
+  readCappedBytes,
   requestWithRetry,
 } from "./http.ts";
 import {
@@ -215,11 +220,35 @@ export function parseCliArgs(
   };
 }
 
+/** The text of a capped HTML response from `finalUrl`; refuses a body over `MAX_HTML_BYTES`. */
+async function readHtmlText(res: Response, finalUrl: string): Promise<string> {
+  const host = new URL(finalUrl).hostname;
+  const bytes = await readCappedBytes(
+    res,
+    MAX_HTML_BYTES,
+    () =>
+      new IntakeLimitError(
+        "html-bytes",
+        `HTML response exceeds ${MAX_HTML_BYTES} bytes from ${host}`,
+      ),
+  );
+  return new TextDecoder().decode(bytes);
+}
+
+/** Adds the source host to a link-count refusal raised by an extractor. */
+function withSourceHost(err: unknown, pageUrl: string): unknown {
+  if (err instanceof IntakeLimitError && err.limit !== "html-bytes" && err.limit !== "pdf-bytes") {
+    return new IntakeLimitError(err.limit, `${err.message} on ${new URL(pageUrl).hostname}`);
+  }
+  return err;
+}
+
 /**
  * Every PDF link on the pages, each URL once (its first page wins), newest season first: a link on
  * a season page takes the page's start year, any other link the newest year it names; links naming
  * none go last; ties keep page order. An archive season page that answers 404 or 410 is skipped
- * with a line on stderr; any other failure stops the run.
+ * with a line on stderr; any other failure stops the run. The first distinct PDF past
+ * `MAX_PDF_LINKS_PER_PASS` stops the pass.
  */
 export async function discoverPdfs(
   sourcePages: string[],
@@ -231,6 +260,7 @@ export async function discoverPdfs(
 
   for (const pageUrl of sourcePages) {
     const season = seasons.find((s) => s.url === pageUrl);
+    const pageHost = new URL(pageUrl).hostname;
     let links: PdfLink[];
     try {
       links = await fetchWithBoundedRedirects(
@@ -238,10 +268,10 @@ export async function discoverPdfs(
         async (res, finalUrl) => {
           if (!res.ok) {
             throw new NonRetriableError(
-              `Failed to fetch source page ${pageUrl}: HTTP ${res.status}`,
+              `Failed to fetch source page from ${pageHost}: HTTP ${res.status}`,
             );
           }
-          const html = await res.text();
+          const html = await readHtmlText(res, finalUrl);
           return extractPdfLinksFromHtml(html, res.url || finalUrl, allowLoopback);
         },
         allowLoopback,
@@ -254,20 +284,33 @@ export async function discoverPdfs(
         err instanceof HttpStatusError &&
         (err.status === 404 || err.status === 410)
       ) {
-        console.error(`Archive season page gone: HTTP ${err.status} from ${pageUrl}`);
+        console.error(`Archive season page gone: HTTP ${err.status} from ${pageHost}`);
         continue;
       }
-      throw err;
+      throw withSourceHost(err, pageUrl);
     }
     const pageYear = season?.startYear ?? null;
     for (const link of links) {
-      if (!discovered.has(link.url)) discovered.set(link.url, pageYear ?? link.newestYear);
+      if (discovered.has(link.url)) continue;
+      if (discovered.size >= MAX_PDF_LINKS_PER_PASS) {
+        throw new IntakeLimitError(
+          "pass-pdf-links",
+          `PDF links exceed ${MAX_PDF_LINKS_PER_PASS} per pass on ${pageHost}`,
+        );
+      }
+      discovered.set(link.url, pageYear ?? link.newestYear);
     }
   }
 
   return Array.from(discovered)
     .sort(([, a], [, b]) => (b ?? 0) - (a ?? 0))
     .map(([url]) => url);
+}
+
+/** The source pages after the season index is expanded, and the seasons found, newest first. */
+export interface ExpandedSeasons {
+  pages: string[];
+  seasons: SeasonPage[];
 }
 
 export interface SeasonPage {
@@ -282,63 +325,76 @@ export interface SeasonPage {
 /**
  * Replaces the season index in `sourcePages` with the season pages it links (start year from the
  * slug, else the page's `<h1>`) and the archive season pages it no longer links, keeping seasons
- * from `firstSeasonStartYear`, newest first. The index must link at least one.
+ * whose start year is within `seasonStartYearBounds(now)`, newest first. The index must link at
+ * least one such season.
  */
 export async function expandSeasonIndex(
   sourcePages: string[],
   seasonIndex: string | null,
   allowLoopback = false,
   http?: HttpRetryOptions,
-  firstSeasonStartYear = FIRST_SEASON_START_YEAR,
+  now = new Date(),
   archivePages: readonly ArchiveSeasonPage[] = ARCHIVE_SEASON_PAGES,
-): Promise<{ pages: string[]; seasons: SeasonPage[] }> {
+): Promise<ExpandedSeasons> {
   if (seasonIndex === null || !sourcePages.includes(seasonIndex)) {
     return { pages: sourcePages, seasons: [] };
   }
+  const { min, max } = seasonStartYearBounds(now);
+  const indexHost = new URL(seasonIndex).hostname;
 
   const indexHtml = await fetchWithBoundedRedirects(
     seasonIndex,
     async (res, finalUrl) => {
       if (!res.ok) {
         throw new NonRetriableError(
-          `Failed to fetch season index ${seasonIndex}: HTTP ${res.status}`,
+          `Failed to fetch season index from ${indexHost}: HTTP ${res.status}`,
         );
       }
-      return { html: await res.text(), url: res.url || finalUrl };
+      return { html: await readHtmlText(res, finalUrl), url: res.url || finalUrl };
     },
     allowLoopback,
     { http },
   );
-  const links = await extractSeasonLinksFromHtml(indexHtml.html, indexHtml.url, allowLoopback);
+  let links: string[];
+  try {
+    links = await extractSeasonLinksFromHtml(indexHtml.html, indexHtml.url, allowLoopback);
+  } catch (err) {
+    throw withSourceHost(err, indexHtml.url);
+  }
 
   const found: SeasonPage[] = [];
   for (const link of links) {
     let startYear = seasonStartYearFromPath(new URL(link).pathname);
+    // A slug naming a season outside the range is skipped without reading its page.
+    if (startYear !== null && (startYear < min || startYear > max)) continue;
     if (startYear === null) {
+      const linkHost = new URL(link).hostname;
       const html = await fetchWithBoundedRedirects(
         link,
-        async (res) => {
+        async (res, finalUrl) => {
           if (!res.ok) {
-            throw new NonRetriableError(`Failed to fetch season page ${link}: HTTP ${res.status}`);
+            throw new NonRetriableError(
+              `Failed to fetch season page from ${linkHost}: HTTP ${res.status}`,
+            );
           }
-          return res.text();
+          return readHtmlText(res, finalUrl);
         },
         allowLoopback,
         { http },
       );
       startYear = await seasonStartYearFromHtml(html);
     }
-    if (startYear === null || startYear < firstSeasonStartYear) continue;
+    if (startYear === null || startYear < min || startYear > max) continue;
     if (found.some((s) => s.startYear === startYear)) continue;
     found.push({ url: link, startYear, season: `${startYear}-${startYear + 1}` });
   }
   if (found.length === 0) {
     throw new NonRetriableError(
-      `No season page from ${firstSeasonStartYear}-${firstSeasonStartYear + 1} on found on ${seasonIndex}`,
+      `No season page in supported range ${min}-${min + 1} to ${max}-${max + 1} found on ${indexHost}`,
     );
   }
   for (const archive of archivePages) {
-    if (archive.startYear < firstSeasonStartYear) continue;
+    if (archive.startYear < min || archive.startYear > max) continue;
     if (found.some((s) => s.startYear === archive.startYear)) continue;
     found.push({
       url: new URL(archive.path, indexHtml.url).href,
@@ -371,13 +427,23 @@ export async function downloadPdf(
   allowLoopback = false,
   http?: HttpRetryOptions,
 ): Promise<{ sha256: string }> {
+  const host = new URL(url).hostname;
   const bytes = await fetchWithBoundedRedirects(
     url,
-    async (res) => {
+    async (res, finalUrl) => {
       if (!res.ok) {
-        throw new NonRetriableError(`Failed to download PDF from ${url}: HTTP ${res.status}`);
+        throw new NonRetriableError(`Failed to download PDF from ${host}: HTTP ${res.status}`);
       }
-      return new Uint8Array(await res.arrayBuffer());
+      const finalHost = new URL(finalUrl).hostname;
+      return readCappedBytes(
+        res,
+        MAX_PDF_BYTES,
+        () =>
+          new IntakeLimitError(
+            "pdf-bytes",
+            `PDF response exceeds ${MAX_PDF_BYTES} bytes from ${finalHost}`,
+          ),
+      );
     },
     allowLoopback,
     { allowFileHostRedirects: true, http },
@@ -407,7 +473,15 @@ async function downloadStoredPdf(
       if (!res.ok) {
         throw new NonRetriableError(`Stored PDF request failed for ${sha256}: HTTP ${res.status}`);
       }
-      return new Uint8Array(await res.arrayBuffer());
+      return readCappedBytes(
+        res,
+        MAX_PDF_BYTES,
+        () =>
+          new IntakeLimitError(
+            "pdf-bytes",
+            `PDF response exceeds ${MAX_PDF_BYTES} bytes for stored ${sha256}`,
+          ),
+      );
     },
     http,
   );
@@ -427,60 +501,39 @@ export class OversizedTextError extends Error {
 
 const STDERR_KEEP_BYTES = 64 * 1024;
 
+/** Longest one `pdftotext` run may take, from spawn through exit and both pipes draining. */
+export const CONVERTER_TIMEOUT_MS = 120_000;
+
+/** The converter ran past its deadline and was killed. */
+class ConverterTimeoutError extends Error {
+  constructor(readonly timeoutMs: number) {
+    super(`pdftotext timed out after ${timeoutMs} ms`);
+    this.name = "ConverterTimeoutError";
+  }
+}
+
+/** What `drainStderr` needs of a stream reader. */
+interface ByteReader {
+  read(): Promise<{ done: boolean; value?: Uint8Array }>;
+  releaseLock(): void;
+}
+
 /** Reads a stream to its end, keeping its first 64 KiB as text; never rejects. */
-async function drainStderr(stream: ReadableStream<Uint8Array>): Promise<string> {
+async function drainStderr(reader: ByteReader): Promise<string> {
   const kept: Uint8Array[] = [];
   let keptBytes = 0;
   try {
-    for await (const chunk of stream) {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done || value === undefined) break;
       if (keptBytes < STDERR_KEEP_BYTES) {
-        const part = chunk.subarray(0, STDERR_KEEP_BYTES - keptBytes);
+        const part = value.subarray(0, STDERR_KEEP_BYTES - keptBytes);
         kept.push(part);
         keptBytes += part.byteLength;
       }
     }
   } catch {
     // A broken pipe ends the drain; what was read is the message.
-  }
-  return new TextDecoder().decode(Buffer.concat(kept));
-}
-
-export async function extractTextFromPdf(
-  pdfPath: string,
-  maxBytes = MAX_BOOKLET_TEXT_BYTES,
-): Promise<string> {
-  const proc = Bun.spawn(["pdftotext", "-layout", pdfPath, "-"], {
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-  const stderrDrain = drainStderr(proc.stderr);
-  const reader = proc.stdout.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  let oversized = false;
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      total += value.byteLength;
-      if (total > maxBytes) {
-        oversized = true;
-        break;
-      }
-      chunks.push(value);
-    }
-    if (oversized) {
-      const cancelled = reader.cancel().catch(() => undefined);
-      proc.kill();
-      await Promise.allSettled([cancelled, proc.exited, stderrDrain]);
-      throw new OversizedTextError(maxBytes);
-    }
-  } catch (err) {
-    if (!oversized) {
-      proc.kill();
-      await Promise.allSettled([proc.exited, stderrDrain]);
-    }
-    throw err;
   } finally {
     try {
       reader.releaseLock();
@@ -488,12 +541,80 @@ export async function extractTextFromPdf(
       // The stream already closed.
     }
   }
-  const exitCode = await proc.exited;
-  const stderr = await stderrDrain;
-  if (exitCode !== 0) {
-    throw new Error(`pdftotext failed with exit code ${exitCode}: ${stderr}`);
+  return new TextDecoder().decode(Buffer.concat(kept));
+}
+
+/**
+ * Runs `pdftotext -layout` with only `PATH` in its environment and no standard input. One deadline
+ * covers spawn through exit and both pipes draining: at `timeoutMs` the converter gets SIGKILL,
+ * both pipes are cancelled, and the call throws `ConverterTimeoutError`.
+ */
+export async function extractTextFromPdf(
+  pdfPath: string,
+  maxBytes = MAX_BOOKLET_TEXT_BYTES,
+  timeoutMs = CONVERTER_TIMEOUT_MS,
+): Promise<string> {
+  const proc = Bun.spawn(["pdftotext", "-layout", pdfPath, "-"], {
+    stdin: "ignore",
+    stdout: "pipe",
+    stderr: "pipe",
+    env: { PATH: process.env.PATH ?? "/usr/bin:/bin" },
+  });
+  const stdout = proc.stdout.getReader();
+  const stderrReader = proc.stderr.getReader();
+  const stderrDrain = drainStderr(stderrReader);
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    try {
+      proc.kill("SIGKILL");
+    } catch {
+      // The converter already exited.
+    }
+    stdout.cancel().catch(() => undefined);
+    stderrReader.cancel().catch(() => undefined);
+  }, timeoutMs);
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  let oversized = false;
+  let readFailure: unknown;
+  try {
+    try {
+      for (;;) {
+        const { done, value } = await stdout.read();
+        if (done) break;
+        total += value.byteLength;
+        if (total > maxBytes) {
+          oversized = true;
+          break;
+        }
+        chunks.push(value);
+      }
+    } catch (err) {
+      readFailure = err;
+    }
+    if (oversized || readFailure !== undefined) {
+      stdout.cancel().catch(() => undefined);
+      proc.kill();
+    }
+    // The deadline stays armed until the process has exited and stderr has drained.
+    const exitCode = await proc.exited;
+    const stderr = await stderrDrain;
+    if (timedOut) throw new ConverterTimeoutError(timeoutMs);
+    if (oversized) throw new OversizedTextError(maxBytes);
+    if (readFailure !== undefined) throw readFailure;
+    if (exitCode !== 0) {
+      throw new Error(`pdftotext failed with exit code ${exitCode}: ${stderr}`);
+    }
+    return new TextDecoder().decode(Buffer.concat(chunks));
+  } finally {
+    clearTimeout(timer);
+    try {
+      stdout.releaseLock();
+    } catch {
+      // The stream already closed.
+    }
   }
-  return new TextDecoder().decode(Buffer.concat(chunks));
 }
 
 // Largest extracted booklet text the ingest parses (bytes of `pdftotext` standard output). A larger
@@ -549,11 +670,19 @@ function elapsedSince(startedAt: number): number {
   return Math.round(performance.now() - startedAt) / 1000;
 }
 
+/** What a caller of `runIngest` can inject. */
+export interface IngestRunOptions {
+  http?: HttpRetryOptions;
+  /** Longest one `pdftotext` run may take; defaults to `CONVERTER_TIMEOUT_MS`. */
+  converterTimeoutMs?: number;
+}
+
 export async function runIngest(
   cliArgs: string[],
-  options: { http?: HttpRetryOptions } = {},
+  options: IngestRunOptions = {},
 ): Promise<IngestRunSummary> {
   const http = options.http;
+  const converterTimeoutMs = options.converterTimeoutMs ?? CONVERTER_TIMEOUT_MS;
   const opts = parseCliArgs(cliArgs);
   const tempDir = await mkdtemp(join(tmpdir(), "diveten-ingest-"));
 
@@ -597,6 +726,31 @@ export async function runIngest(
     // deferred for that reason alone.
     let workerFull = false;
     let workerDeferredBooklets = 0;
+
+    const emitSummary = (candidatesInserted: number): IngestRunSummary => {
+      const summary: IngestRunSummary = {
+        ingested: ingestedCount,
+        skipped: skippedCount,
+        unsupported: unsupportedCount,
+        outOfSeason: outOfSeasonCount,
+        deferred: deferredCount,
+        failed: failedCount,
+        candidatesInserted,
+        rowsWritten: rowsUsed,
+        workerBudgetRefused: workerFull,
+        workerDeferredBooklets,
+      };
+      console.log(JSON.stringify(summary));
+      return summary;
+    };
+
+    // A source page, link list or PDF-list intake went over its limit: one failure, a fixed reason,
+    // and the run ends with its summary before any PDF is read or reconciliation starts.
+    const stopIntake = (err: IntakeLimitError): IngestRunSummary => {
+      failedCount++;
+      console.error(`Source intake stopped: ${err.message}`);
+      return emitSummary(0);
+    };
     const mutationHttp: HttpRetryOptions = {
       ...http,
       dailyBudgetCode: INGEST_DAILY_WRITE_BUDGET_CODE,
@@ -698,7 +852,9 @@ export async function runIngest(
         let postUnanswered = false;
         try {
           await downloadStoredPdf(opts.apiUrl, sha256, tempPdfPath, opts.token, http);
-          const booklet = parseIssBooklet(await extractTextFromPdf(tempPdfPath));
+          const booklet = parseIssBooklet(
+            await extractTextFromPdf(tempPdfPath, undefined, converterTimeoutMs),
+          );
           if (booklet.events.length === 0) {
             throw new Error(`Re-read of ${sha256} produced no events`);
           }
@@ -744,12 +900,14 @@ export async function runIngest(
 
       // 2. Find the season pages on the results index, store the newest one's calendar, then
       // discover PDFs across sources
-      const { pages, seasons } = await expandSeasonIndex(
-        opts.sourcePages,
-        opts.seasonIndex,
-        opts.local,
-        http,
-      );
+      let expanded: ExpandedSeasons;
+      try {
+        expanded = await expandSeasonIndex(opts.sourcePages, opts.seasonIndex, opts.local, http);
+      } catch (err) {
+        if (err instanceof IntakeLimitError && !http?.signal?.aborted) return stopIntake(err);
+        throw err;
+      }
+      const { pages, seasons } = expanded;
       if (seasons.length > 0) {
         const newest = seasons[0];
         if (workerFull || rowsUsed + CALENDAR_ROW_CEILING > opts.maxRows) {
@@ -766,10 +924,10 @@ export async function runIngest(
               async (res, finalUrl) => {
                 if (!res.ok) {
                   throw new NonRetriableError(
-                    `Failed to fetch season page ${newest.url}: HTTP ${res.status}`,
+                    `Failed to fetch season page from ${new URL(newest.url).hostname}: HTTP ${res.status}`,
                   );
                 }
-                return { html: await res.text(), url: res.url || finalUrl };
+                return { html: await readHtmlText(res, finalUrl), url: res.url || finalUrl };
               },
               opts.local,
               { http },
@@ -827,6 +985,10 @@ export async function runIngest(
               }),
             );
           } catch (err) {
+            // An over-limit calendar page stops the whole intake, not just the calendar.
+            if (err instanceof IntakeLimitError && !http?.signal?.aborted) {
+              return stopIntake(err);
+            }
             if (err instanceof IngestDailyBudgetError) {
               // Refused, not failed: the calendar is retried on the next run.
               workerFull = true;
@@ -847,7 +1009,13 @@ export async function runIngest(
           }
         }
       }
-      const pdfUrls = await discoverPdfs(pages, opts.local, http, seasons);
+      let pdfUrls: string[];
+      try {
+        pdfUrls = await discoverPdfs(pages, opts.local, http, seasons);
+      } catch (err) {
+        if (err instanceof IntakeLimitError && !http?.signal?.aborted) return stopIntake(err);
+        throw err;
+      }
       if (pdfUrls.length === 0) {
         throw new Error("no supported booklets: zero PDF links discovered");
       }
@@ -879,7 +1047,7 @@ export async function runIngest(
           }
 
           // Extract layout text
-          const text = await extractTextFromPdf(tempPdfPath);
+          const text = await extractTextFromPdf(tempPdfPath, undefined, converterTimeoutMs);
           const booklet = parseIssBooklet(text);
 
           // Unsupported check
@@ -956,6 +1124,11 @@ export async function runIngest(
             if (http?.signal?.aborted) {
               throw err;
             }
+            if (err instanceof IntakeLimitError && err.limit === "pdf-bytes") {
+              console.error(`Booklet refused (${pdfUrl}): ${err.message}`);
+              unsupportedCount++;
+              continue;
+            }
             if (err instanceof OversizedTextError) {
               console.error(
                 `Booklet refused (${pdfUrl}): extracted text over ${MAX_BOOKLET_TEXT_BYTES} bytes, sha256 ${sha256}`,
@@ -964,7 +1137,11 @@ export async function runIngest(
               continue;
             }
             failedCount++;
-            console.error(`Booklet failed (${pdfUrl}): ${formatSafeError(err, opts.token)}`);
+            console.error(
+              `Booklet failed (${pdfUrl}): ${formatSafeError(err, opts.token)}${
+                err instanceof ConverterTimeoutError ? `, sha256 ${sha256}` : ""
+              }`,
+            );
           }
         } finally {
           await rm(tempPdfPath, { force: true });
@@ -1082,21 +1259,7 @@ export async function runIngest(
       }
     }
 
-    const summary: IngestRunSummary = {
-      ingested: ingestedCount,
-      skipped: skippedCount,
-      unsupported: unsupportedCount,
-      outOfSeason: outOfSeasonCount,
-      deferred: deferredCount,
-      failed: failedCount,
-      candidatesInserted,
-      rowsWritten: rowsUsed,
-      workerBudgetRefused: workerFull,
-      workerDeferredBooklets,
-    };
-
-    console.log(JSON.stringify(summary));
-    return summary;
+    return emitSummary(candidatesInserted);
   } finally {
     await rm(tempDir, { recursive: true, force: true });
   }
