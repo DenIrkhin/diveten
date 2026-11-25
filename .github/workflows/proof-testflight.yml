@@ -1,11 +1,11 @@
 name: proof testflight
 
 # Throwaway proof on the proof/testflight-export branch only; never merged, never on main.
-# 1. How the TestFlight hold expressions evaluate: the old `vars.X == '0'` form and the new
-#    string-exact `format('{0}', vars.X) == '0'` form, for an unset variable and set values.
-# 2. One cloud-signed export of the app without uploading it: unsigned archive, ad hoc entitlement
-#    seed, `xcodebuild -exportArchive` signed in Apple's cloud with the App Store Connect API key,
-#    then ios/scripts/check-signed-app.sh on that .ipa. There is no upload step.
+# How the TestFlight hold expressions evaluate: the old `vars.X == '0'` form and the new
+# string-exact `format('{0}', vars.X) == '0'` form, for an unset variable and set values. These jobs
+# run on the formik runner: GitHub-hosted runners refused to start them (billing) in run 45540353729.
+# That first run (commit 65e52e3) also made the one cloud-signed export, with no upload; this commit
+# drops that job so pushing it makes no second export.
 
 on:
   push:
@@ -14,7 +14,7 @@ on:
 jobs:
   expressions:
     name: Hold expressions, old and new
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, formik]
     timeout-minutes: 5
     steps:
       - name: Print each value's results
@@ -66,7 +66,7 @@ jobs:
 
   old-testflight:
     name: old testflight condition, unset variable
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, formik]
     timeout-minutes: 5
     if: vars.DIVETEN_PROOF_NEVER_SET == '0'
     steps:
@@ -74,7 +74,7 @@ jobs:
 
   old-testflight-held:
     name: old testflight-held condition, unset variable
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, formik]
     timeout-minutes: 5
     if: vars.DIVETEN_PROOF_NEVER_SET != '0'
     steps:
@@ -82,7 +82,7 @@ jobs:
 
   new-testflight:
     name: new testflight condition, unset variable
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, formik]
     timeout-minutes: 5
     if: format('{0}', vars.DIVETEN_PROOF_NEVER_SET) == '0'
     steps:
@@ -90,78 +90,8 @@ jobs:
 
   new-testflight-held:
     name: new testflight-held condition, unset variable
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, formik]
     timeout-minutes: 5
     if: format('{0}', vars.DIVETEN_PROOF_NEVER_SET) != '0'
     steps:
       - run: echo "CHECK job new-testflight-held ran with an unset variable"
-
-  signed-export:
-    name: Cloud-signed export, no upload
-    runs-on: [self-hosted, formik]
-    timeout-minutes: 30
-    concurrency:
-      group: testflight
-      cancel-in-progress: false
-    env:
-      APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
-      APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-
-      - name: Write the App Store Connect key
-        env:
-          APP_STORE_CONNECT_KEY_P8: ${{ secrets.APP_STORE_CONNECT_KEY_P8 }}
-        run: |
-          missing=""
-          [ -n "$APP_STORE_CONNECT_KEY_ID" ] || missing="$missing APP_STORE_CONNECT_KEY_ID"
-          [ -n "$APP_STORE_CONNECT_ISSUER_ID" ] || missing="$missing APP_STORE_CONNECT_ISSUER_ID"
-          [ -n "$APP_STORE_CONNECT_KEY_P8" ] || missing="$missing APP_STORE_CONNECT_KEY_P8"
-          if [ -n "$missing" ]; then
-            echo "::error::These repository secrets are missing or empty:$missing (ios/README.md, TestFlight)"
-            exit 1
-          fi
-          umask 077
-          printf '%s\n' "$APP_STORE_CONNECT_KEY_P8" > "$RUNNER_TEMP/AuthKey.p8"
-
-      - name: Archive the app (Release, unsigned)
-        run: xcodebuild archive -project ios/DiveTen.xcodeproj -scheme DiveTen -configuration Release -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/DiveTen.xcarchive" CODE_SIGNING_ALLOWED=NO DEVELOPMENT_TEAM=HXL56ACCD7 CURRENT_PROJECT_VERSION=${{ github.run_number }}
-
-      - name: Check the archived app
-        run: bash ios/scripts/check-archive.sh "$RUNNER_TEMP/DiveTen.xcarchive" "${{ github.run_number }}"
-
-      - name: Seed the entitlements (ad hoc)
-        run: |
-          codesign --force --sign - --entitlements ios/Config/DiveTen.entitlements "$RUNNER_TEMP/DiveTen.xcarchive/Products/Applications/DiveTen.app"
-          echo "CHECK seed: entitlements now on the archived app:"
-          codesign -d --entitlements :- "$RUNNER_TEMP/DiveTen.xcarchive/Products/Applications/DiveTen.app" 2>/dev/null | plutil -p -
-
-      - name: Export the signed app
-        run: xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/DiveTen.xcarchive" -exportOptionsPlist ios/Config/ExportOptionsExport.plist -exportPath "$RUNNER_TEMP/export" -allowProvisioningUpdates -authenticationKeyPath "$RUNNER_TEMP/AuthKey.p8" -authenticationKeyID "$APP_STORE_CONNECT_KEY_ID" -authenticationKeyIssuerID "$APP_STORE_CONNECT_ISSUER_ID"
-
-      - name: Check the signed app
-        run: bash ios/scripts/check-signed-app.sh "$RUNNER_TEMP/export/DiveTen.ipa"
-
-      - name: Show the exported app's signature
-        if: always()
-        run: |
-          if [ ! -f "$RUNNER_TEMP/export/DiveTen.ipa" ]; then
-            ls -la "$RUNNER_TEMP/export" 2>/dev/null || echo "no export folder"
-            exit 0
-          fi
-          work=$(mktemp -d)
-          unzip -q "$RUNNER_TEMP/export/DiveTen.ipa" -d "$work"
-          app="$work/Payload/DiveTen.app"
-          echo "CHECK exported signature:"
-          codesign -dv "$app" 2>&1 | grep -E '^(Identifier|Authority|TeamIdentifier|Signature)'
-          echo "CHECK exported entitlements:"
-          codesign -d --entitlements :- "$app" 2>/dev/null | plutil -p -
-          if [ -f "$RUNNER_TEMP/export/DistributionSummary.plist" ]; then
-            plutil -p "$RUNNER_TEMP/export/DistributionSummary.plist"
-          fi
-          rm -rf "$work"
-
-      - name: Delete the App Store Connect key
-        if: always()
-        run: rm -f "$RUNNER_TEMP/AuthKey.p8"
