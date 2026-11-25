@@ -216,7 +216,10 @@ when the repository variable `DIVETEN_HOLD_TESTFLIGHT` is exactly `0`. Otherwise
 `testflight-held` job runs instead and says in a notice that the upload is held: the checks still
 run and pass, and nothing is signed or uploaded. When it runs, it is on every push to `main` that
 changes `ios/` (Markdown aside) or `api/`.
-- It archives the app signed, and checks the archive with `scripts/check-archive.sh`.
+- It archives the app unsigned, as the `test` job does, and checks the archive with
+  `scripts/check-archive.sh`. The runner keeps no signing identity or profile, so the job then
+  signs the app ad hoc with `Config/DiveTen.entitlements`: that gives the export the associated
+  domains to sign with.
 - `xcodebuild -exportArchive` with `Config/ExportOptionsExport.plist` (destination `export`) then
   writes the signed `.ipa` without uploading it.
 - `scripts/check-signed-app.sh` checks that `.ipa`: the entitlements are exactly the two associated
