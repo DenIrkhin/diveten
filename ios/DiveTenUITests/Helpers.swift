@@ -39,6 +39,28 @@ extension XCTestCase {
         return app
     }
 
+    /// The sign-in start button's accessibility value: the app's Debug-only proof summary.
+    @MainActor
+    func signInProof(_ app: XCUIApplication) -> String {
+        app.buttons["signin.start"].value as? String ?? ""
+    }
+
+    /// Asserts an English sign-in launch: the literal `-AppleLanguages (en)` arguments and, as the app
+    /// reports them, no starting token, the same language and no request yet. Logs and returns the proof.
+    @MainActor
+    func assertEnglishSignInLaunch(_ app: XCUIApplication, _ start: XCUIElement) -> String {
+        XCTAssertEqual(Array(app.launchArguments.prefix(2)), ["-AppleLanguages", "(en)"])
+        let expected = [
+            "initial_token=none", "current_token=none", "apple_languages=(en)",
+            "exchange_requests=0", "authenticated_requests=0", "api_requests=0",
+        ]
+        let launched = eventually { expected.allSatisfy { signInProof(app).contains($0) } }
+        let proof = signInProof(app)
+        XCTAssertTrue(launched, proof)
+        logCheck("A6", "\(isPhone ? "diveten-iPhone" : "diveten-iPad") launch_args=-AppleLanguages (en) \(proof)")
+        return proof
+    }
+
     /// Starts the app signed out in `language` and opens the sample data, as
     /// `testSampleDataWithoutSignIn` does, then waits for the meets list.
     @MainActor

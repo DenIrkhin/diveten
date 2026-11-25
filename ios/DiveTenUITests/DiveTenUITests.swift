@@ -130,6 +130,7 @@ final class DiveTenUITests: XCTestCase {
         let app = launch(["-ui-testing-signin-callback"], language: "en")
         let start = app.buttons["signin.start"]
         XCTAssertTrue(start.waitForExistence(timeout: 10), "signin.start")
+        _ = assertEnglishSignInLaunch(app, start)
         start.tap()
         openTab(app, "tab.settings")
         let email = app.staticTexts["settings.email"]
@@ -148,6 +149,7 @@ final class DiveTenUITests: XCTestCase {
         let app = launch(["-ui-testing-signin-cancel"], language: "en")
         let start = app.buttons["signin.start"]
         XCTAssertTrue(start.waitForExistence(timeout: 10), "signin.start")
+        _ = assertEnglishSignInLaunch(app, start)
         start.tap()
         let sheetExists = element(app, "signin.sheet").waitForExistence(timeout: 10)
         XCTAssertTrue(sheetExists)
@@ -155,24 +157,41 @@ final class DiveTenUITests: XCTestCase {
         XCTAssertTrue(startEnabled, "signin.start enabled")
         let errorExists = app.staticTexts["signin.error"].exists
         XCTAssertFalse(errorExists)
-        logCheck("A6", "cancel sheet=\(sheetExists) start.enabled=\(startEnabled) signin.error=\(errorExists)")
+        let zero = ["current_token=none", "exchange_requests=0", "authenticated_requests=0", "api_requests=0"]
+        let noRequests = eventually { zero.allSatisfy { signInProof(app).contains($0) } }
+        let proof = signInProof(app)
+        XCTAssertTrue(noRequests, proof)
+        logCheck(
+            "A6",
+            "\(isPhone ? "diveten-iPhone" : "diveten-iPad") cancel sheet=\(sheetExists) start.enabled=\(startEnabled) signin.error=\(errorExists) \(proof)")
     }
 
-    /// A refused exchange shows the retry message. The test network answers every other request
-    /// with a 401 unless it carries the exchanged token, which this run never gets, so no signed-in
-    /// state shows and no authenticated request succeeds.
+    /// A refused exchange shows the retry message. The test transport records every request and the
+    /// test asserts the counts: one exchange, no other API request and none with a token, and no
+    /// signed-in state.
     @MainActor
     func testSignInRejectedExchangeShowsRetryMessage() throws {
         let app = launch(["-ui-testing-signin-rejected"], language: "en")
         let start = app.buttons["signin.start"]
         XCTAssertTrue(start.waitForExistence(timeout: 10), "signin.start")
+        _ = assertEnglishSignInLaunch(app, start)
         start.tap()
         let error = app.staticTexts["signin.error"]
         XCTAssertTrue(error.waitForExistence(timeout: 10), "signin.error")
         XCTAssertEqual(error.label, "Sign-in did not finish. Try again.")
         let sheetExists = element(app, "signin.sheet").exists
         XCTAssertTrue(sheetExists)
-        logCheck("A6", "failure=\"\(error.label)\" sheet=\(sheetExists) failed_exchange_api=not-sent")
+        let expected = [
+            "initial_token=none", "current_token=none", "apple_languages=(en)",
+            "exchange_requests=1", "authenticated_requests=0", "api_requests=0",
+        ]
+        let refused = eventually { expected.allSatisfy { signInProof(app).contains($0) } }
+        let proof = signInProof(app)
+        XCTAssertTrue(refused, proof)
+        guard refused else { return }
+        logCheck(
+            "A6",
+            "\(isPhone ? "diveten-iPhone" : "diveten-iPad") failure=\"\(error.label)\" sheet=\(sheetExists) \(proof) failed_exchange_api=not-sent")
     }
 
     /// Sign out in Réglages shows the sign-in sheet.

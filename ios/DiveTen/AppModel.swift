@@ -50,6 +50,17 @@ final class AppModel {
     private static func uiTestCallback(code: String, state: String) -> URL {
         URL(string: "https://\(siteHost)/api/v1/app-sign-in/callback#code=\(code)&state=\(state)")!
     }
+    /// What the sign-in UI tests observe: every request the test network got, whether the run
+    /// started without a token, and the `-AppleLanguages` argument it launched with.
+    let uiTestRequestLog = UITestRequestLog()
+    private(set) var uiTestStartedWithoutToken = false
+    private(set) var uiTestAppleLanguages = ""
+    /// Token presence only, never a token value.
+    var uiTestSignInProof: String {
+        let initial = uiTestStartedWithoutToken ? "none" : "present"
+        let current = token == nil ? "none" : "present"
+        return "initial_token=\(initial) current_token=\(current) apple_languages=\(uiTestAppleLanguages) \(uiTestRequestLog.summary)"
+    }
     #endif
     private let transport: any HTTPTransport
     /// The last good replies, in the app's caches: device backups leave them out.
@@ -91,11 +102,15 @@ final class AppModel {
             isUITesting = true
             let signInRequested = ["-ui-testing-signin-callback", "-ui-testing-signin-cancel", "-ui-testing-signin-rejected"]
                 .contains(where: arguments.contains)
+            if let flag = arguments.firstIndex(of: "-AppleLanguages"), arguments.indices.contains(flag + 1) {
+                uiTestAppleLanguages = arguments[flag + 1]
+            }
             transport = UITestTransport.make(
                 fixtures: environment["DIVETEN_FIXTURES"] ?? "",
                 signedOut: arguments.contains("-ui-testing-signed-out"),
                 offline: offline,
-                signIn: signInRequested)
+                signIn: signInRequested,
+                requestLog: uiTestRequestLog)
             fixedToday = environment["DIVETEN_TODAY"]
             if let ids = environment["DIVETEN_FOLLOWS"] {
                 follows = FollowList(ids: ids.split(separator: ",").map(String.init))
@@ -110,6 +125,7 @@ final class AppModel {
                 uiTestSignIn = { _ in .canceled }
             }
             // A sign-in run starts signed out with the sheet up, as a real launch with no Keychain token.
+            uiTestStartedWithoutToken = signInRequested && token == nil
             token = signInRequested ? nil : "ui-testing"
             isSignInShown = signInRequested
             return

@@ -39,6 +39,7 @@ struct SignInView: View {
                 .controlSize(.large)
                 .disabled(isSigningIn)
                 .accessibilityIdentifier("signin.start")
+                .signInProofValue(model)
                 if failed {
                     Text(t(.signInFailed))
                         .font(Theme.TypeScale.note)
@@ -111,5 +112,17 @@ struct SignInView: View {
             callback: .https(host: AccessToken.callbackHost, path: AccessToken.callbackPath),
             preferredBrowserSession: .shared,
             additionalHeaderFields: [:])
+    }
+}
+
+private extension View {
+    /// UI tests read the sign-in state through the start button's accessibility value (Debug only).
+    @ViewBuilder
+    func signInProofValue(_ model: AppModel) -> some View {
+        #if DEBUG
+        accessibilityValue(model.uiTestSignInProof)
+        #else
+        self
+        #endif
     }
 }
