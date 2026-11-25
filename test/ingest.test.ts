@@ -22,6 +22,7 @@ import {
   fetchWithBoundedRedirects,
   isHostAllowed,
 } from "../ingest/sources.ts";
+import { formatReportOutcomeAndSummary, parseIngestStdout } from "../scripts/nightly.ts";
 import { BOOKLET_PARSER_VERSION } from "../src/ingest/booklet.ts";
 import { DAILY_INGEST_ROW_BUDGET } from "../src/ingest/budget.ts";
 import { DEFAULT_SOURCE_PAGES, SEASON_INDEX_PAGE } from "../src/ingest/source-pages.ts";
@@ -2804,6 +2805,72 @@ describe("ingest --reread of stored booklets", () => {
           `calendar=${String(calendarB[0]?.status)} candidates=deferred ` +
           `failed=${results.map((r) => r.summary.failed).join(",")} ` +
           `rows=${results.map((r) => r.summary.rowsWritten).join(",")}`,
+      );
+    }, 60_000);
+
+    test("real CLI summaries produce the nightly daily-limit report", async () => {
+      const today = new Date().toISOString().slice(0, 10);
+      await seedOld("A");
+      await seedOld("B");
+      await worker.db
+        .prepare(
+          "INSERT INTO ingest_write_budget (utc_date, rows_written) VALUES (?1, 500000) " +
+            "ON CONFLICT(utc_date) DO UPDATE SET rows_written = 500000",
+        )
+        .bind(today)
+        .run();
+      workerLog.length = 0;
+      const refused = await reread();
+      expect(refused).toMatchObject({
+        deferred: 2,
+        failed: 0,
+        workerBudgetRefused: true,
+        workerDeferredBooklets: 2,
+      });
+
+      await worker.db
+        .prepare("UPDATE ingest_write_budget SET rows_written = 0 WHERE utc_date = ?1")
+        .bind(today)
+        .run();
+      workerLog.length = 0;
+      const allowance = await reread(["--max-rows", "0"]);
+      expect(allowance).toMatchObject({
+        deferred: 2,
+        failed: 0,
+        workerBudgetRefused: false,
+        workerDeferredBooklets: 0,
+      });
+      expect(workerLog.filter((entry) => entry.coded)).toHaveLength(0);
+
+      // Parse the printed final summaries exactly as the nightly does.
+      const refusedSummary = parseIngestStdout(JSON.stringify(refused)).summary;
+      const allowanceSummary = parseIngestStdout(JSON.stringify(allowance)).summary;
+      if (!refusedSummary || !allowanceSummary) throw new Error("summary did not parse");
+
+      const phrase = "Worker daily write limit reached; 2 booklets deferred";
+      const mixed = formatReportOutcomeAndSummary({
+        summary: allowanceSummary,
+        booklets: [],
+        reread: refusedSummary,
+      });
+      expect(mixed.summaryText.split(phrase)).toHaveLength(2);
+      expect(mixed.outcome).toBe("update");
+
+      const localOnly = formatReportOutcomeAndSummary({
+        summary: allowanceSummary,
+        booklets: [],
+        reread: allowanceSummary,
+      });
+      expect(localOnly.summaryText).not.toContain("Worker daily write limit");
+
+      logSpy.mockRestore();
+      // Healthchecks ping rule (scripts/nightly.ts:1595-1620): success when summaries parsed and
+      // failed === 0; the actual ping is asserted in test/nightly.test.ts.
+      console.log(
+        `CHECK A11 phrase=${mixed.summaryText.includes(phrase) ? phrase : "missing"} ` +
+          `outcome=${mixed.outcome} ` +
+          `healthchecks=${refusedSummary.failed === 0 && allowanceSummary.failed === 0 ? "success" : "fail"} ` +
+          `local-only-phrase=${localOnly.summaryText.includes("Worker daily write limit") ? "present" : "absent"}`,
       );
     }, 60_000);
   });
