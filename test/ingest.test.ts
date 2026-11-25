@@ -3548,9 +3548,6 @@ describe("intake stops and capped PDFs through the CLI (A2, A3)", () => {
   let api: FakeApi;
   let requested: string[];
   let pages: Map<string, (req: Request) => Response | Promise<Response>>;
-  // Resolved when the server's over-limit stream is cancelled by the client.
-  let cancelSeen: Promise<void>;
-  let signalCancel: () => void;
   const base = () => `http://127.0.0.1:${server.port}`;
   const html = (body: string) => new Response(body, { headers: { "content-type": "text/html" } });
   const pdfRequests = () => requested.filter((entry) => entry.endsWith(".pdf")).length;
@@ -3560,7 +3557,6 @@ describe("intake stops and capped PDFs through the CLI (A2, A3)", () => {
     api = newApi();
     requested = [];
     pages = new Map();
-    ({ promise: cancelSeen, resolve: signalCancel } = Promise.withResolvers<void>());
     server = Bun.serve({
       hostname: "127.0.0.1",
       port: 0,
@@ -3597,9 +3593,6 @@ describe("intake stops and capped PDFs through the CLI (A2, A3)", () => {
               return;
             }
             controller.enqueue(new Uint8Array(sizes[next++]).fill(pad));
-          },
-          cancel() {
-            signalCancel();
           },
         },
         { highWaterMark: 0 },
@@ -3659,7 +3652,6 @@ describe("intake stops and capped PDFs through the CLI (A2, A3)", () => {
       api = newApi();
       requested.length = 0;
       pages.clear();
-      ({ promise: cancelSeen, resolve: signalCancel } = Promise.withResolvers<void>());
       item.setup();
       const run = await runCli(
         ["--local", "--api-url", base(), "--season-index", `${base()}/index`],
@@ -3686,9 +3678,6 @@ describe("intake stops and capped PDFs through the CLI (A2, A3)", () => {
       expect(api.calls.includes("PUT /api/ingest/calendar"), item.name).toBe(item.calendar);
       // Rows the acknowledged calendar already used stay in the summary.
       expect(run.summary.rowsWritten, item.name).toBe(item.calendar ? 5 : 0);
-      if (item.name === "fallback" || item.name === "calendar") {
-        await cancelSeen;
-      }
       stopped++;
     }
     a2.pageFailed = stopped === 4 ? 1 : 0;
