@@ -3,8 +3,10 @@ import DiveTenKit
 import SwiftUI
 
 /// The sign-in sheet. "Se connecter" opens the Cloudflare Access login in Safari's login sheet
-/// (`ASWebAuthenticationSession` through SwiftUI's `webAuthenticationSession`, sharing Safari's
-/// cookies), where a passkey or an emailed code both work. The Worker's `/api/v1/app-sign-in/start`
+/// (`ASWebAuthenticationSession` through SwiftUI's `webAuthenticationSession`, ephemeral: it shares no
+/// cookies with Safari, so no Access cookie stays there and every sign-in asks again for a passkey or
+/// an emailed code, even on a shared device), where a passkey or an emailed code both work. The
+/// Worker's `/api/v1/app-sign-in/start`
 /// then redirects to the HTTPS callback `https://diveten.com/api/v1/app-sign-in/callback`, which
 /// carries a one-time code in its fragment; the app trades the code and its PKCE verifier for the
 /// Access token at `/api/v1/app-sign-in/exchange` (api/v1/README.md, App sign-in). Under it,
@@ -110,7 +112,7 @@ struct SignInView: View {
         try await session.authenticate(
             using: AccessToken.signInURL(site: AppModel.siteURL, state: state, codeChallenge: challenge),
             callback: .https(host: AccessToken.callbackHost, path: AccessToken.callbackPath),
-            preferredBrowserSession: .shared,
+            preferredBrowserSession: .ephemeral,
             additionalHeaderFields: [:])
     }
 }

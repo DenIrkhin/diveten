@@ -28,7 +28,7 @@ Worker's Access settings are missing.
 ## App sign-in
 
 The app's "Se connecter" opens `GET /api/v1/app-sign-in/start` in Safari's login sheet
-(`ASWebAuthenticationSession`, sharing Safari's cookies). The query has exactly three parameters:
+(`ASWebAuthenticationSession`, ephemeral: no cookies shared with Safari). The query has exactly three parameters:
 `state` (64 lower-case hex digits the app keeps in memory), `code_challenge` (43 base64url
 characters: the URL-safe SHA-256 of a secret verifier the app keeps in memory, the PKCE challenge)
 and `code_challenge_method=S256`. Any other query gets `400` `{ "error": "invalid_request" }` and
