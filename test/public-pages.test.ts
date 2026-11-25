@@ -59,7 +59,7 @@ describe("public /privacy and /support pages", () => {
     const body = await (await worker.fetch("/support")).text();
     expect(body).toContain('Ouvrez <a href="/">diveten.com</a>');
     expect(body).toContain('Open <a href="/">diveten.com</a>');
-    expect(body).toContain(`d'utiliser diveten.com ${NOTE_FR}`);
+    expect(body).toContain(`à utiliser diveten.com ${NOTE_FR}`);
     expect(body).toContain(`allow iOS to use diveten.com ${NOTE_EN}`);
     // The note strings are removed first, because support@i-den.click also contains i-den.click.
     expect(body.replaceAll(NOTE_FR, "").replaceAll(NOTE_EN, "")).not.toContain(

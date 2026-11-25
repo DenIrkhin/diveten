@@ -93,8 +93,9 @@ device, copy `Config/Local.example.xcconfig` to `Config/Local.xcconfig`, which g
 ## Sign-in
 
 At first launch the app shows a sign-in sheet. "Se connecter" opens the Cloudflare Access login in
-Safari's login sheet (`ASWebAuthenticationSession`, ephemeral: it shares no cookies with Safari): iOS first asks to let
-DiveTen use the site to sign in, then Access offers a passkey or an emailed code. A passkey cannot
+Safari's login sheet (`ASWebAuthenticationSession`, ephemeral: it shares no cookies with Safari, so
+iOS shows no "use diveten.com to sign in" prompt), then Access offers a passkey or an emailed code.
+A passkey cannot
 work in a web view inside the app, because its relying party, the Access team domain on
 `cloudflareaccess.com`, cannot name the app. The sheet opens the Worker's
 `/api/v1/app-sign-in/start` with a `state` and a PKCE challenge. Once Access lets it through, the
