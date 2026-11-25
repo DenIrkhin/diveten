@@ -922,6 +922,68 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
       expect(run4.state?.rowsWrittenToday).toBe(30_000);
     });
 
+    test("a Worker-refused run reports the daily-limit phrase once and still succeeds", async () => {
+      const phrase = "Worker daily write limit reached; 2 booklets deferred";
+      const now = new Date(2026, 10, 11, 10, 0, 0);
+      const occurrences = (text: string) => text.split(phrase).length - 1;
+
+      // 1. The new-booklet pass is refused by the Worker.
+      const refusedNew = await runWithFakeIngest({
+        homeDir,
+        now,
+        newPass: {
+          exitCode: 0,
+          stdout: ingestSummaryLine({
+            deferred: 2,
+            workerBudgetRefused: true,
+            workerDeferredBooklets: 2,
+          }),
+        },
+      });
+      expect(refusedNew.code).toBe(0);
+      expect(occurrences(refusedNew.summary)).toBe(1);
+      expect(refusedNew.outcome).toBe("update");
+      expect(refusedNew.logText).toContain("Healthchecks success pinged");
+      expect(pings).toEqual(["/hc/budget/start", "/hc/budget"]);
+
+      // 2. The re-read pass is refused; the new pass has nothing to do.
+      const refusedReread = await runWithFakeIngest({
+        homeDir,
+        now,
+        manual: true,
+        newPass: nothingNew,
+        rereadPass: {
+          exitCode: 0,
+          stdout: ingestSummaryLine({
+            deferred: 2,
+            workerBudgetRefused: true,
+            workerDeferredBooklets: 2,
+          }),
+        },
+      });
+      expect(refusedReread.code).toBe(0);
+      expect(occurrences(refusedReread.summary)).toBe(1);
+      expect(refusedReread.outcome).toBe("update");
+      expect(refusedReread.logText).toContain("Healthchecks success pinged");
+
+      // 3. Deferrals of the run's own allowance carry no Worker phrase.
+      const localOnly = await runWithFakeIngest({
+        homeDir,
+        now,
+        manual: true,
+        newPass: { exitCode: 0, stdout: ingestSummaryLine({ deferred: 2 }) },
+      });
+      expect(localOnly.code).toBe(0);
+      expect(localOnly.summary).not.toContain("Worker daily write limit");
+
+      console.log(
+        `CHECK A11 phrase=${refusedNew.summary.includes(phrase) ? phrase : "missing"} ` +
+          `outcome=${refusedNew.outcome} ` +
+          `healthchecks=${refusedNew.logText.includes("Healthchecks success pinged") ? "success" : "missing"} ` +
+          `local-only-phrase=${localOnly.summary.includes("Worker daily write limit") ? "present" : "absent"}`,
+      );
+    });
+
     test("a pass that dies without a summary spends the rest of the UTC day before failing", async () => {
       const shaD = "d".repeat(64);
       const run1 = await runWithFakeIngest({

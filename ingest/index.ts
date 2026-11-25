@@ -3,7 +3,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { BookletProblem, ParsedBooklet } from "../src/domain/types.ts";
 import { BOOKLET_PARSER_VERSION, compareParserVersions } from "../src/ingest/booklet.ts";
-import { DAILY_INGEST_ROW_BUDGET } from "../src/ingest/budget.ts";
+import {
+  CANDIDATE_PAIR_CEILING,
+  DAILY_INGEST_ROW_BUDGET,
+  INGEST_DAILY_WRITE_BUDGET_CODE,
+} from "../src/ingest/budget.ts";
 import { problemKind } from "../src/ingest/problems.ts";
 import {
   ARCHIVE_SEASON_PAGES,
@@ -29,6 +33,7 @@ import { parseSeasonCalendar } from "./calendar.ts";
 import {
   type HttpRetryOptions,
   HttpStatusError,
+  IngestDailyBudgetError,
   NonRetriableError,
   parseJsonObject,
   requestWithRetry,
@@ -73,11 +78,16 @@ export interface IngestSummary {
    * counted.
    */
   rowsWritten: number;
+  /** The Worker answered its coded daily-write-budget 429 during this pass. */
+  workerBudgetRefused?: boolean;
+  /** Booklets counted `deferred` only because the Worker was full. */
+  workerDeferredBooklets?: number;
 }
 
 /**
  * What `runIngest` returns and prints as its last stdout line: the seven counts the nightly reads
- * (`parseIngestStdout` in scripts/nightly.ts, which ignores other keys), plus `outOfSeason`.
+ * plus the two Worker-budget keys (`parseIngestStdout` in scripts/nightly.ts, which ignores other
+ * keys), plus `outOfSeason`.
  */
 export interface IngestRunSummary extends IngestSummary {
   /** New booklets whose meet starts before `FIRST_SEASON_START_DATE`: read, never uploaded or stored. */
@@ -582,6 +592,15 @@ export async function runIngest(
     // D1 rows used against `--max-rows`; see `IngestSummary.rowsWritten`. A booklet is attempted
     // only while the rows used plus `BOOKLET_ROW_CEILING` stay within `--max-rows`.
     let rowsUsed = 0;
+    // The first coded daily-budget refusal from the Worker sets `workerFull`: nothing after it
+    // downloads, uploads or mutates through the Worker. `workerDeferredBooklets` counts the booklets
+    // deferred for that reason alone.
+    let workerFull = false;
+    let workerDeferredBooklets = 0;
+    const mutationHttp: HttpRetryOptions = {
+      ...http,
+      dailyBudgetCode: INGEST_DAILY_WRITE_BUDGET_CODE,
+    };
 
     // Parser diagnostics go to stderr: line numbers and reason counts, never names.
     const reportProblems = (sha256: string, booklet: ParsedBooklet) => {
@@ -624,7 +643,7 @@ export async function runIngest(
           }
           return parsed as unknown as IngestResponse;
         },
-        http,
+        mutationHttp,
       );
     };
 
@@ -667,8 +686,9 @@ export async function runIngest(
         if (http?.signal?.aborted) {
           throw new Error("Ingest aborted");
         }
-        if (rowsUsed + BOOKLET_ROW_CEILING > opts.maxRows) {
+        if (workerFull || rowsUsed + BOOKLET_ROW_CEILING > opts.maxRows) {
           deferredCount++;
+          if (workerFull) workerDeferredBooklets++;
           continue;
         }
         const sha256 = file.sha256.toLowerCase();
@@ -702,12 +722,19 @@ export async function runIngest(
           else ingestedCount++;
           logBooklet(sha256, booklet, result, startedAt);
         } catch (err) {
-          if (postUnanswered) rowsUsed += BOOKLET_ROW_CEILING;
-          if (http?.signal?.aborted) {
-            throw err;
+          if (err instanceof IngestDailyBudgetError) {
+            // The Worker answered with its refusal: nothing was written, so no rows are charged.
+            workerFull = true;
+            deferredCount++;
+            workerDeferredBooklets++;
+          } else {
+            if (postUnanswered) rowsUsed += BOOKLET_ROW_CEILING;
+            if (http?.signal?.aborted) {
+              throw err;
+            }
+            failedCount++;
+            console.error(`Stored booklet failed (${sha256}): ${formatSafeError(err, opts.token)}`);
           }
-          failedCount++;
-          console.error(`Stored booklet failed (${sha256}): ${formatSafeError(err, opts.token)}`);
         } finally {
           await rm(tempPdfPath, { force: true });
         }
@@ -725,7 +752,7 @@ export async function runIngest(
       );
       if (seasons.length > 0) {
         const newest = seasons[0];
-        if (rowsUsed + CALENDAR_ROW_CEILING > opts.maxRows) {
+        if (workerFull || rowsUsed + CALENDAR_ROW_CEILING > opts.maxRows) {
           console.log(
             JSON.stringify({ kind: "calendar", season: newest.season, status: "deferred" }),
           );
@@ -785,7 +812,7 @@ export async function runIngest(
                 }
                 return parsed as unknown as CalendarResponse;
               },
-              http,
+              mutationHttp,
             );
             putUnanswered = false;
             rowsUsed += result.rowsWritten;
@@ -800,15 +827,23 @@ export async function runIngest(
               }),
             );
           } catch (err) {
-            if (putUnanswered) rowsUsed += CALENDAR_ROW_CEILING;
-            if (http?.signal?.aborted) {
-              throw err;
+            if (err instanceof IngestDailyBudgetError) {
+              // Refused, not failed: the calendar is retried on the next run.
+              workerFull = true;
+              console.log(
+                JSON.stringify({ kind: "calendar", season: newest.season, status: "deferred" }),
+              );
+            } else {
+              if (putUnanswered) rowsUsed += CALENDAR_ROW_CEILING;
+              if (http?.signal?.aborted) {
+                throw err;
+              }
+              failedCount++;
+              console.error(`Calendar failed (${newest.url}): ${formatSafeError(err, opts.token)}`);
+              console.log(
+                JSON.stringify({ kind: "calendar", season: newest.season, status: "failed" }),
+              );
             }
-            failedCount++;
-            console.error(`Calendar failed (${newest.url}): ${formatSafeError(err, opts.token)}`);
-            console.log(
-              JSON.stringify({ kind: "calendar", season: newest.season, status: "failed" }),
-            );
           }
         }
       }
@@ -837,8 +872,9 @@ export async function runIngest(
             continue;
           }
 
-          if (rowsUsed + BOOKLET_ROW_CEILING > opts.maxRows) {
+          if (workerFull || rowsUsed + BOOKLET_ROW_CEILING > opts.maxRows) {
             deferredCount++;
+            if (workerFull) workerDeferredBooklets++;
             continue;
           }
 
@@ -910,19 +946,26 @@ export async function runIngest(
           knownShas.add(sha256);
           logBooklet(sha256, booklet, resJson, startedAt);
         } catch (err) {
-          if (postUnanswered) rowsUsed += BOOKLET_ROW_CEILING;
-          if (http?.signal?.aborted) {
-            throw err;
+          if (err instanceof IngestDailyBudgetError) {
+            // The Worker answered with its refusal: nothing was written, so no rows are charged.
+            workerFull = true;
+            deferredCount++;
+            workerDeferredBooklets++;
+          } else {
+            if (postUnanswered) rowsUsed += BOOKLET_ROW_CEILING;
+            if (http?.signal?.aborted) {
+              throw err;
+            }
+            if (err instanceof OversizedTextError) {
+              console.error(
+                `Booklet refused (${pdfUrl}): extracted text over ${MAX_BOOKLET_TEXT_BYTES} bytes, sha256 ${sha256}`,
+              );
+              unsupportedCount++;
+              continue;
+            }
+            failedCount++;
+            console.error(`Booklet failed (${pdfUrl}): ${formatSafeError(err, opts.token)}`);
           }
-          if (err instanceof OversizedTextError) {
-            console.error(
-              `Booklet refused (${pdfUrl}): extracted text over ${MAX_BOOKLET_TEXT_BYTES} bytes, sha256 ${sha256}`,
-            );
-            unsupportedCount++;
-            continue;
-          }
-          failedCount++;
-          console.error(`Booklet failed (${pdfUrl}): ${formatSafeError(err, opts.token)}`);
         } finally {
           await rm(tempPdfPath, { force: true });
         }
@@ -944,72 +987,98 @@ export async function runIngest(
     // changed nothing sends nothing. This second state read of the pass carries
     // INGEST_STEP_HEADER, so the Worker's ingest log counts each pass once (/admin/status).
     let candidatesInserted = 0;
+    let candidateRowsWritten = 0;
     if (!opts.reread || rereadPostAttempted) {
-      const freshState = await requestWithRetry(
-        stateUrl,
-        {
-          redirect: "error",
-          headers: {
-            authorization: `Bearer ${opts.token}`,
-            accept: "application/json",
-            [INGEST_STEP_HEADER]: "reconcile",
-          },
-        },
-        async (res) => {
-          if (!res.ok) {
-            throw new NonRetriableError(`Fresh-state request failed: HTTP ${res.status}`);
-          }
-          const text = await res.text();
-          return parseStateResponse(text, "Fresh-state response");
-        },
-        http,
-      ).catch((err) => {
-        throw new Error(`Fresh-state request failed: ${formatSafeError(err, opts.token)}`);
-      });
-
-      const candidates = generateCandidates(freshState.observations ?? []);
-      if (candidates.length > 0) {
-        const candUrl = new URL("/api/ingest/candidates", opts.apiUrl).href;
-        const candReq: CandidatesRequestBody = { candidates };
-        const startedAt = performance.now();
-        const candJson = await requestWithRetry(
-          candUrl,
+      if (workerFull) {
+        console.log(
+          JSON.stringify({ kind: "candidates", status: "deferred", inserted: 0, rowsWritten: 0 }),
+        );
+      } else {
+        const freshState = await requestWithRetry(
+          stateUrl,
           {
-            method: "POST",
             redirect: "error",
             headers: {
               authorization: `Bearer ${opts.token}`,
-              "content-type": "application/json",
               accept: "application/json",
+              [INGEST_STEP_HEADER]: "reconcile",
             },
-            body: JSON.stringify(candReq),
           },
           async (res) => {
             if (!res.ok) {
-              throw new NonRetriableError(`Candidate POST failed: HTTP ${res.status}`);
+              throw new NonRetriableError(`Fresh-state request failed: HTTP ${res.status}`);
             }
             const text = await res.text();
-            const parsed = parseJsonObject(text, "Candidate POST response");
-            if (typeof parsed.inserted !== "number" || typeof parsed.rowsWritten !== "number") {
-              throw new NonRetriableError(
-                "Candidate POST response: missing numeric inserted or rowsWritten field",
-              );
-            }
-            return parsed as unknown as CandidatesResponse;
+            return parseStateResponse(text, "Fresh-state response");
           },
           http,
         ).catch((err) => {
-          throw new Error(`Candidate POST failed: ${formatSafeError(err, opts.token)}`);
+          throw new Error(`Fresh-state request failed: ${formatSafeError(err, opts.token)}`);
         });
-        candidatesInserted = candJson.inserted;
-        console.log(
-          JSON.stringify({
-            kind: "candidates",
-            inserted: candJson.inserted,
-            rowsWritten: candJson.rowsWritten,
-            elapsedSeconds: elapsedSince(startedAt),
-          }),
-        );
+
+        const candidates = generateCandidates(freshState.observations ?? []);
+        const candUrl = new URL("/api/ingest/candidates", opts.apiUrl).href;
+        const startedAt = performance.now();
+        for (let start = 0; start < candidates.length; start += CANDIDATE_PAIR_CEILING) {
+          const candReq: CandidatesRequestBody = {
+            candidates: candidates.slice(start, start + CANDIDATE_PAIR_CEILING),
+          };
+          try {
+            const candJson = await requestWithRetry(
+              candUrl,
+              {
+                method: "POST",
+                redirect: "error",
+                headers: {
+                  authorization: `Bearer ${opts.token}`,
+                  "content-type": "application/json",
+                  accept: "application/json",
+                },
+                body: JSON.stringify(candReq),
+              },
+              async (res) => {
+                if (!res.ok) {
+                  throw new NonRetriableError(`Candidate POST failed: HTTP ${res.status}`);
+                }
+                const text = await res.text();
+                const parsed = parseJsonObject(text, "Candidate POST response");
+                if (typeof parsed.inserted !== "number" || typeof parsed.rowsWritten !== "number") {
+                  throw new NonRetriableError(
+                    "Candidate POST response: missing numeric inserted or rowsWritten field",
+                  );
+                }
+                return parsed as unknown as CandidatesResponse;
+              },
+              mutationHttp,
+            );
+            candidatesInserted += candJson.inserted;
+            candidateRowsWritten += candJson.rowsWritten;
+          } catch (err) {
+            if (err instanceof IngestDailyBudgetError) {
+              workerFull = true;
+              console.log(
+                JSON.stringify({
+                  kind: "candidates",
+                  status: "deferred",
+                  inserted: candidatesInserted,
+                  rowsWritten: candidateRowsWritten,
+                }),
+              );
+              break;
+            }
+            throw new Error(`Candidate POST failed: ${formatSafeError(err, opts.token)}`);
+          }
+        }
+        if (!workerFull && candidates.length > 0) {
+          console.log(
+            JSON.stringify({
+              kind: "candidates",
+              inserted: candidatesInserted,
+              rowsWritten: candidateRowsWritten,
+              elapsedSeconds: elapsedSince(startedAt),
+            }),
+          );
+        }
       }
     }
 
@@ -1022,6 +1091,8 @@ export async function runIngest(
       failed: failedCount,
       candidatesInserted,
       rowsWritten: rowsUsed,
+      workerBudgetRefused: workerFull,
+      workerDeferredBooklets,
     };
 
     console.log(JSON.stringify(summary));

@@ -634,6 +634,16 @@ export function parseIngestStdout(stdout: string): {
         return { summary: null, booklets };
       }
     }
+    const workerBudgetRefused = parsed.workerBudgetRefused ?? false;
+    const workerDeferredBooklets = parsed.workerDeferredBooklets ?? 0;
+    if (
+      typeof workerBudgetRefused !== "boolean" ||
+      typeof workerDeferredBooklets !== "number" ||
+      !Number.isInteger(workerDeferredBooklets) ||
+      workerDeferredBooklets < 0
+    ) {
+      return { summary: null, booklets };
+    }
     return {
       summary: {
         ingested: parsed.ingested as number,
@@ -643,6 +653,8 @@ export function parseIngestStdout(stdout: string): {
         failed: parsed.failed as number,
         candidatesInserted: parsed.candidatesInserted as number,
         rowsWritten: parsed.rowsWritten as number,
+        workerBudgetRefused,
+        workerDeferredBooklets,
       },
       booklets,
     };
@@ -682,12 +694,17 @@ export function formatReportOutcomeAndSummary(input: {
   );
   const bookletsSuffix =
     bookletParts.length > 0 ? ` New booklets: ${bookletParts.join(", ")}.` : "";
+  const workerRefused =
+    summary?.workerBudgetRefused === true || reread?.workerBudgetRefused === true;
+  const workerDeferred =
+    (summary?.workerDeferredBooklets ?? 0) + (reread?.workerDeferredBooklets ?? 0);
   const counts = [
     summary ? formatSummaryCounts(summary) : null,
     reread ? formatRereadCounts(reread) : null,
     rowsWrittenToday === null
       ? null
       : `${rowsWrittenToday.toLocaleString("en-US")} rows written today of ${DAILY_INGEST_ROW_BUDGET.toLocaleString("en-US")}`,
+    workerRefused ? `Worker daily write limit reached; ${workerDeferred} booklets deferred` : null,
   ]
     .filter((part) => part !== null)
     .join("; ");
@@ -715,7 +732,10 @@ export function formatReportOutcomeAndSummary(input: {
   }
 
   const outcome: ReportOutcome =
-    summary.ingested > 0 || summary.deferred > 0 || (reread !== null && reread.ingested > 0)
+    summary.ingested > 0 ||
+    summary.deferred > 0 ||
+    (reread !== null && reread.ingested > 0) ||
+    workerRefused
       ? "update"
       : "ok";
   return {
