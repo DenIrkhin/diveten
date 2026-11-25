@@ -5,7 +5,8 @@ name: Renovate
 # RENOVATE_TOKEN is the owner's fine-grained token for this repository (contents, issues, pull
 # requests, commit statuses and workflows read/write; Dependabot alerts read). Pull requests it
 # opens start CI, which ones opened with GITHUB_TOKEN would not, and they show the owner as
-# author. Their web checks run on GitHub-hosted runners (never the Formik Mac), and the Claude
+# author. Their web checks (the checks of Renovate's pull requests, not this Renovate job, which
+# runs on the Formik Mac) run on GitHub-hosted runners, and the Claude
 # reviewer reviews them as advisory feedback where eligible: it skips a pull request that changes
 # its own workflow, and a trusted /claude-review comment covers that one. Nothing merges
 # automatically: a person merges after the team reviews.
@@ -24,8 +25,9 @@ concurrency:
 jobs:
   renovate:
     name: Renovate
-    # Stays on GitHub-hosted Linux: the Renovate action runs a Docker image.
-    runs-on: ubuntu-latest
+    # Runs on the formik runner, like the deploy and iOS jobs: the Renovate action runs a Docker
+    # image there (Docker is installed on the Mac).
+    runs-on: [self-hosted, formik]
     timeout-minutes: 30
     steps:
       # No checkout: Renovate clones the repository itself and reads .github/renovate.json from

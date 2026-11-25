@@ -212,7 +212,9 @@ Migrations live in `db/migrations/*.sql` and are applied before running code:
   runs its guard on `ubuntu-24.04` and its review on `ubuntu-24.04` for a `renovate/` head or on
   Formik otherwise; GitHub runs comment workflows from `main`, so they use its action pins. A
   Renovate pull request that changes the reviewer workflow gets no automatic review: it takes a
-  trusted `/claude-review` comment. Release and TestFlight work stays on Formik, with unchanged
+  trusted `/claude-review` comment. The scheduled Renovate job (`.github/workflows/renovate.yml`)
+  runs on the self-hosted formik Mac and needs Docker installed and running for the runner user,
+  like the poppler prerequisite above. Release and TestFlight work stays on Formik, with unchanged
   path rules. If a dependency update needs iOS app or API changes, the team reviews those on an
   ordinary branch.
 - **Production deploy**:
