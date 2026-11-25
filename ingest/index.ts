@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { BookletProblem, ParsedBooklet } from "../src/domain/types.ts";
 import { BOOKLET_PARSER_VERSION, compareParserVersions } from "../src/ingest/booklet.ts";
+import { DAILY_INGEST_ROW_BUDGET } from "../src/ingest/budget.ts";
 import { problemKind } from "../src/ingest/problems.ts";
 import {
   ARCHIVE_SEASON_PAGES,
@@ -89,7 +90,7 @@ export function parseCliArgs(
 ): IngestCliOptions {
   let local = false;
   let reread = false;
-  let maxRows = DEFAULT_MAX_ROWS;
+  let maxRows = DAILY_INGEST_ROW_BUDGET;
   let apiUrl: string | undefined;
   const sourcePages: string[] = [];
   let seasonIndexFlag: string | null = null;
@@ -495,9 +496,6 @@ export const MAX_BOOKLET_TEXT_BYTES = 8 * 1024 * 1024;
 export const BOOKLET_ROW_CEILING = 19_000;
 // D1 rows the season calendar can write: up to 100 entries deleted and inserted, plus the season row.
 export const CALENDAR_ROW_CEILING = 500;
-// A run without `--max-rows` writes at most the nightly's daily budget (`DAILY_ROW_BUDGET` in
-// scripts/nightly.ts); the nightly passes what is left of its day.
-export const DEFAULT_MAX_ROWS = 500_000;
 
 function parseStateResponse(text: string, context: string): IngestStateResponse {
   const obj = parseJsonObject(text, context);

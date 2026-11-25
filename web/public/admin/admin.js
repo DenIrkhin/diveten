@@ -935,17 +935,17 @@ function renderStatusBudget(budget) {
     el,
     "status-figure",
     countText("statusBudgetLine", budget.rowsWritten, {
-      ceiling: NUMBER_FORMATTER.format(budget.nightlyCeiling),
+      ceiling: NUMBER_FORMATTER.format(budget.dailyLimit),
       date: budget.utcDate,
     }),
   );
   const meter = document.createElement("meter");
   meter.className = "status-meter";
   meter.min = 0;
-  meter.max = budget.nightlyCeiling;
-  meter.high = Math.round(budget.nightlyCeiling * 0.8);
+  meter.max = budget.dailyLimit;
+  meter.high = Math.round(budget.dailyLimit * 0.8);
   meter.optimum = 0;
-  meter.value = Math.min(budget.rowsWritten, budget.nightlyCeiling);
+  meter.value = Math.min(budget.rowsWritten, budget.dailyLimit);
   meter.setAttribute("aria-label", T.statusBudgetTitle);
   el.appendChild(meter);
 }

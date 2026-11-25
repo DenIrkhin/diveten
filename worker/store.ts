@@ -1,6 +1,7 @@
 import { type CompiledQuery, type Kysely, sql } from "kysely";
 import type { BookletEvent, ParsedBooklet } from "../src/domain/types.ts";
 import { compareParserVersions, resultsFingerprint } from "../src/ingest/booklet.ts";
+import { countPlannedBookletRows, INGEST_REQUEST_ROW_CEILING } from "../src/ingest/budget.ts";
 import type { IngestResponse, IngestSource } from "../src/ingest/types.ts";
 import { isCategoryCountClub, normalizeClub } from "../src/match/clubs.ts";
 import { normalizeName } from "../src/match/names.ts";
@@ -57,6 +58,14 @@ export class StoreConflictError extends Error {
   constructor(message: string) {
     super(message);
     this.name = "StoreConflictError";
+  }
+}
+
+/** The booklet plans more table rows than one request may write; detected before compiling or by the in-batch guard. Nothing was written. */
+export class IngestRequestRowCeilingError extends Error {
+  constructor() {
+    super(`Ingest request exceeds ${INGEST_REQUEST_ROW_CEILING} planned rows`);
+    this.name = "IngestRequestRowCeilingError";
   }
 }
 
@@ -527,6 +536,9 @@ export async function storeBookletAtomic(
   } else if (stored === undefined) {
     // 1. New file, new results.
     touchedMeets = [meetId];
+    if (countPlannedBookletRows(booklet).incomingRows + 5 > INGEST_REQUEST_ROW_CEILING) {
+      throw new IngestRequestRowCeilingError();
+    }
     results = buildResultStatements(db, booklet, slug, meetId);
     queries.push(
       db
@@ -627,6 +639,23 @@ export async function storeBookletAtomic(
       ).map((row) => row.alias_id);
       // The guard also pins the loser's fingerprint through the matching-meet check above.
       const entryIds = sql`SELECT en.id FROM entry en JOIN event ev ON ev.id = en.event_id WHERE ev.meet_id IN (${sql.join(affected)})`;
+      const fixedPlanned =
+        countPlannedBookletRows(booklet).incomingRows +
+        oldAliasIds.length +
+        (loser === undefined ? 4 : 6);
+      if (fixedPlanned > INGEST_REQUEST_ROW_CEILING) throw new IngestRequestRowCeilingError();
+      // Planned rows plus the rows about to be deleted, counted inside the batch against the stored
+      // state; over the ceiling the CHECK aborts the whole batch. It writes nothing when it fits.
+      queries.unshift(
+        sql`INSERT INTO ingest_row_ceiling_guard (over)
+            SELECT 1 WHERE ${fixedPlanned}
+              + (SELECT count(*) FROM dive WHERE entry_id IN (${entryIds}))
+              + (SELECT count(*) FROM entry_diver WHERE entry_id IN (${entryIds}))
+              + (SELECT count(*) FROM entry WHERE event_id IN (SELECT id FROM event WHERE meet_id IN (${sql.join(affected)})))
+              + (SELECT count(*) FROM event WHERE meet_id IN (${sql.join(affected)}))
+              + ${loser === undefined ? sql`0` : sql`(SELECT count(*) FROM meet_source WHERE meet_id = ${loser.id})`}
+              > ${INGEST_REQUEST_ROW_CEILING}`.compile(db),
+      );
       queries.push(
         sql`DELETE FROM dive WHERE entry_id IN (${entryIds})`.compile(db),
         sql`DELETE FROM entry_diver WHERE entry_id IN (${entryIds})`.compile(db),
@@ -719,6 +748,12 @@ export async function storeBookletAtomic(
         ? compareParserVersions(fresh.parser_version, source.parserVersion) >= 0
         : true;
       if (done) return { status: "skipped", sha256, rowsWritten: 0 };
+    }
+    if (
+      error instanceof Error &&
+      error.message.includes("CHECK constraint failed: ingest_request_row_ceiling")
+    ) {
+      throw new IngestRequestRowCeilingError();
     }
     if (isStaleStateError(error)) {
       throw new StoreConflictError("Stored state changed while the booklet was being written");

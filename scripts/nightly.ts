@@ -11,6 +11,7 @@ import {
   sleepWithSignal,
 } from "../ingest/http.ts";
 import type { IngestSummary } from "../ingest/index.ts";
+import { DAILY_INGEST_ROW_BUDGET } from "../src/ingest/budget.ts";
 
 export const PRODUCTION_API_URL = "https://diveten.com";
 export const REPORTER_SCRIPT_PATH = "/Users/Shared/01dev/omp-sessions/report.ts";
@@ -25,10 +26,6 @@ export const DEFAULT_HEALTH_POLL_INTERVAL_MS = 5_000;
 export const DEFAULT_HANDOFF_TIMEOUT_MS = 5_000;
 export const MIN_START_LOCAL_HOUR = 5;
 export const MAX_CLOCK_ATTEMPTS_PER_DAY = 3;
-// D1 rows the nightly may write per UTC day, shared by both ingest passes and every run that day.
-// Workers Paid includes 50 million rows written a month; 500,000 a day is at most 15.5 million.
-// Admin decisions, candidate writes and the ingest log are not counted.
-export const DAILY_ROW_BUDGET = 500_000;
 
 export type TriggerMode = "clock" | "manual";
 export type ReportOutcome = "ok" | "update" | "failed";
@@ -60,7 +57,7 @@ export interface NightlyState {
    */
   budgetUtcDate?: string;
   /**
-   * D1 rows the ingest passes used on `budgetUtcDate`, out of `DAILY_ROW_BUDGET`. A pass running
+   * D1 rows the ingest passes used on `budgetUtcDate`, out of `DAILY_INGEST_ROW_BUDGET`. A pass running
    * or ended without a summary counts the whole budget.
    */
   rowsWrittenToday?: number;
@@ -380,7 +377,7 @@ export async function loadNightlyState(
     lastCompletedAt:
       typeof parsed.lastCompletedAt === "string" ? parsed.lastCompletedAt : undefined,
     budgetUtcDate,
-    rowsWrittenToday: legacyRereadToday ? DAILY_ROW_BUDGET : rowsWrittenToday,
+    rowsWrittenToday: legacyRereadToday ? DAILY_INGEST_ROW_BUDGET : rowsWrittenToday,
   };
 }
 
@@ -690,7 +687,7 @@ export function formatReportOutcomeAndSummary(input: {
     reread ? formatRereadCounts(reread) : null,
     rowsWrittenToday === null
       ? null
-      : `${rowsWrittenToday.toLocaleString("en-US")} rows written today of ${DAILY_ROW_BUDGET.toLocaleString("en-US")}`,
+      : `${rowsWrittenToday.toLocaleString("en-US")} rows written today of ${DAILY_INGEST_ROW_BUDGET.toLocaleString("en-US")}`,
   ]
     .filter((part) => part !== null)
     .join("; ");
@@ -1283,7 +1280,7 @@ async function executeOwnedRun(params: {
     }
 
     // 7. Run ingest CLI: the re-read pass, then the new-booklet pass, both inside the UTC day's
-    // row budget (`DAILY_ROW_BUDGET`, shared with every other run that UTC day)
+    // row budget (`DAILY_INGEST_ROW_BUDGET`, shared with every other run that UTC day)
     const runIngestPass = async (stage: "ingest" | "reread", extraArgs: readonly string[]) => {
       const label = stage === "ingest" ? "Ingest" : "Re-read";
       const passArgs = ["run", "ingest"];
@@ -1347,8 +1344,8 @@ async function executeOwnedRun(params: {
     const rowsUsedBefore = (utcDate: string) => {
       if (savedUtcDate === undefined || savedUtcDate < utcDate) return 0;
       return savedUtcDate === utcDate
-        ? (runState.rowsWrittenToday ?? DAILY_ROW_BUDGET)
-        : DAILY_ROW_BUDGET;
+        ? (runState.rowsWrittenToday ?? DAILY_INGEST_ROW_BUDGET)
+        : DAILY_INGEST_ROW_BUDGET;
     };
     let budgetUtcDate = utcDateOf(nowFn());
     let rowsToday = rowsUsedBefore(budgetUtcDate);
@@ -1377,12 +1374,12 @@ async function executeOwnedRun(params: {
         budgetUtcDate = startUtcDate;
         rowsToday = rowsUsedBefore(budgetUtcDate);
       }
-      const remaining = Math.max(0, DAILY_ROW_BUDGET - rowsToday);
+      const remaining = Math.max(0, DAILY_INGEST_ROW_BUDGET - rowsToday);
       const deadlineUtcDate = utcDateOf(
         new Date(nowFn().getTime() + Math.max(0, hardDeadlineMs - Date.now())),
       );
       try {
-        await saveRowsToday(deadlineUtcDate, DAILY_ROW_BUDGET);
+        await saveRowsToday(deadlineUtcDate, DAILY_INGEST_ROW_BUDGET);
       } catch (err) {
         throw new StageError(
           "state",
@@ -1390,7 +1387,7 @@ async function executeOwnedRun(params: {
         );
       }
       await logLine(
-        `${label} pass started: up to ${remaining} rows, ${rowsToday} of ${DAILY_ROW_BUDGET} used on UTC date ${budgetUtcDate}`,
+        `${label} pass started: up to ${remaining} rows, ${rowsToday} of ${DAILY_INGEST_ROW_BUDGET} used on UTC date ${budgetUtcDate}`,
       );
       const pass = await runIngestPass(stage, [...extraArgs, "--max-rows", String(remaining)]);
       const endUtcDate = utcDateOf(nowFn());
@@ -1403,7 +1400,7 @@ async function executeOwnedRun(params: {
       }
       rowsToday = pass.parsed.summary
         ? rowsToday + pass.parsed.summary.rowsWritten
-        : DAILY_ROW_BUDGET;
+        : DAILY_INGEST_ROW_BUDGET;
       rowsWrittenToday = rowsToday;
       try {
         await saveRowsToday(budgetUtcDate, rowsToday);

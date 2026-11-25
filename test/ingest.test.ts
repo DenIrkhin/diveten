@@ -7,7 +7,6 @@ import { parseFrenchDateRange, parseSeasonCalendar } from "../ingest/calendar.ts
 import {
   BOOKLET_ROW_CEILING,
   CALENDAR_ROW_CEILING,
-  DEFAULT_MAX_ROWS,
   discoverPdfs,
   downloadPdf,
   expandSeasonIndex,
@@ -23,6 +22,7 @@ import {
   isHostAllowed,
 } from "../ingest/sources.ts";
 import { BOOKLET_PARSER_VERSION } from "../src/ingest/booklet.ts";
+import { DAILY_INGEST_ROW_BUDGET } from "../src/ingest/budget.ts";
 import { DEFAULT_SOURCE_PAGES, SEASON_INDEX_PAGE } from "../src/ingest/source-pages.ts";
 import type { CalendarEntry, IngestStateResponse } from "../src/ingest/types.ts";
 import { parseIssBooklet } from "../src/parsers/iss-booklet.ts";
@@ -2756,8 +2756,12 @@ describe("ingest --reread of stored booklets", () => {
     const env = { INGEST_TOKEN: "tok" };
     const local = ["--local", "--api-url", "http://127.0.0.1:8787"];
     const parsed = parseCliArgs([...local, "--reread"], env);
-    expect(parsed).toMatchObject({ reread: true, maxRows: DEFAULT_MAX_ROWS, sourcePages: [] });
-    expect(DEFAULT_MAX_ROWS).toBe(500_000);
+    expect(parsed).toMatchObject({
+      reread: true,
+      maxRows: DAILY_INGEST_ROW_BUDGET,
+      sourcePages: [],
+    });
+    expect(DAILY_INGEST_ROW_BUDGET).toBe(500_000);
     expect(parseCliArgs([...local, "--reread", "--max-rows", "26000"], env).maxRows).toBe(26000);
     expect(parseCliArgs([...local, "--reread", "--max-rows", "0"], env).maxRows).toBe(0);
     const pages = ["--source-page", "http://127.0.0.1:8793/season"];

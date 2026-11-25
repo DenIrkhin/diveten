@@ -365,7 +365,7 @@ describe("French punctuation spaces", () => {
   test("no French number breaks a line between digit groups", () => {
     const plain = french.filter(([, text]) => /\d \d{3}/.test(text)).map(([key]) => key);
     expect(plain).toEqual([]);
-    expect(ADMIN_TEXT.fr.statusBudgetDesc).toContain("s’arrête à 500\u202F000 lignes par jour");
+    expect(ADMIN_TEXT.fr.statusBudgetDesc).toContain("atteint 500\u202F000 lignes");
     expect(ADMIN_TEXT.fr.statusBudgetDesc).not.toContain("100\u202F000");
   });
 });

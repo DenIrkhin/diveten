@@ -1,6 +1,13 @@
 import { sql } from "kysely";
 import { compareParserVersions, parseParserVersion } from "../src/ingest/booklet.ts";
 import {
+  CANDIDATE_PAIR_CEILING,
+  DAILY_INGEST_ROW_BUDGET,
+  INGEST_CANDIDATE_PAIR_CEILING_CODE,
+  INGEST_DAILY_WRITE_BUDGET_CODE,
+  INGEST_REQUEST_ROW_CEILING_CODE,
+} from "../src/ingest/budget.ts";
+import {
   type CalendarEntry,
   type CalendarLink,
   type CalendarRequestBody,
@@ -23,6 +30,7 @@ import {
 import type { Bindings } from "./index.ts";
 import {
   chunkJsonArray,
+  IngestRequestRowCeilingError,
   PayloadTooLargeError,
   StoreConflictError,
   storeBookletAtomic,
@@ -329,10 +337,16 @@ function validateIngestPayload(
         };
       }
       const entryDivers = entry.divers.length;
+      const seenNames = new Set<string>();
       for (const diver of entry.divers) {
-        if (typeof diver !== "string" || normalizeName(diver).length === 0) {
+        const normalizedDiver = typeof diver === "string" ? normalizeName(diver) : "";
+        if (normalizedDiver.length === 0) {
           return { ok: false, error: "Diver name cannot normalize to empty string" };
         }
+        if (seenNames.has(normalizedDiver)) {
+          return { ok: false, error: "Entry divers must not repeat a normalized diver name" };
+        }
+        seenNames.add(normalizedDiver);
       }
       if (typeof entry.group !== "string") {
         return { ok: false, error: "Entry group must be a string" };
@@ -351,6 +365,7 @@ function validateIngestPayload(
         return { ok: false, error: "Entry dives must be an array" };
       }
 
+      const seenRounds = new Set<number>();
       for (const dive of entry.dives) {
         if (!isNonNullableObject(dive)) {
           return { ok: false, error: "Dive record must be an object" };
@@ -361,6 +376,10 @@ function validateIngestPayload(
         if (!isPositiveInteger(dive.roundNo)) {
           return { ok: false, error: "Dive roundNo must be a positive integer" };
         }
+        if (seenRounds.has(dive.roundNo)) {
+          return { ok: false, error: "Entry dives must not repeat a roundNo" };
+        }
+        seenRounds.add(dive.roundNo);
         if (dive.height !== null && typeof dive.height !== "string") {
           return { ok: false, error: "Dive height must be a string or null" };
         }
@@ -516,6 +535,65 @@ function validateCalendarPayload(
   return { ok: true, data: { season: season as string, sourceUrl, entries: clean } };
 }
 
+function codedRefusal(status: number, code: string, error: string): Response {
+  return Response.json({ code, error }, { status, headers: COMMON_HEADERS });
+}
+
+function dailyBudgetRefusal(): Response {
+  return codedRefusal(429, INGEST_DAILY_WRITE_BUDGET_CODE, "Daily ingest write budget exceeded");
+}
+
+/** The UTC date to charge, captured right before the read; null when the day is full. Throws on a read failure, which stops the write. */
+async function admitIngestForToday(d1: D1Database): Promise<string | null> {
+  const utcDate = new Date().toISOString().slice(0, 10);
+  const row = await d1
+    .prepare("SELECT rows_written FROM ingest_write_budget WHERE utc_date = ?1")
+    .bind(utcDate)
+    .first<{ rows_written: number }>();
+  return (row?.rows_written ?? 0) >= DAILY_INGEST_ROW_BUDGET ? null : utcDate;
+}
+
+/** Adds a committed batch's rows to today's counter; a 500 reply when the charge fails (the batch stays committed, never rerun). */
+async function chargeIngestForToday(
+  d1: D1Database,
+  utcDate: string,
+  rowsWritten: number,
+): Promise<Response | null> {
+  if (rowsWritten <= 0) return null;
+  try {
+    await d1
+      .prepare(
+        "INSERT INTO ingest_write_budget (utc_date, rows_written) VALUES (?1, ?2) " +
+          "ON CONFLICT(utc_date) DO UPDATE SET rows_written = rows_written + excluded.rows_written",
+      )
+      .bind(utcDate, rowsWritten)
+      .run();
+    return null;
+  } catch {
+    console.error("Failed to charge the daily ingest write budget");
+    return Response.json(
+      { error: "Internal Server Error" },
+      { status: 500, headers: COMMON_HEADERS },
+    );
+  }
+}
+
+/** True for the coded budget and ceiling refusals, which the audit log skips. */
+async function isCodedBudgetRefusal(kind: IngestLogKind, response: Response): Promise<boolean> {
+  if (kind !== "booklet" && kind !== "calendar" && kind !== "candidates") return false;
+  if (response.status !== 429 && response.status !== 413) return false;
+  try {
+    const body = (await response.clone().json()) as Record<string, unknown>;
+    return (
+      body.code === INGEST_DAILY_WRITE_BUDGET_CODE ||
+      body.code === INGEST_REQUEST_ROW_CEILING_CODE ||
+      body.code === INGEST_CANDIDATE_PAIR_CEILING_CODE
+    );
+  } catch {
+    return false;
+  }
+}
+
 async function routeIngest(request: Request, env: Bindings): Promise<Response> {
   const url = new URL(request.url);
   const pathname = url.pathname;
@@ -658,12 +736,19 @@ async function routeIngest(request: Request, env: Bindings): Promise<Response> {
     }
 
     try {
+      const budgetDate = await admitIngestForToday(env.DB);
+      if (budgetDate === null) return dailyBudgetRefusal();
       const result = await storeBookletAtomic(env.DB, { ...source, sha256 }, booklet, { reread });
       if (result.status === "skipped") {
         return Response.json(result, { status: 200, headers: COMMON_HEADERS });
       }
+      const chargeFailure = await chargeIngestForToday(env.DB, budgetDate, result.rowsWritten);
+      if (chargeFailure) return chargeFailure;
       return Response.json(result, { status: 201, headers: COMMON_HEADERS });
     } catch (err) {
+      if (err instanceof IngestRequestRowCeilingError) {
+        return codedRefusal(413, INGEST_REQUEST_ROW_CEILING_CODE, err.message);
+      }
       if (err instanceof PayloadTooLargeError) {
         return Response.json({ error: err.message }, { status: 413, headers: COMMON_HEADERS });
       }
@@ -757,6 +842,13 @@ async function routeIngest(request: Request, env: Bindings): Promise<Response> {
     }
 
     const candidateItems = payload.candidates;
+    if (candidateItems.length > CANDIDATE_PAIR_CEILING) {
+      return codedRefusal(
+        413,
+        INGEST_CANDIDATE_PAIR_CEILING_CODE,
+        `Candidate request exceeds ${CANDIDATE_PAIR_CEILING} pairs`,
+      );
+    }
 
     // Filter and prepare candidate records
     const validPairs: Array<{ id: string; aliasA: string; aliasB: string; score: number }> = [];
@@ -845,6 +937,8 @@ async function routeIngest(request: Request, env: Bindings): Promise<Response> {
     );
 
     try {
+      const budgetDate = await admitIngestForToday(env.DB);
+      if (budgetDate === null) return dailyBudgetRefusal();
       const results = await executeBatch(env.DB, queries);
       // The last two results are the results-version bump and its change row, not the candidates.
       const inserts = results.slice(0, -2);
@@ -852,10 +946,10 @@ async function routeIngest(request: Request, env: Bindings): Promise<Response> {
       for (const res of inserts) {
         inserted += res.meta.changes ?? 0;
       }
-      return Response.json(
-        { inserted, rowsWritten: sumRowsWritten(inserts) },
-        { status: 200, headers: COMMON_HEADERS },
-      );
+      const rowsWritten = sumRowsWritten(inserts);
+      const chargeFailure = await chargeIngestForToday(env.DB, budgetDate, rowsWritten);
+      if (chargeFailure) return chargeFailure;
+      return Response.json({ inserted, rowsWritten }, { status: 200, headers: COMMON_HEADERS });
     } catch (err) {
       if (err instanceof PayloadTooLargeError) {
         return Response.json({ error: err.message }, { status: 413, headers: COMMON_HEADERS });
@@ -930,6 +1024,9 @@ async function routeIngest(request: Request, env: Bindings): Promise<Response> {
         return Response.json(unchanged, { status: 200, headers: COMMON_HEADERS });
       }
 
+      const budgetDate = await admitIngestForToday(env.DB);
+      if (budgetDate === null) return dailyBudgetRefusal();
+
       const db = createDb(env.DB);
       const rows = entries.map((e, position) => ({
         position,
@@ -974,6 +1071,8 @@ async function routeIngest(request: Request, env: Bindings): Promise<Response> {
         entries: entries.length,
         rowsWritten: sumRowsWritten(results),
       };
+      const chargeFailure = await chargeIngestForToday(env.DB, budgetDate, replaced.rowsWritten);
+      if (chargeFailure) return chargeFailure;
       return Response.json(replaced, { status: 200, headers: COMMON_HEADERS });
     } catch {
       console.error("Failed to store calendar");
@@ -1112,6 +1211,7 @@ export async function handleIngest(request: Request, env: Bindings): Promise<Res
     });
     throw err;
   }
+  if (await isCodedBudgetRefusal(kind, response)) return response;
   const entry = await describeIngestReply(kind, pathname, response);
   if (stateStep !== null) entry.outcome = stateStep;
   await recordIngest(env.DB, entry);

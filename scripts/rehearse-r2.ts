@@ -23,8 +23,8 @@ import {
   compareParserVersions,
   resultsFingerprint,
 } from "../src/ingest/booklet.ts";
+import { DAILY_INGEST_ROW_BUDGET } from "../src/ingest/budget.ts";
 import { parseIssBooklet } from "../src/parsers/iss-booklet.ts";
-import { DAILY_ROW_BUDGET } from "./nightly.ts";
 
 const BASE_SHA = "03af71712324663e855be73fc7b69cc535566c12";
 const CORPUS_DIGEST = "86556fc652fe8bb0ae866021819d3e9ed7261744739198442353ae5e00c9da97";
@@ -1641,7 +1641,7 @@ async function rehearse(
         (inv) => inv.booklets.reduce((n, b) => n + b.rowsWritten, 0) + inv.candidateRowsWritten,
       ),
     );
-    check("largestSingleFileBelowDailyLimit", largest < DAILY_ROW_BUDGET);
+    check("largestSingleFileBelowDailyLimit", largest < DAILY_INGEST_ROW_BUDGET);
 
     // 5. A second re-read changes nothing.
     const digestBefore = stateDigest(db);
@@ -1877,7 +1877,7 @@ function renderMarkdown(report: RunReport, digest: string): string {
   lines.push(`- Candidate reconciliation: ${t.candidateRowsWritten}`);
   lines.push(`- Total: ${t.totalRowsWritten}`);
   lines.push(
-    `- Largest single file with its reconciliation: ${t.largestSingleFileRowsWritten} (the nightly writes at most ${DAILY_ROW_BUDGET} a UTC day)`,
+    `- Largest single file with its reconciliation: ${t.largestSingleFileRowsWritten} (the nightly writes at most ${DAILY_INGEST_ROW_BUDGET} a UTC day)`,
   );
   lines.push("");
   lines.push("## Timing");
