@@ -60,7 +60,9 @@ jobs:
     # (ios/README.md, TestFlight). The runner's HOME has no keychain, signing identity or profile, so
     # nothing signs on the runner except the ad hoc seed.
     needs: test
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && vars.DIVETEN_HOLD_TESTFLIGHT == '0'
+    # format() compares the variable as text: an unset variable is null, and GitHub turns null and
+    # '0' into the number 0, so a bare `vars.DIVETEN_HOLD_TESTFLIGHT == '0'` is true when unset.
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && format('{0}', vars.DIVETEN_HOLD_TESTFLIGHT) == '0'
     # The self-hosted formik Mac, as for `test`: it has Xcode 27 and costs no Actions minutes.
     runs-on: [self-hosted, formik]
     timeout-minutes: 30
@@ -130,7 +132,7 @@ jobs:
   testflight-held:
     name: TestFlight upload held
     needs: test
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && vars.DIVETEN_HOLD_TESTFLIGHT != '0'
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && format('{0}', vars.DIVETEN_HOLD_TESTFLIGHT) != '0'
     runs-on: [self-hosted, formik]
     timeout-minutes: 5
     steps:
