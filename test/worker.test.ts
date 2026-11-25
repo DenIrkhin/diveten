@@ -7589,6 +7589,8 @@ describe("ingest write budget", () => {
     "ingest_write_budget",
     "ingest_row_ceiling_guard",
   ];
+  // Refusal snapshots include the audit log because a coded refusal must not write one.
+  const AUDIT_DUMP_TABLES = [...DUMP_TABLES, "ingest_log"];
 
   const today = () => new Date().toISOString().slice(0, 10);
   const yesterday = () => new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
@@ -7793,7 +7795,8 @@ describe("ingest write budget", () => {
     expect((await postBooklet(SHA_B, older, { version: "1.0.0" })).status).toBe(201);
     await setBudget(today(), 500_000);
 
-    const before = await dumpTables();
+    const before = await dumpTables(AUDIT_DUMP_TABLES);
+    const auditBefore = await count("ingest_log");
     const changed = fresh();
     changed.events[0].entries[0].total += 2;
     const newRes = await postBooklet(SHA_C, changed);
@@ -7804,7 +7807,10 @@ describe("ingest write budget", () => {
     expect(rereadRes.status).toBe(429);
     const rereadBody = await rereadRes.json();
     expect(rereadBody).toEqual(BUDGET_REFUSAL);
-    const after = await dumpTables();
+    const after = await dumpTables(AUDIT_DUMP_TABLES);
+    const auditAfter = await count("ingest_log");
+    expect(auditAfter).toBe(auditBefore);
+    expect(await count("source_file", `id = '${SHA_C}'`)).toBe(0);
     expect(after).toBe(before);
     expect(await count("source_file", "parser_version = '1.0.0'")).toBe(1);
 
@@ -7814,7 +7820,7 @@ describe("ingest write budget", () => {
     expect(knownBody).toMatchObject({ status: "skipped", rowsWritten: 0 });
 
     console.log(
-      `CHECK A3 new=${newRes.status} reread=${rereadRes.status} refused-writes=${await count("source_file", `id = '${SHA_C}'`)} ` +
+      `CHECK A3 new=${newRes.status} reread=${rereadRes.status} refused-writes=${auditAfter - auditBefore} ` +
         `snapshots=${after === before ? "unchanged" : "changed"} known=${known.status} zero=${knownBody.rowsWritten} count=${await budgetRows(today())}`,
     );
   });
@@ -7830,12 +7836,13 @@ describe("ingest write budget", () => {
     const [aliasA, aliasB] = aliases.sort();
     await setBudget(today(), 500_000);
 
-    const before = await dumpTables();
+    const before = await dumpTables(AUDIT_DUMP_TABLES);
+    const auditBefore = await count("ingest_log");
     const refused = await postCandidates([{ aliasA, aliasB, score: 0.9 }]);
     expect(refused.status).toBe(429);
     expect(await refused.json()).toEqual(BUDGET_REFUSAL);
     expect(await count("merge_candidate")).toBe(0);
-    const after = await dumpTables();
+    const after = await dumpTables(AUDIT_DUMP_TABLES);
     expect(after).toBe(before);
 
     const tooMany = await postCandidates(
@@ -7846,9 +7853,14 @@ describe("ingest write budget", () => {
       code: "ingest_candidate_pair_ceiling",
       error: "Candidate request exceeds 19000 pairs",
     });
+    const auditAfterAll = await count("ingest_log");
+    expect(auditAfterAll).toBe(auditBefore);
+
+    const writes = (await count("merge_candidate")) + (auditAfterAll - auditBefore);
+    expect(writes).toBe(0);
 
     console.log(
-      `CHECK A4 candidates=${refused.status} over-pairs=${tooMany.status} writes=${await count("merge_candidate")} ` +
+      `CHECK A4 candidates=${refused.status} over-pairs=${tooMany.status} writes=${writes} ` +
         `snapshots=${after === before ? "unchanged" : "changed"} count=${await budgetRows(today())}`,
     );
   });
@@ -7859,11 +7871,14 @@ describe("ingest write budget", () => {
     expect(countPlannedBookletRows(huge).incomingRows + 5).toBeGreaterThan(
       INGEST_REQUEST_ROW_CEILING,
     );
-    const emptySnapshot = await dumpTables();
+    const emptySnapshot = await dumpTables(AUDIT_DUMP_TABLES);
+    const auditBeforeNew = await count("ingest_log");
     const overNew = await postBooklet(SHA_A, huge);
     expect(overNew.status).toBe(413);
     expect(await overNew.json()).toEqual(CEILING_REFUSAL);
-    expect(await dumpTables()).toBe(emptySnapshot);
+    const auditAfterNew = await count("ingest_log");
+    const overNewUnchanged = (await dumpTables(AUDIT_DUMP_TABLES)) === emptySnapshot;
+    expect(overNewUnchanged).toBe(true);
     expect(await worker.raw.head(`iss_booklet/${SHA_A}.pdf`)).not.toBeNull();
 
     // Over-re-read by deletions: the incoming rows fit, the incoming rows plus the stored rows do not.
@@ -7879,11 +7894,14 @@ describe("ingest write budget", () => {
     const fixed = countPlannedBookletRows(replacement).incomingRows + oldAliases + 4;
     expect(fixed).toBeLessThanOrEqual(INGEST_REQUEST_ROW_CEILING);
     expect(fixed + storedResultRows).toBeGreaterThan(INGEST_REQUEST_ROW_CEILING);
-    const storedSnapshot = await dumpTables();
+    const storedSnapshot = await dumpTables(AUDIT_DUMP_TABLES);
+    const auditBeforeReread = await count("ingest_log");
     const overReread = await postBooklet(SHA_B, replacement, { reread: true });
     expect(overReread.status).toBe(413);
     expect(await overReread.json()).toEqual(CEILING_REFUSAL);
-    expect(await dumpTables()).toBe(storedSnapshot);
+    const auditAfterReread = await count("ingest_log");
+    const overRereadUnchanged = (await dumpTables(AUDIT_DUMP_TABLES)) === storedSnapshot;
+    expect(overRereadUnchanged).toBe(true);
     expect(await count("source_file", "parser_version = '1.0.0'")).toBe(1);
 
     // In-batch: a re-read that fit when planned meets rows linked to its loser meet before the batch runs.
@@ -7936,11 +7954,14 @@ describe("ingest write budget", () => {
     const fixedMerge = countPlannedBookletRows(incoming).incomingRows + aliasCount + 6;
     const extra = INGEST_REQUEST_ROW_CEILING + 1 - (fixedMerge + deletions);
     expect(extra).toBeGreaterThan(0);
+    expect(fixedMerge).toBeLessThanOrEqual(INGEST_REQUEST_ROW_CEILING);
+    // The survivor/loser pick compares MIN(fetched_at) per meet. Date the extras after the
+    // booklets so SHA_B's meet stays the loser on replay and its links trip the in-batch guard.
     await worker.db
       .prepare(
         `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?1)
          INSERT INTO source_file (id, url, sha256, fetched_at, kind, parser_version, status, raw_key, problems)
-         SELECT 'extra-' || i, 'https://diving.ca/extra', 'extra-' || i, '2026-03-02T00:00:00Z',
+         SELECT 'extra-' || i, 'https://diving.ca/extra', 'extra-' || i, '2026-03-02T17:00:00Z',
                 'iss_booklet', '1.1.0', 'ingested', 'iss_booklet/extra-' || i || '.pdf', '[]'
          FROM n`,
       )
@@ -7954,11 +7975,29 @@ describe("ingest write budget", () => {
       )
       .bind(extra, `${SHA_B}:meet`)
       .run();
-    const linkedSnapshot = await dumpTables();
+    const linkedSnapshot = await dumpTables(AUDIT_DUMP_TABLES);
     gate.resolve();
     const inBatchError = await outcome;
     expect(inBatchError).toBeInstanceOf(IngestRequestRowCeilingError);
-    expect(await dumpTables()).toBe(linkedSnapshot);
+    const inBatchUnchanged = (await dumpTables(AUDIT_DUMP_TABLES)) === linkedSnapshot;
+    expect(inBatchUnchanged).toBe(true);
+
+    // The same in-batch guard through the route: the extra links are now stored, so the Worker's
+    // own batch trips the same CHECK and the coded 413 is observed as a real HTTP response (a test
+    // cannot hold the Worker's D1 batch; worker.db is the test-side handle only).
+    const auditBeforeHttp = await count("ingest_log");
+    const inBatchHttp = await postBooklet(SHA_B, incoming, { version: "1.1.0", reread: true });
+    expect(inBatchHttp.status).toBe(413);
+    expect(await inBatchHttp.json()).toEqual(CEILING_REFUSAL);
+    const auditAfterHttp = await count("ingest_log");
+    const inBatchHttpUnchanged = (await dumpTables(AUDIT_DUMP_TABLES)) === linkedSnapshot;
+    expect(inBatchHttpUnchanged).toBe(true);
+    const refusedWrites =
+      auditAfterNew -
+      auditBeforeNew +
+      (auditAfterReread - auditBeforeReread) +
+      (auditAfterHttp - auditBeforeHttp);
+    expect(refusedWrites).toBe(0);
 
     // The small booklet still goes through and is charged what it reports.
     const chargedBefore = (await budgetRows(today())) ?? 0;
@@ -7970,8 +8009,8 @@ describe("ingest write budget", () => {
 
     console.log(
       `CHECK A5 over-booklet=${overNew.status} over-reread=${overReread.status} ` +
-        `in-batch=${inBatchError instanceof IngestRequestRowCeilingError ? 413 : "other"} ` +
-        `refused-writes=0 snapshots=unchanged small=${small.status} ` +
+        `in-batch=${inBatchHttp.status} refused-writes=${refusedWrites} ` +
+        `snapshots=${overNewUnchanged && overRereadUnchanged && inBatchUnchanged && inBatchHttpUnchanged ? "unchanged" : "changed"} small=${small.status} ` +
         `charged=${(await budgetRows(today())) === chargedBefore + smallRows ? "reported" : "mismatch"}`,
     );
   }, 120_000);
@@ -8077,6 +8116,7 @@ describe("ingest write budget", () => {
   });
 
   test("admin status shows the enforcement counter and limit apart from the audit history", async () => {
+    await setBudget(yesterday(), 600_000);
     await setBudget(today(), 500_001);
     await worker.db
       .prepare(
@@ -8085,12 +8125,16 @@ describe("ingest write budget", () => {
       .bind(new Date().toISOString())
       .run();
     const sqls: string[] = [];
+    const batchSizes: number[] = [];
     const spy = {
       prepare: (query: string) => {
         sqls.push(query);
         return worker.db.prepare(query);
       },
-      batch: (statements: D1PreparedStatement[]) => worker.db.batch(statements),
+      batch: (statements: D1PreparedStatement[]) => {
+        batchSizes.push(statements.length);
+        return worker.db.batch(statements);
+      },
     } as unknown as D1Database;
     const status = await buildAdminStatus(spy, new Date());
     expect(status.budget).toEqual({
@@ -8099,8 +8143,12 @@ describe("ingest write budget", () => {
       dailyLimit: 500_000,
     });
     expect(status.days[0].rowsWritten).toBe(12);
-    const counterReads = sqls.filter((query) => query.includes("ingest_write_budget")).length;
-    expect(counterReads).toBe(1);
+    const budgetSqls = sqls.filter((query) => query.includes("ingest_write_budget"));
+    expect(budgetSqls).toEqual([
+      "SELECT rows_written FROM ingest_write_budget WHERE utc_date = ?1",
+    ]);
+    expect(batchSizes).toEqual([9]);
+    const counterReads = budgetSqls.length;
 
     console.log(
       `CHECK A12 today=${status.budget.rowsWritten} limit=${status.budget.dailyLimit} ` +
@@ -8123,6 +8171,23 @@ describe("ingest write budget", () => {
           booklet,
         }),
       });
+    // The known file makes a later request skip with 200 if any database read ran first.
+    expect((await postBooklet(SHA_A, fresh())).status).toBe(201);
+    const sumRows = async (): Promise<number> => {
+      let total = 0;
+      for (const table of DUMP_TABLES.filter((name) => name !== "data_version")) {
+        total += await count(table);
+      }
+      return total;
+    };
+    // ingest_log is left out on purpose: a 400 gets its audit row only after the response is
+    // built (worker/ingest.ts:1217), and the brief counts domain writes.
+    const before = await dumpTables();
+    const writesBefore = await sumRows();
+
+    // The route validates (worker/ingest.ts:689) before its first database read, the known-file
+    // select (:700); had that read run first, the known SHA_A would have skipped with 200
+    // instead of returning these 400s.
     const sameRound = fresh();
     const dives = sameRound.events[0].entries[0].dives;
     dives.push({ ...structuredClone(dives[0]), line: dives[0].line + 1 });
@@ -8139,11 +8204,15 @@ describe("ingest write budget", () => {
       error: "Entry divers must not repeat a normalized diver name",
     });
 
-    let writes = 0;
-    for (const table of DUMP_TABLES.filter((name) => name !== "data_version")) {
-      writes += await count(table);
-    }
+    const after = await dumpTables();
+    expect(after).toBe(before);
+    const writes = (await sumRows()) - writesBefore;
     expect(writes).toBe(0);
+
+    // Control: the known-file path is live, so it would have masked the validation.
+    const control = await sendRaw(fresh());
+    expect(control.status).toBe(200);
+    expect(await control.json()).toMatchObject({ status: "skipped", rowsWritten: 0 });
 
     console.log(
       `CHECK A13 duplicate-round=${roundRes.status} duplicate-name=${nameRes.status} domain-writes=${writes}`,
