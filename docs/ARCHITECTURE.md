@@ -221,9 +221,11 @@ Parser rules taken from real booklets:
     at each state read except the one the ingest CLI marks with `x-diveten-ingest-step: reconcile`:
     its second read of a pass, before duplicate candidates, logged with outcome `reconcile`. A day
     with no row means the run never reached the Worker; the nightly's log and Healthchecks say why.
-  - **Row budget.** Today's `rows_written` total against the nightly's 500,000
-    (`DAILY_ROW_BUDGET`). The nightly also charges a ceiling for an unanswered request, so its own
-    count can be higher. The log's own writes, about 4 D1 rows per request with the index and
+  - **Row budget.** Today's enforcement counter (`ingest_write_budget`, the rows the Worker charged
+    to today's UTC date) against the Worker's 500,000 daily limit (`DAILY_INGEST_ROW_BUDGET` in
+    `src/ingest/budget.ts`). The day rows above stay the audit history, so the counter and a day's
+    `rows_written` total can differ. The nightly also charges a ceiling for an unanswered request, so
+    its own count can be higher. The log's own writes, about 4 D1 rows per request with the index and
     the pruning, are not counted in it.
   - **Calendar.** `calendar_season.updated_at` is the last change; the newest `calendar` row in
     `ingest_log` is the last check.
@@ -294,6 +296,25 @@ Parser rules taken from real booklets:
   It never visits a source site and never uploads a stored file again. An equal or newer stored version
   is a skip that writes nothing. Both passes attempt a booklet only while 19,000 rows
   (`BOOKLET_ROW_CEILING`) still fit in `--max-rows`.
+- The Worker enforces that same 500,000 rows per UTC day for every ingest caller, not only the
+  nightly. Before each mutation (`POST /api/ingest`, `PUT /api/ingest/calendar`,
+  `POST /api/ingest/candidates`) it reads today's `ingest_write_budget` row. At 500,000 or more it
+  answers 429 `ingest_daily_write_budget` and writes nothing; otherwise it runs the batch and adds the
+  `rowsWritten` the route returns with one additive upsert. A batch that throws charges nothing.
+  The read and the add are separate, so concurrent calls can both read a total below 500,000; the
+  serial nightly normally has one admitted batch at the threshold, assuming its charge succeeds. A
+  full-size booklet is about 250,000 metered rows, estimated at one written row per index entry (the
+  Cloudflare pricing FAQ says "at least one"), not a proven provider maximum. Concurrent requests
+  multiply that estimate by the number in flight, including several requests from one credential, so
+  the overshoot is bounded by the admitted in-flight batches at roughly n × 250,000 metered rows: the
+  cap does not serialize callers. A failed post-commit charge returns 500 and leaves the counter low
+  while the batch stays committed; the batch is never rerun and the add is never retried blindly. The
+  counted total excludes the audit log, the counter row, admin rows and R2 storage, and the provider's
+  metering of a rolled-back batch is unknown (including an `entry_diver` unique failure caused by an
+  admin merge). A booklet request is also capped at 50,000 planned table rows
+  (`INGEST_REQUEST_ROW_CEILING`; 413 `ingest_request_row_ceiling`) and a candidate request at 19,000
+  pairs (413 `ingest_candidate_pair_ceiling`). On the coded 429 the nightly defers the rest of the
+  pass and reports `Worker daily write limit reached; <n> booklets deferred`.
 - A meet is identified by its results. `meet.results_fingerprint` is the SHA-256 of the parsed meet and
   events with every printed field in order, without source line numbers and without the problem list.
   Equal fingerprints are the same meet: a new file with equal results becomes a second row of
