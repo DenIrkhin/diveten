@@ -80,7 +80,7 @@ const JUDGE_NUMBER = /Judge (\d+):/g;
 // `E` (a high-diving position). Older booklets print a balk as the word after the points
 // (`401C   1.3   6.0 5.5 5.0 5.0 5.0   12.35 Balk`).
 const DIVE =
-  /^\s*(?:(\d+(?:\.\d)?M)\s+)?[.`]?(H?[\dO]{3,4}[A-F](?:\s+[\dO]{3,4}[A-F])?)\s+(\d\.\d?)\s+((?:\d{1,2}\.\d\s*)+?)\s+(\d{1,3}\.\d{2})(?:\s+(-\d+(?:\.\d+)?|Balk))?(?:\s+(\d{1,4}\.\d{2})\s+\((\d+)\))?$/;
+  /^\s*(?:(\d+(?:\.\d)?M)\s+)?[.`]?(H?[\dO]{3,4}[A-F](?:\s+[\dO]{3,4}[A-F])?)\s+(\d\.\d?)\s+(\d{1,2}\.\d(?:\s*\d{1,2}\.\d)*?)\s+(\d{1,3}\.\d{2})(?:\s+(-\d+(?:\.\d+)?|Balk))?(?:\s+(\d{1,4}\.\d{2})\s+\((\d+)\))?$/;
 // A balk takes 2 points off each counted score; the printed points already have it off.
 const BALK_PENALTY = 2;
 // pdftotext can glue the DD to the code after it: `1.6401C   5.0 4.5 …` is DD 1.6, code 401C.
@@ -130,7 +130,7 @@ const NAME_WIDTH = 28;
 // cut to 40 characters and touch the club with one space, on either side of the cut.
 const PAIR_SEPARATOR = " / ";
 const PAIR_WIDTH = 40;
-const ENTRY_LIKE = /^\s*(?:\[EX\]|\[V\])?\s*\d+\.\s/;
+const ENTRY_LIKE = /^\s*(?:(?:\[EX\]|\[V\])\s*)?\d+\.\s/;
 // A diver as printed: a last name, a comma, a first name. Checked only in events under the group
 // `Mixed`/`Mixe`, where a relay's team names (`4 SANS 2,`) fail it; other events print some divers
 // without a first name (`LAST` or `LAST,`), and those are read as printed.
@@ -144,15 +144,15 @@ const PLACEHOLDER_NAME = /^\s*(?:Name|Nom)$/;
 // A slot printed with no diver but a total: `1. Nom   226.20` or `1. Name   157.80`, then a
 // `Nom`/`Name` line and dive lines with no code.
 const PLACEHOLDER_SCORED =
-  /^\s*(?:\[EX\]|\[V\])?\s*\d+\.\s+(?:Name|Nom)(?:\s+Club)?\s+\d{1,4}\.\d{2}$/;
+  /^\s*(?:(?:\[EX\]|\[V\])\s*)?\d+\.\s+(?:Name|Nom)(?:\s+Club)?\s+\d{1,4}\.\d{2}$/;
 const CODELESS_DIVE =
-  /^\s*(?:\d+(?:\.\d)?M\s+)?(?:\d{1,2}\.\d\s*)+\s+\d{1,3}\.\d{2}(?:\s+\d{1,4}\.\d{2}\s+\(\d+\))?$/;
+  /^\s*(?:\d+(?:\.\d)?M\s+)?\d{1,2}\.\d(?:\s*\d{1,2}\.\d)*\s+\d{1,3}\.\d{2}(?:\s+\d{1,4}\.\d{2}\s+\(\d+\))?$/;
 // Team pages: `[mark]rank. TEAM total`, then one line per dive `LAST, First height code DD scores
 // points [penalty]` with no running total and no rank. A long name can touch the height with one
 // space. A synchro dive prints the partner's name alone on the next line.
 const TEAM_ENTRY = /^\s*(?:(\[EX\]|\[V\])\s*)?(\d+)\.\s+(\S.*?)(?<=\S)\s+(\d{1,4}\.\d{2})$/;
 const TEAM_DIVE =
-  /^\s*(\S[^,]*,.*?)\s+(\d+(?:\.\d)?M)\s+\.?(\d{3,4}[A-DF])\s+(\d\.\d)\s+((?:\d{1,2}\.\d\s*)+?)\s+(\d{1,3}\.\d{2})(?:\s+(-\d+(?:\.\d+)?))?$/;
+  /^\s*(\S[^,]*,.*?)(?<=\S)\s+(\d+(?:\.\d)?M)\s+\.?(\d{3,4}[A-DF])\s+(\d\.\d)\s+(\d{1,2}\.\d(?:\s*\d{1,2}\.\d)*?)\s+(\d{1,3}\.\d{2})(?:\s+(-\d+(?:\.\d+)?))?$/;
 const TEAM_PARTNER = /^\s*(\p{L}[^,\d]*,[^\d]*\S)$/u;
 const DATE = /^\s*(\d{4}-\d{2}-\d{2})$/;
 // A timetable row: `1-1     2025-05-23      10:00    F     Open    1 M    Prelims`.
@@ -204,7 +204,7 @@ const ROUND_WORDS: ReadonlyArray<readonly [RegExp, Round]> = [
 const BILINGUAL_COPIES: ReadonlyArray<readonly [RegExp, string]> = [
   [/\b([13])m springboard - \1m tremplin(?: artistique)?(?!\p{L})/iu, "$1 M"],
   [/\bPlatform - Plate-?forme(?!\p{L})/iu, "Platform"],
-  [/\s+-\s+Epreuve par equipe mixte(?!\p{L})/iu, ""],
+  [/(?<!\s)\s+-\s+Epreuve par equipe mixte(?!\p{L})/iu, ""],
 ];
 const SYNCHRO = /\bSynchro\S*/i;
 const BOARD = /\b([13]) ?[Mm]\b/;
