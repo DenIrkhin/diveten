@@ -13,14 +13,22 @@ import {
 const fixture = (name: string): unknown =>
   JSON.parse(readFileSync(resolve(__dirname, "../api/v1/fixtures", name), "utf-8"));
 
+const HOSTS = ["diveten.com", "diveten.i-den.click"];
+
 describe("GET /api/v1, the iOS app's API", () => {
   let jwtIssuer: TestJwtIssuer;
   let worker: TestWorker;
   let headers: Record<string, string>;
   let suiteStart = 0;
 
-  const get = async (path: string): Promise<{ status: number; body: unknown }> => {
-    const res = await worker.fetch(path, { headers });
+  const get = async (path: string, host?: string): Promise<{ status: number; body: unknown }> => {
+    const res = host
+      ? await fetch(new URL(path, worker.url), {
+          headers: { ...headers, host, "x-forwarded-proto": "https" },
+          redirect: "manual",
+        })
+      : await worker.fetch(path, { headers });
+    if (host) expect(res.headers.get("location")).toBeNull();
     return { status: res.status, body: await res.json() };
   };
 
@@ -60,17 +68,23 @@ describe("GET /api/v1, the iOS app's API", () => {
     ["/api/v1/clubs", "clubs.json"],
     [`/api/v1/clubs/${ids.clubX}`, "club.json"],
   ])("%s answers %s", async (path, name) => {
-    expect(await get(path)).toEqual({ status: 200, body: fixture(name) });
+    const body = fixture(name);
+    for (const host of HOSTS) {
+      expect(await get(path, host)).toEqual({ status: 200, body });
+    }
   });
 
   test("GET /api/v1/athletes/index answers the stored diver list", async () => {
-    const { status, body } = await get("/api/v1/athletes/index");
-    expect(status).toBe(200);
-    const list = body as { generatedAt: string; divers: unknown[] };
-    expect(list.divers).toEqual((fixture("athletes-index.json") as { divers: unknown[] }).divers);
-    const generatedAt = Date.parse(list.generatedAt);
-    expect(generatedAt).toBeGreaterThanOrEqual(suiteStart);
-    expect(generatedAt).toBeLessThanOrEqual(Date.now());
+    const { divers } = fixture("athletes-index.json") as { divers: unknown[] };
+    for (const host of HOSTS) {
+      const { status, body } = await get("/api/v1/athletes/index", host);
+      expect(status).toBe(200);
+      const list = body as { generatedAt: string; divers: unknown[] };
+      expect(list.divers).toEqual(divers);
+      const generatedAt = Date.parse(list.generatedAt);
+      expect(generatedAt).toBeGreaterThanOrEqual(suiteStart);
+      expect(generatedAt).toBeLessThanOrEqual(Date.now());
+    }
   });
 
   test("the diver list: HEAD has no body, POST gets 405, no token gets 401", async () => {
@@ -95,12 +109,15 @@ describe("GET /api/v1, the iOS app's API", () => {
   });
 
   test("the calendar is empty before the first calendar ingest, then shows the newest season", async () => {
-    expect(await get("/api/v1/calendar")).toEqual({
-      status: 200,
-      body: fixture("calendar-empty.json"),
-    });
+    const empty = fixture("calendar-empty.json");
+    for (const host of HOSTS) {
+      expect(await get("/api/v1/calendar", host)).toEqual({ status: 200, body: empty });
+    }
     for (const statement of API_V1_CALENDAR_SEED) await worker.db.prepare(statement).run();
-    expect(await get("/api/v1/calendar")).toEqual({ status: 200, body: fixture("calendar.json") });
+    const seeded = fixture("calendar.json");
+    for (const host of HOSTS) {
+      expect(await get("/api/v1/calendar", host)).toEqual({ status: 200, body: seeded });
+    }
   });
 
   test("a former meet file and a merged diver id answer with the record that was kept", async () => {

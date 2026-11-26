@@ -2,6 +2,7 @@ import { normalizeName } from "../../src/match/names.ts";
 import { ADMIN_HEADERS, fromOtherSite, verifyAccessAssertion } from "../admin/auth.ts";
 import { type Lang, resolveLang } from "../i18n.ts";
 import type { Bindings } from "../index.ts";
+import { redirectOldHostPage } from "../old-host-redirect.ts";
 import { parseCalendarState, torontoToday } from "./calendar.ts";
 import {
   diverIndexJson,
@@ -144,6 +145,19 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
   }
 
   const url = new URL(request.url);
+  const { pathname } = url;
+  const isStaticFile = Object.hasOwn(APP_STATIC_FILES, pathname);
+  if (
+    !isStaticFile &&
+    pathname !== "/athletes/index.json" &&
+    pathname !== "/api" &&
+    pathname !== "/cdn-cgi/access" &&
+    !pathname.startsWith("/cdn-cgi/access/")
+  ) {
+    const redirect = redirectOldHostPage(request, url);
+    if (redirect) return redirect;
+  }
+
   const { lang, setCookie } = resolveLang(request);
 
   // A follow, unfollow, language or rail link opened from another site applies nothing: the
@@ -155,7 +169,6 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
   ) {
     return paramRedirect(url, ["follow", "unfollow", "lang", "rail"], []);
   }
-  const { pathname } = url;
 
   if (pathname === "/") {
     const location = url.search ? `/meets${url.search}` : "/meets";
@@ -168,7 +181,7 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
     return new Response(null, { status: 302, headers });
   }
 
-  if (Object.hasOwn(APP_STATIC_FILES, pathname)) {
+  if (isStaticFile) {
     // The assets service answers `/offline.html` with a 307 to `/offline` (its html handling), and
     // the service worker's precache must get the page itself: read the file at its clean path.
     const assetRequest =
