@@ -4,11 +4,13 @@
 // /exchange) are public too; /admin* requires the owner's Access token, /api/v1/* is the iOS app's
 // read-only JSON API behind Access, and every other path checks Access and serves published
 // results or static assets through handleApp.
+// Eligible old-host pages redirect to diveten.com, after auth for private pages.
 
 import { handleAdmin } from "./admin/index.ts";
 import { handleApiV1, OLD_HOST } from "./api/v1.ts";
 import { handleApp } from "./app/index.ts";
 import { handleIngest } from "./ingest.ts";
+import { redirectOldHostPage } from "./old-host-redirect.ts";
 import { handlePublicPage } from "./public-pages.ts";
 export interface Bindings extends Env {
   INGEST_TOKEN?: string;
@@ -90,7 +92,8 @@ async function appleAppSiteAssociation(request: Request, env: Bindings): Promise
 
 export default {
   async fetch(request, env: Bindings): Promise<Response> {
-    const { pathname } = new URL(request.url);
+    const url = new URL(request.url);
+    const { pathname } = url;
 
     if (pathname === "/api/health") {
       if (request.method !== "GET") {
@@ -104,7 +107,7 @@ export default {
     }
 
     if (pathname === "/privacy" || pathname === "/support") {
-      return handlePublicPage(request, pathname);
+      return redirectOldHostPage(request, url) ?? handlePublicPage(request, pathname);
     }
 
     if (pathname.startsWith("/admin")) {

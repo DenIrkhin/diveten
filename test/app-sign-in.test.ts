@@ -386,7 +386,10 @@ describe("admin audience", () => {
       expect(await status(worker, host, siteOwner, "/admin/admin.css")).toBe(401);
       expect(await status(worker, host, siteOwner, "/admin/admin.js")).toBe(401);
       expect(await status(worker, host, siteOwner, "/api/v1/info")).toBe(200);
-      expect(await status(worker, host, adminOwner, "/admin")).toBe(200);
+      const r = admin(host, adminOwner, "/admin");
+      const { status: pageStatus, location } = await answer(worker, r.host, r.path, r.init);
+      expect(pageStatus).toBe(host === OLD ? 308 : 200);
+      expect(location).toBe(host === OLD ? "https://diveten.com/admin" : null);
       expect(await status(worker, host, adminOwner, "/admin/admin.css")).toBe(200);
       expect(await status(worker, host, adminOwner, "/admin/admin.js")).toBe(200);
       expect(await status(worker, host, adminOwner, "/api/v1/info")).toBe(401);
@@ -412,7 +415,10 @@ describe("admin audience", () => {
     const worker = await workerWith({});
     const siteOwner = await jwtIssuer.signToken({ email: OWNER });
     for (const host of HOSTS) {
-      expect(await status(worker, host, siteOwner, "/admin")).toBe(200);
+      const r = admin(host, siteOwner, "/admin");
+      const { status: pageStatus, location } = await answer(worker, r.host, r.path, r.init);
+      expect(pageStatus).toBe(host === OLD ? 308 : 200);
+      expect(location).toBe(host === OLD ? "https://diveten.com/admin" : null);
       expect(await status(worker, host, siteOwner, "/admin/admin.css")).toBe(200);
       expect(await status(worker, host, siteOwner, "/admin/admin.js")).toBe(200);
       expect(await status(worker, host, siteOwner, "/admin.css")).toBe(404);

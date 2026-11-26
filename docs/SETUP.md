@@ -43,10 +43,13 @@ gh secret set CF_ACCOUNT_ID -R DenIrkhin/diveten
 
 `CF_ACCOUNT_ID` is the personal Cloudflare account ID (the same value `005ultra` holds). From then
 on, every push to `main` runs `.github/workflows/deploy.yml`. The Worker serves the custom domains
-`diveten.com` (the public name) and `diveten.i-den.click` (still called by app versions 1.0.0 to 1.0.2); neither redirects to the other.
+`diveten.com` (the browser address) and `diveten.i-den.click` (the origin for app versions
+1.0.0 to 1.0.2). Old-host browser page GET and HEAD requests redirect with `308` to the same
+path and query on `https://diveten.com`. Protected pages redirect after their Access check.
+The old host still serves the app's data API and legacy sign-in.
 Alternate URLs `workers_dev` and `preview_urls` are disabled to avoid admin authentication bypasses.
 
-Check: `curl -s https://diveten.com/api/health` prints `"ok":true`.
+Check: `GET /api/health` on either host returns `200` JSON with `"ok":true`.
 
 The TestFlight upload (the `testflight` job in `.github/workflows/ios.yml`) reads three more
 repository secrets, from an App Store Connect API key. `ios/README.md` "TestFlight" says what each
@@ -110,6 +113,9 @@ Check: `/schedule run diveten-nightly` in the pinned chat reports `ok` or `updat
 
 The whole prototype site sits behind Cloudflare Access. A dedicated Bypass application keeps `/api/health` and `/api/ingest*` reachable to Formik nightly ingestion, and keeps the public privacy policy and support pages, `/privacy` and `/support`, open for the App Store listing and App Review. The Worker verifies the Access JWT (`Cf-Access-Jwt-Assertion`, RS256) on every other page and asset, and restricts `/admin*` to `OWNER_EMAIL` (returning `403` to other signed-in viewers). It answers `/privacy` and `/support` (exact paths, `GET` and `HEAD`) before any Access check, so a neighbour such as `/privacyx` still needs Access.
 
+The exact `/privacy` and `/support` paths remain public on both hosts. The old host redirects
+GET and HEAD to `diveten.com`, which serves the pages.
+
 1. **Route the support address** (Cloudflare dashboard → `i-den.click` → Email → Email Routing). Both public pages give `support@i-den.click` as their only contact; until routing is on, mail to it bounces.
    - Enable Email Routing. It adds its MX and SPF records to `i-den.click`.
    - Add the owner's inbox as a destination address and verify it from the message Cloudflare sends.
@@ -155,7 +161,19 @@ Admin can be unavailable between the Worker deploy (step 1) and the edge update 
 
 A mismatch denies admin while the site and the app keep working. Never accept both AUDs as a bridge. The rollback for an admin lockout, if the team agrees it in advance, restores `shared` and the previous edge routing together; that brings back the pre-split exposure. Retirement of the old app sign-in route: at the date the team agrees (proposed: 30 days after the fixed app release), set `DIVETEN_LEGACY_APP_SIGNIN=off` and run the deploy; old builds then see the `410` update page.
 
-Check (logged out), on both host names: `/` and `/meets` each return `302` to Cloudflare Access login with `kid=<DIVETEN_ACCESS_AUD>`, `/admin` returns `302` with that same site audience before the edge update and with `kid=<DIVETEN_ACCESS_ADMIN_AUD>` after it, `/api/health` returns `200` JSON, `/privacy` and `/support` return `200` HTML, and `GET /api/ingest/state` without a token returns `401` JSON from the Worker. On `diveten.com`, once the bypass of step 2 exists, `/.well-known/apple-app-site-association` returns `200` JSON and `/api/v1/app-sign-in/callback` returns its static page; on `diveten.i-den.click` both return `404` from the Worker once past Access (before the bypass exists they return the Access `302` like everything else).
+Live checks after deploy:
+
+- Logged out on either host: `/` and `/meets` return `302` to Cloudflare Access login with
+  `kid=<DIVETEN_ACCESS_AUD>`. `/admin` returns `302` with that site audience before the edge
+  update and with `kid=<DIVETEN_ACCESS_ADMIN_AUD>` after it. `GET /api/health` returns `200`
+  JSON; `GET /api/ingest/state` without a token returns `401` JSON from the Worker.
+- On `diveten.com`, `/privacy` and `/support` return `200` HTML without sign-in. With the
+  bypass in step 2, `/.well-known/apple-app-site-association` returns `200` JSON and
+  `/api/v1/app-sign-in/callback` returns its static page.
+- On `diveten.i-den.click`, `/privacy` and `/support` return `308` to their `diveten.com` URLs
+  without sign-in. In an already signed-in browser, `/`, `/calendar` and `/meets?x=1` return
+  `308` to `diveten.com` with their paths and queries unchanged. The association file and the
+  modern sign-in callback still return `404` from the Worker once past Access.
 
 ### Installable app behind Access
 

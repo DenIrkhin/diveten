@@ -11,6 +11,7 @@ import {
 } from "../db.ts";
 import { resolveLang } from "../i18n.ts";
 import type { Bindings } from "../index.ts";
+import { redirectOldHostPage } from "../old-host-redirect.ts";
 import { ADMIN_HEADERS, verifyAdminAuth, verifyMutationOrigin } from "./auth.ts";
 import { listAdminMeets, meetCheckDetails } from "./meets.ts";
 import { adminPageForPath, renderAdminPage } from "./page.ts";
@@ -242,6 +243,8 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
   const pathname = url.pathname;
   const page = adminPageForPath(pathname);
   if (page) {
+    const redirect = redirectOldHostPage(request, url);
+    if (redirect) return redirect;
     if (request.method !== "GET") {
       return Response.json(
         { error: "Method Not Allowed" },
