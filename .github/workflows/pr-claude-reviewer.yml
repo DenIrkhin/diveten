@@ -1,8 +1,9 @@
 name: PR Claude Reviewer
 
-# Claude (Opus 5.5) reviews a pull request against .github/PR_REVIEW.md and posts one PR comment
-# per review cycle, ending in a machine-readable MODE / REVIEWED-HEAD / VERDICT footer. Modeled on
-# Sepay's PR Claude Reviewer.
+# Claude (Opus 5.5) reviews a pull request against the default branch's .github/PR_REVIEW.md.
+# Its file tools are scoped to the checkout and the generated artifacts in runner temp. It posts
+# one PR comment per review cycle, ending in a machine-readable MODE / REVIEWED-HEAD / VERDICT
+# footer. Modeled on Sepay's PR Claude Reviewer.
 #
 # Two triggers:
 # - pull_request: an automatic full review when the pull request changes a file that is not
@@ -261,6 +262,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           PR_NUMBER: ${{ steps.pr_info.outputs.number }}
           REQUESTED_MODE: ${{ steps.review_mode.outputs.mode }}
           REQUESTED_EFFORT: ${{ steps.review_mode.outputs.effort }}
@@ -274,10 +276,19 @@ jobs:
           EFFORT="$REQUESTED_EFFORT"
           PATCH="" FILES="" LOG="" DIFF_SPEC=""
           HEAD_SHA=$(git rev-parse HEAD)
-          OUT_DIR=.claude-review
-          mkdir -p "$OUT_DIR"
-          # Keep generated files out of the reviewer's repo-wide searches.
-          echo "${OUT_DIR}/" >> .git/info/exclude
+          OUT_DIR="${RUNNER_TEMP:?}/claude-review"
+          mkdir -m 700 "$OUT_DIR"
+
+          DEFAULT_REF="refs/remotes/origin/${DEFAULT_BRANCH}"
+          CHECKLIST="${RUNNER_TEMP:?}/claude-review-checklist.md"
+          if [ -z "$DEFAULT_BRANCH" ] || ! git rev-parse --verify -q "${DEFAULT_REF}^{commit}" > /dev/null; then
+            echo "::error::Default-branch ref $DEFAULT_REF is missing or is not a commit."
+            exit 1
+          fi
+          if ! git show "${DEFAULT_REF}:.github/PR_REVIEW.md" > "$CHECKLIST" || [ ! -s "$CHECKLIST" ]; then
+            echo "::error::Default-branch checklist ${DEFAULT_REF}:.github/PR_REVIEW.md is missing or empty."
+            exit 1
+          fi
 
           if [ "$MODE" = "delta" ]; then
             if ! git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
@@ -286,9 +297,6 @@ jobs:
             elif ! git merge-base --is-ancestor "$BASE_SHA" "$HEAD_SHA"; then
               echo "::warning::delta-since ${BASE_SHA} is not an ancestor of ${HEAD_SHA} (force push or rebase?); running a FULL review."
               MODE=full EFFORT=xhigh BASE_SHA=""
-            elif ! grep -q '<!-- PR-AGENT-REREVIEW-START -->' .github/PR_REVIEW.md; then
-              echo "::warning::This PR's .github/PR_REVIEW.md has no PR-AGENT-REREVIEW section; running a FULL review."
-              MODE=full EFFORT=xhigh BASE_SHA=""
             else
               git diff "$BASE_SHA" "$HEAD_SHA" -- "${REVIEW_PATHS[@]}" > "$OUT_DIR/delta.patch"
               PATCH_LINES=$(wc -l < "$OUT_DIR/delta.patch")
@@ -296,6 +304,9 @@ jobs:
                 echo "::warning::Delta since ${BASE_SHA} is ${PATCH_LINES} patch lines (> ${MAX_DELTA_LINES}); that is no longer a delta. Running a FULL review."
                 rm -f "$OUT_DIR/delta.patch"
                 MODE=full EFFORT=xhigh BASE_SHA=""
+              elif ! grep -q '<!-- PR-AGENT-REREVIEW-START -->' "$CHECKLIST"; then
+                echo "::error::Default-branch checklist $CHECKLIST has no PR-AGENT-REREVIEW section."
+                exit 1
               else
                 git diff --name-status "$BASE_SHA" "$HEAD_SHA" -- "${REVIEW_PATHS[@]}" > "$OUT_DIR/delta.files"
                 git log --no-decorate "${BASE_SHA}..${HEAD_SHA}" > "$OUT_DIR/delta.log"
@@ -319,7 +330,6 @@ jobs:
               echo "::warning::origin/${BASE_REF} is not in this clone; the reviewer gets no precomputed patch and reads the changed files at HEAD."
             fi
           fi
-          [ -n "$PATCH" ] || rmdir "$OUT_DIR"
 
           {
             echo "mode=$MODE"
@@ -330,6 +340,7 @@ jobs:
             echo "files_path=$FILES"
             echo "log_path=$LOG"
             echo "diff_spec=$DIFF_SPEC"
+            echo "checklist_path=$CHECKLIST"
           } >> "$GITHUB_OUTPUT"
 
       # Human-visible cycle number for the comment heading. Count completed reviews (bot comments
@@ -348,9 +359,8 @@ jobs:
           echo "number=$((PREV + 1))" >> "$GITHUB_OUTPUT"
           echo "::notice::This comment is review cycle $((PREV + 1)) (previous completed reviews: ${PREV})."
 
-      # The PR-AGENT-* HTML-comment markers in .github/PR_REVIEW.md bound the sections assembled
-      # into the prompt; do not strip or rename them. The checklist is read from the PR head, so a
-      # pull request that changes its own review rules is reviewed under them.
+      # The PR-AGENT-* HTML-comment markers in the default branch's .github/PR_REVIEW.md bound
+      # the sections assembled into the prompt; do not strip or rename them.
       - name: Assemble review prompt from .github/PR_REVIEW.md
         env:
           PROVIDER_NAME: "anthropic-opus-5-5"
@@ -363,26 +373,31 @@ jobs:
           REVIEW_FILES: ${{ steps.scope.outputs.files_path }}
           REVIEW_LOG: ${{ steps.scope.outputs.log_path }}
           REVIEW_DIFF_SPEC: ${{ steps.scope.outputs.diff_spec }}
+          REVIEW_CHECKLIST: ${{ steps.scope.outputs.checklist_path }}
           REVIEW_CYCLE: ${{ steps.cycle.outputs.number }}
         run: |
           set -euo pipefail
 
-          CHECKLIST=".github/PR_REVIEW.md"
+          CHECKLIST="$REVIEW_CHECKLIST"
           if [ ! -s "$CHECKLIST" ]; then
-            echo "::error::$CHECKLIST is missing or empty in the PR working tree."
+            echo "::error::Default-branch checklist $CHECKLIST is missing or empty."
             exit 1
           fi
 
           extract_marker() {
             local marker="$1" out="$2"
-            awk "/<!-- PR-AGENT-${marker}-START -->/{flag=1; next} /<!-- PR-AGENT-${marker}-END -->/{flag=0} flag" "$CHECKLIST" > "$out"
-            if [ ! -s "$out" ]; then
+            if ! awk -v start="<!-- PR-AGENT-${marker}-START -->" -v end="<!-- PR-AGENT-${marker}-END -->" '
+              index($0, start) { inside = 1; nonblank = 0; next }
+              inside && index($0, end) { complete = nonblank; exit }
+              inside { print; if ($0 ~ /[^[:space:]]/) nonblank = 1 }
+              END { exit !complete }
+            ' "$CHECKLIST" > "$out"; then
               echo "::error::$CHECKLIST marker pair PR-AGENT-${marker}-{START,END} extracted no content: the markers were renamed or removed, or the section between them is empty. Restore the HTML-comment markers and retry."
               exit 1
             fi
           }
 
-          # Optional markers describe the runner, not the review; an older PR head may lack them.
+          # Optional markers describe the runner, not the review; the default-branch copy may lack them.
           extract_optional() {
             local marker="$1" out="$2"
             awk "/<!-- PR-AGENT-${marker}-START -->/{flag=1; next} /<!-- PR-AGENT-${marker}-END -->/{flag=0} flag" "$CHECKLIST" > "$out"
@@ -414,7 +429,7 @@ jobs:
           DELIM="EOF_CLAUDE_REVIEW_PROMPT_$(openssl rand -hex 16)"
           {
             echo "CLAUDE_REVIEW_PROMPT<<${DELIM}"
-            echo 'You are reviewing a DiveTen pull request using the project checklist below.'
+            echo 'You are reviewing a DiveTen pull request using the project checklist from the default branch below.'
             echo ''
             echo 'BEGIN YOUR REVIEW WITH THIS HEADER (verbatim, including the backticks):'
             echo "# Review cycle ${REVIEW_CYCLE:-?} (${REVIEW_MODE})"
@@ -424,7 +439,7 @@ jobs:
             echo "REVIEW MODE: ${REVIEW_MODE}${REVIEW_BASE_SHA:+ (delta since ${REVIEW_BASE_SHA})}"
             echo "REVIEWED-HEAD SHA (copy verbatim into your footer): ${REVIEW_HEAD_SHA}"
             if [ -n "$REVIEW_PATCH" ]; then
-              echo "${PATCH_LABEL}: \`${REVIEW_PATCH}\` is \`${REVIEW_DIFF_SPEC}\`, already computed for you; \`${REVIEW_FILES}\` is the matching --name-status list and \`${REVIEW_LOG}\` the matching git log (commit messages carry the author's rebuttals). Read those files. \`.claude-review/\` is generated by the workflow, not authored by the PR: never review or flag it."
+              echo "${PATCH_LABEL}: \`${REVIEW_PATCH}\` is \`${REVIEW_DIFF_SPEC}\`, already computed for you; \`${REVIEW_FILES}\` is the matching --name-status list and \`${REVIEW_LOG}\` the matching git log (commit messages carry the author's rebuttals). Read those files. These absolute paths point to files generated by the workflow in the runner's temporary directory: never review or flag them."
             fi
             if [ "$REVIEW_MODE" = "delta" ]; then
               echo "Apply the checklist sections to the DELTA only, as defined by the Delta Re-review Protocol below. Cite findings as \`path:LINE\`. Where anything further down conflicts with that protocol, the protocol wins, including the Checklist Coverage table rule, which does not apply in delta mode."
@@ -482,6 +497,8 @@ jobs:
             --model claude-opus-5-5
             --effort ${{ steps.scope.outputs.effort }}
             --disallowedTools "Edit,MultiEdit,Write,NotebookEdit,Bash"
+            --settings '{"permissions":{"blockReadsOutsideWorkingDirectories":true,"blockWritesOutsideWorkingDirectories":true}}'
+            --add-dir ${{ runner.temp }}/claude-review
           track_progress: "true"
           use_sticky_comment: "false"
           use_commit_signing: "false"
