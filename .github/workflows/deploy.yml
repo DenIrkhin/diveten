@@ -76,6 +76,27 @@ jobs:
               ;;
           esac
 
+      - name: Write Worker binding file
+        env:
+          DIVETEN_OWNER_EMAIL: ${{ secrets.DIVETEN_OWNER_EMAIL }}
+        run: |
+          umask 077
+          bun --no-env-file -e '
+            import { writeFileSync } from "node:fs";
+            import { join } from "node:path";
+
+            const ownerEmail = process.env.DIVETEN_OWNER_EMAIL;
+            if (!ownerEmail?.trim()) {
+              console.error("::error::DIVETEN_OWNER_EMAIL must be set and non-blank before deploy.");
+              process.exit(1);
+            }
+            writeFileSync(
+              join(process.env.RUNNER_TEMP, "diveten-secrets.json"),
+              JSON.stringify({ OWNER_EMAIL: ownerEmail }),
+              { mode: 0o600, flag: "wx" },
+            );
+          '
+
       - name: Apply remote D1 migrations
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.DIVETEN_CF_API_TOKEN }}
@@ -92,6 +113,9 @@ jobs:
           DIVETEN_ACCESS_ADMIN_MODE: ${{ vars.DIVETEN_ACCESS_ADMIN_MODE }}
           DIVETEN_ACCESS_ADMIN_AUD: ${{ vars.DIVETEN_ACCESS_ADMIN_AUD }}
           DIVETEN_LEGACY_APP_SIGNIN: ${{ vars.DIVETEN_LEGACY_APP_SIGNIN }}
-          DIVETEN_OWNER_EMAIL: ${{ secrets.DIVETEN_OWNER_EMAIL }}
           WRANGLER_SEND_METRICS: 'false'
-        run: bunx wrangler deploy --var "ACCESS_ISSUER:$DIVETEN_ACCESS_ISSUER" --var "ACCESS_AUD:$DIVETEN_ACCESS_AUD" --var "OWNER_EMAIL:$DIVETEN_OWNER_EMAIL" --var "ACCESS_ADMIN_MODE:$DIVETEN_ACCESS_ADMIN_MODE" --var "ACCESS_ADMIN_AUD:$DIVETEN_ACCESS_ADMIN_AUD" --var "LEGACY_APP_SIGNIN:$DIVETEN_LEGACY_APP_SIGNIN"
+        run: bunx wrangler deploy --var "ACCESS_ISSUER:$DIVETEN_ACCESS_ISSUER" --var "ACCESS_AUD:$DIVETEN_ACCESS_AUD" --var "ACCESS_ADMIN_MODE:$DIVETEN_ACCESS_ADMIN_MODE" --var "ACCESS_ADMIN_AUD:$DIVETEN_ACCESS_ADMIN_AUD" --var "LEGACY_APP_SIGNIN:$DIVETEN_LEGACY_APP_SIGNIN" --secrets-file "$RUNNER_TEMP/diveten-secrets.json"
+
+      - name: Delete Worker binding file
+        if: always()
+        run: rm -f "$RUNNER_TEMP/diveten-secrets.json"

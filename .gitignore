@@ -3,14 +3,23 @@ node_modules/
 dist/
 worker-configuration.d.ts
 .dev.vars
+.dev.vars*
+!.dev.vars.example
 
 # Secrets and OS files (were covered by the 005ultra root .gitignore before the split)
 .env
+.env.*
+!.env.example
 .DS_Store
 
 # Swift Package Manager build output (ios/DiveTenKit)
 .build/
 .swiftpm/
+
+# Signing files
+*.p8
+*.p12
+*.mobileprovision
 
 # Xcode: per-user state, and the local signing settings (copy of ios/Config/Local.example.xcconfig)
 xcuserdata/
