@@ -149,6 +149,8 @@ GET and HEAD to `diveten.com`, which serves the pages.
    gh secret set DIVETEN_OWNER_EMAIL -R DenIrkhin/diveten
    ```
 
+   The deploy uploads the GitHub secret `DIVETEN_OWNER_EMAIL` as the Worker secret `OWNER_EMAIL` through `--secrets-file`. The email never appears on the Wrangler command line. To change it, update the GitHub secret and deploy again. The next deploy overwrites any dashboard edit to `OWNER_EMAIL` because the GitHub secret is the source.
+
 ### Admin cutover
 
 The first deploy keeps `ACCESS_ADMIN_MODE=shared` and `LEGACY_APP_SIGNIN=on`: nothing changes for the site, the app or `/admin`, except that the admin stylesheet and script now live at `/admin/admin.css` and `/admin/admin.js`. Then, in this order:
@@ -317,7 +319,7 @@ Migrations live in `db/migrations/*.sql` and are applied before running code:
 - **Re-reading stored booklets (the nightly's first pass)**: when `BOOKLET_PARSER_VERSION` (`src/ingest/booklet.ts`,
   now `1.12.0`) rises, stored files keep their older `parser_version` until they are re-read. The nightly
   runner re-reads them on its own (§11); by hand, the same pass is
-  `INGEST_TOKEN=<token> bun run ingest --reread --api-url https://diveten.com`. It reads each
+  `INGEST_TOKEN=$(security find-generic-password -s diveten-ingest-token -w) bun run ingest --reread --api-url https://diveten.com`. Never type the production token on a command line. It reads each
   outdated file from `GET /api/ingest/raw/<sha256>`, checks its SHA-256, parses it and POSTs it with
   `reread: true`. It never opens a source page, never downloads from a source site and never uploads a
   stored file again. The server replaces a meet's result rows only when the stored version is older; an
@@ -390,7 +392,7 @@ Nightly ingestion runs on Formik via `scripts/nightly.ts` from a pinned `omp` ch
    - Command schedule: id `diveten-nightly`, `everyMinutes: 60`, command `bun scripts/nightly.ts --schedule`, cwd `/Users/Shared/01dev/724diveten-nightly`.
 2. **Pending post-deploy owner steps**:
    - Pin poppler (`brew pin poppler`) matching `.poppler-version` (`26.10`); next pin review 2026-12-23. A major.minor mismatch fails before ingest and reports observed vs required versions; never update `.poppler-version` without re-running parser reference checks.
-   - Rotate `INGEST_TOKEN` across Keychain item `diveten-ingest-token` and the Cloudflare Worker secret following the single-generation procedure and order in §6 (both receive the exact same value), and store `diveten-hc-ingest-url` in Keychain (§8). Approve the first macOS Keychain access prompt with **Always Allow**.
+   - Rotate `INGEST_TOKEN` across Keychain item `diveten-ingest-token` and the Cloudflare Worker secret following the single-generation procedure and order in §6 (both receive the exact same value), and store `diveten-hc-ingest-url` in Keychain (§8). The setup in §6 and §8 uses `security add-generic-password`, which trusts `security` to read the items it creates. With that setup, the nightly read and the hand re-read in §10 run without a Keychain prompt. Any process in the same macOS account can read the items the same way. Security finding #78 tracks separating the Actions runner into its own macOS account. If macOS prompts for access to either item, choose **Allow**, never **Always Allow**, and tell the team.
    - Update Healthchecks `diveten-ingest` to **05:00 local time** with a **3-hour grace**.
    - After the parser 1.3.0 merge, before the next nightly run: `git -C /Users/Shared/01dev/724diveten-nightly fetch origin && git -C /Users/Shared/01dev/724diveten-nightly checkout --detach origin/main`. A run loads `scripts/nightly.ts` before it updates the clone, so without this the first run after the merge is still the old runner: it skips the re-read and gives new booklets the whole day. For the same reason, a budget change applies from the second run after its merge.
    - Runner cutover for the intake and report hardening: the first scheduled invocation that checks out the merged `origin/main` runs the new ingest command, but `scripts/nightly.ts` is already loaded, so that invocation (and a same-day retry) still has the old report formatter and launch environment; the new ones apply from the following invocation. During that one invocation, an ingest pass that exits nonzero with no summary, or with `failed: 0`, can still put its standard error, including source URLs, in the chat report. No manual run is needed.
