@@ -5,14 +5,15 @@ name: ios
 # ios/scripts/check-archive.sh checks for the App Store keys. The archive's build number is this
 # workflow's run number, so a later upload from here rises with no stored counter. The UI tests
 # run only on a Mac (ios/README.md).
-# On a pull request it runs when the app, the package, the API fixtures or this file change, except
-# a Renovate pull request (`renovate/` branch), which skips it even when the path trigger matches;
-# an ordinary pull request that changes this file still gets the Xcode checks. On a push to main it
+# On a pull request it runs when the app, the package, the API fixtures or this file change, and
+# only for a same-repository head whose author is an owner, member or collaborator. Renovate pull
+# requests (`renovate/` branches) skip it even when the path trigger matches. On a push to main it
 # runs only when the app, the package or the API fixtures change: Markdown under ios/, or a change
 # to this file alone, runs nothing. The TestFlight upload is held unless the repository variable
 # DIVETEN_HOLD_TESTFLIGHT is `0`; then the testflight job archives unsigned, seeds the app's
 # entitlements with an ad hoc signature, exports it signed in Apple's cloud, checks the signed app
 # with ios/scripts/check-signed-app.sh and uploads that exported artifact.
+# TestFlight wipes its workspace before checkout and archives with DerivedData in runner temp.
 # Both build jobs take the shared Swift build lock and run Swift and Xcode at background priority.
 
 on:
@@ -34,7 +35,12 @@ jobs:
     permissions:
       contents: read
       actions: read
-    if: github.actor != 'dependabot[bot]' && (github.event_name != 'pull_request' || !startsWith(github.head_ref, 'renovate/'))
+    if: >-
+      ${{ github.actor != 'dependabot[bot]' &&
+        (github.event_name != 'pull_request' ||
+          (!startsWith(github.head_ref, 'renovate/') &&
+            github.event.pull_request.head.repo.full_name == github.repository &&
+            contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.pull_request.author_association))) }}
     concurrency:
       group: ios-${{ github.ref }}
       cancel-in-progress: true
@@ -43,6 +49,8 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
 
       - name: Take the shared Swift build lock
         shell: bash
@@ -133,8 +141,25 @@ jobs:
       APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
       L: /Users/Shared/01dev/temp/swift-build.lock
     steps:
+      - name: Wipe the workspace before checkout
+        shell: bash
+        run: |
+          set -euo pipefail
+          ws="${GITHUB_WORKSPACE:?}"
+          work="$(dirname "${RUNNER_TEMP:?}")"
+          case "$ws" in "$work"/*/*) ;; *) echo "::error::Refusing to wipe $ws (not under $work)"; exit 1 ;; esac
+          if [ -L "$ws" ] || [ ! -d "$ws" ]; then echo "::error::$ws is a symlink or not a folder"; exit 1; fi
+          shopt -s dotglob nullglob
+          entries=("$ws"/*)
+          if [ "${#entries[@]}" -gt 0 ]; then rm -rf -- "${entries[@]}"; fi
+          shopt -u dotglob nullglob
+          [ -z "$(ls -A "$ws")" ] || { echo "::error::$ws not empty after wipe"; exit 1; }
+
       - name: Checkout code
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          clean: true
+          persist-credentials: false
 
       - name: Take the shared Swift build lock
         shell: bash
@@ -190,7 +215,7 @@ jobs:
           printf '%s\n' "$APP_STORE_CONNECT_KEY_P8" > "$RUNNER_TEMP/AuthKey.p8"
 
       - name: Archive the app (Release, unsigned)
-        run: taskpolicy -b xcodebuild archive -project ios/DiveTen.xcodeproj -scheme DiveTen -configuration Release -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/DiveTen.xcarchive" CODE_SIGNING_ALLOWED=NO DEVELOPMENT_TEAM=HXL56ACCD7 CURRENT_PROJECT_VERSION=${{ github.run_number }}
+        run: taskpolicy -b xcodebuild archive -derivedDataPath "$RUNNER_TEMP/DerivedData" -project ios/DiveTen.xcodeproj -scheme DiveTen -configuration Release -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/DiveTen.xcarchive" CODE_SIGNING_ALLOWED=NO DEVELOPMENT_TEAM=HXL56ACCD7 CURRENT_PROJECT_VERSION=${{ github.run_number }}
 
       - name: Check the archived app
         run: bash ios/scripts/check-archive.sh "$RUNNER_TEMP/DiveTen.xcarchive" "${{ github.run_number }}"

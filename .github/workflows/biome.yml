@@ -1,7 +1,8 @@
 name: biome · lint + format
 
 # `biome ci` fails on lint errors AND on any file that isn't formatted. Config: ./biome.json.
-# A Renovate pull request runs on a GitHub-hosted ubuntu-24.04 runner; every other run uses the
+# Pull requests need a same-repository head and an owner, member or collaborator as author.
+# Eligible Renovate pull requests use GitHub-hosted ubuntu-24.04; other runs use the
 # self-hosted formik Mac.
 
 on:
@@ -21,7 +22,11 @@ jobs:
     name: lint + format (Biome)
     runs-on: ${{ fromJSON(github.event_name == 'pull_request' && startsWith(github.head_ref, 'renovate/') && '["ubuntu-24.04"]' || '["self-hosted","formik"]') }}
     timeout-minutes: 5
-    if: github.actor != 'dependabot[bot]'
+    if: >-
+      ${{ github.actor != 'dependabot[bot]' &&
+        (github.event_name != 'pull_request' ||
+          (github.event.pull_request.head.repo.full_name == github.repository &&
+            contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.pull_request.author_association))) }}
     steps:
       - name: Checkout code
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
