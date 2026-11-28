@@ -10,8 +10,9 @@ name: Retry Checkout
 # (the deploy's checkout is its first step, before any D1 migration), so a re-run repeats nothing.
 # The Claude reviewer is never re-run here (it would post twice).
 #
-# It runs on GitHub's own runner, not on formik: formik's runner takes one job at a time, and this
-# job mostly sleeps. No checkout of its own (it would meet the same blip) and no secret: `gh` and
+# It runs on formik-diveten, a fresh runner pod per job. That set runs one job at a time, so while
+# this job sleeps its 2 minutes the next diveten job waits; it sleeps only after a lost checkout.
+# No checkout of its own (it would meet the same blip) and no secret: `gh` and
 # the run's token. `actions: write` is the scope `gh run rerun` needs, `contents: read` the one that
 # reads a branch's head. A run is re-run only while it is still the latest attempt and its commit is
 # still the head of its branch.
@@ -32,7 +33,7 @@ jobs:
   retry:
     name: Re-run jobs that lost their checkout
     if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt == 1
-    runs-on: ubuntu-latest
+    runs-on: formik-diveten
     timeout-minutes: 10
     steps:
       - name: Re-run the failed jobs when every one failed on "repository not found"

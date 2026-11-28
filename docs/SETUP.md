@@ -218,28 +218,27 @@ Migrations live in `db/migrations/*.sql` and are applied before running code:
 - **Local development / CI**:
   `bunx wrangler d1 migrations apply diveten --local`
   Applies migrations to local D1 SQLite before `bun test` runs.
-  The `ci` and `biome` workflows run on the self-hosted Formik Mac, except for an eligible Renovate
-  pull request (a `renovate/` branch), which runs them on GitHub's `ubuntu-24.04` runner. Before
+  The `ci` and `biome` workflows run on `formik-diveten`, a fresh runner pod on formik for each
+  job (503infra/formik-runners), for every pull request, Renovate's included. Before
   `bun test`, `ci` checks that `pdftotext` is installed, so booklet-import regression tests use the
-  real extractor. On Formik it comes from Homebrew's poppler (`brew install poppler`). On Ubuntu
-  the `Install Poppler if missing (Linux)` step installs `poppler-utils` (Poppler `24.02.0`). That
+  real extractor. The formik-runner image installs it (Debian's `poppler-utils`). That
   is separate from the nightly's `.poppler-version` pin (`26.10`), which is unchanged. On any other
-  runner without it, the check fails with a hint naming both packages.
+  runner without it, the check fails with a hint naming the image.
 - **Runner split**: the `ci`, `biome` and `ios` check jobs skip Dependabot and require a pull
   request head from this repository and an author who is an owner, member or collaborator.
-  Ordinary eligible pull requests keep those checks and the Claude review on Formik. An eligible
-  Renovate pull request runs `ci`, `biome`, the review guard and the review on `ubuntu-24.04`,
-  and skips the `ios` test job even when it changes `ios.yml`. An ordinary eligible pull request
-  that changes `ios.yml` still gets the Xcode checks.
+  Eligible pull requests, Renovate's included, run `ci`, `biome`, the review guard and the
+  review on `formik-diveten`. A Renovate pull request skips the `ios` test job even when it
+  changes `ios.yml`. An ordinary eligible pull request that changes `ios.yml` still gets the
+  Xcode checks on the self-hosted formik Mac.
   The reviewer separately checks that the pull request is from this repository and checks the
-  comment author's association for `/claude-review` requests. The comment guard runs on
-  `ubuntu-24.04`; the review runs there for a `renovate/` head or on Formik otherwise. GitHub runs
+  comment author's association for `/claude-review` requests. The comment guard and the review
+  run on `formik-diveten` too. GitHub runs
   comment workflows from `main`, so they use its action pins. A Renovate pull request that changes
   the reviewer workflow gets no automatic review; it takes a trusted `/claude-review` comment.
   The reviewer reads its checklist from the default branch. Its file tools are scoped to the
   checkout and the generated review files in the runner's temporary directory.
-  The scheduled Renovate job (`.github/workflows/renovate.yml`) runs on the self-hosted Formik Mac
-  and needs Docker installed and running for the runner user, like the Poppler prerequisite above.
+  The scheduled Renovate job (`.github/workflows/renovate.yml`) runs on `formik-diveten` with
+  `npx renovate` (no Docker).
   If a dependency update needs iOS app or API changes, the team reviews those on an ordinary
   branch. Ordinary pull request steps still execute pull request code as the runner user, so
   repository push access and fork pull request workflow settings still matter.

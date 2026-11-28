@@ -2,8 +2,8 @@ name: ci
 
 # DiveTen: the web build, Biome, the typecheck (wrangler types + tsc), migrations, and tests.
 # The deploy is deploy.yml. Pull requests need a same-repository head and an owner, member or
-# collaborator as author. Eligible Renovate pull requests use GitHub-hosted ubuntu-24.04;
-# other runs use the self-hosted formik Mac.
+# collaborator as author. Every run, Renovate's pull requests included, uses formik-diveten: a
+# fresh runner pod on formik per job (503infra/formik-runners), deleted when the job ends.
 
 on:
   pull_request:
@@ -20,7 +20,7 @@ concurrency:
 jobs:
   check:
     name: build · lint · typecheck · migrations · test
-    runs-on: ${{ fromJSON(github.event_name == 'pull_request' && startsWith(github.head_ref, 'renovate/') && '["ubuntu-24.04"]' || '["self-hosted","formik"]') }}
+    runs-on: formik-diveten
     timeout-minutes: 10
     if: >-
       ${{ github.actor != 'dependabot[bot]' &&
@@ -51,20 +51,11 @@ jobs:
       - name: Apply local D1 migrations
         run: bunx wrangler d1 migrations apply diveten --local
 
-      # The hosted Ubuntu runner ships without Poppler's extractor; the formik Mac has it from Homebrew.
-      - name: Install Poppler if missing (Linux)
-        if: runner.os == 'Linux'
-        run: |
-          if ! command -v pdftotext > /dev/null; then
-            sudo apt-get update
-            sudo apt-get install --yes --no-install-recommends poppler-utils
-          fi
-
-      # The formik Mac has pdftotext from Homebrew's poppler; a runner without it fails here.
+      # The formik-runner image installs pdftotext (Poppler); a runner without it fails here.
       - name: Check pdftotext (poppler)
         run: |
           if ! command -v pdftotext > /dev/null; then
-            echo "::error::pdftotext is missing on this runner: install Ubuntu 'poppler-utils', or run 'brew install poppler' on the Formik host."
+            echo "::error::pdftotext is missing on this runner: the formik-runner image (503infra/formik-runners/Dockerfile) installs poppler-utils."
             exit 1
           fi
           pdftotext -v

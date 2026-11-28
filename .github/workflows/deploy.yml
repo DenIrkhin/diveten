@@ -26,7 +26,7 @@ jobs:
   deploy:
     name: Build & deploy the diveten Worker
     if: github.ref == 'refs/heads/main'
-    runs-on: [self-hosted, formik]
+    runs-on: formik-diveten
     timeout-minutes: 10
 
     steps:
