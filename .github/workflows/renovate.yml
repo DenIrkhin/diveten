@@ -14,6 +14,11 @@ on:
   schedule:
     - cron: '0 6 * * 1'
   workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Dry run: log every branch, lockfile update and PR Renovate would make, and change nothing"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -27,16 +32,32 @@ jobs:
     name: Renovate
     # A fresh formik-diveten pod per job. The pod has no Docker, so Renovate runs from npm on the
     # image's Node 24 instead of the Renovate action's Docker image; same major (44), token and
-    # settings as the action had.
+    # settings as the action had. Renovate from npm calls the bun on PATH to rewrite bun.lock
+    # (binarySource "global"); the Docker image used to install it itself.
     runs-on: formik-diveten
     timeout-minutes: 30
     steps:
-      # No checkout: Renovate clones the repository itself and reads .github/renovate.json from
-      # it. Moving the pin moves the Renovate version.
+      # Root files only, for the packageManager pin that setup-bun reads. Renovate still clones
+      # the repository itself and reads .github/renovate.json from it.
+      - name: Checkout the Bun pin
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          sparse-checkout: .github
+          persist-credentials: false
+
+      - name: Install bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+
+      # The renovate custom manager in .github/renovate.json moves this pin with the GitHub
+      # Actions group.
       - name: Renovate
         env:
           RENOVATE_TOKEN: ${{ secrets.RENOVATE_TOKEN }}
           RENOVATE_REPOSITORIES: ${{ github.repository }}
           RENOVATE_ONBOARDING: "false"
-          LOG_LEVEL: info
-        run: npx --yes renovate@44.264.1
+          RENOVATE_BINARY_SOURCE: global
+          LOG_LEVEL: ${{ inputs.dry_run && 'debug' || 'info' }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          if [ "$DRY_RUN" = true ]; then export RENOVATE_DRY_RUN=full; fi
+          npx --yes renovate@44.264.1

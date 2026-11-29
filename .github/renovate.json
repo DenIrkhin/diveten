@@ -6,7 +6,17 @@
     ":semanticCommitTypeAll(chore)",
     "helpers:pinGitHubActionDigests"
   ],
-  "enabledManagers": ["bun", "github-actions"],
+  "enabledManagers": ["bun", "github-actions", "custom.regex"],
+  "customManagers": [
+    {
+      "description": "Renovate runs from npm at the version pinned in its own workflow; this keeps that pin moving.",
+      "customType": "regex",
+      "managerFilePatterns": ["/^\\.github/workflows/renovate\\.yml$/"],
+      "matchStrings": ["npx --yes renovate@(?<currentValue>\\d+\\.\\d+\\.\\d+)"],
+      "depNameTemplate": "renovate",
+      "datasourceTemplate": "npm"
+    }
+  ],
   "semanticCommits": "enabled",
   "prHourlyLimit": 0,
   "prConcurrentLimit": 5,
@@ -27,9 +37,16 @@
       "groupName": "dependencies"
     },
     {
-      "description": "GitHub Actions minor, patch and digest updates share one pull request; commits read chore(ci).",
+      "description": "GitHub Actions minor, patch and digest updates share one pull request with Renovate's own version; commits read chore(ci).",
       "matchManagers": ["github-actions"],
       "matchUpdateTypes": ["minor", "patch", "digest"],
+      "groupName": "github-actions",
+      "semanticCommitScope": "ci"
+    },
+    {
+      "matchManagers": ["custom.regex"],
+      "matchDepNames": ["renovate"],
+      "matchUpdateTypes": ["minor", "patch"],
       "groupName": "github-actions",
       "semanticCommitScope": "ci"
     },
