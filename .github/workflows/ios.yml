@@ -268,6 +268,7 @@ jobs:
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && format('{0}', vars.DIVETEN_HOLD_TESTFLIGHT) != '0'
     runs-on: formik-diveten
     timeout-minutes: 5
+    permissions: {}
     steps:
       - name: Say why nothing uploads
         run: |

@@ -37,19 +37,26 @@ jobs:
     runs-on: formik-diveten
     timeout-minutes: 30
     steps:
-      # Root files only, for the packageManager pin that setup-bun reads. Renovate still clones
+      # package.json only, for the packageManager pin that setup-bun reads. Renovate still clones
       # the repository itself and reads .github/renovate.json from it.
       - name: Checkout the Bun pin
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
-          sparse-checkout: .github
+          sparse-checkout: /package.json
+          sparse-checkout-cone-mode: false
           persist-credentials: false
 
       - name: Install bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
 
+      # Installed in a step with no secrets and with install scripts off, so no package in
+      # Renovate's tree runs code while RENOVATE_TOKEN is in the environment. Without its install
+      # script the optional re2 module is missing, and Renovate uses JavaScript's RegExp instead.
       # The renovate custom manager in .github/renovate.json moves this pin with the GitHub
       # Actions group.
+      - name: Install Renovate
+        run: npm install --prefix "$RUNNER_TEMP/renovate" --ignore-scripts --no-audit --no-fund renovate@44.264.1
+
       - name: Renovate
         env:
           RENOVATE_TOKEN: ${{ secrets.RENOVATE_TOKEN }}
@@ -60,4 +67,4 @@ jobs:
           DRY_RUN: ${{ inputs.dry_run }}
         run: |
           if [ "$DRY_RUN" = true ]; then export RENOVATE_DRY_RUN=full; fi
-          npx --yes renovate@44.264.1
+          "$RUNNER_TEMP/renovate/node_modules/.bin/renovate"

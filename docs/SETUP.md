@@ -237,8 +237,9 @@ Migrations live in `db/migrations/*.sql` and are applied before running code:
   the reviewer workflow gets no automatic review; it takes a trusted `/claude-review` comment.
   The reviewer reads its checklist from the default branch. Its file tools are scoped to the
   checkout and the generated review files in the runner's temporary directory.
-  The scheduled Renovate job (`.github/workflows/renovate.yml`) runs on `formik-diveten` with
-  `npx renovate` (no Docker).
+  The scheduled Renovate job (`.github/workflows/renovate.yml`) runs on `formik-diveten`: npm
+  installs Renovate with install scripts off in a step with no secrets, and the next step runs it
+  with the token (no Docker).
   If a dependency update needs iOS app or API changes, the team reviews those on an ordinary
   branch. Ordinary pull request steps still execute pull request code as the runner user, so
   repository push access and fork pull request workflow settings still matter.
@@ -258,12 +259,13 @@ Migrations live in `db/migrations/*.sql` and are applied before running code:
   deploy credentials, limited to `main` close that gap, which is for a later change.
 - **Renovate pull requests**: nothing merges automatically (`.github/renovate.json`), and
   GitHub Actions are pinned to commit hashes with a version comment. A person merges a Renovate
-  pull request with a merge commit after green hosted checks, the advisory Claude review where it
-  is eligible, and team review of the release notes, the manifest and lockfile diff and any action
-  pin. A new digest with an unchanged version comment means the tag moved: reject it unless
-  upstream explains it. The Claude review never replaces the team review. Renovate pull requests
-  never go through `/ultra-ship` or its merge gate. Until the team agrees who reviews and merges,
-  how often, and how quickly for security updates, they stay open on the Dependency Dashboard.
+  pull request with a merge commit after green checks in the `formik-diveten` pods, the advisory
+  Claude review where it is eligible, and team review of the release notes, the manifest and
+  lockfile diff and any action pin. A new digest with an unchanged version comment means the tag
+  moved: reject it unless upstream explains it. The Claude review never replaces the team
+  review. Renovate pull requests never go through `/ultra-ship` or its merge gate. Until the team
+  agrees who reviews and merges, how often, and how quickly for security updates, they stay open
+  on the Dependency Dashboard.
 - **Order**: `0001_booklet_store`, `0002_meet_published`, `0003_results_fingerprint`,
   `0004_visitor_team_handstand`, `0005_reload_results`, `0006_calendar_diver_merge`,
   `0007_admin_edits`, `0008_ingest_log`, `0009_data_version`, `0010_hand_merge_undo`, `0011_results_version`, `0012_dates_from_print`, `0013_results_change`, then
