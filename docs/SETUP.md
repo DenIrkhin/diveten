@@ -218,28 +218,28 @@ Migrations live in `db/migrations/*.sql` and are applied before running code:
 - **Local development / CI**:
   `bunx wrangler d1 migrations apply diveten --local`
   Applies migrations to local D1 SQLite before `bun test` runs.
-  The `ci` and `biome` workflows run on the self-hosted Formik Mac, except for an eligible Renovate
-  pull request (a `renovate/` branch), which runs them on GitHub's `ubuntu-24.04` runner. Before
+  The `ci` and `biome` workflows run on `formik-diveten`, a fresh runner pod on formik for each
+  job (503infra/formik-runners), for every pull request, Renovate's included. Before
   `bun test`, `ci` checks that `pdftotext` is installed, so booklet-import regression tests use the
-  real extractor. On Formik it comes from Homebrew's poppler (`brew install poppler`). On Ubuntu
-  the `Install Poppler if missing (Linux)` step installs `poppler-utils` (Poppler `24.02.0`). That
+  real extractor. The formik-runner image installs it (Debian's `poppler-utils`). That
   is separate from the nightly's `.poppler-version` pin (`26.10`), which is unchanged. On any other
-  runner without it, the check fails with a hint naming both packages.
+  runner without it, the check fails with a hint naming the image.
 - **Runner split**: the `ci`, `biome` and `ios` check jobs skip Dependabot and require a pull
   request head from this repository and an author who is an owner, member or collaborator.
-  Ordinary eligible pull requests keep those checks and the Claude review on Formik. An eligible
-  Renovate pull request runs `ci`, `biome`, the review guard and the review on `ubuntu-24.04`,
-  and skips the `ios` test job even when it changes `ios.yml`. An ordinary eligible pull request
-  that changes `ios.yml` still gets the Xcode checks.
+  Eligible pull requests, Renovate's included, run `ci`, `biome`, the review guard and the
+  review on `formik-diveten`. A Renovate pull request skips the `ios` test job even when it
+  changes `ios.yml`. An ordinary eligible pull request that changes `ios.yml` still gets the
+  Xcode checks on the self-hosted formik Mac.
   The reviewer separately checks that the pull request is from this repository and checks the
-  comment author's association for `/claude-review` requests. The comment guard runs on
-  `ubuntu-24.04`; the review runs there for a `renovate/` head or on Formik otherwise. GitHub runs
+  comment author's association for `/claude-review` requests. The comment guard and the review
+  run on `formik-diveten` too. GitHub runs
   comment workflows from `main`, so they use its action pins. A Renovate pull request that changes
   the reviewer workflow gets no automatic review; it takes a trusted `/claude-review` comment.
   The reviewer reads its checklist from the default branch. Its file tools are scoped to the
   checkout and the generated review files in the runner's temporary directory.
-  The scheduled Renovate job (`.github/workflows/renovate.yml`) runs on the self-hosted Formik Mac
-  and needs Docker installed and running for the runner user, like the Poppler prerequisite above.
+  The scheduled Renovate job (`.github/workflows/renovate.yml`) runs on `formik-diveten`: npm
+  installs Renovate with install scripts off in a step with no secrets, and the next step runs it
+  with the token (no Docker).
   If a dependency update needs iOS app or API changes, the team reviews those on an ordinary
   branch. Ordinary pull request steps still execute pull request code as the runner user, so
   repository push access and fork pull request workflow settings still matter.
@@ -259,12 +259,13 @@ Migrations live in `db/migrations/*.sql` and are applied before running code:
   deploy credentials, limited to `main` close that gap, which is for a later change.
 - **Renovate pull requests**: nothing merges automatically (`.github/renovate.json`), and
   GitHub Actions are pinned to commit hashes with a version comment. A person merges a Renovate
-  pull request with a merge commit after green hosted checks, the advisory Claude review where it
-  is eligible, and team review of the release notes, the manifest and lockfile diff and any action
-  pin. A new digest with an unchanged version comment means the tag moved: reject it unless
-  upstream explains it. The Claude review never replaces the team review. Renovate pull requests
-  never go through `/ultra-ship` or its merge gate. Until the team agrees who reviews and merges,
-  how often, and how quickly for security updates, they stay open on the Dependency Dashboard.
+  pull request with a merge commit after green checks in the `formik-diveten` pods, the advisory
+  Claude review where it is eligible, and team review of the release notes, the manifest and
+  lockfile diff and any action pin. A new digest with an unchanged version comment means the tag
+  moved: reject it unless upstream explains it. The Claude review never replaces the team
+  review. Renovate pull requests never go through `/ultra-ship` or its merge gate. Until the team
+  agrees who reviews and merges, how often, and how quickly for security updates, they stay open
+  on the Dependency Dashboard.
 - **Order**: `0001_booklet_store`, `0002_meet_published`, `0003_results_fingerprint`,
   `0004_visitor_team_handstand`, `0005_reload_results`, `0006_calendar_diver_merge`,
   `0007_admin_edits`, `0008_ingest_log`, `0009_data_version`, `0010_hand_merge_undo`, `0011_results_version`, `0012_dates_from_print`, `0013_results_change`, then

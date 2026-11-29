@@ -1,0 +1,16 @@
+name: runner-canary
+
+# Proves the formik runner pod for this repository cannot reach formik's secrets or local
+# services (503infra/formik-runners/canary.sh, baked into the runner image). Runs by hand, and on a
+# pull request that changes this file.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: [".github/workflows/runner-canary.yml"]
+permissions: {contents: read}
+jobs:
+  canary:
+    runs-on: formik-diveten
+    timeout-minutes: 5
+    steps:
+      - run: formik-canary

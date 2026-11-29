@@ -30,7 +30,7 @@ jobs:
     name: DiveTenKit tests and app build
     # DiveTenKit needs Swift 6.2 and macOS 26 or later, and the app's project needs Xcode 27; the
     # self-hosted formik Mac has both and costs no Actions minutes.
-    runs-on: [self-hosted, formik]
+    runs-on: [self-hosted, macOS, formik]
     timeout-minutes: 75 # 45-minute lock wait plus a background-priority build
     permissions:
       contents: read
@@ -127,7 +127,7 @@ jobs:
     # '0' into the number 0, so a bare `vars.DIVETEN_HOLD_TESTFLIGHT == '0'` is true when unset.
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && format('{0}', vars.DIVETEN_HOLD_TESTFLIGHT) == '0'
     # The self-hosted formik Mac, as for `test`: it has Xcode 27 and costs no Actions minutes.
-    runs-on: [self-hosted, formik]
+    runs-on: [self-hosted, macOS, formik]
     timeout-minutes: 90 # 45-minute lock wait plus a background-priority build
     permissions:
       contents: read
@@ -266,8 +266,9 @@ jobs:
     name: TestFlight upload held
     needs: test
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && format('{0}', vars.DIVETEN_HOLD_TESTFLIGHT) != '0'
-    runs-on: [self-hosted, formik]
+    runs-on: formik-diveten
     timeout-minutes: 5
+    permissions: {}
     steps:
       - name: Say why nothing uploads
         run: |

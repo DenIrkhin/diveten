@@ -22,8 +22,8 @@ bun run test
 bunx biome ci .
 ```
 
-CI runs the same checks on every pull request: on the self-hosted Formik Mac, except a Renovate
-pull request, whose web checks run on GitHub's `ubuntu-24.04` runners. Deploys run only from GitHub
+CI runs the same checks on every pull request, Renovate's included, in a fresh runner pod on
+formik (`formik-diveten`). Deploys run only from GitHub
 Actions, from `main`: after a merge, or by a manual run on `main` (other refs are refused).
 
 ## Run the app locally

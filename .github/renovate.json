@@ -1,12 +1,24 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "description": "Self-hosted from .github/workflows/renovate.yml every Monday and on demand. One pull request for minor and patch dependency updates, one for the Bun runtime pin, one for GitHub Actions, and one for the actions in the Claude reviewer workflow; majors wait for approval on the Dependency Dashboard. Web checks for these pull requests run on GitHub-hosted runners, and the Claude review is advisory where it is eligible. Nothing merges automatically: a person merges after the team reviews. Releases normally wait 3 days (a security update can bypass that age gate). Carried over from 005ultra's config.",
+  "description": "Self-hosted from .github/workflows/renovate.yml every Monday and on demand. One pull request for minor and patch dependency updates, one for the Bun runtime pin, one for GitHub Actions, and one for the actions in the Claude reviewer workflow; majors wait for approval on the Dependency Dashboard. Checks for these pull requests run in fresh runner pods on formik (formik-diveten), and the Claude review is advisory where it is eligible. Nothing merges automatically: a person merges after the team reviews. Releases normally wait 3 days (a security update can bypass that age gate). Carried over from 005ultra's config.",
   "extends": [
     "config:recommended",
     ":semanticCommitTypeAll(chore)",
     "helpers:pinGitHubActionDigests"
   ],
-  "enabledManagers": ["bun", "github-actions"],
+  "enabledManagers": ["bun", "github-actions", "custom.regex"],
+  "customManagers": [
+    {
+      "description": "Renovate runs from npm at the version pinned in its own workflow; this keeps that pin moving.",
+      "customType": "regex",
+      "managerFilePatterns": ["/^\\.github/workflows/renovate\\.yml$/"],
+      "matchStrings": [
+        "--ignore-scripts --no-audit --no-fund renovate@(?<currentValue>\\d+\\.\\d+\\.\\d+)"
+      ],
+      "depNameTemplate": "renovate",
+      "datasourceTemplate": "npm"
+    }
+  ],
   "semanticCommits": "enabled",
   "prHourlyLimit": 0,
   "prConcurrentLimit": 5,
@@ -27,9 +39,16 @@
       "groupName": "dependencies"
     },
     {
-      "description": "GitHub Actions minor, patch and digest updates share one pull request; commits read chore(ci).",
+      "description": "GitHub Actions minor, patch and digest updates share one pull request with Renovate's own version; commits read chore(ci).",
       "matchManagers": ["github-actions"],
       "matchUpdateTypes": ["minor", "patch", "digest"],
+      "groupName": "github-actions",
+      "semanticCommitScope": "ci"
+    },
+    {
+      "matchManagers": ["custom.regex"],
+      "matchDepNames": ["renovate"],
+      "matchUpdateTypes": ["minor", "patch"],
       "groupName": "github-actions",
       "semanticCommitScope": "ci"
     },
