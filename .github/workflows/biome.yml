@@ -2,8 +2,8 @@ name: biome · lint + format
 
 # `biome ci` fails on lint errors AND on any file that isn't formatted. Config: ./biome.json.
 # Pull requests need a same-repository head and an owner, member or collaborator as author.
-# Eligible Renovate pull requests use GitHub-hosted ubuntu-24.04; other runs use the
-# self-hosted formik Mac.
+# Every run, Renovate's pull requests included, uses formik-diveten: a fresh runner pod on formik
+# per job (503infra/formik-runners), deleted when the job ends.
 
 on:
   pull_request:
@@ -20,7 +20,7 @@ concurrency:
 jobs:
   biome:
     name: lint + format (Biome)
-    runs-on: ${{ fromJSON(github.event_name == 'pull_request' && startsWith(github.head_ref, 'renovate/') && '["ubuntu-24.04"]' || '["self-hosted","formik"]') }}
+    runs-on: formik-diveten
     timeout-minutes: 5
     if: >-
       ${{ github.actor != 'dependabot[bot]' &&

@@ -8,15 +8,14 @@ name: PR Claude Reviewer
 # Two triggers:
 # - pull_request: an automatic full review when the pull request changes a file that is not
 #   Markdown. Skipped: drafts, forks and Dependabot. A Renovate pull request (`renovate/` branch)
-#   is reviewed too, as advisory feedback, with its guard and review on GitHub-hosted
-#   ubuntu-24.04; one that changes this workflow file is skipped (the guard sets `review=false`)
-#   and takes a trusted `/claude-review` comment instead.
+#   is reviewed too, as advisory feedback; one that changes this workflow file is skipped (the
+#   guard sets `review=false`) and takes a trusted `/claude-review` comment instead.
 # - issue_comment: a trusted owner, member or collaborator comments `/claude-review` for a full
 #   review, or `/claude-review delta-since <sha>` for a delta review of the commits after <sha>.
 #   GitHub runs issue_comment workflows from the default branch only: a change to this file
 #   reaches the comment trigger after its merge, and a comment review uses that workflow's action
-#   pins. The guard always runs on ubuntu-24.04 for a comment; the review runs there for a
-#   `renovate/` head and on the formik Mac for any other head.
+#   pins. The guard and the review run on formik-diveten, a fresh runner pod per job
+#   (503infra/formik-runners), for every head.
 #   Forks are refused for comment-triggered reviews too.
 #
 # The review covers the whole repository: `paths` below and REVIEW_PATHS in the "Resolve review
@@ -54,10 +53,9 @@ jobs:
           contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association) &&
           startsWith(github.event.comment.body, '/claude-review'))
       }}
-    runs-on: ${{ fromJSON((github.event_name == 'issue_comment' || (github.event_name == 'pull_request' && startsWith(github.event.pull_request.head.ref, 'renovate/'))) && '["ubuntu-24.04"]' || '["self-hosted","formik"]') }}
+    runs-on: formik-diveten
     # Fixed literals only, from the `Resolve review route` step: a branch name never reaches an output.
     outputs:
-      runner: ${{ steps.route.outputs.runner }}
       review: ${{ steps.route.outputs.review }}
     timeout-minutes: 5
     permissions:
@@ -91,7 +89,7 @@ jobs:
             exit 1
           fi
 
-      # Picks the review job's runner and decides whether it runs. The head ref comes from the
+      # Decides whether the review runs. The head ref comes from the
       # event's environment input on a pull request and from the API on a comment; it is only
       # tested here and never expanded into a script, logged or written to an output. The
       # `renovate/` test ignores case, as Actions' startsWith does. A Renovate pull request that
@@ -114,10 +112,8 @@ jobs:
             head_ref=$(gh api "repos/$REPO/pulls/$PR_NUMBER" --jq .head.ref)
           fi
           review=true
-          runner='["self-hosted","formik"]'
           case "$head_ref" in
             [Rr][Ee][Nn][Oo][Vv][Aa][Tt][Ee]/*)
-              runner='["ubuntu-24.04"]'
               if [ "$EVENT_NAME" = "pull_request" ]; then
                 files=$(gh api --paginate "repos/$REPO/pulls/$PR_NUMBER/files" --jq '.[].filename')
                 if grep -Fxq '.github/workflows/pr-claude-reviewer.yml' <<< "$files"; then
@@ -127,10 +123,7 @@ jobs:
               fi
               ;;
           esac
-          {
-            echo "runner=$runner"
-            echo "review=$review"
-          } >> "$GITHUB_OUTPUT"
+          echo "review=$review" >> "$GITHUB_OUTPUT"
 
       # Reviews of this PR count against 6 per hour and 20 per 24 h, this run included: automatic
       # ones are this workflow's pull_request runs for the PR (skipped runs left out), manual ones
@@ -187,7 +180,7 @@ jobs:
     name: Claude review (Opus 5.5)
     needs: rate_guard
     if: needs.rate_guard.outputs.review == 'true'
-    runs-on: ${{ fromJSON(needs.rate_guard.outputs.runner) }}
+    runs-on: formik-diveten
     # Opus at `xhigh` takes 7-11 minutes on a typical diff (Sepay's runs). 25 sits above the worst
     # observed run and is the only spend ceiling here (`--max-turns` is unset). A cycle that
     # approaches it calls for a smaller PR, not a bigger number.

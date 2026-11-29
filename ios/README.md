@@ -136,7 +136,7 @@ push to `main` that changes `ios/` (not its Markdown) or `api/`. A Renovate pull
 changes the file still gets them. The push and TestFlight upload paths are unchanged. Its archive
 takes the workflow's run number as the build number.
 
-On formik, the iOS build jobs wait up to 45 minutes for the shared Swift build lock. If the wait expires, the job fails and the log names the holder or says `unknown`. While a job waits, the `formik-diveten` runner is busy: `ci`, `biome`, deploys and pull request reviews queue behind it.
+On formik, the iOS build jobs wait up to 45 minutes for the shared Swift build lock. If the wait expires, the job fails and the log names the holder or says `unknown`. While a job waits, the formik Mac runner is busy and the other iOS jobs queue behind it. `ci`, `biome`, deploys and pull request reviews run in `formik-diveten` pods and do not wait.
 
 The UI tests run only on a Mac. Make the two simulators once, then run the tests on each:
 
