@@ -545,23 +545,6 @@
         }
       }
     },
-    "cancel" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cancel"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Annuler"
-          }
-        }
-      }
-    },
     "carried" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1809,30 +1792,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Safari opens the Cloudflare Access login: sign in with a passkey or with the code Access emails you."
+            "value" : "Sign in to see meet results. Safari opens the DiveTen login: use a passkey or the code we email you."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Safari ouvre la connexion Cloudflare Access\u00A0: connectez-vous avec une clé d'identification ou avec le code qu'Access vous envoie par courriel."
-          }
-        }
-      }
-    },
-    "signInTitle" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sign in"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Connexion"
+            "value" : "Connectez-vous pour voir les résultats. Safari ouvre la connexion DiveTen\u00A0: utilisez une clé d'accès ou le code reçu par courriel."
           }
         }
       }

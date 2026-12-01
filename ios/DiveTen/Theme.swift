@@ -49,6 +49,8 @@ enum Theme {
     enum TypeScale {
         /// A detail screen's header: the meet, the diver, the team or the club.
         static var screenTitle: Font { .system(.title2, design: .rounded, weight: .bold) }
+        /// The app's name on the welcome page.
+        static var appTitle: Font { .system(.largeTitle, design: .rounded, weight: .bold) }
         static var rowTitle: Font { .headline }
         static var body: Font { .body }
         static var meta: Font { .subheadline }

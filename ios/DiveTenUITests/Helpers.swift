@@ -57,7 +57,7 @@ extension XCTestCase {
         let launched = eventually { expected.allSatisfy { signInProof(app).contains($0) } }
         let proof = signInProof(app)
         XCTAssertTrue(launched, proof)
-        logCheck("A6", "\(isPhone ? "diveten-iPhone" : "diveten-iPad") launch_args=-AppleLanguages (en) \(proof)")
+        logCheck("A1", "\(isPhone ? "diveten-iPhone" : "diveten-iPad") launch_args=-AppleLanguages (en) \(proof)")
         return proof
     }
 

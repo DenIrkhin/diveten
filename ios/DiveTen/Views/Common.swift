@@ -1,3 +1,4 @@
+import AuthenticationServices
 import DiveTenKit
 import SwiftUI
 
@@ -148,6 +149,7 @@ struct SavedCopyLine: View {
 /// A reply's error: the sentence, with Se connecter for a sign-in error, else Réessayer, right under it.
 struct ErrorView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.webAuthenticationSession) private var webAuthenticationSession
     private let t: AppText
     private let error: APIError
     private let retry: () -> Void
@@ -169,13 +171,16 @@ struct ErrorView: View {
         } actions: {
             if error == .signInNeeded {
                 Button {
-                    model.isSignInShown = true
+                    // Copied out of the environment before the task starts, as Swift 6 asks.
+                    let session = webAuthenticationSession
+                    Task { await model.signIn(with: session) }
                 } label: {
                     Text(t(.signIn))
                         .foregroundStyle(Theme.Palette.onFill)
                 }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.large)
+                    .disabled(model.isSigningIn)
                     .accessibilityIdentifier("load.signIn")
             } else {
                 Button(t(.retry), action: retry)
@@ -193,6 +198,7 @@ struct ErrorView: View {
 /// error with Se connecter or Réessayer. The caller runs the load.
 struct FetchRows<Value: Sendable, Content: View>: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.webAuthenticationSession) private var webAuthenticationSession
     private let t: AppText
     private let fetch: Fetch<Value>
     private let retry: () -> Void
@@ -223,9 +229,13 @@ struct FetchRows<Value: Sendable, Content: View>: View {
                 .foregroundStyle(Theme.Palette.textSecondary)
                 .accessibilityIdentifier("load.error")
             if error == .signInNeeded {
-                Button(t(.signIn)) { model.isSignInShown = true }
+                Button(t(.signIn)) {
+                    let session = webAuthenticationSession
+                    Task { await model.signIn(with: session) }
+                }
                     .frame(minHeight: 44)
                     .foregroundStyle(Theme.Palette.brand)
+                    .disabled(model.isSigningIn)
                     .accessibilityIdentifier("load.signIn")
             } else {
                 Button(t(.retry), action: retry)
