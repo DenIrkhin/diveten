@@ -466,6 +466,6 @@ Replaces the earlier "App Store and Google Play through Capacitor" line (Den, 20
 - **ISS-Live URLs** are unknown until a meet runs.
 - **Format changes or blocking.** ISS or Plongeon Québec can change layouts or block the fetcher. A
   short note to both (open project, link, removal contact) lowers that risk.
-- **Going open source.** `diveten` is private. It was extracted from `005ultra` with its history,
-  as `505side-proj` was extracted from `500mono`, so publishing later means making this repository
-  public. Keeping data out of git keeps that history safe to publish.
+- **Going open source.** Done 2026-11-30: `diveten` is public under the MIT license, with pull
+  requests limited to collaborators. It was extracted from `005ultra` with its history, as
+  `505side-proj` was extracted from `500mono`. Data stays out of git, so that history was safe to publish.
