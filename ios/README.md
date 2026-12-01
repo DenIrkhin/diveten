@@ -3,8 +3,8 @@
 ## What is here
 
 - `DiveTen.xcodeproj`: the iPhone and iPad app. It signs in through Cloudflare Access and shows the
-  web app's five tabs and their screens, in French and English: Compétitions, Calendrier, Athlètes,
-  Clubs, Réglages.
+  web app's screens, in French and English: four tabs (Compétitions, Calendrier, Athlètes, Clubs),
+  Rechercher at the right end of the tab bar, and Réglages behind the gear at the top right of each tab.
 - `DiveTen/`: the app's Swift files, and `Localizable.xcstrings`, its words in French and English.
   `DiveTenUITests/`: the UI tests and the screenshot tour.
 - `Config/`: the build settings. `Base.xcconfig` is the app's, with the version and build number;
@@ -29,7 +29,7 @@
 Each screen shows what its web page shows, in the same order and with the same rules
 (`worker/app/render.ts`):
 
-- **Compétitions:** the meets, with a search box, level chips (Toutes, Régional, Provincial, National,
+- **Compétitions:** the meets, with level chips (Toutes, Régional, Provincial, National,
   International; a meet with no level shows only under Toutes) and a sort menu (dates, name, events,
   athletes; undated meets last). A meet with a level shows it as a tag after its name. Sorted by
   dates, the list has a heading per start month and "Date inconnue" last. A meet shows "dates · pool,
@@ -41,22 +41,30 @@ Each screen shows what its web page shows, in the same order and with the same r
   through), penalty, points, running total and rank after it; an entry with no dives shows the same
   note.
 - **Calendrier:** the season's meets from Plongeon Québec, as a list or a month grid (Liste / Mois;
-  the choice stays on the device), with a search box (title, place, Sportity code) and a sort menu
+  the choice stays on the device), with a sort menu
   (dates, name, level). The list shows upcoming meets first with undated ones after them, then past
   ones. The month grid starts weeks on Sunday, marks every day of each meet, and lists a tapped
   day's meets, then the undated ones, under it. Links open in Safari.
-- **Athlètes:** the followed divers, each with the first result of their newest meet, then the name
-  search (2 letters or more, 50 names at most; each name with its club, as on the web). Offline, the
-  search reads the diver list kept on the device, under the line "Recherche hors ligne, liste du
-  …"; with no list yet it says to open Athlètes once while online. A diver's
+- **Athlètes:** the followed divers, each with the first result of their newest meet, or a line that
+  says how to follow one. A diver's
   page shows the clubs, with Follow / Unfollow, and the results Par compétition or Par tremplin (best
   totals by board and age group,
   then each board's results); a result printed only in the final standings opens its event.
   Athlètes, a followed diver, then the first result: three taps to a diver's newest result.
-- **Clubs:** the clubs, with a search box and a sort menu (code, name, athletes, meets). A club shows
+- **Clubs:** the clubs, with a sort menu (code, name, athletes, meets). A club shows
   its athletes with their latest meet, and its meets.
-- **Réglages:** the language, the signed-in email with Sign out, the followed divers with Unfollow,
-  the offline note, the data sources and the privacy note.
+- **Rechercher:** the round magnifier at the right end of the tab bar. On iPhone one tap opens the field
+  at the bottom of the screen, right above the keyboard; on iPad it is the strip's last tab, and the
+  magnifier at the top right of its page opens the field. Typing shows the athletes (the name search: 2
+  letters or more, 50 names at most; each name with its club, as on the web), then the meets (name or
+  pool), clubs (code or name) and calendar meets (title, place, Sportity code) that match, each section
+  with its first 5 and "Tout voir (n)" for all. Offline, the name search reads the diver list kept on the
+  device, under the line "Recherche hors ligne, liste du …"; with no list yet it says to open Athlètes
+  once while online. An empty field shows the followed divers and the 2-letter hint; when nothing
+  matches, "Aucun résultat".
+- **Réglages:** in a sheet from the gear at the top right of each tab: the language, the signed-in
+  email with Sign out, the followed divers with Unfollow, the offline note, the data sources and the
+  privacy note.
 
 Follows stay on the device (`UserDefaults`, 30 at most, newest first). When the server says a
 followed diver was merged into another, the app follows the kept diver instead.
@@ -65,9 +73,9 @@ The app keeps the newest 200 replies it reads (`OfflineStore`, in the app's cach
 a screen shows its kept reply under the line "Affiché hors ligne, mis à jour le …"; a screen never
 opened shows the error with Réessayer right under the sentence. Athlètes also keeps the diver list
 (`GET /api/v1/athletes/index`, `DiverIndexStore`, `diver-index.json` in the app's caches, apart from
-the 200 replies). It is downloaded when Athlètes opens and the device's copy is missing or over 24
-hours old by the device's clock. Name search reads it offline, and no search reply is kept. Sign out
-deletes the kept replies and the diver list.
+the 200 replies). It is downloaded when Athlètes or Rechercher opens and the device's copy is missing
+or over 24 hours old by the device's clock. Name search reads it offline, and no search reply is kept.
+Sign out deletes the kept replies and the diver list.
 
 ## Languages
 
@@ -174,9 +182,10 @@ Debug builds read these launch arguments and environment variables:
 
 The UI tests launch the app with `-AppleLanguages (fr)`, or `(en)` for the English test, so it starts
 in that language. On iPad they find the tabs by their accessibility identifiers (`tab.meets` and so
-on). On iPhone, iOS 26 and later leave the tab bar's buttons without identifiers, so the tests find
-the tabs by position and check their labels in order. Lists, rows, filters, search fields, the follow
-button and the error view carry identifiers too: `meets.row`, `meet.filter`, `athletes.search`,
+on). On iPhone, iOS 26 and later leave the tab bar's buttons without identifiers, so the tests find the tabs
+by position and Rechercher by its label, and check the labels in order. SwiftUI's search field has no
+identifier either; the tests use the app's only search field. Lists, rows, filters, the gear, the follow
+button and the error view carry identifiers: `meets.row`, `meet.filter`, `settings.open`,
 `athlete.follow`, `load.error` and so on.
 
 `ScreenshotTour` saves a screenshot of every screen, in French then English, into the result bundle.
