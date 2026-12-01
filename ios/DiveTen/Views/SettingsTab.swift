@@ -43,8 +43,21 @@ struct SettingsTab: View {
                     .surfaceRow()
                 } else {
                     Section {
-                        Text(model.info?.signedInAs ?? "—")
-                            .accessibilityIdentifier("settings.email")
+                        if let info = model.info {
+                            if let email = info.signedInAs {
+                                Text(email)
+                                    .accessibilityIdentifier("settings.email")
+                            }
+                        } else {
+                            // While /api/v1/info answers. It asks again each time Réglages opens
+                            // after a failed try, such as an offline launch.
+                            ProgressView()
+                                .controlSize(.small)
+                                .tint(Theme.Palette.brand)
+                                .accessibilityLabel(t(.loading))
+                                .accessibilityIdentifier("settings.emailLoading")
+                                .task { await model.refreshInfo() }
+                        }
                         Button(role: .destructive) {
                             model.signOut()
                         } label: {

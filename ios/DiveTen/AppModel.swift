@@ -1,6 +1,8 @@
+import AuthenticationServices
 import DiveTenKit
 import Foundation
 import Observation
+import SwiftUI
 
 /// One reply's state on a screen: loading, the reply (with when it was saved, when it came from
 /// the device), or the error.
@@ -19,7 +21,7 @@ enum UITestSignInOutcome {
 #endif
 
 /// What the whole app shares: the Access token, the API client built on it with the offline store,
-/// the followed divers, the signed-in reply, whether the sign-in sheet shows, and sample-data mode.
+/// the followed divers, the signed-in reply, the sign-in state, and sample-data mode.
 @Observable
 final class AppModel {
     static let siteHost = "diveten.com"
@@ -75,8 +77,12 @@ final class AppModel {
     private(set) var follows: FollowList
     /// The newest result of each followed diver, for Athlètes and Réglages.
     private(set) var followed: Fetch<LatestResultsReply> = .loading
-    var isSignInShown = false
-    /// Sample-data mode, from the sign-in sheet's "Explorer avec des données d'exemple": every reply
+    /// True while `signIn(with:)` runs: every "Sign in" button is disabled.
+    private(set) var isSigningIn = false
+    /// The last sign-in failed for a reason other than the person closing Safari's sheet: the
+    /// welcome page shows `signInFailed`.
+    private(set) var signInFailed = false
+    /// Sample-data mode, from the welcome page's "Explorer avec des données d'exemple": every reply
     /// comes from the sample files bundled in the app. The device keeps nothing from it: no token
     /// in the Keychain, no saved reply, no follow. A relaunch starts without it.
     private(set) var isSampleMode = false
@@ -124,10 +130,12 @@ final class AppModel {
             } else if arguments.contains("-ui-testing-signin-cancel") {
                 uiTestSignIn = { _ in .canceled }
             }
-            // A sign-in run starts signed out with the sheet up, as a real launch with no Keychain token.
-            uiTestStartedWithoutToken = signInRequested && token == nil
-            token = signInRequested ? nil : "ui-testing"
-            isSignInShown = signInRequested
+            // A sign-in run starts with no token, as a real launch with no Keychain token. With
+            // `-ui-testing-token-expired` it starts with a token the test network refuses, as when
+            // Access ends a session, so the first load's 401 brings the welcome page back.
+            let expired = arguments.contains("-ui-testing-token-expired")
+            token = signInRequested && !expired ? nil : "ui-testing"
+            uiTestStartedWithoutToken = token == nil
             return
         }
         #endif
@@ -135,7 +143,6 @@ final class AppModel {
         transport = URLSessionTransport()
         fixedToday = nil
         token = Keychain.readToken()
-        isSignInShown = token == nil
     }
 
     /// The API client. In sample-data mode it uses the sample transport and no offline store or diver list, so no
@@ -153,12 +160,15 @@ final class AppModel {
         isSampleMode ? SampleData.today : (fixedToday ?? CalendarOrder.torontoToday(Date()))
     }
 
-    /// Runs one call. `signInNeeded` shows the sign-in sheet. `nil` when the task was cancelled.
+    /// Runs one call. `signInNeeded` for the token the call was sent with forgets that token
+    /// (`forgetToken()`), so the welcome page shows; a late 401 for an older token changes nothing.
+    /// `nil` when the task was cancelled.
     func load<T: Sendable>(_ call: (APIClient) async throws -> T) async -> Result<T, APIError>? {
+        let sent = token
         do {
             return .success(try await call(client))
         } catch let error as APIError {
-            if error == .signInNeeded { isSignInShown = true }
+            if error == .signInNeeded, token == sent { forgetToken() }
             return .failure(error)
         } catch is CancellationError {
             return nil
@@ -237,22 +247,71 @@ final class AppModel {
         saveFollows()
     }
 
-    /// The sign-in sheet traded its code for the Access token (`SignInView`).
-    func signedIn(token: String) {
+    /// A sign-in traded its code for the Access token (`signIn(with:)`).
+    private func signedIn(token: String) {
         if !isUITesting { Keychain.save(token: token) }
         self.token = token
-        isSignInShown = false
     }
 
     /// Trades the one-time code from the HTTPS callback and the PKCE verifier for the Access token,
     /// on the model's transport (it never follows a redirect). nil for any refusal or failure.
-    func exchangeSignInCode(_ code: String, codeVerifier: String) async -> String? {
+    private func exchangeSignInCode(_ code: String, codeVerifier: String) async -> String? {
         let request = AccessToken.exchangeRequest(site: Self.siteURL, code: code, codeVerifier: codeVerifier)
         guard let (data, response) = try? await transport.send(request) else { return nil }
         return AccessToken.token(fromExchangeReply: data, response: response)
     }
 
-    /// "Explorer avec des données d'exemple": closes the sign-in sheet, and every screen reloads from
+    /// The one sign-in action of every "Sign in" button (the welcome page, a list's error). Opens
+    /// the Access login in Safari's sheet (ephemeral: it shares no cookies with Safari, so no
+    /// Access cookie stays there and every sign-in asks again for a passkey or an emailed code)
+    /// with a new `state` and PKCE challenge, then trades the code in the HTTPS callback for the
+    /// token. When the person closes Safari's sheet, nothing shows; any other failure, a callback
+    /// without the sent `state` and a code, or a refused exchange sets `signInFailed` and sends no
+    /// authenticated request. A call while one runs returns at once.
+    func signIn(with session: WebAuthenticationSession) async {
+        guard !isSigningIn else { return }
+        isSigningIn = true
+        signInFailed = false
+        defer { isSigningIn = false }
+        let state = AccessToken.newState()
+        let verifier = AccessToken.newCodeVerifier()
+        let challenge = AccessToken.codeChallenge(for: verifier)
+        do {
+            #if DEBUG
+            // UI tests never open the real browser session: the seam returns a fixed callback or a cancel.
+            let callback: URL
+            if isUITesting {
+                guard case .callback(let url)? = uiTestSignIn?(state) else { return }
+                callback = url
+            } else {
+                callback = try await authenticate(session, state: state, challenge: challenge)
+            }
+            #else
+            let callback = try await authenticate(session, state: state, challenge: challenge)
+            #endif
+            guard let code = AccessToken.code(from: callback, state: state),
+                let newToken = await exchangeSignInCode(code, codeVerifier: verifier)
+            else {
+                signInFailed = true
+                return
+            }
+            signedIn(token: newToken)
+        } catch let error as ASWebAuthenticationSessionError where error.code == .canceledLogin {
+            // Closed by the person: no error.
+        } catch {
+            signInFailed = true
+        }
+    }
+
+    private func authenticate(_ session: WebAuthenticationSession, state: String, challenge: String) async throws -> URL {
+        try await session.authenticate(
+            using: AccessToken.signInURL(site: Self.siteURL, state: state, codeChallenge: challenge),
+            callback: .https(host: AccessToken.callbackHost, path: AccessToken.callbackPath),
+            preferredBrowserSession: .ephemeral,
+            additionalHeaderFields: [:])
+    }
+
+    /// "Explorer avec des données d'exemple": leaves the welcome page, and every screen reloads from
     /// the bundled sample files. The follows start empty and stay in memory.
     func startSampleMode() {
         isSampleMode = true
@@ -260,21 +319,20 @@ final class AppModel {
         info = nil
         follows = FollowList()
         followed = .loading
-        isSignInShown = false
+        signInFailed = false
     }
 
     /// "Quitter les données d'exemple" in Réglages: the device's own follows come back and the
-    /// sign-in sheet shows, as at a launch with no token.
+    /// welcome page shows, as at a launch with no token.
     func leaveSampleMode() {
         isSampleMode = false
         token = nil
         info = nil
         follows = Self.savedFollows()
         followed = .loading
-        isSignInShown = true
     }
 
-    /// Forgets the token, the kept replies and the diver list, then shows the sign-in sheet. The login sheet is
+    /// Forgets the token, the kept replies and the diver list, then the welcome page shows. The login sheet is
     /// ephemeral, so Safari holds no Access session and sign-out needs no logout call. The follows stay: they
     /// are ids picked on this device and show nothing until
     /// someone signs in again. The kept replies and the list go after the token, so no load saves one
@@ -286,7 +344,16 @@ final class AppModel {
         followed = .loading
         store.removeAll()
         diverIndex.remove()
-        isSignInShown = true
+    }
+
+    /// Access refused the token (its session ended): forgets it in memory and in the Keychain, with
+    /// the signed-in reply, so the welcome page shows. The kept replies, the diver list and the
+    /// follows stay: the same person signs in again.
+    private func forgetToken() {
+        if !isUITesting { Keychain.deleteToken() }
+        token = nil
+        info = nil
+        followed = .loading
     }
 
     /// Saves the follows on the device; never in sample-data mode.

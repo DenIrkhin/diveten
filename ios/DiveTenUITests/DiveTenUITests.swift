@@ -108,22 +108,72 @@ final class DiveTenUITests: XCTestCase {
         XCTAssertTrue(row(app, "athletes.result", "COURVILLE, Alice").waitForExistence(timeout: 10))
     }
 
-    /// A 401 on every request shows the sign-in sheet with Se connecter; after Cancel, the list
-    /// offers Sign in.
+    /// A launch with no token opens on the welcome page, full screen with no tabs under it and no
+    /// Cancel: the app name, the hint, Sign in and Explore with sample data, in French then English.
     @MainActor
-    func testSignInNeededShowsSignInSheet() throws {
-        let app = launch(["-ui-testing-signed-out"])
-        let cancel = app.buttons["signin.cancel"]
-        XCTAssertTrue(cancel.waitForExistence(timeout: 10))
-        XCTAssertTrue(app.descendants(matching: .any)["signin.sheet"].firstMatch.exists)
-        XCTAssertEqual(app.buttons["signin.start"].label, "Se connecter")
-        XCTAssertFalse(app.staticTexts["signin.error"].exists)
-        cancel.tap()
-        XCTAssertTrue(app.buttons["load.signIn"].waitForExistence(timeout: 10))
+    func testWelcomePageAtFirstLaunch() throws {
+        let words = [
+            ("fr", "Connectez-vous pour voir les résultats. Safari ouvre la connexion DiveTen\u{00A0}: utilisez une clé d'accès ou le code reçu par courriel.",
+             "Se connecter", "Explorer avec des données d'exemple"),
+            ("en", "Sign in to see meet results. Safari opens the DiveTen login: use a passkey or the code we email you.",
+             "Sign in", "Explore with sample data"),
+        ]
+        for (language, hint, signIn, sample) in words {
+            let app = launch(["-ui-testing-signin-cancel"], language: language)
+            let start = app.buttons["signin.start"]
+            XCTAssertTrue(start.waitForExistence(timeout: 10))
+            let welcomeShown = element(app, "signin.welcome").exists
+            let title = element(app, "signin.title").label
+            let shownHint = element(app, "signin.hint").label
+            let sampleLabel = app.buttons["signin.sample"].label
+            let errorShown = app.staticTexts["signin.error"].exists
+            let cancelCount = app.buttons.matching(NSPredicate(format: "label IN %@", ["Cancel", "Annuler"])).count
+            let tabsShown = app.tabBars.firstMatch.exists
+            let meetsTabShown = app.buttons["tab.meets"].exists
+            XCTAssertTrue(welcomeShown)
+            XCTAssertEqual(title, "DiveTen")
+            XCTAssertEqual(shownHint, hint)
+            XCTAssertEqual(start.label, signIn)
+            XCTAssertEqual(sampleLabel, sample)
+            XCTAssertFalse(errorShown)
+            XCTAssertEqual(cancelCount, 0)
+            XCTAssertFalse(tabsShown)
+            XCTAssertFalse(meetsTabShown)
+            let device = isPhone ? "diveten-iPhone" : "diveten-iPad"
+            logCheck("A1", "\(device) \(language) title=\(title) start=\"\(start.label)\" sample=\"\(sampleLabel)\" cancel=\(cancelCount) tabs=\(tabsShown ? 1 : 0)")
+            logCheck("A1", "\(device) \(language) welcome=\(welcomeShown) hint=\"\(shownHint)\" signin.error=\(errorShown) tab.meets=\(meetsTabShown)")
+            shot(app, language, "welcome")
+            app.terminate()
+        }
     }
 
-    /// The sign-in run's stand-in for the browser session returns a fixed callback: the app trades
-    /// its code for a fake token, and Réglages names the account the test network answers for it.
+    /// Access ends the session: signed in with a token the test network refuses, the first load's
+    /// 401 forgets it and brings back the welcome page; one tap on Sign in there signs in again and
+    /// Compétitions shows its list.
+    @MainActor
+    func testExpiredTokenReturnsToWelcomeAndSignsIn() throws {
+        let app = launch(["-ui-testing-signin-callback", "-ui-testing-token-expired"], language: "en")
+        let start = app.buttons["signin.start"]
+        XCTAssertTrue(start.waitForExistence(timeout: 10))
+        XCTAssertTrue(element(app, "signin.welcome").exists)
+        let expected = ["initial_token=present", "current_token=none", "exchange_requests=0"]
+        XCTAssertTrue(eventually { expected.allSatisfy { signInProof(app).contains($0) } })
+        let proof = signInProof(app)
+        XCTAssertFalse(proof.contains("authenticated_requests=0 "))
+        let errorShown = app.staticTexts["signin.error"].exists
+        XCTAssertFalse(errorShown)
+        let device = isPhone ? "diveten-iPhone" : "diveten-iPad"
+        logCheck("A4", "\(device) after_401 welcome=yes \(proof) signin.error=\(errorShown)")
+        start.tap()
+        XCTAssertTrue(row(app, "meets.row", "Omnium de Sainte-Ondine 2026").waitForExistence(timeout: 10))
+        XCTAssertFalse(element(app, "signin.welcome").exists)
+        logCheck("A4", "\(device) taps=1 welcome=gone meets=\"Omnium de Sainte-Ondine 2026\"")
+    }
+
+    /// One tap on Sign in on the welcome page signs in: the stand-in for the browser session returns
+    /// a fixed callback, the app trades its code for a fake token, the welcome page goes and
+    /// Compétitions shows its list, and Réglages names the account the test network answers for that
+    /// token, with Sign out and no "—".
     /// The real site is never opened (the seam is `AppModel.uiTestSignIn`).
     @MainActor
     func testSignInExchangesTheCallbackCode() throws {
@@ -132,27 +182,30 @@ final class DiveTenUITests: XCTestCase {
         XCTAssertTrue(start.waitForExistence(timeout: 10), "signin.start")
         _ = assertEnglishSignInLaunch(app, start)
         start.tap()
+        XCTAssertTrue(row(app, "meets.row", "Omnium de Sainte-Ondine 2026").waitForExistence(timeout: 10))
+        XCTAssertFalse(element(app, "signin.welcome").exists)
+        let device = isPhone ? "diveten-iPhone" : "diveten-iPad"
+        logCheck("A2", "\(device) taps=1 welcome=gone meets=\"Omnium de Sainte-Ondine 2026\"")
         openTab(app, "tab.settings")
         let email = app.staticTexts["settings.email"]
         XCTAssertTrue(email.waitForExistence(timeout: 10), "settings.email")
         XCTAssertEqual(email.label, "viewer@example.test")
-        logCheck("A6", "\(isPhone ? "diveten-iPhone" : "diveten-iPad") email=\(email.label) signed_in=yes")
-        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        shot.name = "signed-in-settings"
-        shot.lifetime = .keepAlways
-        add(shot)
+        XCTAssertTrue(app.buttons["settings.signOut"].exists)
+        XCTAssertFalse(app.staticTexts["—"].exists)
+        logCheck("A6", "\(device) email=\(email.label) signOut=yes dash=no")
+        shot(app, "en", "signed-in-settings")
     }
 
-    /// Closing the browser session leaves the sign-in sheet open with no error.
+    /// Closing the browser session leaves the welcome page with no error.
     @MainActor
-    func testSignInCancelLeavesTheSheetWithoutError() throws {
+    func testSignInCancelLeavesTheWelcomePageWithoutError() throws {
         let app = launch(["-ui-testing-signin-cancel"], language: "en")
         let start = app.buttons["signin.start"]
         XCTAssertTrue(start.waitForExistence(timeout: 10), "signin.start")
         _ = assertEnglishSignInLaunch(app, start)
         start.tap()
-        let sheetExists = element(app, "signin.sheet").waitForExistence(timeout: 10)
-        XCTAssertTrue(sheetExists)
+        let welcomeShown = element(app, "signin.welcome").waitForExistence(timeout: 10)
+        XCTAssertTrue(welcomeShown)
         let startEnabled = eventually { start.isEnabled }
         XCTAssertTrue(startEnabled, "signin.start enabled")
         let errorExists = app.staticTexts["signin.error"].exists
@@ -162,8 +215,8 @@ final class DiveTenUITests: XCTestCase {
         let proof = signInProof(app)
         XCTAssertTrue(noRequests, proof)
         logCheck(
-            "A6",
-            "\(isPhone ? "diveten-iPhone" : "diveten-iPad") cancel sheet=\(sheetExists) start.enabled=\(startEnabled) signin.error=\(errorExists) \(proof)")
+            "A3",
+            "\(isPhone ? "diveten-iPhone" : "diveten-iPad") cancel welcome=\(welcomeShown) start.enabled=\(startEnabled) signin.error=\(errorExists) \(proof)")
     }
 
     /// A refused exchange shows the retry message. The test transport records every request and the
@@ -179,8 +232,8 @@ final class DiveTenUITests: XCTestCase {
         let error = app.staticTexts["signin.error"]
         XCTAssertTrue(error.waitForExistence(timeout: 10), "signin.error")
         XCTAssertEqual(error.label, "Sign-in did not finish. Try again.")
-        let sheetExists = element(app, "signin.sheet").exists
-        XCTAssertTrue(sheetExists)
+        let welcomeShown = element(app, "signin.welcome").exists
+        XCTAssertTrue(welcomeShown)
         let expected = [
             "initial_token=none", "current_token=none", "apple_languages=(en)",
             "exchange_requests=1", "authenticated_requests=0", "api_requests=0",
@@ -190,19 +243,21 @@ final class DiveTenUITests: XCTestCase {
         XCTAssertTrue(refused, proof)
         guard refused else { return }
         logCheck(
-            "A6",
-            "\(isPhone ? "diveten-iPhone" : "diveten-iPad") failure=\"\(error.label)\" sheet=\(sheetExists) \(proof) failed_exchange_api=not-sent")
+            "A2",
+            "\(isPhone ? "diveten-iPhone" : "diveten-iPad") failure=\"\(error.label)\" welcome=\(welcomeShown) \(proof) failed_exchange_api=not-sent")
     }
 
-    /// Sign out in Réglages shows the sign-in sheet.
+    /// Sign out in Réglages shows the welcome page.
     @MainActor
-    func testSignOutShowsSignInSheet() throws {
+    func testSignOutShowsWelcomePage() throws {
         let app = launch()
         openTab(app, "tab.settings")
         let signOut = app.buttons["settings.signOut"]
         XCTAssertTrue(signOut.waitForExistence(timeout: 10))
         signOut.tap()
-        XCTAssertTrue(app.buttons["signin.cancel"].waitForExistence(timeout: 10))
+        XCTAssertTrue(element(app, "signin.welcome").waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["signin.start"].exists)
+        logCheck("A5", "\(isPhone ? "diveten-iPhone" : "diveten-iPad") sign_out welcome=yes start=yes")
     }
 
     /// Sign out forgets the kept replies: offline afterwards, Compétitions has no copy to show.
@@ -214,9 +269,7 @@ final class DiveTenUITests: XCTestCase {
         let signOut = online.buttons["settings.signOut"]
         XCTAssertTrue(signOut.waitForExistence(timeout: 10))
         signOut.tap()
-        let cancel = online.buttons["signin.cancel"]
-        XCTAssertTrue(cancel.waitForExistence(timeout: 10))
-        cancel.tap()
+        XCTAssertTrue(element(online, "signin.welcome").waitForExistence(timeout: 10))
         online.terminate()
         let app = launch(["-ui-testing-offline"])
         XCTAssertTrue(element(app, "load.error").waitForExistence(timeout: 10))
@@ -227,7 +280,7 @@ final class DiveTenUITests: XCTestCase {
 
     /// Signed out (every fixture request gets a 401), "Explorer avec des données d'exemple" opens the
     /// tabs on the sample replies bundled in the app, with the sample label, and Réglages has the
-    /// privacy and support links. "Quitter les données d'exemple" brings the sign-in sheet back. The
+    /// privacy and support links. "Quitter les données d'exemple" brings the welcome page back. The
     /// four screenshots are the cycle's proof.
     @MainActor
     func testSampleDataWithoutSignIn() throws {
@@ -240,7 +293,8 @@ final class DiveTenUITests: XCTestCase {
 
         XCTAssertTrue(row(app, "meets.row", "Omnium de Sainte-Ondine 2026").waitForExistence(timeout: 10))
         XCTAssertTrue(row(app, "sample.label", "Données d'exemple").waitForExistence(timeout: 10))
-        XCTAssertTrue(eventually { !app.buttons["signin.cancel"].exists }, "sign-in sheet closed")
+        XCTAssertTrue(eventually { !element(app, "signin.welcome").exists }, "welcome page closed")
+        logCheck("A5", "\(isPhone ? "diveten-iPhone" : "diveten-iPad") sample meets=yes label=Données d'exemple")
         shot(app, "fr", "sample-02-meets")
 
         openTab(app, "tab.calendar")
@@ -264,7 +318,8 @@ final class DiveTenUITests: XCTestCase {
         XCTAssertTrue(leave.waitForExistence(timeout: 10))
         leave.tap()
         XCTAssertTrue(app.buttons["signin.sample"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.buttons["signin.cancel"].exists)
+        XCTAssertTrue(element(app, "signin.welcome").exists)
+        logCheck("A5", "\(isPhone ? "diveten-iPhone" : "diveten-iPad") leave_sample welcome=yes")
     }
 
     /// The language picker in Réglages renames the tabs: French at launch, English, then French.
@@ -990,9 +1045,7 @@ final class DiveTenUITests: XCTestCase {
         let signOut = online.buttons["settings.signOut"]
         XCTAssertTrue(signOut.waitForExistence(timeout: 10))
         signOut.tap()
-        let cancel = online.buttons["signin.cancel"]
-        XCTAssertTrue(cancel.waitForExistence(timeout: 10))
-        cancel.tap()
+        XCTAssertTrue(element(online, "signin.welcome").waitForExistence(timeout: 10))
         online.terminate()
 
         let app = launch(["-ui-testing-offline"])

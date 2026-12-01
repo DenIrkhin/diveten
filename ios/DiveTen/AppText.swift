@@ -50,7 +50,7 @@ nonisolated enum Word: String, CaseIterable, Sendable {
     case language, languageSystem, followedDivers, noFollowed, offline, offlineNote
     case signedInAs, signOut, dataSources, privacy, privacyNotice, privacyPolicy, support
     // Sign-in
-    case signInTitle, signInHint, signInFailed, cancel
+    case signInHint, signInFailed
     // Sample data
     case sampleData, sampleExplore, sampleLeave
 }

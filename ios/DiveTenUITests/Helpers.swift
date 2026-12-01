@@ -57,7 +57,7 @@ extension XCTestCase {
         let launched = eventually { expected.allSatisfy { signInProof(app).contains($0) } }
         let proof = signInProof(app)
         XCTAssertTrue(launched, proof)
-        logCheck("A6", "\(isPhone ? "diveten-iPhone" : "diveten-iPad") launch_args=-AppleLanguages (en) \(proof)")
+        logCheck("A1", "\(isPhone ? "diveten-iPhone" : "diveten-iPad") launch_args=-AppleLanguages (en) \(proof)")
         return proof
     }
 
@@ -165,10 +165,11 @@ extension XCTestCase {
         app.staticTexts.matching(NSPredicate(format: "label ==[c] %@", text)).firstMatch
     }
 
-    /// Saves a screenshot in the result bundle as `<iphone|ipad>-<language>-<name>`.
+    /// Saves a screenshot in the result bundle as `<iphone|ipad>-<language>-<name>`: of the app, or with
+    /// `screen` of the whole screen, which also shows Safari's login sheet.
     @MainActor
-    func shot(_ app: XCUIApplication, _ language: String, _ name: String) {
-        let attachment = XCTAttachment(screenshot: app.screenshot())
+    func shot(_ app: XCUIApplication, _ language: String, _ name: String, screen: Bool = false) {
+        let attachment = XCTAttachment(screenshot: screen ? XCUIScreen.main.screenshot() : app.screenshot())
         attachment.name = "\(isPhone ? "iphone" : "ipad")-\(language)-\(name)"
         attachment.lifetime = .keepAlways
         add(attachment)
