@@ -1,8 +1,8 @@
 # DiveTen — agent notes
 
-Private repository for DiveTen, springboard and platform diving results: a Cloudflare Worker with
-D1 and R2, plus a nightly ingest that reads published results booklets. It was the `725perfect10`
-folder of `005ultra` until 2026-11-11 and keeps that history.
+Public, MIT-licensed repository (since 2026-11-30) for DiveTen, springboard and platform diving
+results: a Cloudflare Worker with D1 and R2, plus a nightly ingest that reads published results
+booklets. It was the `725perfect10` folder of `005ultra` until 2026-11-11 and keeps that history.
 
 Agent skills and commands (`/ultra-cycle`, `/ultra-ship`) are symlinked in from the
 `725diveten-settings` store and are missing on a fresh clone. Relink them with:

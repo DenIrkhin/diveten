@@ -68,5 +68,5 @@ bunx wrangler d1 execute diveten --local --command "SELECT url, parser_version F
 
 ## License
 
-MIT; see [LICENSE](LICENSE). The code is open source. The meet results that DiveTen stores live in its
-Cloudflare database, behind sign-in, and are not part of this repository.
+MIT; see [LICENSE](LICENSE). The code is open source. The meet results that DiveTen stores live in
+Cloudflare (its D1 database and R2 storage), behind sign-in, and are not part of this repository.
