@@ -240,6 +240,35 @@ extension XCTestCase {
         add(attachment)
     }
 
+    /// Saves screenshots side by side at half size, each under its caption, as one image named
+    /// `<iphone|ipad>-<language>-<name>`: one evidence image for several screens.
+    @MainActor
+    func composite(_ parts: [(caption: String, screenshot: XCUIScreenshot)], _ language: String, _ name: String) {
+        let images = parts.map { $0.screenshot.image }
+        guard let first = images.first else { return }
+        let cell = CGSize(width: first.size.width / 2, height: first.size.height / 2)
+        let captionHeight: CGFloat = 24
+        let canvas = CGSize(width: cell.width * CGFloat(images.count), height: cell.height + captionHeight)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = first.scale
+        let image = UIGraphicsImageRenderer(size: canvas, format: format).image { context in
+            UIColor.white.setFill()
+            context.fill(CGRect(origin: .zero, size: canvas))
+            for (index, part) in parts.enumerated() {
+                let x = cell.width * CGFloat(index)
+                (part.caption as NSString).draw(
+                    at: CGPoint(x: x + 6, y: 4),
+                    withAttributes: [.font: UIFont.boldSystemFont(ofSize: 13), .foregroundColor: UIColor.black])
+                images[index].draw(in: CGRect(x: x, y: captionHeight, width: cell.width, height: cell.height))
+            }
+        }
+        let attachment = XCTAttachment(
+            uniformTypeIdentifier: "public.png", name: "\(isPhone ? "iphone" : "ipad")-\(language)-\(name)",
+            payload: image.pngData(), userInfo: nil)
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
     /// Records a value a test observed, for the merge gate's evidence: a "CHECK <item> <text>" line in
     /// the xcodebuild log and an activity of the same name in the result bundle.
     @MainActor
