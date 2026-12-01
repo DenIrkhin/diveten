@@ -92,7 +92,8 @@ device, copy `Config/Local.example.xcconfig` to `Config/Local.xcconfig`, which g
 
 ## Sign-in
 
-At first launch the app shows a sign-in sheet. "Se connecter" opens the Cloudflare Access login in
+With no token (at first launch, after Sign out, and after leaving the sample data) the app shows a
+welcome page in place of the tabs. One tap on "Se connecter" opens the Cloudflare Access login in
 Safari's login sheet (`ASWebAuthenticationSession`, ephemeral: it shares no cookies with Safari, so
 iOS shows no "use diveten.com to sign in" prompt), then Access offers a passkey or an emailed code.
 A passkey cannot
@@ -112,10 +113,11 @@ signed build can claim the link. Before anyone installs the build, the team chec
 copy of the association file, `https://app-site-association.cdn-apple.com/a/v1/diveten.com`: a
 device that installs too early can keep the failed association for about a week.
 
-When Access wants a new login (the session ended), the sheet comes back. Réglages shows the signed-in
+When Access refuses the token (the session ended), the app forgets it and the welcome page comes
+back; the kept replies, the diver list and the follows stay. Réglages shows the signed-in
 email. Sign out deletes the token, the kept replies and the diver list. The login sheet is ephemeral, so no Access
 cookie stays in Safari and every sign-in asks for a passkey or an emailed code again; sign-out needs no logout call.
-From version 1.0.4 the sign-in sheet is private and shares no cookies with Safari. Versions before 1.0.4 leave a Cloudflare Access cookie in Safari until Access expires it. The followed divers stay on the device and show again
+From version 1.0.4 the login sheet is private and shares no cookies with Safari. Versions before 1.0.4 leave a Cloudflare Access cookie in Safari until Access expires it. The followed divers stay on the device and show again
 after the next sign-in.
 
 ## Test
@@ -153,14 +155,18 @@ Debug builds read these launch arguments and environment variables:
   environment variable `DIVETEN_FIXTURES`), whatever meet, event, diver or club is asked. It skips
   sign-in, starts with no saved settings, no kept replies and no diver list, and stops when `Localizable.xcstrings`
   lacks a word;
-- `-ui-testing-signed-out`: every request also gets a 401, so the sign-in sheet shows;
+- `-ui-testing-signed-out`: every request also gets a 401, so the app forgets its token and the
+  welcome page shows;
 - `-ui-testing-signin-callback`, `-ui-testing-signin-cancel`, `-ui-testing-signin-rejected`: the app
-  starts signed out with the sign-in sheet up, and a stand-in for the browser session answers
+  starts with no token on the welcome page, and a stand-in for the browser session answers
   "Se connecter" with a fixed HTTPS callback (a cancel, or a callback whose code the exchange
   refuses). The test transport exchanges the fixed code for a fake token and answers
   `/api/v1/info` as `viewer@example.test` only for that token; every other request gets a 401. The
-  callback parser, the exchange request and the token flow are the production code. The UI tests
+  callback parser, the exchange request and the token flow are the production code. These runs
   never open the real site;
+- `-ui-testing-token-expired`, with one of those three: the app starts with a token the test
+  network refuses, so the first request gets a 401 and the welcome page comes back, as when Access
+  ends a session;
 - `-ui-testing-offline`: every request fails as with no network, so the screens show the replies the
   run before kept, and name search reads the diver list it saved;
 - `DIVETEN_TODAY` (`YYYY-MM-DD`): the calendar's today, so its order does not change with the date;
@@ -179,6 +185,15 @@ It runs only when asked, on one simulator at a time; then export the screenshots
 ```sh
 TEST_RUNNER_DIVETEN_SCREENSHOTS=1 xcodebuild test -project ios/DiveTen.xcodeproj -scheme DiveTen -destination 'platform=iOS Simulator,name=diveten-iPhone' -only-testing:DiveTenUITests/ScreenshotTour -resultBundlePath /tmp/diveten-tour.xcresult
 xcrun xcresulttool export attachments --path /tmp/diveten-tour.xcresult --output-path /tmp/diveten-tour
+```
+
+`LiveLoginProof` opens the real Cloudflare Access login once: one tap on "Sign in" on the welcome
+page, a screenshot of Safari's login sheet, then its Cancel and a screenshot of the welcome page.
+It types nothing, so nobody signs in. It runs only when asked, on a simulator whose keychain holds
+no DiveTen token (`xcrun simctl keychain <udid> reset`):
+
+```sh
+TEST_RUNNER_DIVETEN_LIVE_LOGIN=1 xcodebuild test -project ios/DiveTen.xcodeproj -scheme DiveTen -destination 'platform=iOS Simulator,name=diveten-iPhone' -only-testing:DiveTenUITests/LiveLoginProof -resultBundlePath /tmp/diveten-live-login.xcresult
 ```
 
 ## Contract
@@ -246,6 +261,8 @@ changes `ios/` (Markdown aside) or `api/`.
   change). This change, the HTTPS sign-in callback, raises `MARKETING_VERSION` to 1.0.4. Once it is
   on `main`, no 1.0.2 build comes from it: if App Review rejects 1.0.2, the fix ships on the 1.0.4
   version record, for the team to agree.
+  1.0.4 has been on the App Store since Nov 29, 2026, so the one-tap sign-in raises
+  `MARKETING_VERSION` to 1.0.5.
 
 The TestFlight job uses the same shared Swift build lock as the test job and local Swift builds on formik. Swift and Xcode build commands run at background priority. Both jobs release the lock at the end, even on failure. A person must remove a stuck lock left by a chat or another repository.
 
