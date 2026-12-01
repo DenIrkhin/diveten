@@ -19,11 +19,11 @@ nonisolated enum LanguageChoice: String, CaseIterable, Sendable {
 /// reuse the web app's wording (`worker/i18n.ts`, `APP_TEXT`) where the web has the same idea.
 nonisolated enum Word: String, CaseIterable, Sendable {
     // Tabs
-    case meets, calendar, athletes, clubs, settings
+    case meets, calendar, athletes, clubs, search, settings
     // Loading, errors and the saved copy
     case loading, retry, savedCopy, signIn
     // Search and sort
-    case searchPlaceholder, clearSearch, sortBy, sortDirection, sortAsc, sortDesc
+    case searchPlaceholder, seeAll, noResults, sortBy, sortDirection, sortAsc, sortDesc
     case colMeet, colDates, colEvents, colAthletes, colCode, colName, colMeets
     // Compétitions
     case noMeets, noMeetsFound, noDate, originalPdf
@@ -41,7 +41,7 @@ nonisolated enum Word: String, CaseIterable, Sendable {
     case calendarView, calendarViewList, calendarViewMonth, calendarSortLevel, calendarPrevMonth
     case calendarNextMonth, calendarMonthEmpty, calendarDayNone, calendarDayOne, calendarDayMany
     // Athlètes
-    case searchLabel, searchHint, noAthletes, tooMany, following, follow, unfollow, offlineSearchNote, offlineSearchMissing
+    case searchHint, tooMany, following, follow, unfollow, offlineSearchNote, offlineSearchMissing
     case meetCountSingle, meetCountPlural, privacyNoticeAthlete
     case resultsView, viewByMeet, viewByBoard, bestTotals
     // Clubs

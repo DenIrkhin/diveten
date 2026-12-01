@@ -1,8 +1,8 @@
 import DiveTenKit
 import SwiftUI
 
-/// Clubs: the clubs with a search box and a sort menu, using the web's rules (`ClubList`;
-/// `worker/app/render.ts:411-502`). A row opens the club.
+/// Clubs: the clubs with a sort menu, using the web's rules (`ClubList`; `worker/app/render.ts:488-580`).
+/// A row opens the club. Rechercher finds a club by its code or name.
 struct ClubsTab: View {
     let t: AppText
 
@@ -14,6 +14,7 @@ struct ClubsTab: View {
             .navigationTitle(t(.clubs))
             .toolbarTitleDisplayMode(.inlineLarge)
             .destinations(t)
+            .settingsButton(t)
         }
     }
 }
@@ -21,7 +22,6 @@ struct ClubsTab: View {
 private struct ClubsList: View {
     private let t: AppText
     private let clubs: [ClubItem]
-    @State private var query = ""
     @State private var sort: ClubSort = .code
     @State private var direction: SortDirection = ClubSort.code.defaultDirection
 
@@ -31,12 +31,8 @@ private struct ClubsList: View {
     }
 
     var body: some View {
-        let shown = ClubList.sort(
-            ClubList.filter(clubs, query: query), by: sort, direction: direction, lang: t.lang)
+        let shown = ClubList.sort(clubs, by: sort, direction: direction, lang: t.lang)
         List {
-            SearchField(
-                prompt: t(.searchPlaceholder), text: $query, id: "clubs.search", clearLabel: t(.clearSearch))
-                .surfaceRow()
             if shown.isEmpty {
                 Text(t(.noClubs))
                     .foregroundStyle(Theme.Palette.textSecondary)
@@ -52,7 +48,6 @@ private struct ClubsList: View {
         }
         .themedList()
         .accessibilityIdentifier("clubs.list")
-        .scrollDismissesKeyboard(.immediately)
         .onChange(of: sort) { _, newSort in
             direction = newSort.defaultDirection
         }
@@ -79,7 +74,7 @@ private struct ClubsList: View {
 }
 
 /// One club: code, name, then the athletes and meets counts.
-private struct ClubRow: View {
+struct ClubRow: View {
     let t: AppText
     let club: ClubItem
 

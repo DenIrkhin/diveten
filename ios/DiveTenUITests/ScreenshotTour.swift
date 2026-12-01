@@ -69,7 +69,8 @@ final class ScreenshotTour: XCTestCase {
         club.tap()
         XCTAssertTrue(element(app, "club.athlete").waitForExistence(timeout: 10))
         shot(app, language, "09-club")
-        openTab(app, "tab.settings")
+        back(app)
+        openSettings(app)
         XCTAssertTrue(element(app, "settings.unfollow").waitForExistence(timeout: 10))
         shot(app, language, "10-settings")
 

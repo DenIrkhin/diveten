@@ -562,23 +562,6 @@
         }
       }
     },
-    "clearSearch" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Clear search"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Effacer la recherche"
-          }
-        }
-      }
-    },
     "clubAthletes" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1191,23 +1174,6 @@
         }
       }
     },
-    "noAthletes" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No athlete found."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aucun athlète trouvé."
-          }
-        }
-      }
-    },
     "noClubs" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1306,6 +1272,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Aucune compétition trouvée."
+          }
+        }
+      }
+    },
+    "noResults" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No results"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucun résultat"
           }
         }
       }
@@ -1684,6 +1667,23 @@
         }
       }
     },
+    "search" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rechercher"
+          }
+        }
+      }
+    },
     "searchHint" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1701,23 +1701,6 @@
         }
       }
     },
-    "searchLabel" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Athlete name"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nom de l'athlète"
-          }
-        }
-      }
-    },
     "searchPlaceholder" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1731,6 +1714,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Rechercher…"
+          }
+        }
+      }
+    },
+    "seeAll" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "See all ({count})"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tout voir ({count})"
           }
         }
       }

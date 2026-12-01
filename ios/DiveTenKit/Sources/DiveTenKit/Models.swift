@@ -173,7 +173,7 @@ public struct AthleteSearchReply: Decodable, Sendable, Equatable {
     public let hasMore: Bool
 }
 
-/// The answer Athlètes shows for a search: the server's reply, or, when the network failed, the
+/// The answer Rechercher shows for a name search: the server's reply, or, when the network failed, the
 /// matches from the diver list kept on the device (`offline`).
 public struct AthleteSearchAnswer: Sendable, Equatable {
     public let reply: AthleteSearchReply

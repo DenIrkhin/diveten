@@ -4,7 +4,7 @@ import XCTest
 /// The app on fixture data (Helpers.swift). Every test starts the app in French unless it says
 /// otherwise.
 final class DiveTenUITests: XCTestCase {
-    private static let frenchLabels = ["Compétitions", "Calendrier", "Athlètes", "Clubs", "Réglages"]
+    private static let frenchLabels = ["Compétitions", "Calendrier", "Athlètes", "Clubs"]
 
     /// The temporary fixture folder of `testEntryStandingsOnlyNote`, removed after the test.
     private var standingsFolder: URL?
@@ -29,18 +29,6 @@ final class DiveTenUITests: XCTestCase {
     private func meetsLabel(_ app: XCUIApplication) -> String? {
         let button = tab(app, "tab.meets")
         return button.exists ? button.label : nil
-    }
-
-    /// Clears Athlètes' search field with its clear button (labelled `clear`) when it has text, then
-    /// types `text` and the return key.
-    @MainActor
-    private func searchFor(_ app: XCUIApplication, _ text: String, clear: String) {
-        let clearButton = app.buttons.matching(NSPredicate(format: "label == %@", clear)).firstMatch
-        if clearButton.exists { clearButton.tap() }
-        let search = app.textFields["athletes.search"]
-        XCTAssertTrue(search.waitForExistence(timeout: 10), "athletes.search")
-        search.tap()
-        search.typeText(text + "\n")
     }
 
     /// The result rows of Athlètes from one snapshot of the app, top to bottom. A snapshot keeps its
@@ -68,14 +56,15 @@ final class DiveTenUITests: XCTestCase {
         return try XCTUnwrap(observed)
     }
 
-    /// The five tabs are in the web app's order, and each one opens its list.
+    /// The four tabs are in the web app's order with Rechercher last, each list tab opens its list, the
+    /// gear opens Réglages, and Rechercher finds Alice.
     @MainActor
     func testTabsOpenTheirLists() throws {
         let app = launch()
         if isPhone {
             XCTAssertTrue(app.tabBars.firstMatch.waitForExistence(timeout: 10))
             XCTAssertTrue(
-                eventually { tabBarLabels(app) == Self.frenchLabels },
+                eventually { tabBarLabels(app) == Self.frenchLabels + ["Rechercher"] },
                 "tab labels: \(tabBarLabels(app))")
         } else {
             let anyTab = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'tab.'")).firstMatch
@@ -95,16 +84,13 @@ final class DiveTenUITests: XCTestCase {
             XCTAssertTrue(row(app, rowId, label).waitForExistence(timeout: 10), "\(tabId): \(label)")
         }
 
-        openTab(app, "tab.settings")
+        openSettings(app)
         let email = app.staticTexts["settings.email"]
         XCTAssertTrue(email.waitForExistence(timeout: 10))
         XCTAssertEqual(email.label, "parent@example.com")
+        closeSettings(app)
 
-        openTab(app, "tab.athletes")
-        let search = app.textFields["athletes.search"]
-        XCTAssertTrue(search.waitForExistence(timeout: 10))
-        search.tap()
-        search.typeText("le\n")
+        searchFor(app, "le")
         XCTAssertTrue(row(app, "athletes.result", "COURVILLE, Alice").waitForExistence(timeout: 10))
     }
 
@@ -186,7 +172,7 @@ final class DiveTenUITests: XCTestCase {
         XCTAssertFalse(element(app, "signin.welcome").exists)
         let device = isPhone ? "diveten-iPhone" : "diveten-iPad"
         logCheck("A2", "\(device) taps=1 welcome=gone meets=\"Omnium de Sainte-Ondine 2026\"")
-        openTab(app, "tab.settings")
+        openSettings(app)
         let email = app.staticTexts["settings.email"]
         XCTAssertTrue(email.waitForExistence(timeout: 10), "settings.email")
         XCTAssertEqual(email.label, "viewer@example.test")
@@ -251,7 +237,7 @@ final class DiveTenUITests: XCTestCase {
     @MainActor
     func testSignOutShowsWelcomePage() throws {
         let app = launch()
-        openTab(app, "tab.settings")
+        openSettings(app)
         let signOut = app.buttons["settings.signOut"]
         XCTAssertTrue(signOut.waitForExistence(timeout: 10))
         signOut.tap()
@@ -265,7 +251,7 @@ final class DiveTenUITests: XCTestCase {
     func testSignOutForgetsSavedReplies() throws {
         let online = launch()
         XCTAssertTrue(row(online, "meets.row", "Omnium de Sainte-Ondine 2026").waitForExistence(timeout: 10))
-        openTab(online, "tab.settings")
+        openSettings(online)
         let signOut = online.buttons["settings.signOut"]
         XCTAssertTrue(signOut.waitForExistence(timeout: 10))
         signOut.tap()
@@ -279,7 +265,7 @@ final class DiveTenUITests: XCTestCase {
     }
 
     /// Signed out (every fixture request gets a 401), "Explorer avec des données d'exemple" opens the
-    /// tabs on the sample replies bundled in the app, with the sample label, and Réglages has the
+    /// tabs on the sample replies bundled in the app, with the sample label, and Réglages (the gear) has the
     /// privacy and support links. "Quitter les données d'exemple" brings the welcome page back. The
     /// four screenshots are the cycle's proof.
     @MainActor
@@ -301,7 +287,7 @@ final class DiveTenUITests: XCTestCase {
         XCTAssertTrue(row(app, "calendar.row", "Invitation de Noël de Sainte-Ondine").waitForExistence(timeout: 10))
         XCTAssertTrue(row(app, "sample.label", "Données d'exemple").waitForExistence(timeout: 10))
 
-        openTab(app, "tab.settings")
+        openSettings(app)
         let leave = app.buttons["settings.leaveSample"]
         XCTAssertTrue(leave.waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["settings.signOut"].exists)
@@ -314,7 +300,7 @@ final class DiveTenUITests: XCTestCase {
         XCTAssertTrue(element(app, "settings.privacyPolicy").exists)
         shot(app, "fr", "sample-04-links")
 
-        for _ in 0..<4 { app.swipeDown() }
+        for _ in 0..<4 where !(leave.exists && leave.isHittable) { app.swipeDown() }
         XCTAssertTrue(leave.waitForExistence(timeout: 10))
         leave.tap()
         XCTAssertTrue(app.buttons["signin.sample"].waitForExistence(timeout: 10))
@@ -322,17 +308,23 @@ final class DiveTenUITests: XCTestCase {
         logCheck("A5", "\(isPhone ? "diveten-iPhone" : "diveten-iPad") leave_sample welcome=yes")
     }
 
-    /// The language picker in Réglages renames the tabs: French at launch, English, then French.
+    /// The language picker in Réglages (the gear) renames the tabs: French at launch, English, then
+    /// French.
     @MainActor
     func testLanguageRenamesTabs() throws {
         let app = launch()
         XCTAssertTrue(eventually { meetsLabel(app) == "Compétitions" }, "meets tab at launch")
-        openTab(app, "tab.settings")
+        openSettings(app)
         let english = app.buttons["English"]
         XCTAssertTrue(english.waitForExistence(timeout: 10))
         english.tap()
+        closeSettings(app)
         XCTAssertTrue(eventually(timeout: 20) { meetsLabel(app) == "Meets" }, "meets tab after English")
-        app.buttons["Français"].tap()
+        openSettings(app)
+        let french = app.buttons["Français"]
+        XCTAssertTrue(french.waitForExistence(timeout: 10))
+        french.tap()
+        closeSettings(app)
         XCTAssertTrue(
             eventually(timeout: 20) { meetsLabel(app) == "Compétitions" }, "meets tab after Français")
     }
@@ -355,15 +347,16 @@ final class DiveTenUITests: XCTestCase {
     }
 
     /// A followed diver with no visible result (an id no fixture has): once the reply has loaded,
-    /// Athlètes shows no Suivis section, and Réglages says no diver is followed.
+    /// Athlètes shows no Suivis section but the sentence on how to follow a diver, and
+    /// Réglages says no diver is followed.
     @MainActor
     func testFollowedWithNoVisibleResult() throws {
         let app = launch(follows: ["00000000-0000-4000-8000-0000000000ff"])
         openTab(app, "tab.athletes")
-        XCTAssertTrue(app.textFields["athletes.search"].waitForExistence(timeout: 10))
+        XCTAssertTrue(element(app, "athletes.noFollowed").waitForExistence(timeout: 10))
         XCTAssertTrue(eventually { !text(app, "Suivis").exists }, "the Suivis heading is hidden")
         XCTAssertFalse(element(app, "athletes.followed").exists)
-        openTab(app, "tab.settings")
+        openSettings(app)
         XCTAssertTrue(app.staticTexts["settings.noFollowed"].waitForExistence(timeout: 10))
     }
 
@@ -781,16 +774,12 @@ final class DiveTenUITests: XCTestCase {
         shot(english, "en", "levels-all")
     }
 
-    /// Sample mode: searching "le" lists each diver with their club, as the web's search does; a row
+    /// Sample mode: searching "le" in Rechercher lists each diver with their club, as the web's search does; a row
     /// still opens the diver.
     @MainActor
     func testSampleSearchShowsClubs() throws {
         let app = launchSample()
-        openTab(app, "tab.athletes")
-        let search = app.textFields["athletes.search"]
-        XCTAssertTrue(search.waitForExistence(timeout: 10))
-        search.tap()
-        search.typeText("le\n")
+        searchFor(app, "le")
         let alice = row(app, "athletes.result", "COURVILLE")
         let chloe = row(app, "athletes.result", "VERVILLE")
         XCTAssertTrue(alice.waitForExistence(timeout: 10), "alice")
@@ -870,7 +859,7 @@ final class DiveTenUITests: XCTestCase {
 
     /// Calendrier on 2026-11-15, month view: it opens on December 2026, the Invitation marks 4, 5
     /// and 6 December, and the arrows stop at October and December (the season's meets and today).
-    /// Then the list's search keeps only the meet that matches.
+    /// Then Rechercher's Calendrier section keeps only the meet that matches.
     @MainActor
     func testCalendarMonthAndSearch() throws {
         let app = launch()
@@ -908,16 +897,11 @@ final class DiveTenUITests: XCTestCase {
         for _ in 0..<3 where !invitation.isHittable { app.swipeUp() }
         XCTAssertTrue(invitation.isHittable, "the Invitation under the grid")
 
-        for _ in 0..<3 { app.swipeDown() }
-        app.buttons["Liste"].tap()
-        let search = app.textFields["calendar.search"]
-        XCTAssertTrue(search.waitForExistence(timeout: 10))
-        search.tap()
-        search.typeText("ondine\n")
-        XCTAssertTrue(
-            eventually { !self.row(app, "calendar.row", "Régionale de printemps").exists },
-            "the undated meet is hidden")
-        XCTAssertTrue(invitation.exists)
+        searchFor(app, "ondine")
+        hideKeyboard(app)
+        for _ in 0..<3 where !invitation.exists { element(app, "search.list").swipeUp() }
+        XCTAssertTrue(invitation.exists, "Rechercher keeps the Invitation")
+        XCTAssertFalse(row(app, "calendar.row", "Régionale de printemps").exists, "the undated meet is hidden")
         XCTAssertFalse(row(app, "calendar.row", "Coupe d'automne de Val-des-Hérons").exists)
     }
 
@@ -929,32 +913,38 @@ final class DiveTenUITests: XCTestCase {
             .firstMatch
     }
 
-    /// Follow on the diver's page, then unfollow in Réglages, which lists only that diver; back in
-    /// Athlètes, the diver's page offers Suivre again.
+    /// Follow on the diver's page (from her club), then unfollow in Réglages, which lists only that
+    /// diver; back on her page, Suivre shows again.
     @MainActor
     func testFollowThenUnfollow() throws {
         let app = launch()
-        openTab(app, "tab.athletes")
-        let search = app.textFields["athletes.search"]
-        XCTAssertTrue(search.waitForExistence(timeout: 10))
-        search.tap()
-        search.typeText("le\n")
-        let result = row(app, "athletes.result", "COURVILLE, Alice")
-        XCTAssertTrue(result.waitForExistence(timeout: 10))
-        result.tap()
+        openTab(app, "tab.clubs")
+        func openAlice() {
+            let club = row(app, "clubs.row", "Club aquatique de Val-des-Hérons")
+            XCTAssertTrue(club.waitForExistence(timeout: 10), "clubs.row")
+            club.tap()
+            let alice = row(app, "club.athlete", "COURVILLE, Alice")
+            XCTAssertTrue(alice.waitForExistence(timeout: 10), "club.athlete")
+            alice.tap()
+        }
+        openAlice()
         let follow = app.buttons["athlete.follow"]
         XCTAssertTrue(follow.waitForExistence(timeout: 10))
         XCTAssertTrue(follow.label.contains("Suivre"), follow.label)
         follow.tap()
         XCTAssertTrue(eventually { follow.label.contains("Ne plus suivre") }, follow.label)
-        openTab(app, "tab.settings")
+        back(app)
+        back(app)
+        openSettings(app)
         let unfollow = app.buttons["settings.unfollow"]
         XCTAssertTrue(unfollow.waitForExistence(timeout: 10))
         XCTAssertTrue(unfollow.label.contains("COURVILLE, Alice"), unfollow.label)
         XCTAssertEqual(app.buttons.matching(identifier: "settings.unfollow").count, 1)
         unfollow.tap()
         XCTAssertTrue(app.staticTexts["settings.noFollowed"].waitForExistence(timeout: 10))
-        openTab(app, "tab.athletes")
+        closeSettings(app)
+        openAlice()
+        XCTAssertTrue(follow.waitForExistence(timeout: 10))
         XCTAssertTrue(eventually { follow.label.contains("Suivre") }, follow.label)
     }
 
@@ -981,22 +971,20 @@ final class DiveTenUITests: XCTestCase {
         XCTAssertLessThan(retry.frame.minY - sentence.frame.maxY, 80, "Réessayer is right under the sentence")
     }
 
-    /// Offline, name search reads the diver list the app saved when Athlètes opened online: the line
-    /// with the list's date above the matches in the list's order; a search with no match says so
-    /// under the line. The list stays for an English launch.
+    /// Offline, Rechercher's name search reads the diver list the app saved when Rechercher opened
+    /// online: the line with the list's date above the matches in the list's order; a search with no
+    /// match shows the line and "Aucun résultat". The list stays for an English launch.
     @MainActor
     func testOfflineSearchFromSavedList() throws {
         let online = launch()
-        openTab(online, "tab.athletes")
-        searchFor(online, "le", clear: "Effacer la recherche")
+        searchFor(online, "le")
         XCTAssertTrue(row(online, "athletes.result", "COURVILLE, Alice").waitForExistence(timeout: 10))
         XCTAssertTrue(row(online, "athletes.result", "VERVILLE, Chloé").waitForExistence(timeout: 10))
         XCTAssertFalse(element(online, "athletes.offlineNote").exists, "the server's answer has no offline line")
         online.terminate()
 
         let app = launch(["-ui-testing-offline"])
-        openTab(app, "tab.athletes")
-        searchFor(app, "le", clear: "Effacer la recherche")
+        searchFor(app, "le")
         let note = element(app, "athletes.offlineNote")
         XCTAssertTrue(note.waitForExistence(timeout: 10), "athletes.offlineNote")
         let frRows = try waitForResultRows(
@@ -1007,23 +995,23 @@ final class DiveTenUITests: XCTestCase {
         XCTAssertLessThan(note.frame.minY, firstRow, "the line is above the rows")
         shot(app, "fr", "offline-search")
 
-        searchFor(app, "chloé", clear: "Effacer la recherche")
+        searchFor(app, "chloé")
         let chloeRows = try waitForResultRows(app, labels: ["VERVILLE, Chloé · PLPM"])
         logCheck("A2", "fr chloé: rows \(chloeRows.map(\.label).joined(separator: " | "))")
 
-        searchFor(app, "zz", clear: "Effacer la recherche")
-        let none = text(app, "Aucun athlète trouvé.")
-        XCTAssertTrue(none.waitForExistence(timeout: 10), "zz: Aucun athlète trouvé.")
+        searchFor(app, "zz")
+        let none = app.staticTexts["search.noResults"]
+        XCTAssertTrue(none.waitForExistence(timeout: 10), "zz: search.noResults")
         let zzRows = try waitForResultRows(app, labels: [])
         let zzNote = element(app, "athletes.offlineNote")
         XCTAssertTrue(zzNote.exists, "zz: the line")
         logCheck("A2", "fr zz: line \"\(zzNote.label)\"; text \"\(none.label)\"; rows \(zzRows.count)")
         XCTAssertEqual(zzNote.label, "Recherche hors ligne, liste du 15 novembre 2026")
+        XCTAssertEqual(none.label, "Aucun résultat")
         app.terminate()
 
         let english = launch(["-ui-testing-offline"], language: "en")
-        openTab(english, "tab.athletes")
-        searchFor(english, "le", clear: "Clear search")
+        searchFor(english, "le", label: "Search")
         let enNote = element(english, "athletes.offlineNote")
         XCTAssertTrue(enNote.waitForExistence(timeout: 10), "athletes.offlineNote in English")
         let enRows = try waitForResultRows(
@@ -1035,13 +1023,13 @@ final class DiveTenUITests: XCTestCase {
 
     /// Offline with no diver list on the device, name search only says to open Athlètes once while
     /// online: after Sign out, which deletes the list, and after an online launch that never opened
-    /// Athlètes.
+    /// Athlètes or Rechercher.
     @MainActor
     func testOfflineSearchWithoutList() throws {
         let online = launch()
         openTab(online, "tab.athletes")
-        XCTAssertTrue(online.textFields["athletes.search"].waitForExistence(timeout: 10))
-        openTab(online, "tab.settings")
+        XCTAssertTrue(element(online, "athletes.noFollowed").waitForExistence(timeout: 10))
+        openSettings(online)
         let signOut = online.buttons["settings.signOut"]
         XCTAssertTrue(signOut.waitForExistence(timeout: 10))
         signOut.tap()
@@ -1049,8 +1037,7 @@ final class DiveTenUITests: XCTestCase {
         online.terminate()
 
         let app = launch(["-ui-testing-offline"])
-        openTab(app, "tab.athletes")
-        searchFor(app, "le", clear: "Effacer la recherche")
+        searchFor(app, "le")
         let missing = element(app, "athletes.offlineMissing")
         XCTAssertTrue(missing.waitForExistence(timeout: 10), "athletes.offlineMissing")
         logCheck(
@@ -1061,7 +1048,7 @@ final class DiveTenUITests: XCTestCase {
             missing.label, "Recherche hors ligne indisponible\u{00A0}: ouvrez Athlètes une fois en ligne sur cet appareil.")
         XCTAssertFalse(element(app, "athletes.result").exists, "no result row")
         XCTAssertFalse(app.buttons["load.retry"].exists, "no Réessayer")
-        XCTAssertFalse(text(app, "Aucun athlète trouvé.").exists, "no empty-list text")
+        XCTAssertFalse(element(app, "search.noResults").exists, "no Aucun résultat")
         shot(app, "fr", "offline-missing")
         app.terminate()
 
@@ -1069,8 +1056,7 @@ final class DiveTenUITests: XCTestCase {
         XCTAssertTrue(row(fresh, "meets.row", "Omnium de Sainte-Ondine 2026").waitForExistence(timeout: 10))
         fresh.terminate()
         let english = launch(["-ui-testing-offline"], language: "en")
-        openTab(english, "tab.athletes")
-        searchFor(english, "le", clear: "Clear search")
+        searchFor(english, "le", label: "Search")
         let enMissing = element(english, "athletes.offlineMissing")
         XCTAssertTrue(enMissing.waitForExistence(timeout: 10), "athletes.offlineMissing in English")
         logCheck("A3", "en le after an online launch without Athletes: \"\(enMissing.label)\"")
@@ -1094,7 +1080,7 @@ final class DiveTenUITests: XCTestCase {
         openTab(app, "tab.calendar")
         XCTAssertTrue(text(app, "Upcoming").waitForExistence(timeout: 10))
         XCTAssertTrue(text(app, "Past").exists)
-        openTab(app, "tab.settings")
+        openSettings(app)
         XCTAssertTrue(text(app, "Followed divers").waitForExistence(timeout: 10))
         let noFollowed = app.staticTexts["settings.noFollowed"]
         XCTAssertTrue(noFollowed.exists)

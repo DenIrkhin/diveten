@@ -31,40 +31,6 @@ extension View {
     }
 }
 
-/// A search box with an accessibility identifier, which SwiftUI's `.searchable` field lacks. The
-/// return key closes the keyboard.
-struct SearchField: View {
-    let prompt: String
-    @Binding var text: String
-    let id: String
-    let clearLabel: String
-
-    var body: some View {
-        HStack {
-            Image(systemName: "magnifyingglass")
-                .foregroundStyle(Theme.Palette.textSecondary)
-                .accessibilityHidden(true)
-            TextField(prompt, text: $text)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .submitLabel(.search)
-                .accessibilityIdentifier(id)
-            if !text.isEmpty {
-                Button {
-                    text = ""
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                }
-                .buttonStyle(.borderless)
-                .foregroundStyle(Theme.Palette.textSecondary)
-                .frame(minWidth: 44, minHeight: 44)
-                .accessibilityLabel(clearLabel)
-            }
-        }
-        .frame(minHeight: 44)
-    }
-}
-
 /// An entry's place as the web's rank badge (`worker/app/render.ts:197-214`): a medal and the rank
 /// for 1 to 3, the printed rank with V for a visitor, HC for an exhibition entry. The medal is
 /// colour and symbol; VoiceOver hears the rank and the words.

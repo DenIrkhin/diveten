@@ -75,7 +75,7 @@ final class AppModel {
     private(set) var info: Info? = nil
     /// The divers followed on this device, kept in `UserDefaults`.
     private(set) var follows: FollowList
-    /// The newest result of each followed diver, for Athlètes and Réglages.
+    /// The newest result of each followed diver, for Athlètes, Rechercher and Réglages.
     private(set) var followed: Fetch<LatestResultsReply> = .loading
     /// True while `signIn(with:)` runs: every "Sign in" button is disabled.
     private(set) var isSigningIn = false
