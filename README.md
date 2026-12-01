@@ -65,3 +65,8 @@ bunx wrangler d1 execute diveten --local --command "SELECT url, parser_version F
 - [docs/PLAN.md](docs/PLAN.md): milestones and what is done.
 - [docs/SETUP.md](docs/SETUP.md): one-time Cloudflare, GitHub, and Healthchecks.io steps.
 - [AGENTS.md](AGENTS.md): rules for coding agents.
+
+## License
+
+MIT; see [LICENSE](LICENSE). The code is open source. The meet results that DiveTen stores live in its
+Cloudflare database, behind sign-in, and are not part of this repository.
