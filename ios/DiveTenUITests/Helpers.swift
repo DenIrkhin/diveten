@@ -17,7 +17,8 @@ enum UITestData {
     static let alice = "00000000-0000-4000-8000-000000000001"
     static let hugo = "00000000-0000-4000-8000-000000000002"
     static let mergedAlice = "00000000-0000-4000-8000-000000000009"
-    static let tabs = ["tab.meets", "tab.calendar", "tab.athletes", "tab.clubs", "tab.settings"]
+    /// The tabs in the tab bar's order: the four list tabs, then Rechercher.
+    static let tabs = ["tab.meets", "tab.calendar", "tab.athletes", "tab.clubs", "tab.search"]
 }
 
 extension XCTestCase {
@@ -110,8 +111,8 @@ extension XCTestCase {
 
     /// The button of the tab with this identifier.
     /// - iPhone: iOS 26 and later leave the bottom tab bar's buttons without their accessibility
-    ///   identifiers, so this is the button at the tab's position in the tab bar.
-    ///   `testTabsOpenTheirLists` checks the five labels in order.
+    ///   identifiers, so this is the button at the tab's position in the tab bar: the four tabs, then
+    ///   Rechercher's magnifier. `testTabsOpenTheirLists` checks the labels in order.
     /// - iPad: the strip at the top keeps the identifiers but shows only the tabs that fit, with
     ///   "Page précédente" and "Page suivante" buttons for the others, so this pages back, then
     ///   forward, until the tab shows.
@@ -145,6 +146,70 @@ extension XCTestCase {
         button.tap()
     }
 
+    /// Rechercher's button: on iPhone the round magnifier at the right end of the tab bar, found by its
+    /// label ("Rechercher", or "Search" in English); on iPad the strip's search tab.
+    @MainActor
+    func searchButton(_ app: XCUIApplication, label: String = "Rechercher") -> XCUIElement {
+        guard isPhone else { return tab(app, "tab.search") }
+        return app.tabBars.buttons.matching(NSPredicate(format: "label == %@", label)).firstMatch
+    }
+
+    /// Types `text` and the return key into Rechercher's field, after clearing it. The first time it
+    /// opens Rechercher: on iPhone one tap shows the field at the bottom with the keyboard; on iPad the
+    /// magnifier at the top right of the page opens the field. SwiftUI's search field has no
+    /// identifier; it is the app's only one.
+    @MainActor
+    func searchFor(_ app: XCUIApplication, _ text: String, label: String = "Rechercher") {
+        let field = app.searchFields.firstMatch
+        if !field.exists {
+            let button = searchButton(app, label: label)
+            XCTAssertTrue(button.waitForExistence(timeout: 10), "search button \(label)")
+            button.tap()
+            if !isPhone && !field.waitForExistence(timeout: 3) {
+                let corner = app.buttons
+                    .matching(NSPredicate(format: "label == %@ AND identifier == ''", label)).firstMatch
+                XCTAssertTrue(corner.waitForExistence(timeout: 10), "iPad magnifier \(label)")
+                corner.tap()
+            }
+        }
+        XCTAssertTrue(field.waitForExistence(timeout: 10), "search field")
+        if (field.value(forKey: "hasKeyboardFocus") as? Bool) != true { field.tap() }
+        // The keyboard's one-time "slide to type" card covers the keys on a fresh simulator.
+        let onboarding = app.buttons.matching(NSPredicate(format: "label IN %@", ["Continue", "Continuer"]))
+            .firstMatch
+        if onboarding.exists { onboarding.tap() }
+        let current = field.value as? String ?? ""
+        if !current.isEmpty && current != field.placeholderValue {
+            field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: current.count))
+        }
+        field.typeText(text + "\n")
+    }
+
+    /// Hides the keyboard by dragging Rechercher's list, which closes it as it scrolls.
+    @MainActor
+    func hideKeyboard(_ app: XCUIApplication) {
+        guard app.keyboards.count > 0 else { return }
+        element(app, "search.list").swipeDown()
+        XCTAssertTrue(eventually(timeout: 5) { app.keyboards.count == 0 }, "keyboard hidden")
+    }
+
+    /// Opens Réglages with the gear at the top right of the tab's first screen.
+    @MainActor
+    func openSettings(_ app: XCUIApplication) {
+        let gear = app.buttons["settings.open"].firstMatch
+        XCTAssertTrue(gear.waitForExistence(timeout: 10), "settings.open")
+        gear.tap()
+    }
+
+    /// Closes Réglages' sheet when it shows.
+    @MainActor
+    func closeSettings(_ app: XCUIApplication) {
+        let close = app.buttons["settings.close"].firstMatch
+        guard close.waitForExistence(timeout: 5) else { return }
+        close.tap()
+        XCTAssertTrue(eventually { !close.exists }, "Réglages closed")
+    }
+
     /// The first element with this accessibility identifier.
     @MainActor
     func element(_ app: XCUIApplication, _ id: String) -> XCUIElement {
@@ -171,6 +236,35 @@ extension XCTestCase {
     func shot(_ app: XCUIApplication, _ language: String, _ name: String, screen: Bool = false) {
         let attachment = XCTAttachment(screenshot: screen ? XCUIScreen.main.screenshot() : app.screenshot())
         attachment.name = "\(isPhone ? "iphone" : "ipad")-\(language)-\(name)"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    /// Saves screenshots side by side at half size, each under its caption, as one image named
+    /// `<iphone|ipad>-<language>-<name>`: one evidence image for several screens.
+    @MainActor
+    func composite(_ parts: [(caption: String, screenshot: XCUIScreenshot)], _ language: String, _ name: String) {
+        let images = parts.map { $0.screenshot.image }
+        guard let first = images.first else { return }
+        let cell = CGSize(width: first.size.width / 2, height: first.size.height / 2)
+        let captionHeight: CGFloat = 24
+        let canvas = CGSize(width: cell.width * CGFloat(images.count), height: cell.height + captionHeight)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = first.scale
+        let image = UIGraphicsImageRenderer(size: canvas, format: format).image { context in
+            UIColor.white.setFill()
+            context.fill(CGRect(origin: .zero, size: canvas))
+            for (index, part) in parts.enumerated() {
+                let x = cell.width * CGFloat(index)
+                (part.caption as NSString).draw(
+                    at: CGPoint(x: x + 6, y: 4),
+                    withAttributes: [.font: UIFont.boldSystemFont(ofSize: 13), .foregroundColor: UIColor.black])
+                images[index].draw(in: CGRect(x: x, y: captionHeight, width: cell.width, height: cell.height))
+            }
+        }
+        let attachment = XCTAttachment(
+            uniformTypeIdentifier: "public.png", name: "\(isPhone ? "iphone" : "ipad")-\(language)-\(name)",
+            payload: image.pngData(), userInfo: nil)
         attachment.lifetime = .keepAlways
         add(attachment)
     }

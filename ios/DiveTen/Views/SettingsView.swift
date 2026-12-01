@@ -2,13 +2,15 @@ import DiveTenKit
 import Foundation
 import SwiftUI
 
-/// Réglages (`worker/app/render.ts:1215-1257`), in the web Settings page's order with the account
-/// after the language: language, the signed-in email with Sign out (in sample-data mode, Quitter les
-/// données d'exemple instead), the followed divers with Unfollow, the offline note, the data
-/// sources, the privacy note with the privacy policy link, and the support link.
-struct SettingsTab: View {
+/// Réglages, in a sheet from the gear at the top right of each tab (`SettingsButton`), in the web
+/// Settings page's order with the account after the language (`worker/app/render.ts:1584-1628`):
+/// language, the signed-in email with Sign out (in sample-data mode, Quitter les données d'exemple
+/// instead), the followed divers with Unfollow, the offline note, the data sources, the privacy note
+/// with the privacy policy link, and the support link. Close returns to the tab.
+struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @AppStorage("language") private var language: LanguageChoice = .system
+    @Environment(\.dismiss) private var dismiss
     private let t: AppText
     @State private var attempt = 0
 
@@ -122,6 +124,12 @@ struct SettingsTab: View {
             .themedList()
             .navigationTitle(t(.settings))
             .toolbarTitleDisplayMode(.inlineLarge)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(role: .close) { dismiss() }
+                        .accessibilityIdentifier("settings.close")
+                }
+            }
             .task(id: "\(model.follows.ids.joined(separator: ","))|\(model.token ?? "")|\(attempt)") {
                 await model.refreshFollowed()
             }

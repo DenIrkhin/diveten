@@ -1,18 +1,15 @@
 import DiveTenKit
 import SwiftUI
 
-/// Athlètes (`worker/app/render.ts:892-956`): the followed divers, each with the first result of
-/// their newest meet, then the name search, which needs 2 letters, shows 50 names at most and says
-/// when there are more. Offline, the search reads the diver list kept on the device
-/// (`AppModel.refreshDiverIndex`), as the web's does. A followed diver opens their page, whose first result is their newest: the
-/// three-tap path of `docs/PLAN.md` M3.
+/// Athlètes (`worker/app/render.ts:982-1051`): the followed divers, each with the first result of their
+/// newest meet; with none, the line that says how to follow one. A followed diver opens their page,
+/// whose first result is their newest: the three-tap path of `docs/PLAN.md` M3. Names are searched in
+/// Rechercher (`SearchTab`). Opening Athlètes also keeps the device's diver list fresh for offline name
+/// search (`AppModel.refreshDiverIndex`).
 struct AthletesTab: View {
     @Environment(AppModel.self) private var model
     private let t: AppText
-    @State private var query = ""
-    @State private var found: Fetch<AthleteSearchAnswer> = .loading
     @State private var followedAttempt = 0
-    @State private var searchAttempt = 0
 
     init(t: AppText) {
         self.t = t
@@ -35,82 +32,32 @@ struct AthletesTab: View {
                         SectionTitle(text: t(.following))
                     }
                     .surfaceRow()
+                } else {
+                    Text(t(.noFollowed))
+                        .foregroundStyle(Theme.Palette.textSecondary)
+                        .accessibilityIdentifier("athletes.noFollowed")
+                        .surfaceRow()
                 }
-                Section {
-                    SearchField(
-                        prompt: t(.searchLabel), text: $query, id: "athletes.search", clearLabel: t(.clearSearch))
-                    if AthleteSearch.canSearch(query) {
-                        FetchRows(t: t, fetch: found, retry: { searchAttempt += 1 }) { answer in
-                            if answer.offline == .noList {
-                                Text(t(.offlineSearchMissing))
-                                    .foregroundStyle(Theme.Palette.textSecondary)
-                                    .accessibilityIdentifier("athletes.offlineMissing")
-                            } else {
-                                if case .list(let generatedAt) = answer.offline {
-                                    Text(t(.offlineSearchNote, ["date": t.longDate(generatedAt)]))
-                                        .font(Theme.TypeScale.note)
-                                        .foregroundStyle(Theme.Palette.textSecondary)
-                                        .accessibilityIdentifier("athletes.offlineNote")
-                                }
-                                if answer.reply.athletes.isEmpty {
-                                    Text(t(.noAthletes))
-                                        .foregroundStyle(Theme.Palette.textSecondary)
-                                }
-                                ForEach(answer.reply.athletes, id: \.id) { athlete in
-                                    NavigationLink(value: Destination.athlete(id: athlete.id)) {
-                                        Text(verbatim: athlete.club.map { "\(athlete.name) · \($0)" } ?? athlete.name)
-                                    }
-                                    .accessibilityIdentifier("athletes.result")
-                                }
-                                if answer.reply.hasMore {
-                                    Text(t(.tooMany))
-                                        .font(Theme.TypeScale.note)
-                                        .foregroundStyle(Theme.Palette.textSecondary)
-                                }
-                            }
-                        }
-                    } else {
-                        Text(t(.searchHint))
-                            .foregroundStyle(Theme.Palette.textSecondary)
-                    }
-                } header: {
-                    SectionTitle(text: t(.searchLabel))
-                }
-                .surfaceRow()
             }
             .themedList()
             .accessibilityIdentifier("athletes.list")
-            .scrollDismissesKeyboard(.immediately)
             .navigationTitle(t(.athletes))
             .toolbarTitleDisplayMode(.inlineLarge)
             .destinations(t)
+            .settingsButton(t)
             .task(id: "\(model.follows.ids.joined(separator: ","))|\(model.token ?? "")|\(followedAttempt)") {
                 await model.refreshFollowed()
-            }
-            .task(id: "\(query)|\(model.token ?? "")|\(searchAttempt)") {
-                await search()
             }
         }
         .task(id: model.token ?? "") {
             await model.refreshDiverIndex()
         }
     }
-
-    /// Searches once typing has paused for 0.3 s.
-    private func search() async {
-        let asked = query
-        guard AthleteSearch.canSearch(asked) else { return }
-        try? await Task.sleep(for: .milliseconds(300))
-        guard !Task.isCancelled, let next = await model.fetch({ try await $0.searchAthletes(asked) }) else {
-            return
-        }
-        found = next
-    }
 }
 
 /// A followed diver and the first result of their newest meet: the meet, the event (and the team
 /// for a team event), the rank badge and the total.
-private struct FollowedRow: View {
+struct FollowedRow: View {
     let t: AppText
     let item: FollowedResult
 

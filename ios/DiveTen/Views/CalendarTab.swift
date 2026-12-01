@@ -1,11 +1,11 @@
 import DiveTenKit
 import SwiftUI
 
-/// Calendrier: the season's meets from Plongeon Québec, as a list or a month grid, with a search box
-/// and a sort menu. The list shows upcoming meets first with undated ones after them, then past ones
-/// (`CalendarOrder`; `worker/app/render.ts:1294-1416`); the month grid marks each meet's days
+/// Calendrier: the season's meets from Plongeon Québec, as a list or a month grid, with a sort menu.
+/// The list shows upcoming meets first with undated ones after them, then past ones
+/// (`CalendarOrder`; `worker/app/render.ts:1375-1583`); the month grid marks each meet's days
 /// (`CalendarMonth`). Links open in Safari. Before the first calendar ingest, the reply has no
-/// season and the empty state shows.
+/// season and the empty state shows. Rechercher finds a meet by its title, place or Sportity code.
 struct CalendarTab: View {
     @Environment(AppModel.self) private var model
     private let t: AppText
@@ -22,6 +22,7 @@ struct CalendarTab: View {
             }
             .navigationTitle(t(.calendar))
             .toolbarTitleDisplayMode(.inlineLarge)
+            .settingsButton(t)
         }
     }
 }
@@ -36,7 +37,6 @@ private struct CalendarList: View {
     private let reply: CalendarReply
     private let today: String
     @AppStorage("calendarView") private var choice: CalendarViewChoice = .list
-    @State private var query = ""
     @State private var sort: CalendarSort = .dates
     @State private var direction: SortDirection = CalendarSort.dates.defaultDirection
     /// The month the grid shows; `nil` until the reader moves, which shows `CalendarMonth.opening`.
@@ -52,7 +52,6 @@ private struct CalendarList: View {
 
     var body: some View {
         if let season = reply.season {
-            let shown = CalendarOrder.filter(reply.entries, query: query)
             List {
                 Section {
                     Picker(t(.calendarView), selection: $choice) {
@@ -62,20 +61,16 @@ private struct CalendarList: View {
                     .pickerStyle(.segmented)
                     .controlSize(.large)
                     .accessibilityIdentifier("calendar.view")
-                    SearchField(
-                        prompt: t(.searchPlaceholder), text: $query, id: "calendar.search",
-                        clearLabel: t(.clearSearch))
                 }
                 .surfaceRow()
                 if choice == .list {
-                    listSections(season: season, shown: shown)
+                    listSections(season: season)
                 } else {
-                    monthSections(shown: shown)
+                    monthSections()
                 }
             }
             .themedList()
             .accessibilityIdentifier("calendar.list")
-            .scrollDismissesKeyboard(.immediately)
             .onChange(of: sort) { _, newSort in
                 direction = newSort.defaultDirection
             }
@@ -106,7 +101,7 @@ private struct CalendarList: View {
     /// The list: the season and its source, then upcoming meets (undated ones after them), then past
     /// ones, each section in the sort menu's order.
     @ViewBuilder
-    private func listSections(season: CalendarSeason, shown: [CalendarEntry]) -> some View {
+    private func listSections(season: CalendarSeason) -> some View {
         Section {
             Text(t(.calendarSeason, ["season": season.season]))
             if let url = URL(string: season.sourceUrl) {
@@ -116,44 +111,40 @@ private struct CalendarList: View {
             }
         }
         .surfaceRow()
-        if shown.isEmpty && !query.isEmpty {
-            noMeetsFound
-        } else {
-            let split = CalendarOrder.split(shown, today: today)
-            let upcoming = CalendarOrder.sort(split.upcoming, by: sort, direction: direction, lang: t.lang)
-            let past = CalendarOrder.sort(split.past, by: sort, direction: direction, lang: t.lang)
+        let split = CalendarOrder.split(reply.entries, today: today)
+        let upcoming = CalendarOrder.sort(split.upcoming, by: sort, direction: direction, lang: t.lang)
+        let past = CalendarOrder.sort(split.past, by: sort, direction: direction, lang: t.lang)
+        Section {
+            if upcoming.isEmpty {
+                Text(t(.calendarNoUpcoming))
+                    .foregroundStyle(Theme.Palette.textSecondary)
+            }
+            ForEach(upcoming, id: \.position) { entry in
+                CalendarRow(t: t, entry: entry)
+            }
+        } header: {
+            SectionTitle(text: t(.calendarUpcoming))
+        }
+        .surfaceRow()
+        if !past.isEmpty {
             Section {
-                if upcoming.isEmpty {
-                    Text(t(.calendarNoUpcoming))
-                        .foregroundStyle(Theme.Palette.textSecondary)
-                }
-                ForEach(upcoming, id: \.position) { entry in
+                ForEach(past, id: \.position) { entry in
                     CalendarRow(t: t, entry: entry)
                 }
             } header: {
-                SectionTitle(text: t(.calendarUpcoming))
+                SectionTitle(text: t(.calendarPast))
             }
             .surfaceRow()
-            if !past.isEmpty {
-                Section {
-                    ForEach(past, id: \.position) { entry in
-                        CalendarRow(t: t, entry: entry)
-                    }
-                } header: {
-                    SectionTitle(text: t(.calendarPast))
-                }
-                .surfaceRow()
-            }
         }
     }
 
     /// The month: the grid, then the chosen day's meets, then the undated ones, in the sort menu's
     /// order.
     @ViewBuilder
-    private func monthSections(shown: [CalendarEntry]) -> some View {
+    private func monthSections() -> some View {
         let range = CalendarMonth.range(reply.entries, today: today)
         let current = month ?? CalendarMonth.opening(reply.entries, today: today)
-        let sorted = CalendarOrder.sort(shown, by: sort, direction: direction, lang: t.lang)
+        let sorted = CalendarOrder.sort(reply.entries, by: sort, direction: direction, lang: t.lang)
         let weeks = CalendarMonth.weeks(current, entries: sorted)
         let days = weeks.joined().compactMap { $0 }
         let tapped = days.first { $0.date == tappedDay && !$0.entries.isEmpty }
@@ -172,9 +163,7 @@ private struct CalendarList: View {
                 })
         }
         .surfaceRow()
-        if shown.isEmpty && !query.isEmpty {
-            noMeetsFound
-        } else if let day = days.first(where: { $0.date == selected }) {
+        if let day = days.first(where: { $0.date == selected }) {
             Section {
                 ForEach(day.entries, id: \.position) { entry in
                     CalendarRow(t: t, entry: entry)
@@ -199,17 +188,11 @@ private struct CalendarList: View {
             .surfaceRow()
         }
     }
-
-    private var noMeetsFound: some View {
-        Text(t(.noMeetsFound))
-            .foregroundStyle(Theme.Palette.textSecondary)
-            .surfaceRow()
-    }
 }
 
 /// One meet of the calendar. Title, dates and place, section and Sportity code are one VoiceOver
 /// sentence; the links follow it.
-private struct CalendarRow: View {
+struct CalendarRow: View {
     let t: AppText
     let entry: CalendarEntry
 

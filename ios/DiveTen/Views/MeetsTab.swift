@@ -1,8 +1,9 @@
 import DiveTenKit
 import SwiftUI
 
-/// Compétitions: the published meets with a search box, level chips and a sort menu, using the web's
-/// rules (`MeetList`; `worker/app/render.ts:308-409`). A row opens the meet.
+/// Compétitions: the published meets with level chips and a sort menu, using the web's rules
+/// (`MeetList`; `worker/app/render.ts:347-487`). A row opens the meet. Rechercher finds a meet by its
+/// name or pool.
 struct MeetsTab: View {
     let t: AppText
 
@@ -14,6 +15,7 @@ struct MeetsTab: View {
             .navigationTitle(t(.meets))
             .toolbarTitleDisplayMode(.inlineLarge)
             .destinations(t)
+            .settingsButton(t)
         }
     }
 }
@@ -21,7 +23,6 @@ struct MeetsTab: View {
 private struct MeetsList: View {
     private let t: AppText
     private let meets: [MeetListItem]
-    @State private var query = ""
     @State private var sort: MeetSort = .dates
     @State private var direction: SortDirection = MeetSort.dates.defaultDirection
     @State private var level: MeetLevel?
@@ -33,14 +34,11 @@ private struct MeetsList: View {
 
     var body: some View {
         let shown = MeetList.sort(
-            MeetList.filter(meets, query: query, level: level), by: sort, direction: direction, lang: t.lang)
+            MeetList.filter(meets, query: "", level: level), by: sort, direction: direction, lang: t.lang)
         List {
-            SearchField(
-                prompt: t(.searchPlaceholder), text: $query, id: "meets.search", clearLabel: t(.clearSearch))
-                .surfaceRow()
             LevelChips(t: t, selection: $level).surfaceRow()
             if shown.isEmpty {
-                Text(query.isEmpty && level == nil ? t(.noMeets) : t(.noMeetsFound))
+                Text(level == nil ? t(.noMeets) : t(.noMeetsFound))
                     .foregroundStyle(Theme.Palette.textSecondary)
                     .surfaceRow()
             }
@@ -65,7 +63,6 @@ private struct MeetsList: View {
         }
         .themedList()
         .accessibilityIdentifier("meets.list")
-        .scrollDismissesKeyboard(.immediately)
         .onChange(of: sort) { _, newSort in
             direction = newSort.defaultDirection
         }
@@ -99,7 +96,7 @@ private struct MeetsList: View {
 }
 
 /// One meet: name, pool, dates, then the events and athletes counts.
-private struct MeetRow: View {
+struct MeetRow: View {
     let t: AppText
     let meet: MeetListItem
 
