@@ -1,10 +1,11 @@
 name: ios
 
-# The iOS app and DiveTenKit, its Swift package, on the self-hosted formik Mac: `swift test` for the
+# The iOS app and DiveTenKit, its Swift package, on self-hosted Macs: `swift test` for the
 # package, an unsigned Simulator build of the app, and an unsigned Release archive whose app
 # ios/scripts/check-archive.sh checks for the App Store keys. The archive's build number is this
 # workflow's run number, so a later upload from here rises with no stored counter. The UI tests
 # run only on a Mac (ios/README.md).
+# `test` runs on the Mac mini Mixik; the testflight job stays on the formik Mac.
 # On a pull request it runs when the app, the package, the API fixtures or this file change, and
 # only for a same-repository head whose author is an owner, member or collaborator. Renovate pull
 # requests (`renovate/` branches) skip it even when the path trigger matches. On a push to main it
@@ -29,8 +30,8 @@ jobs:
   test:
     name: DiveTenKit tests and app build
     # DiveTenKit needs Swift 6.2 and macOS 26 or later, and the app's project needs Xcode 27; the
-    # self-hosted formik Mac has both and costs no Actions minutes.
-    runs-on: [self-hosted, macOS, formik]
+    # self-hosted Mac mini Mixik has both and costs no Actions minutes.
+    runs-on: [self-hosted, macOS, mixik]
     timeout-minutes: 75 # 45-minute lock wait plus a background-priority build
     permissions:
       contents: read
@@ -126,7 +127,8 @@ jobs:
     # format() compares the variable as text: an unset variable is null, and GitHub turns null and
     # '0' into the number 0, so a bare `vars.DIVETEN_HOLD_TESTFLIGHT == '0'` is true when unset.
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && format('{0}', vars.DIVETEN_HOLD_TESTFLIGHT) == '0'
-    # The self-hosted formik Mac, as for `test`: it has Xcode 27 and costs no Actions minutes.
+    # The self-hosted formik Mac: TestFlight work stays there while `test` runs on Mixik. It has
+    # Xcode 27 and costs no Actions minutes.
     runs-on: [self-hosted, macOS, formik]
     timeout-minutes: 90 # 45-minute lock wait plus a background-priority build
     permissions:
