@@ -1,10 +1,11 @@
 name: ios
 
-# The iOS app and DiveTenKit, its Swift package, on the self-hosted formik Mac: `swift test` for the
+# The iOS app and DiveTenKit, its Swift package, on self-hosted Macs: `swift test` for the
 # package, an unsigned Simulator build of the app, and an unsigned Release archive whose app
 # ios/scripts/check-archive.sh checks for the App Store keys. The archive's build number is this
 # workflow's run number, so a later upload from here rises with no stored counter. The UI tests
 # run only on a Mac (ios/README.md).
+# `test` runs on the Mac mini Mixik; the testflight job stays on the formik Mac.
 # On a pull request it runs when the app, the package, the API fixtures or this file change, and
 # only for a same-repository head whose author is an owner, member or collaborator. Renovate pull
 # requests (`renovate/` branches) skip it even when the path trigger matches. On a push to main it
@@ -14,7 +15,7 @@ name: ios
 # entitlements with an ad hoc signature, exports it signed in Apple's cloud, checks the signed app
 # with ios/scripts/check-signed-app.sh and uploads that exported artifact.
 # TestFlight wipes its workspace before checkout and archives with DerivedData in runner temp.
-# Both build jobs take the shared Swift build lock and run Swift and Xcode at background priority.
+# Each build job takes its own Mac's shared Swift build lock and runs Swift and Xcode at background priority.
 
 on:
   pull_request:
@@ -29,8 +30,8 @@ jobs:
   test:
     name: DiveTenKit tests and app build
     # DiveTenKit needs Swift 6.2 and macOS 26 or later, and the app's project needs Xcode 27; the
-    # self-hosted formik Mac has both and costs no Actions minutes.
-    runs-on: [self-hosted, macOS, formik]
+    # self-hosted Mac mini Mixik has both and costs no Actions minutes.
+    runs-on: [self-hosted, macOS, mixik]
     timeout-minutes: 75 # 45-minute lock wait plus a background-priority build
     permissions:
       contents: read
@@ -57,7 +58,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          command -v gh >/dev/null || echo "::warning::gh is not on PATH: a stale run lock cannot be cleared"
+          command -v curl >/dev/null && command -v jq >/dev/null || echo "::warning::curl or jq is not on PATH: a stale run lock cannot be cleared"
           [ -d "${L%/*}" ] || { echo "::error::${L%/*} does not exist"; exit 1; }
           tries=0
           while :; do
@@ -79,7 +80,7 @@ jobs:
             fi
             if [ -n "$lock" ] && [ $(( $(date +%s) - ${lock##* } )) -gt 5400 ] &&
                [[ "$id" =~ ^[0-9]+$ ]] && [ "$repo" = "$GITHUB_REPOSITORY" ] &&
-               [ "$(gh run view "$id" --repo "$GITHUB_REPOSITORY" --json status -q .status 2>/dev/null)" = completed ] &&
+               [ "$(printf 'Authorization: Bearer %s\n' "$GH_TOKEN" | curl -fsS --max-time 20 -H @- -H 'Accept: application/vnd.github+json' "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/runs/$id" 2>/dev/null | jq -r .status 2>/dev/null)" = completed ] &&
                [ "$(stat -f '%i %m' "$L" 2>/dev/null)" = "$lock" ] &&
                [ "$(cat "$L/owner" 2>/dev/null)" = "$owner" ]; then
               rm -rf -- "$L"
@@ -126,7 +127,8 @@ jobs:
     # format() compares the variable as text: an unset variable is null, and GitHub turns null and
     # '0' into the number 0, so a bare `vars.DIVETEN_HOLD_TESTFLIGHT == '0'` is true when unset.
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && format('{0}', vars.DIVETEN_HOLD_TESTFLIGHT) == '0'
-    # The self-hosted formik Mac, as for `test`: it has Xcode 27 and costs no Actions minutes.
+    # The self-hosted formik Mac: TestFlight work stays there while `test` runs on Mixik. It has
+    # Xcode 27 and costs no Actions minutes.
     runs-on: [self-hosted, macOS, formik]
     timeout-minutes: 90 # 45-minute lock wait plus a background-priority build
     permissions:
@@ -166,7 +168,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          command -v gh >/dev/null || echo "::warning::gh is not on PATH: a stale run lock cannot be cleared"
+          command -v curl >/dev/null && command -v jq >/dev/null || echo "::warning::curl or jq is not on PATH: a stale run lock cannot be cleared"
           [ -d "${L%/*}" ] || { echo "::error::${L%/*} does not exist"; exit 1; }
           tries=0
           while :; do
@@ -188,7 +190,7 @@ jobs:
             fi
             if [ -n "$lock" ] && [ $(( $(date +%s) - ${lock##* } )) -gt 5400 ] &&
                [[ "$id" =~ ^[0-9]+$ ]] && [ "$repo" = "$GITHUB_REPOSITORY" ] &&
-               [ "$(gh run view "$id" --repo "$GITHUB_REPOSITORY" --json status -q .status 2>/dev/null)" = completed ] &&
+               [ "$(printf 'Authorization: Bearer %s\n' "$GH_TOKEN" | curl -fsS --max-time 20 -H @- -H 'Accept: application/vnd.github+json' "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/runs/$id" 2>/dev/null | jq -r .status 2>/dev/null)" = completed ] &&
                [ "$(stat -f '%i %m' "$L" 2>/dev/null)" = "$lock" ] &&
                [ "$(cat "$L/owner" 2>/dev/null)" = "$owner" ]; then
               rm -rf -- "$L"

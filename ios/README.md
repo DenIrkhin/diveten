@@ -146,7 +146,7 @@ push to `main` that changes `ios/` (not its Markdown) or `api/`. A Renovate pull
 changes the file still gets them. The push and TestFlight upload paths are unchanged. Its archive
 takes the workflow's run number as the build number.
 
-On formik, the iOS build jobs wait up to 45 minutes for the shared Swift build lock. If the wait expires, the job fails and the log names the holder or says `unknown`. While a job waits, the formik Mac runner is busy and the other iOS jobs queue behind it. `ci`, `biome`, deploys and pull request reviews run in `formik-diveten` pods and do not wait.
+The `test` job runs on the Mac mini Mixik and the TestFlight job on formik. On each Mac, the iOS build jobs wait up to 45 minutes for that Mac's shared Swift build lock, which local builds and chats on the same Mac also take. If the wait expires, the job fails and the log names the holder or says `unknown`. While a job waits, that Mac's runner is busy and the other iOS jobs for it queue behind it. `ci`, `biome`, deploys and pull request reviews run in `formik-diveten` pods and do not wait.
 
 The UI tests run only on a Mac. Make the two simulators once, then run the tests on each:
 
@@ -273,7 +273,7 @@ changes `ios/` (Markdown aside) or `api/`.
   1.0.4 has been on the App Store since Nov 29, 2026, so the one-tap sign-in raises
   `MARKETING_VERSION` to 1.0.5.
 
-The TestFlight job uses the same shared Swift build lock as the test job and local Swift builds on formik. Swift and Xcode build commands run at background priority. Both jobs release the lock at the end, even on failure. A person must remove a stuck lock left by a chat or another repository.
+The TestFlight job runs on formik and uses formik's shared Swift build lock, which local Swift builds on formik also take; the `test` job runs on Mixik under Mixik's lock. Swift and Xcode build commands run at background priority. Both jobs release the lock at the end, even on failure. A job removes a lock left by an earlier run of this repository once GitHub's API says that run has finished and the lock is over 90 minutes old; it asks with `curl` and `jq`, which both Macs have in `/usr/bin`. A person must remove a stuck lock left by a chat or another repository.
 
 The job reads three repository secrets, which the owner sets:
 

@@ -229,7 +229,7 @@ Migrations live in `db/migrations/*.sql` and are applied before running code:
   Eligible pull requests, Renovate's included, run `ci`, `biome`, the review guard and the
   review on `formik-diveten`. A Renovate pull request skips the `ios` test job even when it
   changes `ios.yml`. An ordinary eligible pull request that changes `ios.yml` still gets the
-  Xcode checks on the self-hosted formik Mac.
+  Xcode checks on the self-hosted Mac mini Mixik.
   The reviewer separately checks that the pull request is from this repository and checks the
   comment author's association for `/claude-review` requests. The comment guard and the review
   run on `formik-diveten` too. GitHub runs
