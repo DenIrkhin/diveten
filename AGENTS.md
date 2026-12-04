@@ -48,7 +48,8 @@ any other ref), applies the remote D1 migrations and deploys the Worker. It runs
 `formik-diveten`: a fresh runner pod on formik for each job, deleted when the job ends
 (503infra/formik-runners). The same pods run `ci`, `biome`, the Claude review, the scheduled
 Renovate job (from npm, no Docker), `retry-checkout.yml` and Renovate's pull request checks. The
-`ios` jobs run on the self-hosted formik Mac (`[self-hosted, macOS, formik]`); a Renovate pull
+`ios` test job runs on the self-hosted Mac mini Mixik (`[self-hosted, macOS, mixik]`) and the
+TestFlight job on the self-hosted formik Mac (`[self-hosted, macOS, formik]`); a Renovate pull
 request (a `renovate/` branch) skips the `ios` test job, even when the path trigger matches.
 Renovate opens pull requests but never merges them: a person merges
 after the team reviews. Agents never check out, install, test, ship or merge a `renovate/` branch

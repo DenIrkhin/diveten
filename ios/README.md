@@ -273,7 +273,7 @@ changes `ios/` (Markdown aside) or `api/`.
   1.0.4 has been on the App Store since Nov 29, 2026, so the one-tap sign-in raises
   `MARKETING_VERSION` to 1.0.5.
 
-The TestFlight job runs on formik and uses formik's shared Swift build lock, which local Swift builds on formik also take; the `test` job runs on Mixik under Mixik's lock. Swift and Xcode build commands run at background priority. Both jobs release the lock at the end, even on failure. A person must remove a stuck lock left by a chat or another repository.
+The TestFlight job runs on formik and uses formik's shared Swift build lock, which local Swift builds on formik also take; the `test` job runs on Mixik under Mixik's lock. Swift and Xcode build commands run at background priority. Both jobs release the lock at the end, even on failure. A job removes a lock left by an earlier run of this repository once GitHub's API says that run has finished and the lock is over 90 minutes old; it asks with `curl` and `jq`, which both Macs have in `/usr/bin`. A person must remove a stuck lock left by a chat or another repository.
 
 The job reads three repository secrets, which the owner sets:
 

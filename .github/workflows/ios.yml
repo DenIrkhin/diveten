@@ -15,7 +15,7 @@ name: ios
 # entitlements with an ad hoc signature, exports it signed in Apple's cloud, checks the signed app
 # with ios/scripts/check-signed-app.sh and uploads that exported artifact.
 # TestFlight wipes its workspace before checkout and archives with DerivedData in runner temp.
-# Both build jobs take the shared Swift build lock and run Swift and Xcode at background priority.
+# Each build job takes its own Mac's shared Swift build lock and runs Swift and Xcode at background priority.
 
 on:
   pull_request:
@@ -58,7 +58,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          command -v gh >/dev/null || echo "::warning::gh is not on PATH: a stale run lock cannot be cleared"
+          command -v curl >/dev/null && command -v jq >/dev/null || echo "::warning::curl or jq is not on PATH: a stale run lock cannot be cleared"
           [ -d "${L%/*}" ] || { echo "::error::${L%/*} does not exist"; exit 1; }
           tries=0
           while :; do
@@ -80,7 +80,7 @@ jobs:
             fi
             if [ -n "$lock" ] && [ $(( $(date +%s) - ${lock##* } )) -gt 5400 ] &&
                [[ "$id" =~ ^[0-9]+$ ]] && [ "$repo" = "$GITHUB_REPOSITORY" ] &&
-               [ "$(gh run view "$id" --repo "$GITHUB_REPOSITORY" --json status -q .status 2>/dev/null)" = completed ] &&
+               [ "$(printf 'Authorization: Bearer %s\n' "$GH_TOKEN" | curl -fsS --max-time 20 -H @- -H 'Accept: application/vnd.github+json' "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/runs/$id" 2>/dev/null | jq -r .status 2>/dev/null)" = completed ] &&
                [ "$(stat -f '%i %m' "$L" 2>/dev/null)" = "$lock" ] &&
                [ "$(cat "$L/owner" 2>/dev/null)" = "$owner" ]; then
               rm -rf -- "$L"
@@ -168,7 +168,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          command -v gh >/dev/null || echo "::warning::gh is not on PATH: a stale run lock cannot be cleared"
+          command -v curl >/dev/null && command -v jq >/dev/null || echo "::warning::curl or jq is not on PATH: a stale run lock cannot be cleared"
           [ -d "${L%/*}" ] || { echo "::error::${L%/*} does not exist"; exit 1; }
           tries=0
           while :; do
@@ -190,7 +190,7 @@ jobs:
             fi
             if [ -n "$lock" ] && [ $(( $(date +%s) - ${lock##* } )) -gt 5400 ] &&
                [[ "$id" =~ ^[0-9]+$ ]] && [ "$repo" = "$GITHUB_REPOSITORY" ] &&
-               [ "$(gh run view "$id" --repo "$GITHUB_REPOSITORY" --json status -q .status 2>/dev/null)" = completed ] &&
+               [ "$(printf 'Authorization: Bearer %s\n' "$GH_TOKEN" | curl -fsS --max-time 20 -H @- -H 'Accept: application/vnd.github+json' "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/runs/$id" 2>/dev/null | jq -r .status 2>/dev/null)" = completed ] &&
                [ "$(stat -f '%i %m' "$L" 2>/dev/null)" = "$lock" ] &&
                [ "$(cat "$L/owner" 2>/dev/null)" = "$owner" ]; then
               rm -rf -- "$L"
