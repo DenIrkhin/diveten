@@ -14,3 +14,6 @@
   underlined links in text, a darker gold first-place medal in dark mode, stronger penalty and
   search-box colours, a one-row sort form on phones, the FR/EN switch styled in the phone header,
   and tab names that wrap instead of being cut at large text sizes.
+- iOS app: pull down to refresh a list, and lists reload when you come back to the app. Athlètes
+  with no followed diver offers a Rechercher button, Sign out asks before it removes the offline
+  results, and Rechercher no longer says "Aucun résultat" while its lists load or fail.
