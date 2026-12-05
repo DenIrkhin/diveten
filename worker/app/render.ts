@@ -269,6 +269,26 @@ function divesLink(
   return `<a${cls} href="${escapeHtml(href)}" aria-label="${escapeHtml(label)}">${escapeHtml(totalText)}&nbsp;<span aria-hidden="true">›</span></a>`;
 }
 
+/**
+ * The line under a ranking that explains the HC (EX) and V tags its rows show, as rankBadge shows
+ * them: exhibition always, visitor only with a rank. "" when no row shows one.
+ */
+function rankLegend(
+  rows: ReadonlyArray<Pick<EntryRow, "rank" | "status">>,
+  t: (typeof APP_TEXT)["fr" | "en"],
+): string {
+  const parts: string[] = [];
+  if (rows.some((r) => r.status === "exhibition")) {
+    parts.push(`${t.exhibition} = ${t.exhibitionTitle}`);
+  }
+  if (rows.some((r) => r.status === "visitor" && r.rank !== null)) {
+    parts.push(`${t.visitor} = ${t.visitorTitle}`);
+  }
+  return parts.length === 0
+    ? ""
+    : `<p class="meta rank-legend">${escapeHtml(parts.join(" · "))}</p>`;
+}
+
 export interface LayoutOptions {
   title: string;
   activeNav?: "meets" | "calendar" | "athletes" | "clubs" | "settings";
@@ -346,6 +366,7 @@ export function layout(
             <img class="mobile-brand-mark" src="/favicon.svg" width="32" height="32" alt="">
             <span>DiveTen</span>
           </a>
+          ${langSwitch}
         </div>
       </header>
       <nav class="tab-bar" aria-label="${escapeHtml(t.navigation)}">
@@ -818,7 +839,8 @@ export function renderEventPage(
   <tbody role="rowgroup">
     ${rowsHtml}
   </tbody>
-</table>`;
+</table>
+${rankLegend(entries, t)}`;
 
   return layout(ctx, {
     title: `${label} — ${meet.name}`,
@@ -1171,6 +1193,13 @@ export function renderAthletePage(
   const privacyHtml = `<p class="privacy-notice">${escapeHtml(t.privacyNotice)} <a href="${escapeHtml(publicPageHref("/privacy", ctx.lang))}">${escapeHtml(t.privacyPolicyLink)}</a></p>`;
 
   const following = ctx.followedIds.includes(athlete.id);
+  const followHref = `/athletes/${encodeURIComponent(athlete.id)}?${following ? "unfollow" : "follow"}=${encodeURIComponent(athlete.id)}`;
+  const followLink = `<a class="follow-link" href="${followHref}" rel="nofollow">${escapeHtml(following ? t.unfollow : t.follow)}</a>`;
+  // Followed: a status beside the link that ends it. Not followed: the link alone.
+  const followHtml = following
+    ? `<span class="follow-status"><span aria-hidden="true">★</span> ${escapeHtml(t.followingStatus)}</span>
+  ${followLink}`
+    : followLink;
 
   const viewChip = (value: AthleteView, label: string) =>
     `<a href="${escapeHtml(buildQueryHref(ctx.url, { view: value === "board" ? "board" : null }))}" class="chip"${view === value ? ' aria-current="true"' : ""}>${escapeHtml(label)}</a>`;
@@ -1181,13 +1210,14 @@ export function renderAthletePage(
     ${clubsHtml ? `${clubsHtml} · ` : ""}
     <span class="meet-count">${escapeHtml(meetCountLabel)}</span>
   </div>
-  <a class="follow-link" href="/athletes/${encodeURIComponent(athlete.id)}?${following ? "unfollow" : "follow"}=${encodeURIComponent(athlete.id)}">${escapeHtml(following ? t.unfollow : t.follow)}</a>
+  ${followHtml}
 </div>
 <nav class="filter-chips" aria-label="${escapeHtml(t.resultsView)}">
   ${viewChip("meets", t.viewByMeet)}
   ${viewChip("board", t.viewByBoard)}
 </nav>
 ${view === "board" ? renderBoardView(ctx, results, athlete.display_name) : meetsHtml}
+${rankLegend(results, t)}
 ${privacyHtml}`;
 
   return layout(ctx, {

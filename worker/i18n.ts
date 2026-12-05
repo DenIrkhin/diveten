@@ -953,6 +953,7 @@ export type AppKey =
   | "following"
   | "follow"
   | "unfollow"
+  | "followingStatus"
   | "navSettings"
   | "followedDivers"
   | "noFollowed"
@@ -1095,6 +1096,7 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     following: "Suivis",
     follow: "Suivre",
     unfollow: "Ne plus suivre",
+    followingStatus: "Suivi",
     navSettings: "Réglages",
     followedDivers: "Plongeurs suivis",
     noFollowed:
@@ -1237,6 +1239,7 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     following: "Following",
     follow: "Follow",
     unfollow: "Unfollow",
+    followingStatus: "Following",
     navSettings: "Settings",
     followedDivers: "Followed divers",
     noFollowed: "You don't follow any divers yet. Find an athlete and tap Follow on their page.",

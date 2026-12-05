@@ -8,7 +8,7 @@ import {
   type TestWorker,
 } from "./helpers/worker.ts";
 
-const { meetA, alice } = API_V1_IDS;
+const { meetA, meetB, alice, hugo, chloe, zoe } = API_V1_IDS;
 
 /** The dive-sheet link attributes and text a total shows: its accessible name, the total, a chevron. */
 const L = (name: string, total: string) =>
@@ -27,6 +27,8 @@ describe("Find and follow on the results pages", () => {
       ownerEmail: "owner@example.com",
     });
     for (const statement of API_V1_SEED) await worker.db.prepare(statement).run();
+    // Made-up row: a visitor in event B/4, so it has a V row and no HC row.
+    await worker.db.prepare("UPDATE entry SET status = 'visitor' WHERE id = 'en-b4-5'").run();
   });
 
   afterAll(async () => {
@@ -102,5 +104,72 @@ describe("Find and follow on the results pages", () => {
     expect(en.body).toContain(
       '<span class="entry-count"><span class="sr-only">Entries: </span>1</span>',
     );
+  });
+
+  test("phones get the language switch in the header", async () => {
+    const barOf = (html: string) =>
+      html.split('<div class="mobile-bar">')[1]?.split("</header>")[0] ?? "";
+    const fr = await page("/meets?lang=fr");
+    const frBar = barOf(fr.body);
+    expect(frBar).toContain('<nav class="lang-switch" aria-label="Langue">');
+    expect(frBar).toContain('hreflang="fr" lang="fr" title="Français" aria-current="true">FR</a>');
+    expect(frBar).toContain('hreflang="en" lang="en" title="English">EN</a>');
+    // One switch in the rail and one in the phone header.
+    expect(fr.body.split('<nav class="lang-switch"')).toHaveLength(3);
+
+    const en = await page("/meets?lang=en");
+    expect(en.body).toContain('<html lang="en">');
+    const enBar = barOf(en.body);
+    expect(enBar).toContain('aria-label="Language"');
+    expect(enBar).toContain('title="English" aria-current="true">EN</a>');
+  });
+
+  test("a followed athlete shows that it is followed", async () => {
+    const cookie = `diveten-follow=${alice}`;
+    const fr = await page(`/athletes/${alice}?lang=fr`, cookie);
+    expect(fr.body).toContain(
+      '<span class="follow-status"><span aria-hidden="true">★</span> Suivi</span>',
+    );
+    expect(fr.body).toContain(
+      `<a class="follow-link" href="/athletes/${alice}?unfollow=${alice}" rel="nofollow">Ne plus suivre</a>`,
+    );
+
+    const en = await page(`/athletes/${alice}?lang=en`, cookie);
+    expect(en.body).toContain('<span aria-hidden="true">★</span> Following</span>');
+    expect(en.body).toContain('rel="nofollow">Unfollow</a>');
+
+    const plain = await page(`/athletes/${alice}?lang=fr`);
+    expect(plain.body).toContain(
+      `<a class="follow-link" href="/athletes/${alice}?follow=${alice}" rel="nofollow">Suivre</a>`,
+    );
+    expect(plain.body).not.toContain("follow-status");
+
+    const follow = await page(`/athletes/${alice}?follow=${alice}`);
+    expect(follow.status).toBe(302);
+    expect(new URL(follow.location ?? "", "http://localhost").pathname).toBe(`/athletes/${alice}`);
+  });
+
+  test("the HC and V legend lists only the tags the ranking shows", async () => {
+    const fr = await page(`/meets/${meetA}/1?lang=fr`);
+    expect(fr.body).toContain('<p class="meta rank-legend">HC = Hors concours · V = Visiteur</p>');
+    expect(fr.body.indexOf("rank-legend")).toBeGreaterThan(fr.body.indexOf("</table>"));
+    const en = await page(`/meets/${meetA}/1?lang=en`);
+    expect(en.body).toContain('<p class="meta rank-legend">EX = Exhibition · V = Visitor</p>');
+
+    const visitorOnly = await page(`/meets/${meetB}/4?lang=fr`);
+    expect(visitorOnly.body).toContain('<p class="meta rank-legend">V = Visiteur</p>');
+    const neither = await page(`/meets/${meetA}/2?lang=fr`);
+    expect(neither.body).not.toContain("rank-legend");
+
+    const legend = '<p class="meta rank-legend">V = Visiteur</p>';
+    for (const path of [`/athletes/${chloe}?lang=fr`, `/athletes/${chloe}?view=board&lang=fr`]) {
+      const { body } = await page(path);
+      expect(body).toContain(legend);
+      expect(body.indexOf(legend)).toBeLessThan(body.indexOf("privacy-notice"));
+    }
+    const exhibition = await page(`/athletes/${zoe}?lang=fr`);
+    expect(exhibition.body).toContain('<p class="meta rank-legend">HC = Hors concours</p>');
+    const ranked = await page(`/athletes/${hugo}?lang=fr`);
+    expect(ranked.body).not.toContain("rank-legend");
   });
 });
