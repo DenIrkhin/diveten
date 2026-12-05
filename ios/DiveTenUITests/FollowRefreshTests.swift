@@ -203,19 +203,22 @@ final class FollowRefreshTests: XCTestCase {
         let app = launch(["-ui-testing-offline"])
         searchFor(app, "Omnium")
         let none = element(app, "search.noResults")
+        // Every quarter second for 10 s: 40 checks, the n-th due at n × 0.25 s from the start.
+        let start = Date()
         var checks = 0
         var seen = 0
-        let end = Date().addingTimeInterval(10)
-        while Date() < end {
+        for tick in 0..<40 {
+            let wait = start.addingTimeInterval(Double(tick) * 0.25).timeIntervalSinceNow
+            if wait > 0 { Thread.sleep(forTimeInterval: wait) }
             checks += 1
             if none.exists { seen += 1 }
-            Thread.sleep(forTimeInterval: 0.25)
         }
+        let span = Date().timeIntervalSince(start)
         let listsError = element(app, "search.listsError")
         let retry = app.buttons["search.listsRetry"]
         XCTAssertTrue(listsError.waitForExistence(timeout: 10), "search.listsError")
         let athletesRetry = app.buttons["load.retry"].exists
-        logCheck("A5", "\(device) fr Omnium offline without lists: noResults seen \(seen) of \(checks) checks in 10 s; error=\"\(listsError.label)\" retry=\"\(retry.label)\" athletes load.retry=\(athletesRetry)")
+        logCheck("A5", "\(device) fr Omnium offline without lists: noResults seen \(seen) of \(checks) checks, one due every 0.25 s from 0 to 9.75 s (done after \(String(format: "%.1f", span)) s); error=\"\(listsError.label)\" retry=\"\(retry.label)\" athletes load.retry=\(athletesRetry)")
         XCTAssertEqual(seen, 0, "no Aucun résultat")
         XCTAssertEqual(listsError.label, "Pas de connexion Internet.")
         XCTAssertTrue(retry.exists, "search.listsRetry")
