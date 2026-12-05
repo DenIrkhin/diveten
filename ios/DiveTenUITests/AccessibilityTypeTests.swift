@@ -55,6 +55,21 @@ final class AccessibilityTypeTests: XCTestCase {
         return folder.path(percentEncoded: false)
     }
 
+    /// A fixture copy whose entry reply gives Alice's first dive, 103B, a 2-point penalty; its path.
+    @MainActor
+    private func penaltyCopy() throws -> String {
+        let folder = try fixtureCopy("diveten-a11y-penalty")
+        let file = folder.appending(path: "entry.json")
+        var entry = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+        var dives = try XCTUnwrap(entry["dives"] as? [[String: Any]])
+        XCTAssertEqual(dives.first?["code"] as? String, "103B")
+        dives[0]["penalty"] = 2
+        entry["dives"] = dives
+        try JSONSerialization.data(withJSONObject: entry).write(to: file)
+        logCheck("A1", "\(device) fixture copy \(folder.lastPathComponent)/entry.json dives[0] code=103B penalty=2")
+        return folder.path(percentEncoded: false)
+    }
+
     /// Scrolls until `target` is on screen: up first, then down, as a long list only builds the rows
     /// near the screen.
     @MainActor
@@ -96,10 +111,12 @@ final class AccessibilityTypeTests: XCTestCase {
     }
 
     /// A1. At AX3 each row leads with the name or event label, with the rank and total under it: the
-    /// event, Alice's dives, and her page by meet and by board.
+    /// event, Alice's dives, and her page by meet and by board. A fixture copy gives her first dive a
+    /// penalty, so the dives screen also shows the penalty line above points, cumul and rank.
     @MainActor
     func testRowsStackAtAX3() throws {
-        let app = launch(Self.ax3)
+        let fixtures = try penaltyCopy()
+        let app = launch(Self.ax3, fixtures: fixtures)
         openOmniumEvent(app, Self.girls1m)
         let alice = row(app, "event.row", "COURVILLE, Alice")
         reveal(app, alice)
@@ -112,8 +129,10 @@ final class AccessibilityTypeTests: XCTestCase {
         let dive = row(app, "entry.dive", "103B")
         reveal(app, dive)
         logCheck("A1", "\(device) AX3 entry.dive=\"\(dive.label)\" frame=\(dive.frame)")
+        XCTAssertTrue(dive.label.contains("Pén. -2, Points 32.00, Cumul 32.00, Rang 2"), dive.label)
         for _ in 0..<4 where dive.frame.minY > app.frame.height * 0.3 { app.swipeUp() }
         logCheck("A1", "\(device) AX3 entry.dive scrolled for the shot minY=\(dive.frame.minY) maxY=\(dive.frame.maxY) screen=\(app.frame.height)")
+        XCTAssertLessThanOrEqual(dive.frame.maxY, app.frame.height * 0.85, "entry.dive is not whole on screen")
         shot(app, "fr", "A1-entry-ax3")
 
         let diver = row(app, "entry.diver", "COURVILLE, Alice")
