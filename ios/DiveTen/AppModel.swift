@@ -198,10 +198,12 @@ final class AppModel {
     }
 
     /// Loads the newest result of each followed diver, then follows the kept diver instead of each
-    /// merged one.
-    func refreshFollowed() async {
+    /// merged one. With `keepingLoaded` (a pull down, a return to the app), a failed load leaves a
+    /// loaded reply on screen.
+    func refreshFollowed(keepingLoaded: Bool = false) async {
         let ids = follows.ids
         guard !ids.isEmpty, let next = await fetch({ try await $0.latestResults(for: ids) }) else { return }
+        if keepingLoaded, case .failed = next, case .loaded = followed { return }
         followed = next
         if case .loaded(let reply, _) = next { applyMerges(reply.merged) }
     }
