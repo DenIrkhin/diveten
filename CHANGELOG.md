@@ -10,3 +10,7 @@
   ★ Suivi; rankings explain the HC, EX and V tags under the table; a meet offers only the sex
   filters its events have; struck scores, event counts and the meets and clubs lists read
   correctly with a screen reader.
+- Website pages are easier to see and use: a dark-blue keyboard focus ring on light pages,
+  underlined links in text, a darker gold first-place medal in dark mode, stronger penalty and
+  search-box colours, a one-row sort form on phones, the FR/EN switch styled in the phone header,
+  and tab names that wrap instead of being cut at large text sizes.
