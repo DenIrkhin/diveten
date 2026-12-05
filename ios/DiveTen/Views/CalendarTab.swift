@@ -342,8 +342,8 @@ private struct MonthGrid: View {
 
 /// One day of the grid: its number, then one dot per meet (three at most) in the meet's section
 /// colour. VoiceOver hears the date and the number of meets. A day without a meet is dimmed and
-/// cannot be tapped. The number's circle is `size` across, or the column's width when the column is
-/// narrower (the largest text sizes), so no circle runs into the next day.
+/// cannot be tapped. The number's circle is `size` across, or the column's width less 2 pt a side
+/// when the column is narrower (the largest text sizes), so no circle runs into the next day.
 private struct DayCell: View {
     let t: AppText
     let day: CalendarDay
@@ -373,6 +373,7 @@ private struct DayCell: View {
                             Circle().strokeBorder(Theme.Palette.brand, lineWidth: 1.5)
                         }
                     }
+                    .padding(.horizontal, 2)
                 HStack(spacing: Theme.Space.xxs) {
                     ForEach(Array(day.entries.prefix(3).enumerated()), id: \.offset) { _, entry in
                         Circle()
