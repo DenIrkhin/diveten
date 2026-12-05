@@ -342,13 +342,15 @@ private struct MonthGrid: View {
 
 /// One day of the grid: its number, then one dot per meet (three at most) in the meet's section
 /// colour. VoiceOver hears the date and the number of meets. A day without a meet is dimmed and
-/// cannot be tapped.
+/// cannot be tapped. The number's circle is `size` across, or the column's width when the column is
+/// narrower (the largest text sizes), so no circle runs into the next day.
 private struct DayCell: View {
     let t: AppText
     let day: CalendarDay
     let isToday: Bool
     let isSelected: Bool
     let select: (String) -> Void
+    /// The circle's side at most; a narrower column sets it instead.
     @ScaledMetric(relativeTo: .subheadline) private var size: CGFloat = 32
 
     var body: some View {
@@ -362,7 +364,8 @@ private struct DayCell: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.5)
                     .foregroundStyle(numberColour)
-                    .frame(width: size, height: size)
+                    .frame(maxWidth: size, maxHeight: size)
+                    .aspectRatio(1, contentMode: .fit)
                     .background {
                         if isSelected {
                             Circle().fill(Theme.Palette.brand)

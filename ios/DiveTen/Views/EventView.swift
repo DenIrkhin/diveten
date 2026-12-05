@@ -71,35 +71,54 @@ struct EventView: View {
     }
 }
 
-/// One ranking row, read by VoiceOver as one sentence; an exhibition entry is dimmed.
+/// One ranking row, read by VoiceOver as one sentence in the order shown; an exhibition entry is
+/// dimmed. At the accessibility text sizes the names lead and the rank and total go on the line
+/// under them, so a long name wraps instead of being cut.
 private struct EntryRow: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     let t: AppText
     let entry: EntryItem
     let team: Bool
 
     var body: some View {
-        let names = entry.divers.map(\.name).joined(separator: " / ")
-        HStack(alignment: .center, spacing: Theme.Space.m) {
-            RankText(t: t, rank: entry.rank, status: entry.status)
-                .frame(minWidth: 44, alignment: .leading)
-            VStack(alignment: .leading, spacing: Theme.Space.xxs) {
-                Text(team ? (entry.club ?? "") : names)
-                    .font(Theme.TypeScale.rowTitle)
-                if team {
-                    Text(names)
-                        .font(Theme.TypeScale.meta)
-                        .foregroundStyle(Theme.Palette.textSecondary)
-                } else if let club = entry.club {
-                    Text(club)
-                        .font(Theme.TypeScale.meta)
-                        .foregroundStyle(Theme.Palette.textSecondary)
-                }
+        layout
+            .foregroundStyle(entry.status == .exhibition ? Theme.Palette.textSecondary : Theme.Palette.textPrimary)
+            .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private var layout: some View {
+        if typeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: Theme.Space.xs) {
+                names
+                RankAndTotal(t: t, rank: entry.rank, status: entry.status, total: entry.total)
             }
-            Spacer()
-            Text(t.points(entry.total))
-                .font(Theme.TypeScale.points)
+        } else {
+            HStack(alignment: .center, spacing: Theme.Space.m) {
+                RankText(t: t, rank: entry.rank, status: entry.status)
+                    .frame(minWidth: 44, alignment: .leading)
+                names
+                Spacer()
+                Text(t.points(entry.total))
+                    .font(Theme.TypeScale.points)
+            }
         }
-        .foregroundStyle(entry.status == .exhibition ? Theme.Palette.textSecondary : Theme.Palette.textPrimary)
-        .accessibilityElement(children: .combine)
+    }
+
+    /// The divers (for a team: the team's club, with its divers under it), then the club.
+    private var names: some View {
+        let divers = entry.divers.map(\.name).joined(separator: " / ")
+        return VStack(alignment: .leading, spacing: Theme.Space.xxs) {
+            Text(team ? (entry.club ?? "") : divers)
+                .font(Theme.TypeScale.rowTitle)
+            if team {
+                Text(divers)
+                    .font(Theme.TypeScale.meta)
+                    .foregroundStyle(Theme.Palette.textSecondary)
+            } else if let club = entry.club {
+                Text(club)
+                    .font(Theme.TypeScale.meta)
+                    .foregroundStyle(Theme.Palette.textSecondary)
+            }
+        }
     }
 }

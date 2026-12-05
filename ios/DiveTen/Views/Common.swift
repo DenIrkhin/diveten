@@ -84,6 +84,23 @@ struct RankText: View {
     }
 }
 
+/// The rank badge, then the total: the line under a row's name or event label at the
+/// accessibility text sizes, where they no longer fit beside it.
+struct RankAndTotal: View {
+    let t: AppText
+    let rank: Int?
+    let status: EntryStatus
+    let total: Double
+
+    var body: some View {
+        HStack(alignment: .center, spacing: Theme.Space.m) {
+            RankText(t: t, rank: rank, status: status)
+            Text(t.points(total))
+                .font(Theme.TypeScale.points)
+        }
+    }
+}
+
 /// A club's name; it opens the club's page when the club is known.
 struct ClubLink: View {
     let name: String

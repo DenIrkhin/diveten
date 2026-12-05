@@ -209,22 +209,35 @@ private struct FollowButton: View {
 }
 
 /// One result: the event (with the team for a team event), the rank badge and the total. An
-/// exhibition result is dimmed.
+/// exhibition result is dimmed. At the accessibility text sizes the rank and total go on the line
+/// under the event label.
 private struct ResultRow: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     let t: AppText
     let result: AthleteResult
 
     var body: some View {
-        HStack(alignment: .center, spacing: Theme.Space.m) {
-            Text(eventLabel(t, result))
-            Spacer()
-            RankText(t: t, rank: result.entry.rank, status: result.entry.status)
-            Text(t.points(result.entry.total))
-                .font(Theme.TypeScale.points)
+        layout
+            .foregroundStyle(
+                result.entry.status == .exhibition ? Theme.Palette.textSecondary : Theme.Palette.textPrimary)
+            .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private var layout: some View {
+        if typeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: Theme.Space.xs) {
+                Text(eventLabel(t, result))
+                RankAndTotal(t: t, rank: result.entry.rank, status: result.entry.status, total: result.entry.total)
+            }
+        } else {
+            HStack(alignment: .center, spacing: Theme.Space.m) {
+                Text(eventLabel(t, result))
+                Spacer()
+                RankText(t: t, rank: result.entry.rank, status: result.entry.status)
+                Text(t.points(result.entry.total))
+                    .font(Theme.TypeScale.points)
+            }
         }
-        .foregroundStyle(
-            result.entry.status == .exhibition ? Theme.Palette.textSecondary : Theme.Palette.textPrimary)
-        .accessibilityElement(children: .combine)
     }
 }
 
@@ -236,25 +249,44 @@ private func eventLabel(_ t: AppText, _ result: AthleteResult) -> String {
 }
 
 /// One best total: the board and age group, the round when it is not a final, the total, then the
-/// meet and its dates.
+/// meet and its dates. At the accessibility text sizes the round and the total go on the line
+/// under the label.
 private struct BestTotalRow: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     let t: AppText
     let best: BestTotal
+
+    /// The round's name when it is not a final: "Préliminaires".
+    private var roundTag: String? {
+        let round = best.result.event.round
+        guard round != "final" else { return nil }
+        return EventText.round(round, lang: t.lang)
+    }
 
     var body: some View {
         let result = best.result
         VStack(alignment: .leading, spacing: Theme.Space.xxs) {
-            HStack(alignment: .center, spacing: Theme.Space.s) {
+            if typeSize.isAccessibilitySize {
                 Text(best.label)
                     .font(Theme.TypeScale.rowTitle)
-                if result.event.round != "final",
-                    let round = EventText.round(result.event.round, lang: t.lang)
-                {
-                    CapsuleTag(text: round)
+                HStack(alignment: .center, spacing: Theme.Space.s) {
+                    if let roundTag {
+                        CapsuleTag(text: roundTag)
+                    }
+                    Text(t.points(result.entry.total))
+                        .font(Theme.TypeScale.points)
                 }
-                Spacer()
-                Text(t.points(result.entry.total))
-                    .font(Theme.TypeScale.points)
+            } else {
+                HStack(alignment: .center, spacing: Theme.Space.s) {
+                    Text(best.label)
+                        .font(Theme.TypeScale.rowTitle)
+                    if let roundTag {
+                        CapsuleTag(text: roundTag)
+                    }
+                    Spacer()
+                    Text(t.points(result.entry.total))
+                        .font(Theme.TypeScale.points)
+                }
             }
             Text(result.meet.name)
                 .font(Theme.TypeScale.meta)
@@ -267,8 +299,10 @@ private struct BestTotalRow: View {
 }
 
 /// One result on a board: the meet and its dates, then the event, rank and total. An exhibition
-/// result is dimmed.
+/// result is dimmed. At the accessibility text sizes the rank and total go on the line under the
+/// event label.
 private struct BoardResultRow: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     let t: AppText
     let result: AthleteResult
 
@@ -279,12 +313,17 @@ private struct BoardResultRow: View {
             Text(t.dates(result.meet.startDate, result.meet.endDate))
                 .font(Theme.TypeScale.meta)
                 .foregroundStyle(Theme.Palette.textSecondary)
-            HStack(alignment: .center, spacing: Theme.Space.m) {
+            if typeSize.isAccessibilitySize {
                 Text(eventLabel(t, result))
-                Spacer()
-                RankText(t: t, rank: result.entry.rank, status: result.entry.status)
-                Text(t.points(result.entry.total))
-                    .font(Theme.TypeScale.points)
+                RankAndTotal(t: t, rank: result.entry.rank, status: result.entry.status, total: result.entry.total)
+            } else {
+                HStack(alignment: .center, spacing: Theme.Space.m) {
+                    Text(eventLabel(t, result))
+                    Spacer()
+                    RankText(t: t, rank: result.entry.rank, status: result.entry.status)
+                    Text(t.points(result.entry.total))
+                        .font(Theme.TypeScale.points)
+                }
             }
         }
         .foregroundStyle(
