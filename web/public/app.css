@@ -3,11 +3,13 @@
   --surface: #f8fafc;
   --surface-hover: #f1f5f9;
   --border: #e2e8f0;
+  --control-border: #64748b;
   --text: #0f172a;
   --muted: #5b6b82;
   --link: #0369a1;
   --link-hover: #0284c7;
   --dropped: #5b6b82;
+  --danger: #b91c1c;
   --rail-bg: #164e63;
   --rail-text: #f0fdfa;
   --rail-muted: #99f6e4;
@@ -34,11 +36,13 @@
     --surface: #1e293b;
     --surface-hover: #334155;
     --border: #334155;
+    --control-border: #64748b;
     --text: #f1f5f9;
     --muted: #94a3b8;
     --link: #38bdf8;
     --link-hover: #7dd3fc;
     --dropped: #94a3b8;
+    --danger: #f87171;
     --rail-bg: #083344;
     --rail-text: #f0fdfa;
     --rail-muted: #99f6e4;
@@ -48,7 +52,7 @@
     --rail-border: #164e63;
     --badge-bg: #334155;
     --badge-text: #f1f5f9;
-    --medal-1-bg: #ca8a04;
+    --medal-1-bg: #a16207;
     --medal-1-text: #fef9c3;
     --medal-2-bg: #64748b;
     --medal-2-text: #f8fafc;
@@ -84,9 +88,22 @@ a:hover {
   color: var(--link-hover);
 }
 
+/* Links inside running text are underlined, so they never rely on colour alone */
+:where(p, .meta, .empty, .privacy-notice) a:not(.btn-pdf, .chip, .follow-link, .tab-item) {
+  text-decoration: underline;
+}
+
 :focus-visible {
-  outline: 2px solid var(--rail-indicator);
+  outline: 2px solid var(--link);
   outline-offset: 2px;
+}
+
+/* On the rail colour (rail, phone header, tab bar, open skip link) the ring stays light */
+.app-sidebar :focus-visible,
+.mobile-header :focus-visible,
+.tab-bar :focus-visible,
+.skip-link:focus-visible {
+  outline-color: var(--rail-indicator);
 }
 
 /* Skip link */
@@ -121,18 +138,19 @@ a:hover {
   flex-direction: column;
 }
 
+/* The bottom space clears the tab bar, which grows with the text size (4.5rem = 72px at default text) */
 main {
   width: 100%;
   max-width: 100%;
-  padding: 16px max(16px, env(safe-area-inset-right)) calc(72px + env(safe-area-inset-bottom))
-    max(16px, env(safe-area-inset-left));
+  padding: 16px max(16px, env(safe-area-inset-right))
+    calc(max(72px, 4.5rem) + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
   margin: 0 auto;
 }
 
 @media (min-width: 640px) {
   main {
-    padding: 24px max(24px, env(safe-area-inset-right)) calc(80px + env(safe-area-inset-bottom))
-      max(24px, env(safe-area-inset-left));
+    padding: 24px max(24px, env(safe-area-inset-right))
+      calc(max(80px, 5rem) + env(safe-area-inset-bottom)) max(24px, env(safe-area-inset-left));
   }
 }
 
@@ -448,11 +466,14 @@ main {
   box-shadow: inset 0 2px 0 var(--rail-indicator);
 }
 
+/* Labels wrap instead of being cut, so every letter shows at large text sizes */
 .tab-label {
   max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  text-align: center;
+  line-height: 1.15;
+  -webkit-hyphens: auto;
+  hyphens: auto;
+  overflow-wrap: break-word;
 }
 
 @media (min-width: 1280px) {
@@ -472,7 +493,8 @@ main {
   background: rgba(0, 0, 0, 0.18);
 }
 
-.app-sidebar .lang-switch a {
+.app-sidebar .lang-switch a,
+.mobile-header .lang-switch a {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -486,15 +508,23 @@ main {
   text-decoration: none;
 }
 
-.app-sidebar .lang-switch a:hover {
+.app-sidebar .lang-switch a:hover,
+.mobile-header .lang-switch a:hover {
   background: rgba(255, 255, 255, 0.1);
   color: var(--rail-text);
   text-decoration: none;
 }
 
-.app-sidebar .lang-switch a[aria-current="true"] {
+.app-sidebar .lang-switch a[aria-current="true"],
+.mobile-header .lang-switch a[aria-current="true"] {
   background: var(--rail-text);
   color: var(--rail-bg);
+}
+
+/* Phone header: the switch sits at the right end of the bar */
+.mobile-header .lang-switch {
+  flex-shrink: 0;
+  margin-inline-start: auto;
 }
 
 .lang-switch a:focus-visible {
@@ -885,7 +915,7 @@ h2 {
   flex: 1;
   min-height: 44px;
   padding: 8px 12px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--control-border);
   border-radius: 6px;
   background: var(--bg);
   color: var(--text);
@@ -925,10 +955,13 @@ h2 {
   gap: 8px;
 }
 
+/* Phones: both selects share one row with the button; the labels stay for screen readers */
 .mobile-sort-controls select {
+  flex: 1 1 6em;
+  min-width: 0;
   min-height: 44px;
   padding: 6px 10px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--control-border);
   border-radius: 6px;
   background: var(--bg);
   color: var(--text);
@@ -952,7 +985,8 @@ h2 {
   }
 }
 
-.sr-only {
+.sr-only,
+.mobile-sort-controls label {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -1519,7 +1553,7 @@ table.board-table .num {
   .dive-col-penalty {
     grid-column: span 3;
     grid-row: 3;
-    color: #ef4444;
+    color: var(--danger);
     text-align: left;
   }
 
