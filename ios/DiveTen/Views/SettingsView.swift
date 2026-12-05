@@ -72,8 +72,12 @@ struct SettingsView: View {
                         .confirmationDialog(t(.signOut), isPresented: $confirmsSignOut, titleVisibility: .hidden) {
                             Button(t(.signOut), role: .destructive) { model.signOut() }
                                 .accessibilityIdentifier("settings.signOutConfirm")
-                            Button(t(.cancel), role: .cancel) {}
+                            // iOS 26 and later never show a cancel-role button in this dialog (a tap outside
+                            // cancels), so Annuler is an ordinary button; the cancel-role one keeps the tap
+                            // outside and VoiceOver's escape.
+                            Button(t(.cancel)) {}
                                 .accessibilityIdentifier("settings.signOutCancel")
+                            Button(t(.cancel), role: .cancel) {}
                         } message: {
                             Text(t(.signOutConfirm))
                         }

@@ -124,8 +124,8 @@ final class FollowRefreshTests: XCTestCase {
         XCTAssertTrue(meet.exists, "the Omnium stays")
     }
 
-    /// A4. Sign out opens a dialog. Annuler (or, where iOS shows the dialog as a popover without it, a
-    /// tap outside) keeps Réglages and the tabs; Se déconnecter shows the welcome page. English too.
+    /// A4. Sign out opens a dialog with Se déconnecter and Annuler. Annuler keeps Réglages and the tabs;
+    /// Se déconnecter shows the welcome page. English too.
     @MainActor
     func testSignOutAsksFirst() throws {
         let app = launch()
@@ -138,15 +138,17 @@ final class FollowRefreshTests: XCTestCase {
         let confirm = signOutConfirmButton(app)
         XCTAssertTrue(confirm.waitForExistence(timeout: 10), "the dialog's Se déconnecter")
         let cancel = signOutCancelButton(app)
-        let cancelShown = cancel.exists
+        XCTAssertTrue(cancel.waitForExistence(timeout: 10), "the dialog's Annuler")
+        let cancels = app.buttons.matching(NSPredicate(format: "label == %@", "Annuler")).count
         let frShot = XCUIScreen.main.screenshot()
-        logCheck("A4", "\(device) fr dialog: sentence=\"\(message.label)\" confirm=\"\(confirm.label)\" cancel=\(cancelShown ? "\"\(cancel.label)\"" : "hidden")")
+        logCheck("A4", "\(device) fr dialog: sentence=\"\(message.label)\" confirm=\"\(confirm.label)\" cancel=\"\(cancel.label)\" annuler buttons=\(cancels)")
         XCTAssertEqual(confirm.label, "Se déconnecter")
-        if cancelShown { XCTAssertEqual(cancel.label, "Annuler") }
-        dismissSignOutDialog(app)
+        XCTAssertEqual(cancel.label, "Annuler")
+        XCTAssertEqual(cancels, 1, "one Annuler")
+        cancel.tap()
         XCTAssertTrue(eventually { !message.exists }, "the dialog closed")
         let welcome = element(app, "signin.welcome")
-        logCheck("A4", "\(device) after \(cancelShown ? "Annuler" : "a tap outside"): settings.signOut=\(signOut.exists) welcome=\(welcome.exists)")
+        logCheck("A4", "\(device) after Annuler: settings.signOut=\(signOut.exists) welcome=\(welcome.exists)")
         XCTAssertTrue(signOut.exists, "Réglages still shows Sign out")
         XCTAssertFalse(welcome.exists, "no welcome page")
         closeSettings(app)
@@ -173,13 +175,15 @@ final class FollowRefreshTests: XCTestCase {
         let enConfirm = signOutConfirmButton(english)
         XCTAssertTrue(enConfirm.waitForExistence(timeout: 10), "the dialog's Sign out")
         let enCancel = signOutCancelButton(english)
-        let enCancelShown = enCancel.exists
+        XCTAssertTrue(enCancel.waitForExistence(timeout: 10), "the dialog's Cancel")
+        let enCancels = english.buttons.matching(NSPredicate(format: "label == %@", "Cancel")).count
         let enShot = XCUIScreen.main.screenshot()
-        logCheck("A4", "\(device) en dialog: sentence=\"\(enMessage.label)\" confirm=\"\(enConfirm.label)\" cancel=\(enCancelShown ? "\"\(enCancel.label)\"" : "hidden")")
+        logCheck("A4", "\(device) en dialog: sentence=\"\(enMessage.label)\" confirm=\"\(enConfirm.label)\" cancel=\"\(enCancel.label)\" cancel buttons=\(enCancels)")
         composite([("Français", frShot), ("English", enShot)], "fr", "a4-sign-out-dialog")
         XCTAssertEqual(enConfirm.label, "Sign out")
-        if enCancelShown { XCTAssertEqual(enCancel.label, "Cancel") }
-        dismissSignOutDialog(english)
+        XCTAssertEqual(enCancel.label, "Cancel")
+        XCTAssertEqual(enCancels, 1, "one Cancel")
+        enCancel.tap()
         XCTAssertTrue(eventually { !enMessage.exists }, "the English dialog closed")
     }
 
@@ -282,22 +286,5 @@ extension XCTestCase {
         let confirm = signOutConfirmButton(app)
         XCTAssertTrue(confirm.waitForExistence(timeout: 10), "the sign-out dialog's Se déconnecter")
         confirm.tap()
-    }
-
-    /// Closes the sign-out dialog without signing out: Annuler when it shows; else, as on an iPad
-    /// popover, a tap outside it (the popover's dismiss region, else Réglages' navigation bar).
-    @MainActor
-    func dismissSignOutDialog(_ app: XCUIApplication) {
-        let cancel = signOutCancelButton(app)
-        if cancel.exists {
-            cancel.tap()
-            return
-        }
-        let outside = app.otherElements["PopoverDismissRegion"].firstMatch
-        if outside.exists {
-            outside.tap()
-            return
-        }
-        app.navigationBars.matching(NSPredicate(format: "identifier IN %@", ["Réglages", "Settings"])).firstMatch.tap()
     }
 }
