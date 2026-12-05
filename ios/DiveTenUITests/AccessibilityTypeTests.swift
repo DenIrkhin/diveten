@@ -112,6 +112,8 @@ final class AccessibilityTypeTests: XCTestCase {
         let dive = row(app, "entry.dive", "103B")
         reveal(app, dive)
         logCheck("A1", "\(device) AX3 entry.dive=\"\(dive.label)\" frame=\(dive.frame)")
+        for _ in 0..<4 where dive.frame.minY > app.frame.height * 0.3 { app.swipeUp() }
+        logCheck("A1", "\(device) AX3 entry.dive scrolled for the shot minY=\(dive.frame.minY) maxY=\(dive.frame.maxY) screen=\(app.frame.height)")
         shot(app, "fr", "A1-entry-ax3")
 
         let diver = row(app, "entry.diver", "COURVILLE, Alice")
