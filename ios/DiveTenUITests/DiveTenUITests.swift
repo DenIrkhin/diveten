@@ -267,6 +267,7 @@ final class DiveTenUITests: XCTestCase {
         let signOut = app.buttons["settings.signOut"]
         XCTAssertTrue(signOut.waitForExistence(timeout: 10))
         signOut.tap()
+        confirmSignOut(app)
         XCTAssertTrue(element(app, "signin.welcome").waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["signin.start"].exists)
         logCheck("A5", "\(isPhone ? "diveten-iPhone" : "diveten-iPad") sign_out welcome=yes start=yes")
@@ -281,6 +282,7 @@ final class DiveTenUITests: XCTestCase {
         let signOut = online.buttons["settings.signOut"]
         XCTAssertTrue(signOut.waitForExistence(timeout: 10))
         signOut.tap()
+        confirmSignOut(online)
         XCTAssertTrue(element(online, "signin.welcome").waitForExistence(timeout: 10))
         online.terminate()
         let app = launch(["-ui-testing-offline"])
@@ -1002,7 +1004,8 @@ final class DiveTenUITests: XCTestCase {
 
     /// Offline, Rechercher's name search reads the diver list the app saved when Rechercher opened
     /// online: the line with the list's date above the matches in the list's order; a search with no
-    /// match shows the line and "Aucun résultat". The list stays for an English launch.
+    /// match shows the line and "Aucun résultat". The list stays for an English launch. The online launch
+    /// waits until Rechercher has kept its three lists.
     @MainActor
     func testOfflineSearchFromSavedList() throws {
         let online = launch()
@@ -1010,6 +1013,10 @@ final class DiveTenUITests: XCTestCase {
         XCTAssertTrue(row(online, "athletes.result", "COURVILLE, Alice").waitForExistence(timeout: 10))
         XCTAssertTrue(row(online, "athletes.result", "VERVILLE, Chloé").waitForExistence(timeout: 10))
         XCTAssertFalse(element(online, "athletes.offlineNote").exists, "the server's answer has no offline line")
+        // "Aucun résultat" offline needs the three lists kept: "z" matches none of them, so it shows once
+        // all three have loaded.
+        searchFor(online, "z")
+        XCTAssertTrue(online.staticTexts["search.noResults"].waitForExistence(timeout: 10), "the three lists are kept")
         online.terminate()
 
         let app = launch(["-ui-testing-offline"])
@@ -1062,6 +1069,7 @@ final class DiveTenUITests: XCTestCase {
         let signOut = online.buttons["settings.signOut"]
         XCTAssertTrue(signOut.waitForExistence(timeout: 10))
         signOut.tap()
+        confirmSignOut(online)
         XCTAssertTrue(element(online, "signin.welcome").waitForExistence(timeout: 10))
         online.terminate()
 
@@ -1078,6 +1086,10 @@ final class DiveTenUITests: XCTestCase {
         XCTAssertFalse(element(app, "athletes.result").exists, "no result row")
         XCTAssertFalse(app.buttons["load.retry"].exists, "no Réessayer")
         XCTAssertFalse(element(app, "search.noResults").exists, "no Aucun résultat")
+        let listsError = element(app, "search.listsError")
+        XCTAssertTrue(listsError.waitForExistence(timeout: 10), "search.listsError: the lists have no kept copy")
+        XCTAssertEqual(listsError.label, "Pas de connexion Internet.")
+        XCTAssertTrue(app.buttons["search.listsRetry"].exists, "search.listsRetry")
         shot(app, "fr", "offline-missing")
         app.terminate()
 
