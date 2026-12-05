@@ -252,6 +252,43 @@ function rankBadge(
   return String(rank);
 }
 
+/**
+ * A total that opens its dive sheet. Screen readers hear whose dives it opens; the total and its
+ * chevron never wrap apart.
+ */
+function divesLink(
+  href: string,
+  name: string,
+  total: number,
+  t: (typeof APP_TEXT)["fr" | "en"],
+  className?: string,
+): string {
+  const totalText = total.toFixed(2);
+  const label = fmt(t.divesOf, { name, total: totalText });
+  const cls = className ? ` class="${className}"` : "";
+  return `<a${cls} href="${escapeHtml(href)}" aria-label="${escapeHtml(label)}">${escapeHtml(totalText)}&nbsp;<span aria-hidden="true">›</span></a>`;
+}
+
+/**
+ * The line under a ranking that explains the HC (EX) and V tags its rows show, as rankBadge shows
+ * them: exhibition always, visitor only with a rank. "" when no row shows one.
+ */
+function rankLegend(
+  rows: ReadonlyArray<Pick<EntryRow, "rank" | "status">>,
+  t: (typeof APP_TEXT)["fr" | "en"],
+): string {
+  const parts: string[] = [];
+  if (rows.some((r) => r.status === "exhibition")) {
+    parts.push(`${t.exhibition} = ${t.exhibitionTitle}`);
+  }
+  if (rows.some((r) => r.status === "visitor" && r.rank !== null)) {
+    parts.push(`${t.visitor} = ${t.visitorTitle}`);
+  }
+  return parts.length === 0
+    ? ""
+    : `<p class="meta rank-legend">${escapeHtml(parts.join(" · "))}</p>`;
+}
+
 export interface LayoutOptions {
   title: string;
   activeNav?: "meets" | "calendar" | "athletes" | "clubs" | "settings";
@@ -329,6 +366,7 @@ export function layout(
             <img class="mobile-brand-mark" src="/favicon.svg" width="32" height="32" alt="">
             <span>DiveTen</span>
           </a>
+          ${langSwitch}
         </div>
       </header>
       <nav class="tab-bar" aria-label="${escapeHtml(t.navigation)}">
@@ -355,6 +393,7 @@ export function renderMeetsPage(
   const buildHeader = (
     key: "name" | "dates" | "events" | "athletes",
     label: string,
+    col: number,
     isNum = false,
   ) => {
     const isActive = state.sort === key;
@@ -370,7 +409,7 @@ export function renderMeetsPage(
       : "";
     const href = escapeHtml(buildQueryHref(ctx.url, { sort: key, dir: nextDir }));
     const sortIndicator = isActive ? (state.dir === "asc" ? " ↑" : " ↓") : "";
-    return `<th class="sortable${isNum ? " num" : ""}"${ariaSort}><a href="${href}">${escapeHtml(label)}${sortIndicator}</a></th>`;
+    return `<th class="sortable${isNum ? " num" : ""}" role="columnheader" aria-colindex="${col}"${ariaSort}><a href="${href}">${escapeHtml(label)}${sortIndicator}</a></th>`;
   };
 
   const rowHtml = (m: PublishedMeetRow) => {
@@ -379,14 +418,14 @@ export function renderMeetsPage(
     const levelTag = level
       ? ` <span class="level-tag">${escapeHtml(t[LEVEL_LABELS[level]])}</span>`
       : "";
-    return `<tr class="card-row">
-  <td class="col-meet" data-label="${escapeHtml(t.colMeet)}">
+    return `<tr class="card-row" role="row">
+  <td class="col-meet" role="cell" aria-colindex="1" data-label="${escapeHtml(t.colMeet)}">
     <a href="/meets/${encodeURIComponent(m.slug)}" class="meet-link">${escapeHtml(m.name)}</a>${levelTag}
     ${m.venue ? `<div class="venue">${escapeHtml(m.venue)}</div>` : ""}
   </td>
-  <td class="col-dates" data-label="${escapeHtml(t.colDates)}">${escapeHtml(dates)}</td>
-  <td class="col-events num" data-label="${escapeHtml(t.colEvents)}">${m.event_count}</td>
-  <td class="col-athletes num" data-label="${escapeHtml(t.colAthletes)}">${m.athlete_count}</td>
+  <td class="col-dates" role="cell" aria-colindex="2" data-label="${escapeHtml(t.colDates)}">${escapeHtml(dates)}</td>
+  <td class="col-events num" role="cell" aria-colindex="3" data-label="${escapeHtml(t.colEvents)}">${m.event_count}</td>
+  <td class="col-athletes num" role="cell" aria-colindex="4" data-label="${escapeHtml(t.colAthletes)}">${m.athlete_count}</td>
 </tr>`;
   };
 
@@ -407,8 +446,8 @@ export function renderMeetsPage(
       const heading =
         g.label === null
           ? ""
-          : `<tr class="month-row"><th colspan="4" scope="rowgroup">${escapeHtml(g.label)}</th></tr>`;
-      return `<tbody>
+          : `<tr class="month-row" role="row"><th colspan="4" scope="rowgroup" role="rowheader" aria-colindex="1" aria-colspan="4">${escapeHtml(g.label)}</th></tr>`;
+      return `<tbody role="rowgroup">
       ${heading}${g.meets.map(rowHtml).join("")}
     </tbody>`;
     })
@@ -418,13 +457,13 @@ export function renderMeetsPage(
     meets.length === 0
       ? `<p class="empty">${escapeHtml(state.query || state.level ? t.noMeetsFound : t.noMeets)}</p>`
       : `<div class="table-wrap">
-  <table class="responsive-table">
-    <thead>
-      <tr>
-        ${buildHeader("name", t.colMeet)}
-        ${buildHeader("dates", t.colDates)}
-        ${buildHeader("events", t.colEvents, true)}
-        ${buildHeader("athletes", t.colAthletes, true)}
+  <table class="responsive-table" role="table" aria-colcount="4">
+    <thead role="rowgroup">
+      <tr role="row">
+        ${buildHeader("name", t.colMeet, 1)}
+        ${buildHeader("dates", t.colDates, 2)}
+        ${buildHeader("events", t.colEvents, 3, true)}
+        ${buildHeader("athletes", t.colAthletes, 4, true)}
       </tr>
     </thead>
     ${bodiesHtml}
@@ -496,6 +535,7 @@ export function renderClubsPage(
   const buildHeader = (
     key: "code" | "name" | "athletes" | "meets",
     label: string,
+    col: number,
     isNum = false,
   ) => {
     const isActive = state.sort === key;
@@ -505,16 +545,16 @@ export function renderClubsPage(
       : "";
     const href = escapeHtml(buildQueryHref(ctx.url, { sort: key, dir: nextDir }));
     const sortIndicator = isActive ? (state.dir === "asc" ? " ↑" : " ↓") : "";
-    return `<th class="sortable${isNum ? " num" : ""}"${ariaSort}><a href="${href}">${escapeHtml(label)}${sortIndicator}</a></th>`;
+    return `<th class="sortable${isNum ? " num" : ""}" role="columnheader" aria-colindex="${col}"${ariaSort}><a href="${href}">${escapeHtml(label)}${sortIndicator}</a></th>`;
   };
 
   const rowsHtml = clubs
     .map(
-      (c) => `<tr class="card-row">
-  <td class="col-code" data-label="${escapeHtml(t.colCode)}"><a href="/clubs/${encodeURIComponent(c.id)}">${escapeHtml(c.code)}</a></td>
-  <td class="col-name" data-label="${escapeHtml(t.colName)}"><a href="/clubs/${encodeURIComponent(c.id)}">${escapeHtml(c.name)}</a></td>
-  <td class="col-athletes num" data-label="${escapeHtml(t.colAthletes)}">${c.athlete_count}</td>
-  <td class="col-meets num" data-label="${escapeHtml(t.colMeets)}">${c.meet_count}</td>
+      (c) => `<tr class="card-row" role="row">
+  <td class="col-code" role="cell" aria-colindex="1" data-label="${escapeHtml(t.colCode)}"><a href="/clubs/${encodeURIComponent(c.id)}">${escapeHtml(c.code)}</a></td>
+  <td class="col-name" role="cell" aria-colindex="2" data-label="${escapeHtml(t.colName)}"><a href="/clubs/${encodeURIComponent(c.id)}">${escapeHtml(c.name)}</a></td>
+  <td class="col-athletes num" role="cell" aria-colindex="3" data-label="${escapeHtml(t.colAthletes)}">${c.athlete_count}</td>
+  <td class="col-meets num" role="cell" aria-colindex="4" data-label="${escapeHtml(t.colMeets)}">${c.meet_count}</td>
 </tr>`,
     )
     .join("");
@@ -523,16 +563,16 @@ export function renderClubsPage(
     clubs.length === 0
       ? `<p class="empty">${escapeHtml(t.noClubs)}</p>`
       : `<div class="table-wrap">
-  <table class="responsive-table">
-    <thead>
-      <tr>
-        ${buildHeader("code", t.colCode)}
-        ${buildHeader("name", t.colName)}
-        ${buildHeader("athletes", t.colAthletes, true)}
-        ${buildHeader("meets", t.colMeets, true)}
+  <table class="responsive-table" role="table" aria-colcount="4">
+    <thead role="rowgroup">
+      <tr role="row">
+        ${buildHeader("code", t.colCode, 1)}
+        ${buildHeader("name", t.colName, 2)}
+        ${buildHeader("athletes", t.colAthletes, 3, true)}
+        ${buildHeader("meets", t.colMeets, 4, true)}
       </tr>
     </thead>
-    <tbody>
+    <tbody role="rowgroup">
       ${rowsHtml}
     </tbody>
   </table>
@@ -671,16 +711,23 @@ export function renderMeetPage(
     pdfLink = "";
   }
 
-  const allHref = escapeHtml(buildQueryHref(ctx.url, { sex: null }));
-  const fHref = escapeHtml(buildQueryHref(ctx.url, { sex: "F" }));
-  const mHref = escapeHtml(buildQueryHref(ctx.url, { sex: "M" }));
-  const xHref = escapeHtml(buildQueryHref(ctx.url, { sex: "X" }));
-
-  const filterNav = `<nav class="filter-chips" aria-label="${escapeHtml(t.filterEvents)}">
-  <a href="${allHref}" class="chip"${selectedSex === null ? ' aria-current="true"' : ""}>${escapeHtml(t.filterAll)}</a>
-  <a href="${fHref}" class="chip"${selectedSex === "F" ? ' aria-current="true"' : ""}>${escapeHtml(t.filterGirls)}</a>
-  <a href="${mHref}" class="chip"${selectedSex === "M" ? ' aria-current="true"' : ""}>${escapeHtml(t.filterBoys)}</a>
-  <a href="${xHref}" class="chip"${selectedSex === "X" ? ' aria-current="true"' : ""}>${escapeHtml(t.filterMixed)}</a>
+  // Chips for the sexes this meet's events have. With fewer than two there is nothing to filter,
+  // unless the URL already selects one: then Toutes leads back to every event.
+  const sexChips = (
+    [
+      ["F", t.filterGirls],
+      ["M", t.filterBoys],
+      ["X", t.filterMixed],
+    ] as const
+  ).filter(([sex]) => events.some((ev) => ev.sex === sex));
+  const sexChip = (sex: "F" | "M" | "X" | null, label: string) =>
+    `<a href="${escapeHtml(buildQueryHref(ctx.url, { sex }))}" class="chip"${selectedSex === sex ? ' aria-current="true"' : ""}>${escapeHtml(label)}</a>`;
+  const filterNav =
+    sexChips.length < 2 && selectedSex === null
+      ? ""
+      : `<nav class="filter-chips" aria-label="${escapeHtml(t.filterEvents)}">
+  ${sexChip(null, t.filterAll)}
+  ${sexChips.map(([sex, label]) => sexChip(sex, label)).join("\n  ")}
 </nav>`;
 
   const filteredEvents =
@@ -703,7 +750,7 @@ export function renderMeetPage(
               .map((ev) => {
                 const rLbl = ev.round ? roundLabel(ev.round, ctx.lang) : null;
                 const roundBdg = rLbl ? `<span class="badge-round">${escapeHtml(rLbl)}</span>` : "";
-                const entryCount = `<span class="entry-count">${ev.entry_count}</span>`;
+                const entryCount = `<span class="entry-count"><span class="sr-only">${escapeHtml(t.entryCountLabel)} </span>${ev.entry_count}</span>`;
                 return `<li>
   <a href="/meets/${encodeURIComponent(meet.slug)}/${ev.source_ordinal}" class="event-title-link">${escapeHtml(eventLabel(ev, ctx.lang))}</a>
   <div class="event-badges">${roundBdg}${entryCount}</div>
@@ -750,16 +797,19 @@ export function renderEventPage(
   const rowsHtml = entries
     .map((en) => {
       const rankHtml = rankBadge(en.rank, en.status, t);
-      const diverLinks = (diversByEntry.get(en.id) ?? [])
+      const divers = diversByEntry.get(en.id) ?? [];
+      const diverLinks = divers
         .map(
           (d) =>
             `<a href="/athletes/${encodeURIComponent(d.diver_id)}">${escapeHtml(d.display_name)}</a>`,
         )
         .join(" / ");
+      // Whose dives the total opens: a team's name, else the divers' names as the row prints them.
+      const entryName = team && en.club ? en.club : divers.map((d) => d.display_name).join(" / ");
       const totalHref = `/meets/${encodeURIComponent(meet.slug)}/${event.source_ordinal}/${en.source_ordinal}`;
       const rowClass = en.status === "exhibition" ? ' class="exhibition"' : "";
       const totalText = escapeHtml(en.total.toFixed(2));
-      const totalCell = `<td class="num col-total" role="cell" aria-colindex="${team ? 3 : 4}">${en.has_dives === 1 ? `<a href="${totalHref}">${totalText}</a>` : totalText}</td>`;
+      const totalCell = `<td class="num col-total" role="cell" aria-colindex="${team ? 3 : 4}">${en.has_dives === 1 ? divesLink(totalHref, entryName, en.total, t) : totalText}</td>`;
       if (team) {
         return `<tr${rowClass} role="row">
   <td class="col-rank" role="cell" aria-colindex="1">${rankHtml}</td>
@@ -798,7 +848,8 @@ export function renderEventPage(
   <tbody role="rowgroup">
     ${rowsHtml}
   </tbody>
-</table>`;
+</table>
+${rankLegend(entries, t)}`;
 
   return layout(ctx, {
     title: `${label} — ${meet.name}`,
@@ -899,9 +950,10 @@ export function renderDivesPage(
           : droppedScoreIndexes(parsedScores);
       if (dropped !== null && dropped.size > 0) anyDropped = true;
       const scoresHtml = parsedScores
-        .map(
-          (s, idx) =>
-            `<span class="score${dropped?.has(idx) ? " dropped" : ""}">${s.toFixed(1)}</span>`,
+        .map((s, idx) =>
+          dropped?.has(idx)
+            ? `<s class="score dropped">${s.toFixed(1)}<span class="sr-only">, ${escapeHtml(t.scoreNotCounted)}</span></s>`
+            : `<span class="score">${s.toFixed(1)}</span>`,
         )
         .join(" ");
       const penaltyText = dv.penalty !== null && dv.penalty !== 0 ? `-${Math.abs(dv.penalty)}` : "";
@@ -1017,7 +1069,7 @@ export function renderAthletesPage(
       if (r.apparatus === "team" && r.club) latest.push(escapeHtml(r.club));
       return `<li><a class="followed-name" href="/athletes/${encodeURIComponent(r.diver_id)}">${escapeHtml(r.display_name)}</a>
         <span class="followed-latest">${latest.filter((part) => part !== "").join(" · ")}</span>
-        ${r.has_dives === 1 ? `<a class="followed-total" href="${divesHref}">${totalText}</a>` : `<span class="followed-total">${totalText}</span>`}</li>`;
+        ${r.has_dives === 1 ? divesLink(divesHref, r.display_name, r.total, t, "followed-total") : `<span class="followed-total">${totalText}</span>`}</li>`;
     })
     .join("");
   const followedHtml =
@@ -1121,7 +1173,7 @@ export function renderAthletePage(
           return `<tr${rowClass}>
   <td><a href="${eventHref}">${escapeHtml(eventLabel(r, ctx.lang))}</a>${r.apparatus === "team" && r.club ? ` <span class="result-team">· ${escapeHtml(r.club)}</span>` : ""}</td>
   <td class="col-rank">${rankHtml}</td>
-  <td class="num">${r.has_dives === 1 ? `<a href="${divesHref}">${totalText}</a>` : totalText}</td>
+  <td class="num">${r.has_dives === 1 ? divesLink(divesHref, athlete.display_name, r.total, t) : totalText}</td>
 </tr>`;
         })
         .join("");
@@ -1150,6 +1202,13 @@ export function renderAthletePage(
   const privacyHtml = `<p class="privacy-notice">${escapeHtml(t.privacyNotice)} <a href="${escapeHtml(publicPageHref("/privacy", ctx.lang))}">${escapeHtml(t.privacyPolicyLink)}</a></p>`;
 
   const following = ctx.followedIds.includes(athlete.id);
+  const followHref = `/athletes/${encodeURIComponent(athlete.id)}?${following ? "unfollow" : "follow"}=${encodeURIComponent(athlete.id)}`;
+  const followLink = `<a class="follow-link" href="${followHref}" rel="nofollow">${escapeHtml(following ? t.unfollow : t.follow)}</a>`;
+  // Followed: a status beside the link that ends it. Not followed: the link alone.
+  const followHtml = following
+    ? `<span class="follow-status"><span aria-hidden="true">★</span> ${escapeHtml(t.followingStatus)}</span>
+  ${followLink}`
+    : followLink;
 
   const viewChip = (value: AthleteView, label: string) =>
     `<a href="${escapeHtml(buildQueryHref(ctx.url, { view: value === "board" ? "board" : null }))}" class="chip"${view === value ? ' aria-current="true"' : ""}>${escapeHtml(label)}</a>`;
@@ -1160,13 +1219,14 @@ export function renderAthletePage(
     ${clubsHtml ? `${clubsHtml} · ` : ""}
     <span class="meet-count">${escapeHtml(meetCountLabel)}</span>
   </div>
-  <a class="follow-link" href="/athletes/${encodeURIComponent(athlete.id)}?${following ? "unfollow" : "follow"}=${encodeURIComponent(athlete.id)}">${escapeHtml(following ? t.unfollow : t.follow)}</a>
+  ${followHtml}
 </div>
 <nav class="filter-chips" aria-label="${escapeHtml(t.resultsView)}">
   ${viewChip("meets", t.viewByMeet)}
   ${viewChip("board", t.viewByBoard)}
 </nav>
-${view === "board" ? renderBoardView(ctx, results) : meetsHtml}
+${view === "board" ? renderBoardView(ctx, results, athlete.display_name) : meetsHtml}
+${rankLegend(results, t)}
 ${privacyHtml}`;
 
   return layout(ctx, {
@@ -1224,7 +1284,11 @@ export function bestTotals(results: readonly DiverResultRow[], lang: Lang): Best
 }
 
 /** The diver page by board: best totals, then each board's results, newest meet first. */
-function renderBoardView(ctx: AppPageContext, results: DiverResultRow[]): string {
+function renderBoardView(
+  ctx: AppPageContext,
+  results: DiverResultRow[],
+  athleteName: string,
+): string {
   const t = APP_TEXT[ctx.lang];
   const meetHref = (r: DiverResultRow) => `/meets/${encodeURIComponent(r.slug)}`;
   const meetCell = (r: DiverResultRow) =>
@@ -1256,7 +1320,7 @@ function renderBoardView(ctx: AppPageContext, results: DiverResultRow[]): string
             const totalText = escapeHtml(b.result.total.toFixed(2));
             return `<tr>
   <td>${escapeHtml(b.label)}${roundBadge(b.result)}</td>
-  <td class="num">${b.result.has_dives === 1 ? `<a href="${meetHref(b.result)}/${b.result.event_ordinal}/${b.result.entry_ordinal}">${totalText}</a>` : totalText}</td>
+  <td class="num">${b.result.has_dives === 1 ? divesLink(`${meetHref(b.result)}/${b.result.event_ordinal}/${b.result.entry_ordinal}`, athleteName, b.result.total, t) : totalText}</td>
   ${meetCell(b.result)}
 </tr>`;
           })
@@ -1294,7 +1358,7 @@ function renderBoardView(ctx: AppPageContext, results: DiverResultRow[]): string
   ${meetCell(r)}
   <td><a href="${eventHref}">${escapeHtml(eventLabel(r, ctx.lang))}</a>${r.apparatus === "team" && r.club ? ` <span class="result-team">· ${escapeHtml(r.club)}</span>` : ""}</td>
   <td class="col-rank">${rankBadge(r.rank, r.status, t)}</td>
-  <td class="num">${r.has_dives === 1 ? `<a href="${eventHref}/${r.entry_ordinal}">${totalText}</a>` : totalText}</td>
+  <td class="num">${r.has_dives === 1 ? divesLink(`${eventHref}/${r.entry_ordinal}`, athleteName, r.total, t) : totalText}</td>
 </tr>`;
           })
           .join("")}
