@@ -8,7 +8,7 @@ import {
   type TestWorker,
 } from "./helpers/worker.ts";
 
-const { meetA, meetB, alice, hugo, chloe, zoe } = API_V1_IDS;
+const { meetA, meetB, meetC, alice, hugo, chloe, zoe } = API_V1_IDS;
 
 /** The dive-sheet link attributes and text a total shows: its accessible name, the total, a chevron. */
 const L = (name: string, total: string) =>
@@ -29,6 +29,12 @@ describe("Find and follow on the results pages", () => {
     for (const statement of API_V1_SEED) await worker.db.prepare(statement).run();
     // Made-up row: a visitor in event B/4, so it has a V row and no HC row.
     await worker.db.prepare("UPDATE entry SET status = 'visitor' WHERE id = 'en-b4-5'").run();
+    // Made-up row: a girls' event in meet C, so it has girls' and boys' events and no mixed one.
+    await worker.db
+      .prepare(
+        "INSERT INTO event (id, meet_id, source_ordinal, source_line, title, sex, age_group, apparatus, round) VALUES ('ev-c2', 'meet-c', 2, 20, 'Filles Open 1 m Finale', 'F', 'Open', '1m', 'final')",
+      )
+      .run();
   });
 
   afterAll(async () => {
@@ -171,5 +177,70 @@ describe("Find and follow on the results pages", () => {
     expect(exhibition.body).toContain('<p class="meta rank-legend">HC = Hors concours</p>');
     const ranked = await page(`/athletes/${hugo}?lang=fr`);
     expect(ranked.body).not.toContain("rank-legend");
+  });
+
+  test("the sex filter offers only the sexes the meet has", async () => {
+    const chips = (html: string) => {
+      const nav = html.split('<nav class="filter-chips"')[1]?.split("</nav>")[0] ?? "";
+      return [...nav.matchAll(/class="chip"[^>]*>([^<]+)<\/a>/g)].map((m) => m[1]);
+    };
+    expect(chips((await page(`/meets/${meetA}?lang=fr`)).body)).toEqual([
+      "Toutes",
+      "Filles",
+      "Mixte",
+    ]);
+    expect(chips((await page(`/meets/${meetC}?lang=fr`)).body)).toEqual([
+      "Toutes",
+      "Filles",
+      "Garçons",
+    ]);
+    // One sex: nothing to filter.
+    expect((await page(`/meets/${meetB}?lang=fr`)).body).not.toContain('class="filter-chips"');
+    // A stale link that selects a sex the meet lacks still leads back to every event.
+    const stale = await page(`/meets/${meetB}?sex=X&lang=fr`);
+    expect(chips(stale.body)).toEqual(["Toutes", "Filles"]);
+    expect(stale.body).toContain("Aucune épreuve ne correspond à ce filtre.");
+    expect(stale.body).not.toContain('aria-current="true">Toutes</a>');
+  });
+
+  test("the meets and clubs lists are tables for screen readers", async () => {
+    const table = '<table class="responsive-table" role="table" aria-colcount="4">';
+    const thead = '<thead role="rowgroup">';
+    const sorted = 'class="sortable" role="columnheader" aria-colindex="2" aria-sort="descending"';
+    const cells = (html: string, cols: Array<[string, number]>) => {
+      for (const [cls, n] of cols) {
+        expect(html).toContain(`<td class="${cls}" role="cell" aria-colindex="${n}" data-label="`);
+      }
+    };
+
+    const meets = (await page("/meets?lang=fr")).body;
+    expect(meets).toContain(table);
+    expect(meets).toContain(thead);
+    expect(meets).toContain('<tr class="card-row" role="row">');
+    expect(meets).toContain(sorted);
+    expect(meets).toContain(
+      '<tr class="month-row" role="row"><th colspan="4" scope="rowgroup" role="rowheader" aria-colindex="1" aria-colspan="4">Février 2026</th></tr>',
+    );
+    expect(meets.match(/role="columnheader"/g)).toHaveLength(4);
+    expect(meets.split('<tbody role="rowgroup">')).toHaveLength(4);
+    cells(meets, [
+      ["col-meet", 1],
+      ["col-dates", 2],
+      ["col-events num", 3],
+      ["col-athletes num", 4],
+    ]);
+
+    const clubs = (await page("/clubs?lang=fr&sort=name&dir=desc")).body;
+    expect(clubs).toContain(table);
+    expect(clubs).toContain(thead);
+    expect(clubs).toContain(sorted);
+    expect(clubs).toContain('<tbody role="rowgroup">');
+    expect(clubs.match(/role="columnheader"/g)).toHaveLength(4);
+    cells(clubs, [
+      ["col-code", 1],
+      ["col-name", 2],
+      ["col-athletes num", 3],
+      ["col-meets num", 4],
+    ]);
   });
 });

@@ -7261,7 +7261,7 @@ describe("Worker results pages behind Cloudflare Access", () => {
     const page = async (query: string) =>
       (await worker.fetch(`/meets${query}`, { headers })).text();
     const month = (label: string) =>
-      `<tr class="month-row"><th colspan="4" scope="rowgroup">${label}</th></tr>`;
+      `<tr class="month-row" role="row"><th colspan="4" scope="rowgroup" role="rowheader" aria-colindex="1" aria-colspan="4">${label}</th></tr>`;
     const inOrder = (html: string, parts: string[]) => {
       const at = parts.map((part) => html.indexOf(part));
       expect(at.every((p) => p >= 0)).toBe(true);
@@ -7278,7 +7278,7 @@ describe("Worker results pages behind Cloudflare Access", () => {
       month("Date inconnue"),
       "Rencontre Sans Date",
     ]);
-    expect(fr.split("<tbody>").length - 1).toBe(3);
+    expect(fr.split('<tbody role="rowgroup">').length - 1).toBe(3);
     expect(fr).toContain('<a href="/meets?lang=fr" class="chip" aria-current="true">Toutes</a>');
     expect(fr).toContain('<a href="/meets?lang=fr&amp;level=national" class="chip">National</a>');
     expect(fr).toContain('>Rencontre Exemple 2026</a> <span class="level-tag">National</span>');

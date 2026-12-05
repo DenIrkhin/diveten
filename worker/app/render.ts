@@ -393,6 +393,7 @@ export function renderMeetsPage(
   const buildHeader = (
     key: "name" | "dates" | "events" | "athletes",
     label: string,
+    col: number,
     isNum = false,
   ) => {
     const isActive = state.sort === key;
@@ -408,7 +409,7 @@ export function renderMeetsPage(
       : "";
     const href = escapeHtml(buildQueryHref(ctx.url, { sort: key, dir: nextDir }));
     const sortIndicator = isActive ? (state.dir === "asc" ? " ↑" : " ↓") : "";
-    return `<th class="sortable${isNum ? " num" : ""}"${ariaSort}><a href="${href}">${escapeHtml(label)}${sortIndicator}</a></th>`;
+    return `<th class="sortable${isNum ? " num" : ""}" role="columnheader" aria-colindex="${col}"${ariaSort}><a href="${href}">${escapeHtml(label)}${sortIndicator}</a></th>`;
   };
 
   const rowHtml = (m: PublishedMeetRow) => {
@@ -417,14 +418,14 @@ export function renderMeetsPage(
     const levelTag = level
       ? ` <span class="level-tag">${escapeHtml(t[LEVEL_LABELS[level]])}</span>`
       : "";
-    return `<tr class="card-row">
-  <td class="col-meet" data-label="${escapeHtml(t.colMeet)}">
+    return `<tr class="card-row" role="row">
+  <td class="col-meet" role="cell" aria-colindex="1" data-label="${escapeHtml(t.colMeet)}">
     <a href="/meets/${encodeURIComponent(m.slug)}" class="meet-link">${escapeHtml(m.name)}</a>${levelTag}
     ${m.venue ? `<div class="venue">${escapeHtml(m.venue)}</div>` : ""}
   </td>
-  <td class="col-dates" data-label="${escapeHtml(t.colDates)}">${escapeHtml(dates)}</td>
-  <td class="col-events num" data-label="${escapeHtml(t.colEvents)}">${m.event_count}</td>
-  <td class="col-athletes num" data-label="${escapeHtml(t.colAthletes)}">${m.athlete_count}</td>
+  <td class="col-dates" role="cell" aria-colindex="2" data-label="${escapeHtml(t.colDates)}">${escapeHtml(dates)}</td>
+  <td class="col-events num" role="cell" aria-colindex="3" data-label="${escapeHtml(t.colEvents)}">${m.event_count}</td>
+  <td class="col-athletes num" role="cell" aria-colindex="4" data-label="${escapeHtml(t.colAthletes)}">${m.athlete_count}</td>
 </tr>`;
   };
 
@@ -445,8 +446,8 @@ export function renderMeetsPage(
       const heading =
         g.label === null
           ? ""
-          : `<tr class="month-row"><th colspan="4" scope="rowgroup">${escapeHtml(g.label)}</th></tr>`;
-      return `<tbody>
+          : `<tr class="month-row" role="row"><th colspan="4" scope="rowgroup" role="rowheader" aria-colindex="1" aria-colspan="4">${escapeHtml(g.label)}</th></tr>`;
+      return `<tbody role="rowgroup">
       ${heading}${g.meets.map(rowHtml).join("")}
     </tbody>`;
     })
@@ -456,13 +457,13 @@ export function renderMeetsPage(
     meets.length === 0
       ? `<p class="empty">${escapeHtml(state.query || state.level ? t.noMeetsFound : t.noMeets)}</p>`
       : `<div class="table-wrap">
-  <table class="responsive-table">
-    <thead>
-      <tr>
-        ${buildHeader("name", t.colMeet)}
-        ${buildHeader("dates", t.colDates)}
-        ${buildHeader("events", t.colEvents, true)}
-        ${buildHeader("athletes", t.colAthletes, true)}
+  <table class="responsive-table" role="table" aria-colcount="4">
+    <thead role="rowgroup">
+      <tr role="row">
+        ${buildHeader("name", t.colMeet, 1)}
+        ${buildHeader("dates", t.colDates, 2)}
+        ${buildHeader("events", t.colEvents, 3, true)}
+        ${buildHeader("athletes", t.colAthletes, 4, true)}
       </tr>
     </thead>
     ${bodiesHtml}
@@ -534,6 +535,7 @@ export function renderClubsPage(
   const buildHeader = (
     key: "code" | "name" | "athletes" | "meets",
     label: string,
+    col: number,
     isNum = false,
   ) => {
     const isActive = state.sort === key;
@@ -543,16 +545,16 @@ export function renderClubsPage(
       : "";
     const href = escapeHtml(buildQueryHref(ctx.url, { sort: key, dir: nextDir }));
     const sortIndicator = isActive ? (state.dir === "asc" ? " ↑" : " ↓") : "";
-    return `<th class="sortable${isNum ? " num" : ""}"${ariaSort}><a href="${href}">${escapeHtml(label)}${sortIndicator}</a></th>`;
+    return `<th class="sortable${isNum ? " num" : ""}" role="columnheader" aria-colindex="${col}"${ariaSort}><a href="${href}">${escapeHtml(label)}${sortIndicator}</a></th>`;
   };
 
   const rowsHtml = clubs
     .map(
-      (c) => `<tr class="card-row">
-  <td class="col-code" data-label="${escapeHtml(t.colCode)}"><a href="/clubs/${encodeURIComponent(c.id)}">${escapeHtml(c.code)}</a></td>
-  <td class="col-name" data-label="${escapeHtml(t.colName)}"><a href="/clubs/${encodeURIComponent(c.id)}">${escapeHtml(c.name)}</a></td>
-  <td class="col-athletes num" data-label="${escapeHtml(t.colAthletes)}">${c.athlete_count}</td>
-  <td class="col-meets num" data-label="${escapeHtml(t.colMeets)}">${c.meet_count}</td>
+      (c) => `<tr class="card-row" role="row">
+  <td class="col-code" role="cell" aria-colindex="1" data-label="${escapeHtml(t.colCode)}"><a href="/clubs/${encodeURIComponent(c.id)}">${escapeHtml(c.code)}</a></td>
+  <td class="col-name" role="cell" aria-colindex="2" data-label="${escapeHtml(t.colName)}"><a href="/clubs/${encodeURIComponent(c.id)}">${escapeHtml(c.name)}</a></td>
+  <td class="col-athletes num" role="cell" aria-colindex="3" data-label="${escapeHtml(t.colAthletes)}">${c.athlete_count}</td>
+  <td class="col-meets num" role="cell" aria-colindex="4" data-label="${escapeHtml(t.colMeets)}">${c.meet_count}</td>
 </tr>`,
     )
     .join("");
@@ -561,16 +563,16 @@ export function renderClubsPage(
     clubs.length === 0
       ? `<p class="empty">${escapeHtml(t.noClubs)}</p>`
       : `<div class="table-wrap">
-  <table class="responsive-table">
-    <thead>
-      <tr>
-        ${buildHeader("code", t.colCode)}
-        ${buildHeader("name", t.colName)}
-        ${buildHeader("athletes", t.colAthletes, true)}
-        ${buildHeader("meets", t.colMeets, true)}
+  <table class="responsive-table" role="table" aria-colcount="4">
+    <thead role="rowgroup">
+      <tr role="row">
+        ${buildHeader("code", t.colCode, 1)}
+        ${buildHeader("name", t.colName, 2)}
+        ${buildHeader("athletes", t.colAthletes, 3, true)}
+        ${buildHeader("meets", t.colMeets, 4, true)}
       </tr>
     </thead>
-    <tbody>
+    <tbody role="rowgroup">
       ${rowsHtml}
     </tbody>
   </table>
@@ -709,16 +711,23 @@ export function renderMeetPage(
     pdfLink = "";
   }
 
-  const allHref = escapeHtml(buildQueryHref(ctx.url, { sex: null }));
-  const fHref = escapeHtml(buildQueryHref(ctx.url, { sex: "F" }));
-  const mHref = escapeHtml(buildQueryHref(ctx.url, { sex: "M" }));
-  const xHref = escapeHtml(buildQueryHref(ctx.url, { sex: "X" }));
-
-  const filterNav = `<nav class="filter-chips" aria-label="${escapeHtml(t.filterEvents)}">
-  <a href="${allHref}" class="chip"${selectedSex === null ? ' aria-current="true"' : ""}>${escapeHtml(t.filterAll)}</a>
-  <a href="${fHref}" class="chip"${selectedSex === "F" ? ' aria-current="true"' : ""}>${escapeHtml(t.filterGirls)}</a>
-  <a href="${mHref}" class="chip"${selectedSex === "M" ? ' aria-current="true"' : ""}>${escapeHtml(t.filterBoys)}</a>
-  <a href="${xHref}" class="chip"${selectedSex === "X" ? ' aria-current="true"' : ""}>${escapeHtml(t.filterMixed)}</a>
+  // Chips for the sexes this meet's events have. With fewer than two there is nothing to filter,
+  // unless the URL already selects one: then Toutes leads back to every event.
+  const sexChips = (
+    [
+      ["F", t.filterGirls],
+      ["M", t.filterBoys],
+      ["X", t.filterMixed],
+    ] as const
+  ).filter(([sex]) => events.some((ev) => ev.sex === sex));
+  const sexChip = (sex: "F" | "M" | "X" | null, label: string) =>
+    `<a href="${escapeHtml(buildQueryHref(ctx.url, { sex }))}" class="chip"${selectedSex === sex ? ' aria-current="true"' : ""}>${escapeHtml(label)}</a>`;
+  const filterNav =
+    sexChips.length < 2 && selectedSex === null
+      ? ""
+      : `<nav class="filter-chips" aria-label="${escapeHtml(t.filterEvents)}">
+  ${sexChip(null, t.filterAll)}
+  ${sexChips.map(([sex, label]) => sexChip(sex, label)).join("\n  ")}
 </nav>`;
 
   const filteredEvents =
