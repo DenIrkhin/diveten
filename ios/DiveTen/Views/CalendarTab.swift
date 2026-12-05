@@ -191,7 +191,8 @@ private struct CalendarList: View {
 }
 
 /// One meet of the calendar. Title, dates and place, section and Sportity code are one VoiceOver
-/// sentence; the links follow it.
+/// sentence; the links follow it, each read with the meet's title ("Invitation, Invitation de Noël de
+/// Sainte-Ondine").
 struct CalendarRow: View {
     let t: AppText
     let entry: CalendarEntry
@@ -222,6 +223,7 @@ struct CalendarRow: View {
                 }
                 .buttonStyle(.borderless)
                 .foregroundStyle(Theme.Palette.brand)
+                .accessibilityLabel(Text(verbatim: "\(link.label), \(entry.title)"))
                 .accessibilityIdentifier("calendar.link")
             }
         }
