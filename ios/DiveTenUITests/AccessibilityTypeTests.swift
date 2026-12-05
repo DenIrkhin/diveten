@@ -1,0 +1,313 @@
+import XCTest
+
+/// Large text and VoiceOver on fixture data (Helpers.swift): the rows at AX3, the month grid at AX5,
+/// the rank and calendar-link labels, the V and HC legend, and the sex filter. Every test starts the
+/// app in French unless it says otherwise. Each CHECK line names the brief's acceptance item.
+final class AccessibilityTypeTests: XCTestCase {
+    private static let omnium = "Omnium de Sainte-Ondine 2026"
+    private static let girls1m = "Filles 13-14 1\u{00A0}m Finale"
+    private static let girls1mEn = "Girls 13-14 1\u{00A0}m Final"
+    /// The text size as a launch argument: AX3, and AX5, the largest.
+    private static let ax3 = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXL"]
+    private static let ax5 = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+    /// Every segment the sex filter can show, in French and in English.
+    private static let sexesFr = ["Toutes", "Filles", "Garçons", "Mixte"]
+    private static let sexesEn = ["All", "Girls", "Boys", "Mixed"]
+
+    /// The temporary fixture folder of a test that changes a reply, removed after the test.
+    private var fixtureFolder: URL?
+
+    override func setUpWithError() throws {
+        continueAfterFailure = false
+    }
+
+    override func tearDownWithError() throws {
+        if let fixtureFolder { try? FileManager.default.removeItem(at: fixtureFolder) }
+        fixtureFolder = nil
+    }
+
+    @MainActor
+    private var device: String {
+        isPhone ? "iphone" : "ipad"
+    }
+
+    /// A temporary copy of the fixtures, removed after the test, for a test that changes a reply.
+    @MainActor
+    private func fixtureCopy(_ name: String) throws -> URL {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "\(name)-\(UUID().uuidString)")
+        fixtureFolder = folder
+        try FileManager.default.copyItem(at: URL(filePath: UITestData.fixtures), to: folder)
+        return folder
+    }
+
+    /// A fixture copy whose meet has its second event, the mixed synchro, set to `sex`; its path.
+    @MainActor
+    private func meetCopy(secondEventSex sex: String) throws -> String {
+        let folder = try fixtureCopy("diveten-a11y-meet")
+        let file = folder.appending(path: "meet.json")
+        var meet = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+        var events = try XCTUnwrap(meet["events"] as? [[String: Any]])
+        XCTAssertEqual(events.count, 2)
+        XCTAssertEqual(events[1]["sex"] as? String, "X")
+        events[1]["sex"] = sex
+        meet["events"] = events
+        try JSONSerialization.data(withJSONObject: meet).write(to: file)
+        return folder.path(percentEncoded: false)
+    }
+
+    /// Scrolls until `target` is on screen: up first, then down, as a long list only builds the rows
+    /// near the screen.
+    @MainActor
+    private func reveal(_ app: XCUIApplication, _ target: XCUIElement) {
+        func ready() -> Bool { target.exists && target.isHittable }
+        _ = target.waitForExistence(timeout: 5)
+        if ready() { return }
+        for _ in 0..<8 where !ready() { app.swipeDown() }
+        for _ in 0..<8 where !ready() { app.swipeUp() }
+        XCTAssertTrue(ready(), "\(target) is not on screen")
+    }
+
+    /// From the meets list: the Omnium's page.
+    @MainActor
+    private func openOmnium(_ app: XCUIApplication) {
+        let meet = row(app, "meets.row", Self.omnium)
+        reveal(app, meet)
+        meet.tap()
+        XCTAssertTrue(element(app, "meet.event").waitForExistence(timeout: 10), "meet.event")
+    }
+
+    /// From the meets list: the Omnium, then its event `event`.
+    @MainActor
+    private func openOmniumEvent(_ app: XCUIApplication, _ event: String) {
+        openOmnium(app)
+        let eventRow = row(app, "meet.event", event)
+        reveal(app, eventRow)
+        eventRow.tap()
+        XCTAssertTrue(element(app, "event.list").waitForExistence(timeout: 10), "event.list")
+    }
+
+    /// The sex filter's segments that show, left to right, out of `labels`.
+    @MainActor
+    private func segments(_ app: XCUIApplication, _ labels: [String]) -> [String] {
+        labels.map { app.buttons[$0] }
+            .filter(\.exists)
+            .sorted { $0.frame.minX < $1.frame.minX }
+            .map(\.label)
+    }
+
+    /// A1. At AX3 each row leads with the name or event label, with the rank and total under it: the
+    /// event, Alice's dives, and her page by meet and by board.
+    @MainActor
+    func testRowsStackAtAX3() throws {
+        let app = launch(Self.ax3)
+        openOmniumEvent(app, Self.girls1m)
+        let alice = row(app, "event.row", "COURVILLE, Alice")
+        reveal(app, alice)
+        logCheck("A1", "\(device) AX3 event.row=\"\(alice.label)\" frame=\(alice.frame)")
+        XCTAssertTrue(alice.label.hasPrefix("COURVILLE, Alice"), alice.label)
+        XCTAssertTrue(alice.label.contains("Rang 1"), alice.label)
+        shot(app, "fr", "A1-event-ax3")
+
+        alice.tap()
+        let dive = row(app, "entry.dive", "103B")
+        reveal(app, dive)
+        logCheck("A1", "\(device) AX3 entry.dive=\"\(dive.label)\" frame=\(dive.frame)")
+        shot(app, "fr", "A1-entry-ax3")
+
+        let diver = row(app, "entry.diver", "COURVILLE, Alice")
+        reveal(app, diver)
+        diver.tap()
+        let result = element(app, "athlete.result")
+        reveal(app, result)
+        logCheck("A1", "\(device) AX3 athlete.result=\"\(result.label)\" frame=\(result.frame)")
+        shot(app, "fr", "A1-athlete-meet-ax3")
+
+        let byBoard = app.buttons["Par tremplin"]
+        reveal(app, byBoard)
+        byBoard.tap()
+        let best = element(app, "athlete.best")
+        reveal(app, best)
+        logCheck("A1", "\(device) AX3 athlete.best=\"\(best.label)\" frame=\(best.frame)")
+        shot(app, "fr", "A1-athlete-board-ax3")
+        let boardResult = element(app, "athlete.boardResult")
+        reveal(app, boardResult)
+        logCheck("A1", "\(device) AX3 athlete.boardResult=\"\(boardResult.label)\" frame=\(boardResult.frame)")
+        shot(app, "fr", "A1-athlete-board-results-ax3")
+    }
+
+    /// A3. At AX5 the month grid of December 2026 stays inside the screen, and the Invitation's days
+    /// still open their meet.
+    @MainActor
+    func testMonthGridFitsAtAX5() throws {
+        let app = launch(Self.ax5)
+        openTab(app, "tab.calendar")
+        let month = app.buttons["Mois"]
+        reveal(app, month)
+        month.tap()
+        XCTAssertTrue(text(app, "décembre 2026").waitForExistence(timeout: 10), "décembre 2026")
+        let days = app.buttons.matching(identifier: "calendar.day")
+        XCTAssertTrue(eventually { days.count == 31 }, "days: \(days.count)")
+        let frames = days.allElementsBoundByIndex.map(\.frame)
+        let minX = frames.map(\.minX).min() ?? -1
+        let maxX = frames.map(\.maxX).max() ?? .infinity
+        let screen = app.frame
+        logCheck("A3", "\(device) AX5 days=\(frames.count) minX=\(minX) maxX=\(maxX) screen=\(screen.minX)...\(screen.maxX)")
+        XCTAssertGreaterThanOrEqual(minX, screen.minX, "a day runs past the left edge")
+        XCTAssertLessThanOrEqual(maxX, screen.maxX, "a day runs past the right edge")
+        var first: XCUIElement?
+        for date in ["4 décembre 2026", "5 décembre 2026", "6 décembre 2026"] {
+            let cell = app.buttons
+                .matching(NSPredicate(format: "identifier == 'calendar.day' AND label BEGINSWITH %@", date + ","))
+                .firstMatch
+            XCTAssertTrue(cell.exists && cell.isEnabled, date)
+            XCTAssertTrue(cell.label.hasSuffix("1 compétition"), cell.label)
+            first = first ?? cell
+        }
+        let firstDay = try XCTUnwrap(first)
+        reveal(app, firstDay)
+        shot(app, "fr", "A3-month-ax5")
+    }
+
+    /// A4. At the default size a row's label starts with the rank: "Rang 1" for Alice, "Rang 2" with
+    /// "Visiteur" for Chloé, "Hors concours" for Zoé, "Rang 1" on Alice's newest result, and
+    /// "Rank 1" in English.
+    @MainActor
+    func testRanksReadAsRang() throws {
+        let app = launch()
+        openOmniumEvent(app, Self.girls1m)
+        let alice = row(app, "event.row", "COURVILLE, Alice")
+        let chloe = row(app, "event.row", "VERVILLE, Chloé")
+        let zoe = row(app, "event.row", "BOISJOLI, Zoé")
+        XCTAssertTrue(alice.waitForExistence(timeout: 10), "Alice")
+        XCTAssertTrue(chloe.exists && zoe.exists, "Chloé and Zoé")
+        logCheck("A4", "\(device) fr alice=\"\(alice.label)\"")
+        logCheck("A4", "\(device) fr chloe=\"\(chloe.label)\"")
+        logCheck("A4", "\(device) fr zoe=\"\(zoe.label)\"")
+        XCTAssertTrue(alice.label.hasPrefix("Rang 1, COURVILLE, Alice"), alice.label)
+        XCTAssertTrue(chloe.label.contains("Rang 2") && chloe.label.contains("Visiteur"), chloe.label)
+        XCTAssertTrue(zoe.label.hasPrefix("Hors concours"), zoe.label)
+
+        alice.tap()
+        let diver = row(app, "entry.diver", "COURVILLE, Alice")
+        reveal(app, diver)
+        diver.tap()
+        let newest = element(app, "athlete.result")
+        XCTAssertTrue(newest.waitForExistence(timeout: 10), "athlete.result")
+        logCheck("A4", "\(device) fr athlete.result=\"\(newest.label)\"")
+        XCTAssertTrue(newest.label.contains("Rang 1"), newest.label)
+        app.terminate()
+
+        let english = launch(language: "en")
+        openOmniumEvent(english, Self.girls1mEn)
+        let aliceEn = row(english, "event.row", "COURVILLE, Alice")
+        XCTAssertTrue(aliceEn.waitForExistence(timeout: 10), "Alice in English")
+        logCheck("A4", "\(device) en alice=\"\(aliceEn.label)\"")
+        XCTAssertTrue(aliceEn.label.hasPrefix("Rank 1, COURVILLE, Alice"), aliceEn.label)
+    }
+
+    /// A5. The ranking with one visitor and one exhibition entry ends with the legend, in French and
+    /// in English.
+    @MainActor
+    func testRankingLegend() throws {
+        let app = launch()
+        openOmniumEvent(app, Self.girls1m)
+        let legend = element(app, "event.legend")
+        reveal(app, legend)
+        logCheck("A5", "\(device) fr legend=\"\(legend.label)\"")
+        XCTAssertEqual(legend.label, "V — Visiteur · HC — Hors concours")
+        shot(app, "fr", "A5-event-legend")
+        app.terminate()
+
+        let english = launch(language: "en")
+        openOmniumEvent(english, Self.girls1mEn)
+        let legendEn = element(english, "event.legend")
+        reveal(english, legendEn)
+        logCheck("A5", "\(device) en legend=\"\(legendEn.label)\"")
+        XCTAssertEqual(legendEn.label, "V — Visitor · EX — Exhibition")
+    }
+
+    /// A5. With the event reply replaced by the standings-only one, whose rows are all ranked, there
+    /// is no legend.
+    @MainActor
+    func testNoLegendWhenEveryRowIsRanked() throws {
+        let folder = try fixtureCopy("diveten-a11y-standings")
+        try FileManager.default.removeItem(at: folder.appending(path: "event.json"))
+        try FileManager.default.copyItem(
+            at: folder.appending(path: "event-standings.json"), to: folder.appending(path: "event.json"))
+        let app = launch(fixtures: folder.path(percentEncoded: false))
+        openOmniumEvent(app, Self.girls1m)
+        let rows = app.descendants(matching: .any).matching(identifier: "event.row")
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 10), "event.row")
+        XCTAssertTrue(element(app, "event.standingsNote").exists, "the standings-only reply")
+        let hasLegend = element(app, "event.legend").exists
+        logCheck("A5", "\(device) standings-only rows=\(rows.count) legend=\(hasLegend ? "present" : "absent")")
+        XCTAssertFalse(hasLegend, "event.legend")
+    }
+
+    /// A6. The Omnium has girls' and mixed events: Toutes, Filles and Mixte, no Garçons; in English
+    /// All, Girls and Mixed.
+    @MainActor
+    func testSexFilterOffersTheMeetsSexes() throws {
+        let app = launch()
+        openOmnium(app)
+        XCTAssertTrue(eventually { self.segments(app, Self.sexesFr).count == 3 }, "\(segments(app, Self.sexesFr))")
+        let fr = segments(app, Self.sexesFr)
+        logCheck("A6", "\(device) fr segments=\(fr)")
+        XCTAssertEqual(fr, ["Toutes", "Filles", "Mixte"])
+        shot(app, "fr", "A6-meet-filter")
+        app.terminate()
+
+        let english = launch(language: "en")
+        openOmnium(english)
+        XCTAssertTrue(eventually { self.segments(english, Self.sexesEn).count == 3 }, "\(segments(english, Self.sexesEn))")
+        let en = segments(english, Self.sexesEn)
+        logCheck("A6", "\(device) en segments=\(en)")
+        XCTAssertEqual(en, ["All", "Girls", "Mixed"])
+    }
+
+    /// A6. With the mixed event changed to a boys' event: Toutes, Filles and Garçons, no Mixte.
+    @MainActor
+    func testSexFilterWithBoysInPlaceOfMixed() throws {
+        let fixtures = try meetCopy(secondEventSex: "M")
+        let app = launch(fixtures: fixtures)
+        openOmnium(app)
+        XCTAssertTrue(eventually { self.segments(app, Self.sexesFr).count == 3 }, "\(segments(app, Self.sexesFr))")
+        let boys = segments(app, Self.sexesFr)
+        logCheck("A6", "\(device) boys segments=\(boys)")
+        XCTAssertEqual(boys, ["Toutes", "Filles", "Garçons"])
+    }
+
+    /// A6. With both events girls': no filter, and both events listed.
+    @MainActor
+    func testNoSexFilterWithOneSex() throws {
+        let fixtures = try meetCopy(secondEventSex: "F")
+        let app = launch(fixtures: fixtures)
+        openOmnium(app)
+        let events = app.descendants(matching: .any).matching(identifier: "meet.event")
+        XCTAssertTrue(eventually { events.count == 2 }, "events: \(events.count)")
+        let hasFilter = element(app, "meet.filter").exists
+        logCheck("A6", "\(device) girls-only filter=\(hasFilter ? "present" : "absent") events=\(events.count) segments=\(segments(app, Self.sexesFr))")
+        XCTAssertFalse(hasFilter, "meet.filter")
+        XCTAssertEqual(segments(app, Self.sexesFr), [])
+    }
+
+    /// A7. A calendar link is read with its meet: "Invitation, Invitation de Noël de Sainte-Ondine",
+    /// and the past Coupe's first link "Résultats, Coupe d'automne de Val-des-Hérons".
+    @MainActor
+    func testCalendarLinksNameTheirMeet() throws {
+        let app = launch()
+        openTab(app, "tab.calendar")
+        let invitation = row(app, "calendar.link", "Invitation de Noël de Sainte-Ondine")
+        XCTAssertTrue(invitation.waitForExistence(timeout: 10), "the Invitation's link")
+        logCheck("A7", "\(device) invitation=\"\(invitation.label)\"")
+        XCTAssertEqual(invitation.label, "Invitation, Invitation de Noël de Sainte-Ondine")
+        let coupe = app.descendants(matching: .any)
+            .matching(NSPredicate(
+                format: "identifier == 'calendar.link' AND label ENDSWITH %@", ", Coupe d'automne de Val-des-Hérons"))
+            .firstMatch
+        for _ in 0..<4 where !coupe.exists { app.swipeUp() }
+        XCTAssertTrue(coupe.exists, "the Coupe's links")
+        logCheck("A7", "\(device) coupe=\"\(coupe.label)\"")
+        XCTAssertEqual(coupe.label, "Résultats, Coupe d'automne de Val-des-Hérons")
+    }
+}
