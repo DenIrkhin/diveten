@@ -134,6 +134,9 @@ final class AccessibilityTypeTests: XCTestCase {
         let boardResult = element(app, "athlete.boardResult")
         reveal(app, boardResult)
         logCheck("A1", "\(device) AX3 athlete.boardResult=\"\(boardResult.label)\" frame=\(boardResult.frame)")
+        for _ in 0..<4 where boardResult.frame.maxY > app.frame.height * 0.85 { app.swipeUp(velocity: .slow) }
+        logCheck("A1", "\(device) AX3 athlete.boardResult scrolled for the shot minY=\(boardResult.frame.minY) maxY=\(boardResult.frame.maxY) screen=\(app.frame.height)")
+        XCTAssertLessThanOrEqual(boardResult.frame.maxY, app.frame.height * 0.85, "athlete.boardResult is not whole on screen")
         shot(app, "fr", "A1-athlete-board-results-ax3")
     }
 
