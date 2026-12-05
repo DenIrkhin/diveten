@@ -180,8 +180,9 @@ private struct LevelChips: View {
     }
 }
 
-/// A meet: dates and pool, the original booklet, the sex filter, and the events by board in the
-/// web's order (`worker/app/render.ts:571-646`). An event opens its ranking.
+/// A meet: dates and pool, the original booklet, the sex filter (when the events have two or more
+/// of girls, boys and mixed), and the events by board in the web's order
+/// (`worker/app/render.ts:571-646`). An event opens its ranking.
 struct MeetView: View {
     let t: AppText
     let slug: String
@@ -205,7 +206,8 @@ private struct MeetEvents: View {
 
     var body: some View {
         let meet = reply.meet
-        let groups = EventText.groups(EventFilter.events(reply.events, sex: sex))
+        let sexes = Self.sexes(of: reply.events)
+        let groups = EventText.groups(EventFilter.events(reply.events, sex: Self.shown(sex, among: sexes)))
         List {
             Section {
                 VStack(alignment: .leading, spacing: Theme.Space.xs) {
@@ -225,16 +227,24 @@ private struct MeetEvents: View {
                         .accessibilityIdentifier("meet.pdf")
                         .surfaceRow()
                 }
-                Picker(t(.filterEvents), selection: $sex) {
-                    Text(t(.filterAll)).tag(Sex?.none)
-                    Text(t(.filterGirls)).tag(Sex?.some(.female))
-                    Text(t(.filterBoys)).tag(Sex?.some(.male))
-                    Text(t(.filterMixed)).tag(Sex?.some(.mixed))
+                if sexes.count >= 2 {
+                    Picker(t(.filterEvents), selection: $sex) {
+                        Text(t(.filterAll)).tag(Sex?.none)
+                        if sexes.contains(.female) {
+                            Text(t(.filterGirls)).tag(Sex?.some(.female))
+                        }
+                        if sexes.contains(.male) {
+                            Text(t(.filterBoys)).tag(Sex?.some(.male))
+                        }
+                        if sexes.contains(.mixed) {
+                            Text(t(.filterMixed)).tag(Sex?.some(.mixed))
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .controlSize(.large)
+                    .accessibilityIdentifier("meet.filter")
+                    .surfaceRow()
                 }
-                .pickerStyle(.segmented)
-                .controlSize(.large)
-                .accessibilityIdentifier("meet.filter")
-                .surfaceRow()
             }
             if groups.isEmpty {
                 Text(t(.noEventsMatching))
@@ -267,6 +277,17 @@ private struct MeetEvents: View {
         let place = [reply.meet.venue, reply.meet.city].compactMap { $0 }.filter { !$0.isEmpty }
             .joined(separator: ", ")
         return place.isEmpty ? dates : "\(dates) · \(place)"
+    }
+
+    /// The sexes the events have, out of girls, boys and mixed; an event of unknown sex counts for none.
+    private static func sexes(of events: [EventItem]) -> Set<Sex> {
+        Set(events.compactMap(\.sex)).subtracting([.unknown])
+    }
+
+    /// The chosen sex while the filter shows and offers it; otherwise `nil`: every event.
+    private static func shown(_ sex: Sex?, among sexes: Set<Sex>) -> Sex? {
+        guard sexes.count >= 2, let sex, sexes.contains(sex) else { return nil }
+        return sex
     }
 
     /// The booklet's address when it is http or https, as the web checks it (`render.ts:581-589`).

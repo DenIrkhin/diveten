@@ -1103,9 +1103,10 @@ final class DiveTenUITests: XCTestCase {
         XCTAssertTrue(meet.waitForExistence(timeout: 10))
         meet.tap()
         XCTAssertTrue(row(app, "meet.event", "Girls 13-14 1\u{00A0}m Final").waitForExistence(timeout: 10))
-        for word in ["All", "Girls", "Boys", "Mixed"] {
+        for word in ["All", "Girls", "Mixed"] {
             XCTAssertTrue(app.buttons[word].exists, word)
         }
+        XCTAssertFalse(app.buttons["Boys"].exists, "Boys: the meet has no boys' event")
         openTab(app, "tab.calendar")
         XCTAssertTrue(text(app, "Upcoming").waitForExistence(timeout: 10))
         XCTAssertTrue(text(app, "Past").exists)
