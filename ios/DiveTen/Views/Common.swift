@@ -33,7 +33,8 @@ extension View {
 
 /// An entry's place as the web's rank badge (`worker/app/render.ts:197-214`): a medal and the rank
 /// for 1 to 3, the printed rank with V for a visitor, HC for an exhibition entry. The medal is
-/// colour and symbol; VoiceOver hears the rank and the words.
+/// colour and symbol; VoiceOver hears "Rang 1", "Rang 2, Visiteur" for a visitor, and "Hors concours"
+/// for an exhibition entry.
 struct RankText: View {
     let t: AppText
     let rank: Int?
@@ -52,7 +53,6 @@ struct RankText: View {
                     let medal = Theme.Palette.medal(rank)
                     Image(systemName: "medal.fill")
                         .foregroundStyle(medal.ring)
-                        .accessibilityHidden(true)
                     Text(verbatim: "\(rank)")
                         .font(Theme.TypeScale.badge)
                         .foregroundStyle(Theme.Palette.onMedal)
@@ -70,9 +70,33 @@ struct RankText: View {
                 if status == .visitor {
                     Text(t(.visitor))
                         .font(Theme.TypeScale.tag)
-                        .accessibilityLabel(t(.visitorTitle))
                 }
             }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(verbatim: spokenRank(rank)))
+        }
+    }
+
+    /// What VoiceOver reads for a ranked or visitor entry: "Rang 1", "Rang 2, Visiteur".
+    private func spokenRank(_ rank: Int) -> String {
+        let words = "\(t(.scoreRank)) \(rank)"
+        return status == .visitor ? "\(words), \(t(.visitorTitle))" : words
+    }
+}
+
+/// The rank badge, then the total: the line under a row's name or event label at the
+/// accessibility text sizes, where they no longer fit beside it.
+struct RankAndTotal: View {
+    let t: AppText
+    let rank: Int?
+    let status: EntryStatus
+    let total: Double
+
+    var body: some View {
+        HStack(alignment: .center, spacing: Theme.Space.m) {
+            RankText(t: t, rank: rank, status: status)
+            Text(t.points(total))
+                .font(Theme.TypeScale.points)
         }
     }
 }

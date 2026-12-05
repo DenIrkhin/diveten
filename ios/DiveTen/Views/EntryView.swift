@@ -99,7 +99,8 @@ private struct EntryDives: View {
 }
 
 /// One dive, read by VoiceOver as one sentence that says which scores do not count. A dive not
-/// performed is dimmed.
+/// performed is dimmed. At the accessibility text sizes the penalty, points, running total and rank
+/// each take a line.
 private struct DiveRow: View {
     let t: AppText
     let dive: Dive
@@ -107,6 +108,7 @@ private struct DiveRow: View {
     let divers: [AthleteRef]
     let team: Bool
     @ScaledMetric(relativeTo: .body) var chipWidth: CGFloat = 52
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Space.s) {
@@ -134,22 +136,17 @@ private struct DiveRow: View {
                     ScoreText(t: t, score: score, dropped: dropped.contains(index))
                 }
             }
-            HStack(spacing: Theme.Space.m) {
-                if let penaltyText {
-                    Text(verbatim: penaltyText)
-                        .foregroundStyle(Theme.Palette.danger)
+            if typeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: Theme.Space.xxs) {
+                    figures
                 }
-                Text(verbatim: pointsText)
-                    .fontWeight(.semibold)
-                    .monospacedDigit()
-                Text(verbatim: totalText)
-                    .fontWeight(.semibold)
-                    .monospacedDigit()
-                if let rankText {
-                    Text(verbatim: rankText)
+                .font(Theme.TypeScale.meta)
+            } else {
+                HStack(spacing: Theme.Space.m) {
+                    figures
                 }
+                .font(Theme.TypeScale.meta)
             }
-            .font(Theme.TypeScale.meta)
         }
         .foregroundStyle(dive.performed ? Theme.Palette.textPrimary : Theme.Palette.textSecondary)
         .accessibilityElement(children: .ignore)
@@ -161,6 +158,23 @@ private struct DiveRow: View {
                 + [penaltyText, pointsText, totalText, rankText].compactMap { $0 })
                 .filter { !$0.isEmpty }
                 .joined(separator: ", "))
+    }
+
+    /// The penalty, points, running total and rank, in that order.
+    @ViewBuilder private var figures: some View {
+        if let penaltyText {
+            Text(verbatim: penaltyText)
+                .foregroundStyle(Theme.Palette.danger)
+        }
+        Text(verbatim: pointsText)
+            .fontWeight(.semibold)
+            .monospacedDigit()
+        Text(verbatim: totalText)
+            .fontWeight(.semibold)
+            .monospacedDigit()
+        if let rankText {
+            Text(verbatim: rankText)
+        }
     }
 
     // LazyVGrid children are not merged by `.combine`, so the row's label is built here from the same

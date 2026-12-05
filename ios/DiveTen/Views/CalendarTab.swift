@@ -191,7 +191,8 @@ private struct CalendarList: View {
 }
 
 /// One meet of the calendar. Title, dates and place, section and Sportity code are one VoiceOver
-/// sentence; the links follow it.
+/// sentence; the links follow it, each read with the meet's title ("Invitation, Invitation de Noël de
+/// Sainte-Ondine").
 struct CalendarRow: View {
     let t: AppText
     let entry: CalendarEntry
@@ -222,6 +223,7 @@ struct CalendarRow: View {
                 }
                 .buttonStyle(.borderless)
                 .foregroundStyle(Theme.Palette.brand)
+                .accessibilityLabel(Text(verbatim: "\(link.label), \(entry.title)"))
                 .accessibilityIdentifier("calendar.link")
             }
         }
@@ -340,13 +342,15 @@ private struct MonthGrid: View {
 
 /// One day of the grid: its number, then one dot per meet (three at most) in the meet's section
 /// colour. VoiceOver hears the date and the number of meets. A day without a meet is dimmed and
-/// cannot be tapped.
+/// cannot be tapped. The number's circle is `size` across, or the column's width less 2 pt a side
+/// when the column is narrower (the largest text sizes), so no circle runs into the next day.
 private struct DayCell: View {
     let t: AppText
     let day: CalendarDay
     let isToday: Bool
     let isSelected: Bool
     let select: (String) -> Void
+    /// The circle's side at most; a narrower column sets it instead.
     @ScaledMetric(relativeTo: .subheadline) private var size: CGFloat = 32
 
     var body: some View {
@@ -360,7 +364,8 @@ private struct DayCell: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.5)
                     .foregroundStyle(numberColour)
-                    .frame(width: size, height: size)
+                    .frame(maxWidth: size, maxHeight: size)
+                    .aspectRatio(1, contentMode: .fit)
                     .background {
                         if isSelected {
                             Circle().fill(Theme.Palette.brand)
@@ -368,6 +373,7 @@ private struct DayCell: View {
                             Circle().strokeBorder(Theme.Palette.brand, lineWidth: 1.5)
                         }
                     }
+                    .padding(.horizontal, 2)
                 HStack(spacing: Theme.Space.xxs) {
                     ForEach(Array(day.entries.prefix(3).enumerated()), id: \.offset) { _, entry in
                         Circle()
