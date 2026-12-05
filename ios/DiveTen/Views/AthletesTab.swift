@@ -2,23 +2,27 @@ import DiveTenKit
 import SwiftUI
 
 /// Athlètes (`worker/app/render.ts:982-1051`): the followed divers, each with the first result of their
-/// newest meet; with none, the line that says how to follow one. A followed diver opens their page,
-/// whose first result is their newest: the three-tap path of `docs/PLAN.md` M3. Names are searched in
-/// Rechercher (`SearchTab`). Opening Athlètes also keeps the device's diver list fresh for offline name
-/// search (`AppModel.refreshDiverIndex`).
+/// newest meet; with none, a screen with the sentence on how to follow one and a Rechercher button
+/// that opens Rechercher's field. A pull down or a return to the app reloads the followed divers. A
+/// followed diver opens their page, whose first result is their newest: the three-tap path of
+/// `docs/PLAN.md` M3. Names are searched in Rechercher (`SearchTab`). Opening Athlètes also keeps the
+/// device's diver list fresh for offline name search (`AppModel.refreshDiverIndex`).
 struct AthletesTab: View {
     @Environment(AppModel.self) private var model
     private let t: AppText
+    private let openSearch: () -> Void
     @State private var followedAttempt = 0
 
-    init(t: AppText) {
+    init(t: AppText, openSearch: @escaping () -> Void) {
         self.t = t
+        self.openSearch = openSearch
     }
 
     var body: some View {
+        let showsFollowed = !model.follows.ids.isEmpty && !model.followedShowsNone
         NavigationStack {
             List {
-                if !model.follows.ids.isEmpty && !model.followedShowsNone {
+                if showsFollowed {
                     Section {
                         FetchRows(t: t, fetch: model.followed, retry: { followedAttempt += 1 }) { reply in
                             ForEach(model.shownFollowed(reply), id: \.athlete.id) { item in
@@ -32,19 +36,40 @@ struct AthletesTab: View {
                         SectionTitle(text: t(.following))
                     }
                     .surfaceRow()
-                } else {
-                    Text(t(.noFollowed))
-                        .foregroundStyle(Theme.Palette.textSecondary)
-                        .accessibilityIdentifier("athletes.noFollowed")
-                        .surfaceRow()
                 }
             }
             .themedList()
             .accessibilityIdentifier("athletes.list")
+            .refreshable { await model.refreshFollowed(keepingLoaded: true) }
+            .overlay {
+                if !showsFollowed {
+                    ContentUnavailableView {
+                        Label {
+                            EmptyView()
+                        } icon: {
+                            Image(systemName: "person.2")
+                                .accessibilityHidden(true)
+                        }
+                    } description: {
+                        Text(t(.noFollowed))
+                            .accessibilityIdentifier("athletes.noFollowed")
+                    } actions: {
+                        Button(action: openSearch) {
+                            Text(t(.search))
+                                .foregroundStyle(Theme.Palette.onFill)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.large)
+                        .accessibilityIdentifier("athletes.openSearch")
+                    }
+                    .accessibilityElement(children: .contain)
+                }
+            }
             .navigationTitle(t(.athletes))
             .toolbarTitleDisplayMode(.inlineLarge)
             .destinations(t)
             .settingsButton(t)
+            .reloadOnReturn { await model.refreshFollowed(keepingLoaded: true) }
             .task(id: "\(model.follows.ids.joined(separator: ","))|\(model.token ?? "")|\(followedAttempt)") {
                 await model.refreshFollowed()
             }

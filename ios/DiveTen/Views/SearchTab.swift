@@ -1,5 +1,7 @@
 import DiveTenKit
+import OSLog
 import SwiftUI
+import UIKit
 
 /// The sections of Rechercher's results, in their order. "Tout voir" pushes one with all its rows.
 enum SearchSection: String, Hashable {
@@ -11,23 +13,29 @@ enum SearchSection: String, Hashable {
 /// most; offline, the diver list kept on the device), then the meets, clubs and calendar meets whose
 /// loaded lists match (`MeetList`, `ClubList` and `CalendarOrder` filters, each in its tab's default
 /// order). Each section shows its first 5 rows, then "Tout voir (n)" for all. An empty field shows the
-/// followed divers and the 2-letter hint; when nothing matches, "Aucun résultat".
+/// followed divers and the 2-letter hint. When nothing matches, "Aucun résultat" shows once the three
+/// lists have loaded; before that a loading row, and for a list that failed its error with Réessayer.
+/// A pull down or a return to the app reloads the followed divers and the lists.
 struct SearchTab: View {
     @Environment(AppModel.self) private var model
     private let t: AppText
+    private let searchRequest: Int
+    @State private var isSearchPresented = false
+    @State private var openedRequest = 0
     @State private var query = ""
     @State private var athletes = AthleteAnswer(query: "", fetch: .loading)
-    @State private var meets: [MeetListItem] = []
-    @State private var clubs: [ClubItem] = []
-    @State private var calendar: [CalendarEntry] = []
+    @State private var meets: Fetch<MeetsReply> = .loading
+    @State private var clubs: Fetch<ClubsReply> = .loading
+    @State private var calendar: Fetch<CalendarReply> = .loading
     @State private var followedAttempt = 0
     @State private var searchAttempt = 0
 
     /// The rows a section shows before "Tout voir".
     private static let shownPerSection = 5
 
-    init(t: AppText) {
+    init(t: AppText, searchRequest: Int) {
         self.t = t
+        self.searchRequest = searchRequest
     }
 
     var body: some View {
@@ -41,10 +49,11 @@ struct SearchTab: View {
             }
             .themedList()
             .accessibilityIdentifier("search.list")
+            .refreshable { await reload() }
             .scrollDismissesKeyboard(.immediately)
             .navigationTitle(t(.search))
             .toolbarTitleDisplayMode(.inlineLarge)
-            .searchable(text: $query, prompt: t(.searchPlaceholder))
+            .searchable(text: $query, isPresented: $isSearchPresented, prompt: t(.searchPlaceholder))
             .autocorrectionDisabled()
             .textInputAutocapitalization(.never)
             .settingsButton(t)
@@ -69,6 +78,18 @@ struct SearchTab: View {
             }
             .task(id: model.token ?? "") {
                 await loadLists()
+            }
+            .reloadOnReturn { await reload() }
+            // Athlètes' Rechercher button: open the field once per press, also when this tab is built by it.
+            .task(id: searchRequest) {
+                guard searchRequest > openedRequest else { return }
+                openedRequest = searchRequest
+                // The field opens only once the tab is on screen.
+                try? await Task.sleep(for: .milliseconds(400))
+                guard !Task.isCancelled else { return }
+                isSearchPresented = true
+                // On iPad the field stays minimized behind the magnifier; its UIKit controller opens it.
+                await SearchFieldOpener.open()
             }
         }
         .task(id: model.token ?? "") {
@@ -139,7 +160,28 @@ struct SearchTab: View {
             }
             .surfaceRow()
         }
-        if foundMeets.isEmpty && foundClubs.isEmpty && foundCalendar.isEmpty && athletesFoundNone {
+        let nothingFound = foundMeets.isEmpty && foundClubs.isEmpty && foundCalendar.isEmpty && athletesFoundNone
+        let listsLoading = Self.isLoading(meets) || Self.isLoading(clubs) || Self.isLoading(calendar)
+        let listsError = Self.error(meets) ?? Self.error(clubs) ?? Self.error(calendar)
+        if nothingFound && listsLoading {
+            ProgressView(t(.loading))
+                .tint(Theme.Palette.brand)
+                .accessibilityIdentifier("search.listsLoading")
+                .surfaceRow()
+        }
+        if let listsError {
+            Section {
+                Text(listsError.message(t.lang))
+                    .foregroundStyle(Theme.Palette.textSecondary)
+                    .accessibilityIdentifier("search.listsError")
+                Button(t(.retry)) { retryLists() }
+                    .frame(minHeight: 44)
+                    .foregroundStyle(Theme.Palette.brand)
+                    .accessibilityIdentifier("search.listsRetry")
+            }
+            .surfaceRow()
+        }
+        if nothingFound && !listsLoading && listsError == nil {
             Text(t(.noResults))
                 .foregroundStyle(Theme.Palette.textSecondary)
                 .accessibilityIdentifier("search.noResults")
@@ -206,19 +248,22 @@ struct SearchTab: View {
     }
 
     private var matchingMeets: [MeetListItem] {
-        MeetList.sort(
-            MeetList.filter(meets, query: query, level: nil), by: .dates,
+        guard case .loaded(let reply, _) = meets else { return [] }
+        return MeetList.sort(
+            MeetList.filter(reply.meets, query: query, level: nil), by: .dates,
             direction: MeetSort.dates.defaultDirection, lang: t.lang)
     }
 
     private var matchingClubs: [ClubItem] {
-        ClubList.sort(
-            ClubList.filter(clubs, query: query), by: .code, direction: ClubSort.code.defaultDirection,
+        guard case .loaded(let reply, _) = clubs else { return [] }
+        return ClubList.sort(
+            ClubList.filter(reply.clubs, query: query), by: .code, direction: ClubSort.code.defaultDirection,
             lang: t.lang)
     }
 
     private var matchingCalendar: [CalendarEntry] {
-        let split = CalendarOrder.split(CalendarOrder.filter(calendar, query: query), today: model.today)
+        guard case .loaded(let reply, _) = calendar else { return [] }
+        let split = CalendarOrder.split(CalendarOrder.filter(reply.entries, query: query), today: model.today)
         return split.upcoming + split.past
     }
 
@@ -293,13 +338,49 @@ struct SearchTab: View {
     // MARK: Loading
 
     /// Loads the meets, clubs and calendar one after the other, as their tabs do (offline, the kept
-    /// copies). A list that fails stays empty here; its own tab shows the error.
-    private func loadLists() async {
-        if case .loaded(let reply, _)? = await model.fetch({ try await $0.meets() }) { meets = reply.meets }
-        if case .loaded(let reply, _)? = await model.fetch({ try await $0.clubs() }) { clubs = reply.clubs }
-        if case .loaded(let reply, _)? = await model.fetch({ try await $0.calendar() }) {
-            calendar = reply.entries
+    /// copies): all three, or with `onlyLoading` those still loading (Réessayer). A loaded list keeps
+    /// its rows when a new load fails.
+    private func loadLists(onlyLoading: Bool = false) async {
+        if !onlyLoading || Self.isLoading(meets), let next = await model.fetch({ try await $0.meets() }) {
+            meets = Self.kept(meets, next)
         }
+        if !onlyLoading || Self.isLoading(clubs), let next = await model.fetch({ try await $0.clubs() }) {
+            clubs = Self.kept(clubs, next)
+        }
+        if !onlyLoading || Self.isLoading(calendar), let next = await model.fetch({ try await $0.calendar() }) {
+            calendar = Self.kept(calendar, next)
+        }
+    }
+
+    /// Réessayer under the lists' error: asks again for the lists that failed.
+    private func retryLists() {
+        if Self.error(meets) != nil { meets = .loading }
+        if Self.error(clubs) != nil { clubs = .loading }
+        if Self.error(calendar) != nil { calendar = .loading }
+        Task { await loadLists(onlyLoading: true) }
+    }
+
+    /// A pull down or a return to the app: the followed divers and the three lists again.
+    private func reload() async {
+        await model.refreshFollowed(keepingLoaded: true)
+        await loadLists()
+    }
+
+    /// A list after a finished load: the new reply or error, but a loaded list keeps its rows when the
+    /// new load fails.
+    private static func kept<T: Sendable>(_ current: Fetch<T>, _ next: Fetch<T>) -> Fetch<T> {
+        if case .failed = next, case .loaded = current { return current }
+        return next
+    }
+
+    private static func isLoading<T: Sendable>(_ fetch: Fetch<T>) -> Bool {
+        guard case .loading = fetch else { return false }
+        return true
+    }
+
+    private static func error<T: Sendable>(_ fetch: Fetch<T>) -> APIError? {
+        guard case .failed(let error) = fetch else { return nil }
+        return error
     }
 
     /// Asks for names once typing has paused for 0.3 s (`APIClient.searchAthletes`, which reads the
@@ -319,4 +400,49 @@ struct SearchTab: View {
 private struct AthleteAnswer {
     let query: String
     let fetch: Fetch<AthleteSearchAnswer>
+}
+
+/// Opens Rechercher's field with the keyboard through the UIKit search controller behind
+/// `.searchable`. iPadOS shows the field minimized as the magnifier at the top right, and setting
+/// `isPresented` leaves it there; activating the controller opens it, as a tap on the magnifier does.
+/// On iPhone the field is already open. Does nothing when no search controller is on screen.
+@MainActor
+private enum SearchFieldOpener {
+    static func open() async {
+        guard let search = visibleSearchController() else {
+            log("controller=none")
+            return
+        }
+        // Marked active but still minimized: start over so UIKit expands it.
+        if search.isActive && search.searchBar.window == nil { search.isActive = false }
+        if !search.isActive { search.isActive = true }
+        // Lets the field finish expanding before it takes the keyboard.
+        try? await Task.sleep(for: .milliseconds(300))
+        guard !Task.isCancelled else { return }
+        let focused = search.searchBar.searchTextField.becomeFirstResponder()
+        log("controller=found active=\(search.isActive) inWindow=\(search.searchBar.window != nil) focused=\(focused)")
+    }
+
+    /// The search controller of the screen on top of the key window; the app has one, Rechercher's.
+    private static func visibleSearchController() -> UISearchController? {
+        let window = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows)
+            .first(where: \.isKeyWindow)
+        var pending = [window?.rootViewController].compactMap { $0 }
+        while let controller = pending.popLast() {
+            if controller.viewIfLoaded?.window != nil, let search = controller.navigationItem.searchController {
+                return search
+            }
+            pending.append(contentsOf: controller.children)
+            if let presented = controller.presentedViewController { pending.append(presented) }
+        }
+        return nil
+    }
+
+    private static func log(_ message: String) {
+        #if DEBUG
+        Logger(subsystem: "diveten.search", category: "opener").notice("\(message, privacy: .public)")
+        #endif
+    }
 }

@@ -13,35 +13,57 @@ struct RootView: View {
             if model.token == nil {
                 SignInView(t: t)
             } else {
-                TabView {
-                    Tab(t(.meets), systemImage: "trophy") {
-                        MeetsTab(t: t).modifier(SampleLabel(t: t))
-                    }
-                    .accessibilityIdentifier("tab.meets")
-                    Tab(t(.calendar), systemImage: "calendar") {
-                        CalendarTab(t: t).modifier(SampleLabel(t: t))
-                    }
-                    .accessibilityIdentifier("tab.calendar")
-                    Tab(t(.athletes), systemImage: "person.2") {
-                        AthletesTab(t: t).modifier(SampleLabel(t: t))
-                    }
-                    .accessibilityIdentifier("tab.athletes")
-                    Tab(t(.clubs), systemImage: "building.2") {
-                        ClubsTab(t: t).modifier(SampleLabel(t: t))
-                    }
-                    .accessibilityIdentifier("tab.clubs")
-                    Tab(t(.search), systemImage: "magnifyingglass", role: .search) {
-                        SearchTab(t: t).modifier(SampleLabel(t: t))
-                    }
-                    .accessibilityIdentifier("tab.search")
-                }
-                // One tap on Rechercher opens its field at the bottom, with the keyboard.
-                .tabViewSearchActivation(.searchTabSelection)
+                MainTabs(t: t)
             }
         }
         .task(id: model.token) {
             await model.refreshInfo()
         }
+    }
+}
+
+/// The tabs, in the tab bar's order.
+enum RootTab: Hashable {
+    case meets, calendar, athletes, clubs, search
+}
+
+/// The four tabs and Rechercher. Signing out drops this view, so the next sign-in starts on
+/// Compétitions as before. Athlètes' "Rechercher" button selects Rechercher and asks it to open its
+/// field (`searchRequest`).
+private struct MainTabs: View {
+    let t: AppText
+    @State private var selection: RootTab = .meets
+    @State private var searchRequest = 0
+
+    var body: some View {
+        TabView(selection: $selection) {
+            Tab(t(.meets), systemImage: "trophy", value: RootTab.meets) {
+                MeetsTab(t: t).modifier(SampleLabel(t: t))
+            }
+            .accessibilityIdentifier("tab.meets")
+            Tab(t(.calendar), systemImage: "calendar", value: RootTab.calendar) {
+                CalendarTab(t: t).modifier(SampleLabel(t: t))
+            }
+            .accessibilityIdentifier("tab.calendar")
+            Tab(t(.athletes), systemImage: "person.2", value: RootTab.athletes) {
+                AthletesTab(t: t) {
+                    selection = .search
+                    searchRequest += 1
+                }
+                .modifier(SampleLabel(t: t))
+            }
+            .accessibilityIdentifier("tab.athletes")
+            Tab(t(.clubs), systemImage: "building.2", value: RootTab.clubs) {
+                ClubsTab(t: t).modifier(SampleLabel(t: t))
+            }
+            .accessibilityIdentifier("tab.clubs")
+            Tab(t(.search), systemImage: "magnifyingglass", value: RootTab.search, role: .search) {
+                SearchTab(t: t, searchRequest: searchRequest).modifier(SampleLabel(t: t))
+            }
+            .accessibilityIdentifier("tab.search")
+        }
+        // One tap on Rechercher opens its field at the bottom, with the keyboard.
+        .tabViewSearchActivation(.searchTabSelection)
     }
 }
 
