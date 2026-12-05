@@ -33,10 +33,9 @@ Each screen shows what its web page shows, in the same order and with the same r
   International; a meet with no level shows only under Toutes) and a sort menu (dates, name, events,
   athletes; undated meets last). A meet with a level shows it as a tag after its name. Sorted by
   dates, the list has a heading per start month and "Date inconnue" last. A meet shows "dates · pool,
-  city", its events by board, a sex filter (Toutes, then Filles, Garçons or Mixte for each sex its
-  events have; hidden when they have only one) and the original booklet. An event shows the
-  ranking: rank, divers, club and total, with `V` for a visitor and `HC` for an exhibition entry,
-  and a line under it that spells out the tags it shows. An event whose entries the booklet prints only
+  city", its events by board, a Toutes / Filles / Garçons / Mixte
+  filter and the original booklet. An event shows the ranking: rank, divers, club and total, with
+  `V` for a visitor and `HC` for an exhibition entry. An event whose entries the booklet prints only
   in the final standings shows the booklet's note, and such a row opens the diver's page instead of
   the dives. An entry shows each dive's code, DD, judges' scores (the ones that do not count struck
   through), penalty, points, running total and rank after it; an entry with no dives shows the same
