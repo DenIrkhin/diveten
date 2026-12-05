@@ -139,7 +139,7 @@ final class FollowRefreshTests: XCTestCase {
         XCTAssertTrue(confirm.waitForExistence(timeout: 10), "the dialog's Se déconnecter")
         let cancel = signOutCancelButton(app)
         XCTAssertTrue(cancel.waitForExistence(timeout: 10), "the dialog's Annuler")
-        let cancels = app.buttons.matching(NSPredicate(format: "label == %@", "Annuler")).count
+        let cancels = visibleButtonCount(app, label: "Annuler")
         let frShot = XCUIScreen.main.screenshot()
         logCheck("A4", "\(device) fr dialog: sentence=\"\(message.label)\" confirm=\"\(confirm.label)\" cancel=\"\(cancel.label)\" annuler buttons=\(cancels)")
         XCTAssertEqual(confirm.label, "Se déconnecter")
@@ -176,7 +176,7 @@ final class FollowRefreshTests: XCTestCase {
         XCTAssertTrue(enConfirm.waitForExistence(timeout: 10), "the dialog's Sign out")
         let enCancel = signOutCancelButton(english)
         XCTAssertTrue(enCancel.waitForExistence(timeout: 10), "the dialog's Cancel")
-        let enCancels = english.buttons.matching(NSPredicate(format: "label == %@", "Cancel")).count
+        let enCancels = visibleButtonCount(english, label: "Cancel")
         let enShot = XCUIScreen.main.screenshot()
         logCheck("A4", "\(device) en dialog: sentence=\"\(enMessage.label)\" confirm=\"\(enConfirm.label)\" cancel=\"\(enCancel.label)\" cancel buttons=\(enCancels)")
         composite([("Français", frShot), ("English", enShot)], "fr", "a4-sign-out-dialog")
@@ -273,6 +273,18 @@ extension XCTestCase {
                 format: "identifier == 'settings.signOutConfirm' OR (label IN %@ AND identifier != 'settings.signOut')",
                 ["Se déconnecter", "Sign out"])
         ).firstMatch
+    }
+
+    /// How many buttons labelled `label` show: XCUITest lists each button of a dialog popover twice at the
+    /// same frame, so this counts distinct hittable frames, rounded to whole points.
+    @MainActor
+    func visibleButtonCount(_ app: XCUIApplication, label: String) -> Int {
+        let buttons = app.buttons.matching(NSPredicate(format: "label == %@", label)).allElementsBoundByIndex
+        let frames = buttons.filter(\.isHittable).map { button in
+            let f = button.frame
+            return [f.minX, f.minY, f.width, f.height].map { Int($0.rounded()) }
+        }
+        return Set(frames).count
     }
 
     /// The sign-out dialog's Annuler (Cancel), by its identifier or its label.
