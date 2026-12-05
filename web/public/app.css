@@ -3,11 +3,13 @@
   --surface: #f8fafc;
   --surface-hover: #f1f5f9;
   --border: #e2e8f0;
+  --control-border: #64748b;
   --text: #0f172a;
   --muted: #5b6b82;
   --link: #0369a1;
   --link-hover: #0284c7;
   --dropped: #5b6b82;
+  --danger: #b91c1c;
   --rail-bg: #164e63;
   --rail-text: #f0fdfa;
   --rail-muted: #99f6e4;
@@ -34,11 +36,13 @@
     --surface: #1e293b;
     --surface-hover: #334155;
     --border: #334155;
+    --control-border: #64748b;
     --text: #f1f5f9;
     --muted: #94a3b8;
     --link: #38bdf8;
     --link-hover: #7dd3fc;
     --dropped: #94a3b8;
+    --danger: #f87171;
     --rail-bg: #083344;
     --rail-text: #f0fdfa;
     --rail-muted: #99f6e4;
@@ -48,7 +52,7 @@
     --rail-border: #164e63;
     --badge-bg: #334155;
     --badge-text: #f1f5f9;
-    --medal-1-bg: #ca8a04;
+    --medal-1-bg: #a16207;
     --medal-1-text: #fef9c3;
     --medal-2-bg: #64748b;
     --medal-2-text: #f8fafc;
@@ -84,9 +88,22 @@ a:hover {
   color: var(--link-hover);
 }
 
+/* Links inside running text are underlined, so they never rely on colour alone */
+:where(p, .meta, .empty, .privacy-notice) a:not(.btn-pdf, .chip, .follow-link, .tab-item) {
+  text-decoration: underline;
+}
+
 :focus-visible {
-  outline: 2px solid var(--rail-indicator);
+  outline: 2px solid var(--link);
   outline-offset: 2px;
+}
+
+/* On the rail colour (rail, phone header, tab bar, open skip link) the ring stays light */
+.app-sidebar :focus-visible,
+.mobile-header :focus-visible,
+.tab-bar :focus-visible,
+.skip-link:focus-visible {
+  outline-color: var(--rail-indicator);
 }
 
 /* Skip link */
@@ -885,7 +902,7 @@ h2 {
   flex: 1;
   min-height: 44px;
   padding: 8px 12px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--control-border);
   border-radius: 6px;
   background: var(--bg);
   color: var(--text);
@@ -928,7 +945,7 @@ h2 {
 .mobile-sort-controls select {
   min-height: 44px;
   padding: 6px 10px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--control-border);
   border-radius: 6px;
   background: var(--bg);
   color: var(--text);
@@ -1519,7 +1536,7 @@ table.board-table .num {
   .dive-col-penalty {
     grid-column: span 3;
     grid-row: 3;
-    color: #ef4444;
+    color: var(--danger);
     text-align: left;
   }
 
