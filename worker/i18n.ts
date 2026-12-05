@@ -906,6 +906,7 @@ export type AppKey =
   | "filterMixed"
   | "filterEvents"
   | "noEventsMatching"
+  | "entryCountLabel"
   | "exhibition"
   | "exhibitionTitle"
   | "visitor"
@@ -923,6 +924,8 @@ export type AppKey =
   | "notPerformed"
   | "carried"
   | "droppedNote"
+  | "scoreNotCounted"
+  | "divesOf"
   | "standingsOnlyNote"
   | "finalRank"
   | "searchLabel"
@@ -1043,6 +1046,7 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     filterMixed: "Mixte",
     filterEvents: "Filtrer les épreuves",
     noEventsMatching: "Aucune épreuve ne correspond à ce filtre.",
+    entryCountLabel: "Participants\u00A0:",
     exhibition: "HC",
     exhibitionTitle: "Hors concours",
     visitor: "V",
@@ -1060,6 +1064,8 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     notPerformed: "Non exécuté",
     carried: "Points reportés\u00A0: {points}",
     droppedNote: "Les notes barrées ne comptent pas.",
+    scoreNotCounted: "ne compte pas",
+    divesOf: "Plongeons de {name}\u00A0: {total}",
     standingsOnlyNote: "Le livret ne donne que le classement final de cette épreuve.",
     finalRank: "Rang final\u00A0: {rank}",
     searchLabel: "Nom de l'athlète",
@@ -1184,6 +1190,7 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     filterMixed: "Mixed",
     filterEvents: "Filter events",
     noEventsMatching: "No events match this filter.",
+    entryCountLabel: "Entries:",
     exhibition: "EX",
     exhibitionTitle: "Exhibition",
     visitor: "V",
@@ -1201,6 +1208,8 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     notPerformed: "Not performed",
     carried: "Carried points: {points}",
     droppedNote: "Struck-through scores do not count.",
+    scoreNotCounted: "does not count",
+    divesOf: "Dives by {name}: {total}",
     standingsOnlyNote: "The booklet prints only the final standings for this event.",
     finalRank: "Final rank: {rank}",
     searchLabel: "Athlete name",

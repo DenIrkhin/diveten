@@ -5202,8 +5202,12 @@ describe("Worker results pages behind Cloudflare Access", () => {
     // The dive-by-dive event has no note and links each total to its dives page.
     const byDiveHtml = await (await worker.fetch(`/meets/${sha}/0`, { headers })).text();
     expect(byDiveHtml).not.toContain(noteFr);
-    expect(byDiveHtml).toContain(`<a href="/meets/${sha}/0/0">94.55</a>`);
-    expect(byDiveHtml).toContain(`<a href="/meets/${sha}/0/1">78.60</a>`);
+    expect(byDiveHtml).toContain(
+      `<a href="/meets/${sha}/0/0" aria-label="Plongeons de EXEMPLE, Alice\u00A0: 94.55">94.55&nbsp;<span aria-hidden="true">›</span></a>`,
+    );
+    expect(byDiveHtml).toContain(
+      `<a href="/meets/${sha}/0/1" aria-label="Plongeons de FICTIF, Béatrice\u00A0: 78.60">78.60&nbsp;<span aria-hidden="true">›</span></a>`,
+    );
 
     const modele = await worker.db
       .prepare("SELECT diver_id FROM diver_alias WHERE normalized = 'MODELE, DENIS'")
@@ -5228,7 +5232,9 @@ describe("Worker results pages behind Cloudflare Access", () => {
       await worker.fetch("/athletes", { headers: followedHeaders })
     ).text();
     const section = athletesHtml.split('class="followed"')[1]?.split("</section>")[0] ?? "";
-    expect(section).toContain(`<a class="followed-total" href="/meets/${sha}/0/0">94.55</a>`);
+    expect(section).toContain(
+      `<a class="followed-total" href="/meets/${sha}/0/0" aria-label="Plongeons de EXEMPLE, Alice\u00A0: 94.55">94.55&nbsp;<span aria-hidden="true">›</span></a>`,
+    );
     expect(section).toContain('<span class="followed-total">210.40</span>');
     expect(section).not.toContain(`href="/meets/${sha}/1/0"`);
 
@@ -5239,7 +5245,7 @@ describe("Worker results pages behind Cloudflare Access", () => {
       )
       .bind(`${sha}:event:0:entry:0`)
       .run();
-    const linked = `<td class="num"><a href="/meets/${sha}/0/0">94.55</a></td>`;
+    const linked = `<td class="num"><a href="/meets/${sha}/0/0" aria-label="Plongeons de MODÈLE, Denis\u00A0: 94.55">94.55&nbsp;<span aria-hidden="true">›</span></a></td>`;
     const plain = '<td class="num">210.40</td>';
     const headers = await viewerHeaders();
 
@@ -5533,9 +5539,10 @@ describe("Worker results pages behind Cloudflare Access", () => {
     // Synchro dive pages mark the scores the synchro panel rules drop.
     const scoreSpans = (scores: number[], dropped: number[]) =>
       scores
-        .map(
-          (s, i) =>
-            `<span class="score${dropped.includes(i) ? " dropped" : ""}">${s.toFixed(1)}</span>`,
+        .map((s, i) =>
+          dropped.includes(i)
+            ? `<s class="score dropped">${s.toFixed(1)}<span class="sr-only">, ne compte pas</span></s>`
+            : `<span class="score">${s.toFixed(1)}</span>`,
         )
         .join(" ");
     const synchroDivesHtml = await (await worker.fetch(`/meets/${sha}/0/0`, { headers })).text();
@@ -7348,18 +7355,20 @@ describe("Worker results pages behind Cloudflare Access", () => {
     // Best totals: 1 m · A from May (130.50 beats February's 125.75), then 3 m · Junior, a prelim.
     const best = board.slice(bestAt, oneAt);
     expect(best).toContain(
-      `<td>1\u00A0m · A</td>\n  <td class="num"><a href="/meets/${shaM}/0/0">130.50</a></td>`,
+      `<td>1\u00A0m · A</td>\n  <td class="num"><a href="/meets/${shaM}/0/0" aria-label="Plongeons de EXEMPLE, Alice\u00A0: 130.50">130.50&nbsp;<span aria-hidden="true">›</span></a></td>`,
     );
     expect(best.match(/class="badge-round"/g)).toHaveLength(1);
     expect(best).toContain(
-      `<td>3\u00A0m · Junior <span class="badge-round">Préliminaires</span></td>\n  <td class="num"><a href="/meets/${shaM}/1/0">90.00</a></td>`,
+      `<td>3\u00A0m · Junior <span class="badge-round">Préliminaires</span></td>\n  <td class="num"><a href="/meets/${shaM}/1/0" aria-label="Plongeons de EXEMPLE, Alice\u00A0: 90.00">90.00&nbsp;<span aria-hidden="true">›</span></a></td>`,
     );
     expect(best).not.toContain("125.75");
     expect(best.indexOf("1\u00A0m · A")).toBeLessThan(best.indexOf("3\u00A0m · Junior"));
     // The 1 m section lists May before February.
     const oneSection = board.slice(oneAt, threeAt);
     expect(oneSection.indexOf("130.50")).toBeLessThan(oneSection.indexOf("125.75"));
-    expect(oneSection).toContain(`href="/meets/${shaA}/0/0">125.75</a>`);
+    expect(oneSection).toContain(
+      `href="/meets/${shaA}/0/0" aria-label="Plongeons de EXEMPLE, Alice\u00A0: 125.75">125.75&nbsp;<span aria-hidden="true">›</span></a>`,
+    );
     const english = await view("?lang=en&view=board");
     expect(english).toContain('<h2 id="best-totals-title">Best totals</h2>');
     expect(english).toContain('Junior <span class="badge-round">Prelims</span></td>');
@@ -7369,7 +7378,7 @@ describe("Worker results pages behind Cloudflare Access", () => {
     const byMeet = await view("?lang=fr");
     expect(byMeet).toContain('class="chip" aria-current="true">Par compétition</a>');
     expect(byMeet).not.toContain("Meilleurs totaux");
-    expect(byMeet.match(/<td class="num"><a href="([^"]+)">/)?.[1]).toBe(`/meets/${shaM}/0/0`);
+    expect(byMeet.match(/<td class="num"><a href="([^"]+)"/)?.[1]).toBe(`/meets/${shaM}/0/0`);
     const other = await view("?lang=fr&view=other");
     expect(other).not.toContain("Meilleurs totaux");
     expect(other).toContain('class="chip" aria-current="true">Par compétition</a>');
