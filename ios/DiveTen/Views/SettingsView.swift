@@ -6,13 +6,15 @@ import SwiftUI
 /// Settings page's order with the account after the language (`worker/app/render.ts:1584-1628`):
 /// language, the signed-in email with Sign out (in sample-data mode, Quitter les données d'exemple
 /// instead), the followed divers with Unfollow, the offline note, the data sources, the privacy note
-/// with the privacy policy link, and the support link. Close returns to the tab.
+/// with the privacy policy link, and the support link. Close returns to the tab. Sign out asks first,
+/// in a dialog that says what the device forgets.
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @AppStorage("language") private var language: LanguageChoice = .system
     @Environment(\.dismiss) private var dismiss
     private let t: AppText
     @State private var attempt = 0
+    @State private var confirmsSignOut = false
 
     init(t: AppText) {
         self.t = t
@@ -61,12 +63,20 @@ struct SettingsView: View {
                                 .task { await model.refreshInfo() }
                         }
                         Button(role: .destructive) {
-                            model.signOut()
+                            confirmsSignOut = true
                         } label: {
                             Text(t(.signOut))
                                 .foregroundStyle(Theme.Palette.danger)
                         }
                         .accessibilityIdentifier("settings.signOut")
+                        .confirmationDialog(t(.signOut), isPresented: $confirmsSignOut, titleVisibility: .hidden) {
+                            Button(t(.signOut), role: .destructive) { model.signOut() }
+                                .accessibilityIdentifier("settings.signOutConfirm")
+                            Button(t(.cancel), role: .cancel) {}
+                                .accessibilityIdentifier("settings.signOutCancel")
+                        } message: {
+                            Text(t(.signOutConfirm))
+                        }
                     } header: {
                         SectionTitle(text: t(.signedInAs))
                     }

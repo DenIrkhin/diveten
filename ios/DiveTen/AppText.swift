@@ -49,6 +49,7 @@ nonisolated enum Word: String, CaseIterable, Sendable {
     // Réglages
     case language, languageSystem, followedDivers, noFollowed, offline, offlineNote
     case signedInAs, signOut, dataSources, privacy, privacyNotice, privacyPolicy, support
+    case signOutConfirm, cancel
     // Sign-in
     case signInHint, signInFailed
     // Sample data
