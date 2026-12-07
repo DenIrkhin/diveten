@@ -480,7 +480,7 @@ jobs:
       # alike. `--model claude-opus-5-5`, not `opus`: the alias moves. `display_report` off keeps
       # the review in the PR thread only.
       - name: PR Reviewer (Claude opus-5-5, ${{ steps.scope.outputs.effort }} effort)
-        uses: anthropics/claude-code-action@61a9c274fa7110a66dfafc1bbbced03833eb25fe # v1.0.269
+        uses: anthropics/claude-code-action@8691f69327002595490e21392d8cf8d0308763df # v1.0.294
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           github_token: ${{ secrets.GITHUB_TOKEN }}
