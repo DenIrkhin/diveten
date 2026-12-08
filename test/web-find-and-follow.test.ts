@@ -179,6 +179,29 @@ describe("Find and follow on the results pages", () => {
     expect(ranked.body).not.toContain("rank-legend");
   });
 
+  test("every results page shows the unofficial preview line in French and English", async () => {
+    const line = {
+      fr: '<p class="privacy-notice preview-note">Aperçu non officiel, non affilié à Plongeon Québec ni à Diving Plongeon Canada · <a href="/privacy">Confidentialité</a></p>',
+      en: '<p class="privacy-notice preview-note">Unofficial preview, not affiliated with Plongeon Québec or Diving Plongeon Canada · <a href="/privacy#en">Privacy</a></p>',
+    };
+    const paths = [
+      "/meets",
+      `/meets/${meetA}`,
+      `/meets/${meetA}/1`,
+      `/athletes/${alice}`,
+      `/clubs/${API_V1_IDS.clubY}`,
+      "/calendar",
+      "/athletes?q=courville",
+    ];
+    for (const path of paths) {
+      for (const lang of ["fr", "en"] as const) {
+        const { status, body } = await page(`${path}${path.includes("?") ? "&" : "?"}lang=${lang}`);
+        expect(status).toBe(200);
+        expect(body).toContain(line[lang]);
+      }
+    }
+  });
+
   test("the sex filter offers only the sexes the meet has", async () => {
     const chips = (html: string) => {
       const nav = html.split('<nav class="filter-chips"')[1]?.split("</nav>")[0] ?? "";
