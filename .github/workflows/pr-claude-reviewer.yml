@@ -21,8 +21,10 @@ name: PR Claude Reviewer
 # The review covers the whole repository: `paths` below and REVIEW_PATHS in the "Resolve review
 # scope" step must stay in step.
 #
-# Authentication is the Claude subscription token (secret CLAUDE_CODE_OAUTH_TOKEN), not a metered
-# API key: every cycle spends the plan's quota and Actions minutes, and the rate guard bounds both.
+# Authentication is the Claude subscription token (secret CLAUDE_CODE_OAUTH_TOKEN). When that login
+# is out of usage, the review retries once on a metered Anthropic API key (the last steps of the
+# review job). Every cycle spends the plan's quota, or the key's credit on a retry, plus Actions
+# minutes; the rate guard bounds them.
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
@@ -479,7 +481,17 @@ jobs:
       # publishes the review as the tracking comment, for pull_request and issue_comment events
       # alike. `--model claude-opus-5-5`, not `opus`: the alias moves. `display_report` off keeps
       # the review in the PR thread only.
+      #
+      # Two tries, never more. This first try runs on the subscription login. When that login is
+      # out of usage, the action gives up within about a second and the job would stay red until
+      # the login resets. `continue-on-error` lets "Detect out-of-usage" read why it failed: only
+      # on the out-of-usage signature does the second try repeat this review on a metered
+      # Anthropic API key. Any other failure fails the job as before and never spends the key. The
+      # failed first try leaves its error comment on the PR; the second try posts the review as a
+      # new comment. "Review result" sets the job's outcome.
       - name: PR Reviewer (Claude opus-5-5, ${{ steps.scope.outputs.effort }} effort)
+        id: review
+        continue-on-error: true
         uses: anthropics/claude-code-action@61a9c274fa7110a66dfafc1bbbced03833eb25fe # v1.0.269
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
@@ -496,3 +508,108 @@ jobs:
           use_sticky_comment: "false"
           use_commit_signing: "false"
           display_report: "false"
+
+      # Reads the first try's last result message (the action's `execution_file` output, else its
+      # default path in runner temp) and logs why it failed. The out-of-usage signature: the run
+      # gave up at once (0 or 1 turns, no cost, under 2 s), or its result text names a usage
+      # limit. Anything else, an unreadable file included, is not the signature. The key comes in
+      # through `env` only to output whether it is set, because `if:` cannot read secrets; it is
+      # never printed. Every input arrives through `env`, so the script holds no expression.
+      - name: Detect out-of-usage
+        id: detect
+        if: steps.review.outcome == 'failure'
+        env:
+          EXECUTION_FILE: ${{ steps.review.outputs.execution_file }}
+          FALLBACK_KEY: ${{ secrets.REVIEWER_ANTHROPIC_API_KEY }}
+        run: |
+          set -euo pipefail
+          FILE="${EXECUTION_FILE:-}"
+          if [ -z "$FILE" ] || [ ! -f "$FILE" ]; then
+            FILE="${RUNNER_TEMP:?}/claude-execution-output.json"
+          fi
+          RESULT=""
+          if [ -r "$FILE" ]; then
+            RESULT=$(jq -sc '[.[] | if type == "array" then .[] else . end | objects | select(.type == "result")] | last // empty' "$FILE" 2> /dev/null) || RESULT=""
+          fi
+          OUT_OF_USAGE=false
+          if [ -z "$RESULT" ]; then
+            echo "First try left no readable result message in ${FILE}."
+          else
+            echo "First try result: $(jq -c '{subtype, is_error, num_turns, duration_ms, total_cost_usd}' <<< "$RESULT")"
+            echo "First try result text: $(jq -c '(.result // "") | tostring | .[0:1000]' <<< "$RESULT")"
+            OUT_OF_USAGE=$(jq -r '
+              (.num_turns // -1) as $turns
+              | (.total_cost_usd // -1) as $cost
+              | (.duration_ms // -1) as $ms
+              | ((.result // "") | tostring) as $text
+              | if (($turns == 0 or $turns == 1) and $cost == 0 and $ms >= 0 and $ms < 2000)
+                  or ($text | test("usage limit|limit reached|out of usage|weekly limit"; "i"))
+                then "true" else "false" end
+            ' <<< "$RESULT")
+          fi
+          KEY_SET=false
+          if [ -n "${FALLBACK_KEY:-}" ]; then
+            KEY_SET=true
+          fi
+          echo "Out-of-usage signature: ${OUT_OF_USAGE}. API-key fallback set: ${KEY_SET}."
+          {
+            echo "out_of_usage=$OUT_OF_USAGE"
+            echo "key_set=$KEY_SET"
+          } >> "$GITHUB_OUTPUT"
+
+      # The first try's pin and inputs, except `anthropic_api_key` in place of
+      # `claude_code_oauth_token`. Runs at most once, only on the out-of-usage signature with the
+      # key set.
+      - name: PR Reviewer on API key (Claude opus-5-5, ${{ steps.scope.outputs.effort }} effort)
+        id: review_api_key
+        if: steps.detect.outputs.out_of_usage == 'true' && steps.detect.outputs.key_set == 'true'
+        continue-on-error: true
+        uses: anthropics/claude-code-action@61a9c274fa7110a66dfafc1bbbced03833eb25fe # v1.0.269
+        with:
+          anthropic_api_key: ${{ secrets.REVIEWER_ANTHROPIC_API_KEY }}
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          trigger_phrase: "/claude-review"
+          prompt: ${{ env.CLAUDE_REVIEW_PROMPT }}
+          claude_args: |
+            --model claude-opus-5-5
+            --effort ${{ steps.scope.outputs.effort }}
+            --disallowedTools "Edit,MultiEdit,Write,NotebookEdit,Bash"
+            --settings '{"permissions":{"blockReadsOutsideWorkingDirectories":true,"blockWritesOutsideWorkingDirectories":true}}'
+            --add-dir ${{ runner.temp }}/claude-review
+          track_progress: "true"
+          use_sticky_comment: "false"
+          use_commit_signing: "false"
+          display_report: "false"
+
+      # The job's outcome: pass when either try reviewed, else fail with the reason. A review on
+      # the key says so in the job summary.
+      - name: Review result
+        id: result
+        if: ${{ !cancelled() && steps.review.outcome != 'skipped' }}
+        env:
+          FIRST_OUTCOME: ${{ steps.review.outcome }}
+          SECOND_OUTCOME: ${{ steps.review_api_key.outcome }}
+          OUT_OF_USAGE: ${{ steps.detect.outputs.out_of_usage }}
+          KEY_SET: ${{ steps.detect.outputs.key_set }}
+        run: |
+          set -euo pipefail
+          if [ "$FIRST_OUTCOME" = "success" ]; then
+            echo "Reviewed on the subscription login."
+            exit 0
+          fi
+          if [ "$SECOND_OUTCOME" = "success" ]; then
+            echo "::notice::Reviewed on API key (fallback)"
+            echo "Reviewed on API key (fallback)" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if [ "$SECOND_OUTCOME" = "failure" ]; then
+            echo "::error::The review failed on the subscription login and again on the API key (fallback)."
+            exit 1
+          fi
+          if [ "$OUT_OF_USAGE" = "true" ] && [ "$KEY_SET" != "true" ]; then
+            echo "::notice::API-key fallback not set"
+            echo "::error::The review login is out of usage, so no review ran."
+            exit 1
+          fi
+          echo "::error::The review failed without the out-of-usage signature; \"Detect out-of-usage\" logs why."
+          exit 1
