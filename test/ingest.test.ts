@@ -40,6 +40,41 @@ import type { CalendarEntry, IngestStateResponse } from "../src/ingest/types.ts"
 import { parseIssBooklet } from "../src/parsers/iss-booklet.ts";
 import { createTestWorker, resetWorkerBundleCache } from "./helpers/worker.ts";
 
+// Made-up Cloudflare Access service-token values; tests record and print only a hash prefix.
+const ACCESS_ID = "test-access-id-0001";
+const ACCESS_SECRET = "test-access-secret-0001";
+
+/** The first 12 hex characters of a value's SHA-256: what the Access checks record and print. */
+function accessHash(value: string | null): string {
+  return value === null
+    ? "absent"
+    : new Bun.CryptoHasher("sha256").update(value).digest("hex").slice(0, 12);
+}
+
+/** Runs `fn` with `CF_ACCESS_CLIENT_ID`/`CF_ACCESS_CLIENT_SECRET` set to `values`, then restores both. */
+async function withAccessEnv<T>(
+  values: { id?: string; secret?: string },
+  fn: () => Promise<T>,
+): Promise<T> {
+  const saved = {
+    CF_ACCESS_CLIENT_ID: process.env.CF_ACCESS_CLIENT_ID,
+    CF_ACCESS_CLIENT_SECRET: process.env.CF_ACCESS_CLIENT_SECRET,
+  };
+  const next = { CF_ACCESS_CLIENT_ID: values.id, CF_ACCESS_CLIENT_SECRET: values.secret };
+  for (const [name, value] of Object.entries(next)) {
+    if (value === undefined) delete process.env[name];
+    else process.env[name] = value;
+  }
+  try {
+    return await fn();
+  } finally {
+    for (const [name, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  }
+}
+
 describe("ingest sources discovery and download", () => {
   let server: ReturnType<typeof Bun.serve>;
   let tempDir: string;
@@ -621,6 +656,76 @@ describe("ingest sources discovery and download", () => {
         INGEST_TOKEN: "tok",
       }),
     ).toThrow("--season-index requires a value");
+  });
+
+  test("Access service token: parseCliArgs turns both variables into the two headers in production only", () => {
+    const prod = ["--api-url", "https://diveten.i-den.click"];
+    const local = ["--local", "--api-url", "http://127.0.0.1:8787", "--reread"];
+    const id = ACCESS_ID;
+    const secret = ACCESS_SECRET;
+
+    const both = parseCliArgs(prod, {
+      INGEST_TOKEN: "tok",
+      CF_ACCESS_CLIENT_ID: id,
+      CF_ACCESS_CLIENT_SECRET: secret,
+    });
+    expect(both.accessHeaders).toEqual({
+      "CF-Access-Client-Id": id,
+      "CF-Access-Client-Secret": secret,
+    });
+
+    expect(parseCliArgs(prod, { INGEST_TOKEN: "tok" }).accessHeaders).toEqual({});
+    expect(
+      parseCliArgs(prod, {
+        INGEST_TOKEN: "tok",
+        CF_ACCESS_CLIENT_ID: "",
+        CF_ACCESS_CLIENT_SECRET: "",
+      }).accessHeaders,
+    ).toEqual({});
+
+    const onlyId = (() => {
+      try {
+        parseCliArgs(prod, { INGEST_TOKEN: "tok", CF_ACCESS_CLIENT_ID: id });
+        return "";
+      } catch (err) {
+        return (err as Error).message;
+      }
+    })();
+    expect(onlyId).toContain("CF_ACCESS_CLIENT_SECRET");
+    expect(onlyId).not.toContain(id);
+
+    const onlySecret = (() => {
+      try {
+        parseCliArgs(prod, { INGEST_TOKEN: "tok", CF_ACCESS_CLIENT_SECRET: secret });
+        return "";
+      } catch (err) {
+        return (err as Error).message;
+      }
+    })();
+    expect(onlySecret).toContain("CF_ACCESS_CLIENT_ID");
+    expect(onlySecret).not.toContain(secret);
+
+    const localBoth = parseCliArgs(local, {
+      INGEST_TOKEN: "tok",
+      CF_ACCESS_CLIENT_ID: id,
+      CF_ACCESS_CLIENT_SECRET: secret,
+    });
+    expect(localBoth.accessHeaders).toEqual({});
+
+    process.stdout.write(
+      `CHECK A1 parse production both headers=${Object.entries(both.accessHeaders)
+        .map(([name, value]) => `${name}:sha256[:12]=${accessHash(value)}`)
+        .join(",")}\n`,
+    );
+    process.stdout.write(
+      `CHECK A2 parse production neither headers=${Object.keys(parseCliArgs(prod, { INGEST_TOKEN: "tok" }).accessHeaders).length}\n`,
+    );
+    process.stdout.write(
+      `CHECK A3 parse onlyId error="${onlyId}" leaksId=${onlyId.includes(id)} onlySecret error="${onlySecret}" leaksSecret=${onlySecret.includes(secret)}\n`,
+    );
+    process.stdout.write(
+      `CHECK A4 parse local both headers=${Object.keys(localBoth.accessHeaders).length}\n`,
+    );
   });
 
   test("season index expansion keeps seasons from the floor, newest first", async () => {
@@ -1781,6 +1886,91 @@ describe("ingest resilience, raw PUT upload, and failure isolation", () => {
     expect(summaryLine.ingested).toBe(1);
     expect(summaryLine.failed).toBe(1);
     expect(summaryLine.candidatesInserted).toBe(1);
+  });
+
+  test("Access service token: a --local CLI run with both variables set sends no service-token header and exits 0", async () => {
+    resetWorkerBundleCache();
+    const worker = await createTestWorker({ ingestToken: "test-token" });
+    const fixtureText = readFileSync(
+      resolve(__dirname, "fixtures/iss-booklet-ingest.txt"),
+      "utf-8",
+    );
+    const pdfBytes = buildCourierPdf(fixtureText);
+    // Every request the local server saw: `METHOD /path` and its header names.
+    const requestLog: Array<{ key: string; headerNames: string[] }> = [];
+    server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      async fetch(req) {
+        const url = new URL(req.url);
+        requestLog.push({
+          key: `${req.method} ${url.pathname}`,
+          headerNames: [...req.headers.keys()].map((name) => name.toLowerCase()),
+        });
+        if (url.pathname === "/source-page") {
+          return new Response(`<a href="/good.pdf">Good</a>`, {
+            headers: { "content-type": "text/html" },
+          });
+        }
+        if (url.pathname === "/good.pdf") {
+          return new Response(pdfBytes, { headers: { "content-type": "application/pdf" } });
+        }
+        if (url.pathname.startsWith("/api/")) {
+          return worker.fetch(url.pathname + url.search, {
+            method: req.method,
+            headers: req.headers,
+            body: req.body,
+          });
+        }
+        return new Response("Not Found", { status: 404 });
+      },
+    });
+
+    const cliProc = Bun.spawn(
+      [
+        process.execPath,
+        "ingest/index.ts",
+        "--local",
+        "--api-url",
+        `http://127.0.0.1:${server.port}`,
+        "--source-page",
+        `http://127.0.0.1:${server.port}/source-page`,
+      ],
+      {
+        env: {
+          ...process.env,
+          INGEST_TOKEN: "test-token",
+          CF_ACCESS_CLIENT_ID: ACCESS_ID,
+          CF_ACCESS_CLIENT_SECRET: ACCESS_SECRET,
+        },
+        stdout: "pipe",
+        stderr: "pipe",
+      },
+    );
+    const [stdoutText, , exitCode] = await Promise.all([
+      new Response(cliProc.stdout).text(),
+      new Response(cliProc.stderr).text(),
+      cliProc.exited,
+    ]);
+    await worker.dispose();
+
+    expect(exitCode).toBe(0);
+    const apiRequests = requestLog.filter((entry) => entry.key.includes(" /api/"));
+    expect(apiRequests.map((entry) => entry.key)).toEqual(
+      expect.arrayContaining(["GET /api/ingest/state", "POST /api/ingest"]),
+    );
+    const accessHeaderCount = requestLog.filter((entry) =>
+      entry.headerNames.some((name) => name.startsWith("cf-access-client-")),
+    ).length;
+    expect(accessHeaderCount).toBe(0);
+    const summaryLine = JSON.parse(stdoutText.trim().split("\n").at(-1) ?? "{}") as {
+      ingested: number;
+      failed: number;
+    };
+    expect(summaryLine).toMatchObject({ ingested: 1, failed: 0 });
+    process.stdout.write(
+      `CHECK A4 local cli exit=${exitCode} requests=${requestLog.length} api=${apiRequests.map((entry) => entry.key).join(",")} cfAccessHeaders=${accessHeaderCount} ingested=${summaryLine.ingested} failed=${summaryLine.failed}\n`,
+    );
   });
 
   test("preserves summary when all downloads fail and counts body-read timeout as failure", async () => {
@@ -3057,6 +3247,206 @@ describe("ingest --reread of stored booklets", () => {
     ).toThrow("Refusing non-loopback source page");
     // Ordinary local ingest still needs a source page.
     expect(() => parseCliArgs(local, env)).toThrow("--local mode requires at least one");
+  });
+
+  describe("Access service token in production mode", () => {
+    const API_HOST = "diveten-api.invalid";
+    const SITE_HOST = "www.plongeon.qc.ca";
+
+    interface SeenRequest {
+      host: string;
+      key: string;
+      headerNames: string[];
+      idHash: string;
+      secretHash: string;
+      authorization: boolean;
+    }
+
+    /**
+     * An injected fetch: requests to `API_HOST` go to the test Worker, `SITE_HOST` pages come from
+     * `sitePages`. Each request is recorded with its header names and hash prefixes only.
+     */
+    function stubFetch(seen: SeenRequest[]): HttpRetryOptions["fetch"] {
+      return async (input, init) => {
+        const req = new Request(input, init);
+        const url = new URL(req.url);
+        const headerNames = [...req.headers.keys()].map((name) => name.toLowerCase());
+        seen.push({
+          host: url.hostname,
+          key: `${req.method} ${url.pathname}`,
+          headerNames,
+          idHash: accessHash(req.headers.get("cf-access-client-id")),
+          secretHash: accessHash(req.headers.get("cf-access-client-secret")),
+          authorization: req.headers.has("authorization"),
+        });
+        if (url.hostname === API_HOST) {
+          return worker.fetch(url.pathname + url.search, {
+            method: req.method,
+            headers: req.headers,
+            body: req.method === "GET" ? undefined : await req.arrayBuffer(),
+          });
+        }
+        const page = url.hostname === SITE_HOST ? sitePages.get(url.pathname) : undefined;
+        if (page === undefined) return new Response("Not Found", { status: 404 });
+        return new Response(page, {
+          headers: {
+            "content-type": url.pathname.endsWith(".pdf") ? "application/pdf" : "text/html",
+          },
+        });
+      };
+    }
+
+    function describeSeen(seen: SeenRequest[]): string {
+      return seen
+        .map(
+          (r) =>
+            `${r.host}:${r.key.replace(/\/raw\/[0-9a-f]{64}$/, "/raw/<sha>")}[${r.headerNames
+              .filter((name) => name.startsWith("cf-access-client-") || name === "authorization")
+              .join("+")}]`,
+        )
+        .join(" ");
+    }
+
+    test("Access service token: both variables set, every production API request carries both headers next to authorization", async () => {
+      const stored = await seedOld("A");
+      const rereadSeen: SeenRequest[] = [];
+      const rereadSummary = await withAccessEnv({ id: ACCESS_ID, secret: ACCESS_SECRET }, () =>
+        runIngest(["--reread", "--api-url", `https://${API_HOST}`], {
+          http: { retryDelaysMs: [1, 1], fetch: stubFetch(rereadSeen) },
+        }),
+      );
+      expect(rereadSummary).toMatchObject({ ingested: 1, failed: 0 });
+      expect(rereadSeen.map((r) => r.key)).toEqual([
+        "GET /api/ingest/state",
+        `GET /api/ingest/raw/${stored.sha256}`,
+        "POST /api/ingest",
+        "GET /api/ingest/state",
+        "POST /api/ingest/candidates",
+      ]);
+
+      // A new-booklet pass: the source-site requests, the raw PUT and the calendar PUT.
+      const fresh = buildCourierPdf(
+        baseFixture.replaceAll("Rencontre Test 2026", "Rencontre Test 2026 - Access"),
+      );
+      sitePages.set(
+        "/competitions-resultats",
+        `<a href="/saison-20262027-copie">SAISON 2026-2027</a>`,
+      );
+      sitePages.set(
+        "/saison-20262027-copie",
+        `<html><body><div><h1>SAISON 2026-2027</h1><h2><strong>Compétitions provinciales (par ordre chronologique)</strong></h2>
+      <p><strong>Championnat provincial Test 1</strong></p>
+      <ul><li><p><strong>Dates: </strong>4 au 6 décembre 2026</p></li></ul>
+      <ul><li><p><strong>Lieu : </strong>Piscine Test</p></li></ul>
+      <p><a href="/s/access-2026.pdf">Résultats</a></p></div></body></html>`,
+      );
+      sitePages.set("/s/access-2026.pdf", fresh);
+      const newSeen: SeenRequest[] = [];
+      const index = `https://${SITE_HOST}/competitions-resultats`;
+      // The production index also lists the archive season pages, which this stub answers 404.
+      const errSpy = spyOn(console, "error").mockImplementation(() => {});
+      const newSummary = await withAccessEnv({ id: ACCESS_ID, secret: ACCESS_SECRET }, () =>
+        runIngest(
+          ["--api-url", `https://${API_HOST}`, "--season-index", index, "--source-page", index],
+          { http: { retryDelaysMs: [1, 1], fetch: stubFetch(newSeen) } },
+        ),
+      ).finally(() => errSpy.mockRestore());
+      expect(newSummary).toMatchObject({ ingested: 1, failed: 0 });
+      const newApiKeys = newSeen.filter((r) => r.host === API_HOST).map((r) => r.key);
+      expect(newApiKeys).toEqual(
+        expect.arrayContaining([
+          "PUT /api/ingest/calendar",
+          `PUT /api/ingest/raw/${sha256Of(fresh)}`,
+          "POST /api/ingest",
+        ]),
+      );
+
+      const all = [...rereadSeen, ...newSeen];
+      const api = all.filter((r) => r.host === API_HOST);
+      const other = all.filter((r) => r.host !== API_HOST);
+      expect(other.length).toBeGreaterThan(0);
+      for (const r of api) {
+        expect(r.idHash, r.key).toBe(accessHash(ACCESS_ID));
+        expect(r.secretHash, r.key).toBe(accessHash(ACCESS_SECRET));
+        expect(r.authorization, r.key).toBe(true);
+      }
+      for (const r of other) {
+        expect(
+          r.headerNames.filter((name) => name.startsWith("cf-access-client-")),
+          r.key,
+        ).toEqual([]);
+      }
+      const apiKinds = new Set(api.map((r) => r.key.replace(/\/raw\/[0-9a-f]{64}$/, "/raw/<sha>")));
+      process.stdout.write(
+        `CHECK A1 ingest production api requests=${api.length} kinds=${[...apiKinds].sort().join(",")} CF-Access-Client-Id sha256[:12]=${[...new Set(api.map((r) => r.idHash))].join(",")} CF-Access-Client-Secret sha256[:12]=${[...new Set(api.map((r) => r.secretHash))].join(",")} authorization=${api.every((r) => r.authorization) ? "present" : "missing"}\n`,
+      );
+      process.stdout.write(
+        `CHECK A1 ingest production other-host requests=${other.length} hosts=${[...new Set(other.map((r) => r.host))].join(",")} cfAccessHeaders=${other.filter((r) => r.headerNames.some((name) => name.startsWith("cf-access-client-"))).length}\n`,
+      );
+      process.stdout.write(`CHECK A1 ingest production seen ${describeSeen(all)}\n`);
+    });
+
+    test("Access service token: neither variable set, the production run sends no service-token header and completes", async () => {
+      await seedOld("B");
+      const seen: SeenRequest[] = [];
+      const summary = await withAccessEnv({}, () =>
+        runIngest(["--reread", "--api-url", `https://${API_HOST}`], {
+          http: { retryDelaysMs: [1, 1], fetch: stubFetch(seen) },
+        }),
+      );
+      expect(summary).toMatchObject({ ingested: 1, failed: 0 });
+      expect(seen.length).toBe(5);
+      for (const r of seen) {
+        expect(
+          r.headerNames.filter((name) => name.startsWith("cf-access-client-")),
+          r.key,
+        ).toEqual([]);
+        expect(r.authorization, r.key).toBe(true);
+      }
+      process.stdout.write(
+        `CHECK A2 ingest production neither requests=${seen.length} cfAccessHeaders=${seen.filter((r) => r.headerNames.some((name) => name.startsWith("cf-access-client-"))).length} authorization=${seen.every((r) => r.authorization) ? "present" : "missing"} ingested=${summary.ingested} failed=${summary.failed}\n`,
+      );
+    });
+
+    test("Access service token: a 403 or a login redirect from Access fails the run with the refusal wording", async () => {
+      const cases: Array<[string, () => Response]> = [
+        ["403", () => new Response("Forbidden", { status: 403 })],
+        [
+          "redirect",
+          () => {
+            throw Object.assign(new TypeError("Unexpected redirect"), {
+              code: "UnexpectedRedirect",
+            });
+          },
+        ],
+      ];
+      for (const [label, answer] of cases) {
+        let calls = 0;
+        const message = await withAccessEnv({ id: ACCESS_ID, secret: ACCESS_SECRET }, () =>
+          runIngest(["--reread", "--api-url", `https://${API_HOST}`], {
+            http: {
+              retryDelaysMs: [1, 1],
+              fetch: async () => {
+                calls++;
+                return answer();
+              },
+            },
+          }),
+        ).then(
+          () => "resolved",
+          (err: unknown) => (err instanceof Error ? err.message : String(err)),
+        );
+        expect(
+          message.startsWith(`Failed to fetch state from https://${API_HOST}/api/ingest/state`),
+        ).toBe(true);
+        expect(message).toContain("Cloudflare Access refused");
+        expect(message).toContain("service token is missing, wrong or expired");
+        expect(message).not.toContain(ACCESS_ID);
+        expect(message).not.toContain(ACCESS_SECRET);
+        expect(calls).toBe(1);
+        process.stdout.write(`CHECK A5 ingest ${label} attempts=${calls} message="${message}"\n`);
+      }
+    });
   });
 });
 
