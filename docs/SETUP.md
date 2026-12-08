@@ -49,7 +49,9 @@ path and query on `https://diveten.com`. Protected pages redirect after their Ac
 The old host still serves the app's data API and legacy sign-in.
 Alternate URLs `workers_dev` and `preview_urls` are disabled to avoid admin authentication bypasses.
 
-Check: `GET /api/health` on either host returns `200` JSON with `"ok":true`.
+Check: `GET /api/health` on either host returns `200` JSON with `"ok":true`. Once the API application
+uses Service Auth (section 7), the request needs the service-token headers, so the nightly's own run is
+the check.
 
 The TestFlight upload (the `testflight` job in `.github/workflows/ios.yml`) reads three more
 repository secrets, from an App Store Connect API key. `ios/README.md` "TestFlight" says what each
@@ -77,7 +79,7 @@ there is no Route 53 step.
    on Cloudflare. Dashboard → Workers & Pages → `diveten` → Domains tab → Add Domain → `diveten.com`
    → Add domain (done 2026-11-22).
 
-Check: `curl -s https://diveten.com/api/health` and `curl -s https://diveten.i-den.click/api/health` each print `"ok":true`.
+Check: `curl -s https://diveten.com/api/health` and `curl -s https://diveten.i-den.click/api/health` each print `"ok":true`. Once the API application uses Service Auth (section 7), the request needs the service-token headers, so the nightly's own run is the check.
 
 ## 6. Ingest authentication token
 
@@ -111,7 +113,7 @@ Check: `/schedule run diveten-nightly` in the pinned chat reports `ok` or `updat
 
 ## 7. Cloudflare Access for the whole site
 
-The whole prototype site sits behind Cloudflare Access. A dedicated Bypass application keeps `/api/health` and `/api/ingest*` reachable to Formik nightly ingestion, and keeps the public privacy policy and support pages, `/privacy` and `/support`, open for the App Store listing and App Review. The Worker verifies the Access JWT (`Cf-Access-Jwt-Assertion`, RS256) on every other page and asset, and restricts `/admin*` to `OWNER_EMAIL` (returning `403` to other signed-in viewers). It answers `/privacy` and `/support` (exact paths, `GET` and `HEAD`) before any Access check, so a neighbour such as `/privacyx` still needs Access.
+The whole prototype site sits behind Cloudflare Access. A dedicated Bypass application keeps only the public privacy policy and support pages, `/privacy` and `/support`, open for the App Store listing and App Review (plus the three `diveten.com` app paths of step 2). A second application, `DiveTen API`, lets one Access service token reach `/api/health` and `/api/ingest*` for Formik nightly ingestion (see the service-token subsection below). The Worker verifies the Access JWT (`Cf-Access-Jwt-Assertion`, RS256) on every other page and asset, and restricts `/admin*` to `OWNER_EMAIL` (returning `403` to other signed-in viewers). It answers `/privacy` and `/support` (exact paths, `GET` and `HEAD`) before any Access check, so a neighbour such as `/privacyx` still needs Access.
 
 The exact `/privacy` and `/support` paths remain public on both hosts. The old host redirects
 GET and HEAD to `diveten.com`, which serves the pages.
@@ -124,7 +126,7 @@ GET and HEAD to `diveten.com`, which serves the pages.
    Check: `dig +short MX i-den.click` prints three lines for `route1.mx.cloudflare.net`, `route2.mx.cloudflare.net` and `route3.mx.cloudflare.net`, and a test message sent to `support@i-den.click` from another mailbox reaches the owner's inbox.
 2. **Add the bypass application before you widen the main one** (Zero Trust → Access controls → Applications → Add an application → Self-hosted):
    - Application name: `DiveTen API bypass`
-   - Destinations: `diveten.i-den.click` path `api/health`, `diveten.i-den.click` path `api/ingest*`, `diveten.i-den.click` path `privacy`, and `diveten.i-den.click` path `support`; plus `diveten.com` path `api/health`, `diveten.com` path `api/ingest*`, `diveten.com` path `privacy`, and `diveten.com` path `support`
+   - Destinations: `diveten.i-den.click` path `privacy` and `diveten.i-den.click` path `support`; plus `diveten.com` path `privacy` and `diveten.com` path `support`. The API paths `api/health` and `api/ingest*` belong to the `DiveTen API` application, never to this one (see the service-token subsection below).
    - Destinations on `diveten.com` only, as exact paths with no wildcard: `.well-known/apple-app-site-association` (Apple fetches the file without a login), `api/v1/app-sign-in/callback` (the universal link must not bounce to a login page) and `api/v1/app-sign-in/exchange` (the app holds no token yet at that step)
    - Policy: Action `Bypass`, include `Everyone`.
 3. **Widen the main application** (do not delete and recreate it, so its Audience tag stays unchanged):
@@ -151,6 +153,53 @@ GET and HEAD to `diveten.com`, which serves the pages.
 
    The deploy uploads the GitHub secret `DIVETEN_OWNER_EMAIL` as the Worker secret `OWNER_EMAIL` through `--secrets-file`. The email never appears on the Wrangler command line. To change it, update the GitHub secret and deploy again. The next deploy overwrites any dashboard edit to `OWNER_EMAIL` because the GitHub secret is the source.
 
+### Service token for the nightly
+
+**What it does.** Access refuses `/api/health` and `/api/ingest*` to everything except the service token
+`diveten-nightly`; the Worker still demands the ingest bearer token on `/api/ingest*` (§6). The nightly
+and the import send `CF-Access-Client-Id` and `CF-Access-Client-Secret` on every production request,
+from the two Keychain items below; the import tool gets them as `CF_ACCESS_CLIENT_ID` and
+`CF_ACCESS_CLIENT_SECRET` in its environment. `--local` runs never send them.
+
+1. **Create the token**: Zero Trust → Access controls → Service credentials → Create service token,
+   name `diveten-nightly`, duration one year. The secret is shown once.
+2. **Store the two values in the Formik Keychain**, each at the interactive prompt (never argv, a
+   pipeline or the environment, as in §6):
+
+   ```bash
+   security add-generic-password -U -a "$USER" -s diveten-access-client-id -w
+   security add-generic-password -U -a "$USER" -s diveten-access-client-secret -w
+   ```
+
+   Both absent: the nightly runs without them and logs one line (`Cloudflare Access service token is
+   not set`). Only one present: the nightly stops before any request and names the missing item.
+3. **Create the application** (Zero Trust → Access controls → Applications → Add an application →
+   Self-hosted):
+   - Application name: `DiveTen API`
+   - Destinations: `api/health` and `api/ingest*` on `diveten.i-den.click` and on `diveten.com`
+   - Policy: Action `Service Auth`, include the `diveten-nightly` service token.
+
+**Switch order for the existing setup**, where `DiveTen API bypass` still lists the API paths:
+
+1. The code that sends the headers is merged and deployed.
+2. Create the token and store both Keychain items (steps 1 and 2 above).
+3. Run `/schedule run diveten-nightly` once, still under Bypass, and expect `ok` or `update`.
+4. Outside the nightly window (05:00 to 08:00 local), remove the `api/health` and `api/ingest*`
+   destinations (both hosts) from `DiveTen API bypass`, and add `DiveTen API` (step 3 above) straight
+   after.
+5. Run the nightly again and expect `ok` or `update`.
+6. Check that `GET /api/health` without the token no longer answers `200` on either host, and that
+   `/privacy` and `/support` still answer `200`.
+
+Before step 2 the nightly runs without a token. Never remove the Bypass destinations before the
+Keychain items exist.
+
+**Renewal.** The token lasts one year; Zero Trust shows its expiry. Renew it before then (Service
+credentials → Refresh, or create a new token and point `DiveTen API` at it) and store the new values
+with the two commands above (`-U` replaces them). An expired or wrong token makes the nightly fail at
+its health wait with `Cloudflare Access refused the request … the service token is missing, wrong or
+expired`.
+
 ### Admin cutover
 
 The first deploy keeps `ACCESS_ADMIN_MODE=shared` and `LEGACY_APP_SIGNIN=on`: nothing changes for the site, the app or `/admin`, except that the admin stylesheet and script now live at `/admin/admin.css` and `/admin/admin.js`. Then, in this order:
@@ -167,8 +216,11 @@ Live checks after deploy:
 
 - Logged out on either host: `/` and `/meets` return `302` to Cloudflare Access login with
   `kid=<DIVETEN_ACCESS_AUD>`. `/admin` returns `302` with that site audience before the edge
-  update and with `kid=<DIVETEN_ACCESS_ADMIN_AUD>` after it. `GET /api/health` returns `200`
-  JSON; `GET /api/ingest/state` without a token returns `401` JSON from the Worker.
+  update and with `kid=<DIVETEN_ACCESS_ADMIN_AUD>` after it. While the API paths are still in the
+  Bypass application, `GET /api/health` returns `200` JSON and `GET /api/ingest/state` without a
+  token returns `401` JSON from the Worker. After the switch to `DiveTen API` (Service Auth),
+  `GET /api/health` and `GET /api/ingest/state` without the service token no longer answer `200` or
+  the Worker's `401`: Access refuses them first.
 - On `diveten.com`, `/privacy` and `/support` return `200` HTML without sign-in. With the
   bypass in step 2, `/.well-known/apple-app-site-association` returns `200` JSON and
   `/api/v1/app-sign-in/callback` returns its static page.
@@ -332,7 +384,7 @@ Migrations live in `db/migrations/*.sql` and are applied before running code:
 - **Re-reading stored booklets (the nightly's first pass)**: when `BOOKLET_PARSER_VERSION` (`src/ingest/booklet.ts`,
   now `1.12.0`) rises, stored files keep their older `parser_version` until they are re-read. The nightly
   runner re-reads them on its own (§11); by hand, the same pass is
-  `INGEST_TOKEN=$(security find-generic-password -s diveten-ingest-token -w) bun run ingest --reread --api-url https://diveten.com`. Never type the production token on a command line. It reads each
+  `INGEST_TOKEN=$(security find-generic-password -s diveten-ingest-token -w) bun run ingest --reread --api-url https://diveten.com`; once the API application uses Service Auth (§7), add `CF_ACCESS_CLIENT_ID=$(security find-generic-password -s diveten-access-client-id -w)` and `CF_ACCESS_CLIENT_SECRET=$(security find-generic-password -s diveten-access-client-secret -w)` next to `INGEST_TOKEN=$(…)`. Never type the production token on a command line. It reads each
   outdated file from `GET /api/ingest/raw/<sha256>`, checks its SHA-256, parses it and POSTs it with
   `reread: true`. It never opens a source page, never downloads from a source site and never uploads a
   stored file again. The server replaces a meet's result rows only when the stored version is older; an
@@ -405,7 +457,7 @@ Nightly ingestion runs on Formik via `scripts/nightly.ts` from a pinned `omp` ch
    - Command schedule: id `diveten-nightly`, `everyMinutes: 60`, command `bun scripts/nightly.ts --schedule`, cwd `/Users/Shared/01dev/724diveten-nightly`.
 2. **Pending post-deploy owner steps**:
    - Pin poppler (`brew pin poppler`) matching `.poppler-version` (`26.10`); next pin review 2026-12-23. A major.minor mismatch fails before ingest and reports observed vs required versions; never update `.poppler-version` without re-running parser reference checks.
-   - Rotate `INGEST_TOKEN` across Keychain item `diveten-ingest-token` and the Cloudflare Worker secret following the single-generation procedure and order in §6 (both receive the exact same value), and store `diveten-hc-ingest-url` in Keychain (§8). The setup in §6 and §8 uses `security add-generic-password`, which trusts `security` to read the items it creates. With that setup, the nightly read and the hand re-read in §10 run without a Keychain prompt. Any process in the same macOS account can read the items the same way. Security finding #78 tracks separating the Actions runner into its own macOS account. If macOS prompts for access to either item, choose **Allow**, never **Always Allow**, and tell the team.
+   - Rotate `INGEST_TOKEN` across Keychain item `diveten-ingest-token` and the Cloudflare Worker secret following the single-generation procedure and order in §6 (both receive the exact same value), and store `diveten-hc-ingest-url` in Keychain (§8). Store the two Cloudflare Access service-token items `diveten-access-client-id` and `diveten-access-client-secret` as in §7 (its service-token subsection); both or neither must exist. The setup in §6 and §8 uses `security add-generic-password`, which trusts `security` to read the items it creates. With that setup, the nightly read and the hand re-read in §10 run without a Keychain prompt. Any process in the same macOS account can read the items the same way. Security finding #78 tracks separating the Actions runner into its own macOS account. If macOS prompts for access to any of these items, choose **Allow**, never **Always Allow**, and tell the team.
    - Update Healthchecks `diveten-ingest` to **05:00 local time** with a **3-hour grace**.
    - After the parser 1.3.0 merge, before the next nightly run: `git -C /Users/Shared/01dev/724diveten-nightly fetch origin && git -C /Users/Shared/01dev/724diveten-nightly checkout --detach origin/main`. A run loads `scripts/nightly.ts` before it updates the clone, so without this the first run after the merge is still the old runner: it skips the re-read and gives new booklets the whole day. For the same reason, a budget change applies from the second run after its merge.
    - Runner cutover for the intake and report hardening: the first scheduled invocation that checks out the merged `origin/main` runs the new ingest command, but `scripts/nightly.ts` is already loaded, so that invocation (and a same-day retry) still has the old report formatter and launch environment; the new ones apply from the following invocation. During that one invocation, an ingest pass that exits nonzero with no summary, or with `failed: 0`, can still put its standard error, including source URLs, in the chat report. No manual run is needed.
