@@ -5,6 +5,7 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  accessServiceTokenHeaders,
   type HttpRetryOptions,
   HttpStatusError,
   requestWithRetry,
@@ -18,6 +19,8 @@ export const REPORTER_SCRIPT_PATH = "/Users/Shared/01dev/omp-sessions/report.ts"
 export const JOB_NAME = "diveten-nightly";
 export const KEYCHAIN_INGEST_TOKEN = "diveten-ingest-token";
 export const KEYCHAIN_HC_URL = "diveten-hc-ingest-url";
+export const KEYCHAIN_ACCESS_CLIENT_ID = "diveten-access-client-id";
+export const KEYCHAIN_ACCESS_CLIENT_SECRET = "diveten-access-client-secret";
 
 export const DEFAULT_HARD_LIMIT_MS = 45 * 60_000;
 export const DEFAULT_CLEANUP_RESERVE_MS = 30_000;
@@ -117,6 +120,10 @@ export interface NightlyDeps {
     args: string[],
     opts: { cwd: string; env: Record<string, string | undefined>; signal?: AbortSignal },
   ) => Promise<CommandResult>;
+  /**
+   * Reads one Keychain item: throws `KeychainItemNotFoundError` for an absent item, any other
+   * `Error` otherwise.
+   */
   readKeychainSecret?: (itemName: string, signal?: AbortSignal) => Promise<string>;
   spawnDetached?: (
     args: string[],
@@ -950,6 +957,16 @@ async function defaultSpawnDetached(
   }
 }
 
+/** The Keychain item does not exist (`security` exit 44). */
+export class KeychainItemNotFoundError extends Error {
+  constructor(itemName: string) {
+    super(
+      `Missing Keychain item "${itemName}". Repair with: security add-generic-password -a "$USER" -s ${itemName} -w`,
+    );
+    this.name = "KeychainItemNotFoundError";
+  }
+}
+
 async function defaultReadKeychainSecret(
   itemName: string,
   runCommandFn: NonNullable<NightlyDeps["runCommand"]>,
@@ -962,6 +979,10 @@ async function defaultReadKeychainSecret(
     env,
     signal,
   });
+  // `security` exits 44 when no item has that name.
+  if (res.exitCode === 44) {
+    throw new KeychainItemNotFoundError(itemName);
+  }
   const value = res.stdout.replace(/\r?\n$/, "");
   if (res.exitCode !== 0 || value.length === 0) {
     throw new Error(
@@ -969,6 +990,51 @@ async function defaultReadKeychainSecret(
     );
   }
   return value;
+}
+
+/** One Keychain item, or null when it does not exist; any other failure is rethrown. */
+async function readOptionalKeychainItem(
+  readKeychainFn: (itemName: string, signal?: AbortSignal) => Promise<string>,
+  itemName: string,
+  signal: AbortSignal,
+): Promise<string | null> {
+  try {
+    return await readKeychainFn(itemName, signal);
+  } catch (err) {
+    if (err instanceof KeychainItemNotFoundError) return null;
+    throw err;
+  }
+}
+
+/**
+ * The Cloudflare Access service token from the two Keychain items: both present, the pair; both
+ * absent, null; only one present, an error naming the missing item (never a value).
+ */
+async function readAccessServiceToken(
+  readKeychainFn: (itemName: string, signal?: AbortSignal) => Promise<string>,
+  signal: AbortSignal,
+): Promise<{ clientId: string; clientSecret: string } | null> {
+  const clientId = await readOptionalKeychainItem(
+    readKeychainFn,
+    KEYCHAIN_ACCESS_CLIENT_ID,
+    signal,
+  );
+  const clientSecret = await readOptionalKeychainItem(
+    readKeychainFn,
+    KEYCHAIN_ACCESS_CLIENT_SECRET,
+    signal,
+  );
+  if (clientId === null && clientSecret === null) return null;
+  if (clientId === null || clientSecret === null) {
+    const [missing, present] =
+      clientId === null
+        ? [KEYCHAIN_ACCESS_CLIENT_ID, KEYCHAIN_ACCESS_CLIENT_SECRET]
+        : [KEYCHAIN_ACCESS_CLIENT_SECRET, KEYCHAIN_ACCESS_CLIENT_ID];
+    throw new Error(
+      `Keychain item "${missing}" is missing while "${present}" is set. Store both or neither.`,
+    );
+  }
+  return { clientId, clientSecret };
 }
 
 function formatUtcTimestamp(date: Date): string {
@@ -1002,6 +1068,8 @@ function buildSafeBaseEnv(
   delete clean.CLOUDFLARE_API_TOKEN;
   delete clean.CLOUDFLARE_ACCOUNT_ID;
   delete clean.HC_URL;
+  delete clean.CF_ACCESS_CLIENT_ID;
+  delete clean.CF_ACCESS_CLIENT_SECRET;
   return clean;
 }
 
@@ -1013,6 +1081,7 @@ async function waitForWorkerHealth(
   httpOpts: HttpRetryOptions,
   signal: AbortSignal,
   logLine: (line: string) => Promise<void>,
+  access: { headers: Record<string, string>; refusalHint: boolean },
 ): Promise<void> {
   const healthUrl = new URL("/api/health", apiUrl).href;
   const deadline = Date.now() + healthTimeoutMs;
@@ -1030,7 +1099,7 @@ async function waitForWorkerHealth(
     try {
       const ok = await requestWithRetry(
         healthUrl,
-        { method: "GET", redirect: "error" },
+        { method: "GET", redirect: "error", headers: access.headers },
         async (res) => {
           await res.body?.cancel().catch(() => {});
           return res.status === 200;
@@ -1041,6 +1110,7 @@ async function waitForWorkerHealth(
           timeoutMs: requestTimeout,
           retryDelaysMs: [],
           safeUrl: healthUrl,
+          accessProtected: access.refusalHint,
         },
       );
       if (ok) {
@@ -1187,6 +1257,7 @@ async function executeOwnedRun(params: {
   let stageError: { stage: string; message: string } | undefined;
   let hcUrl: string | undefined;
   let ingestToken: string | undefined;
+  let accessService: { clientId: string; clientSecret: string } | null = null;
   let reportDelivered = false;
   let finalOutcome: ReportOutcome = "failed";
 
@@ -1225,6 +1296,14 @@ async function executeOwnedRun(params: {
         secrets.push(ingestToken);
         hcUrl = await readKeychainFn(KEYCHAIN_HC_URL, workController.signal);
         secrets.push(hcUrl);
+        accessService = await readAccessServiceToken(readKeychainFn, workController.signal);
+        if (accessService !== null) {
+          secrets.push(accessService.clientId, accessService.clientSecret);
+        } else {
+          await logLine(
+            "Cloudflare Access service token is not set (Keychain items diveten-access-client-id and diveten-access-client-secret are absent); requests go without it",
+          );
+        }
       } catch (err) {
         throw new StageError(
           "secrets",
@@ -1361,6 +1440,7 @@ async function executeOwnedRun(params: {
       httpOpts,
       workController.signal,
       logLine,
+      { headers: accessServiceTokenHeaders(accessService), refusalHint: !localMode },
     );
 
     // 6. Healthchecks /start
@@ -1391,6 +1471,10 @@ async function executeOwnedRun(params: {
         }
       } else {
         passEnv.INGEST_API_URL = PRODUCTION_API_URL;
+        if (accessService !== null) {
+          passEnv.CF_ACCESS_CLIENT_ID = accessService.clientId;
+          passEnv.CF_ACCESS_CLIENT_SECRET = accessService.clientSecret;
+        }
       }
       passArgs.push(...extraArgs);
 

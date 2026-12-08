@@ -8,8 +8,11 @@ import type { IngestSummary } from "../ingest/index.ts";
 import {
   evaluateEligibility,
   formatReportOutcomeAndSummary,
+  KEYCHAIN_ACCESS_CLIENT_ID,
+  KEYCHAIN_ACCESS_CLIENT_SECRET,
   KEYCHAIN_HC_URL,
   KEYCHAIN_INGEST_TOKEN,
+  KeychainItemNotFoundError,
   loadNightlyConfig,
   loadNightlyState,
   type NightlyDeps,
@@ -569,8 +572,14 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
       now: () => new Date(2026, 10, 12, 6, 0, 0),
       // No PATH, TMPDIR or LC_ALL: the child gets none, and Poppler's check falls back.
       env: { HOME: "/fake/home", LANG: "C", FAKE_CRED_VAR: "fake-credential-value" },
-      readKeychainSecret: async (itemName) =>
-        itemName === KEYCHAIN_HC_URL ? "https://hc.invalid/ping-id" : "fake-ingest-credential",
+      readKeychainSecret: async (itemName) => {
+        if (itemName === KEYCHAIN_ACCESS_CLIENT_ID || itemName === KEYCHAIN_ACCESS_CLIENT_SECRET) {
+          throw new KeychainItemNotFoundError(itemName);
+        }
+        return itemName === KEYCHAIN_HC_URL
+          ? "https://hc.invalid/ping-id"
+          : "fake-ingest-credential";
+      },
       http: { fetch: async () => Response.json({ ok: true }), retryDelaysMs: [] },
       runCommand: async (cmd, args, opts) => {
         if (cmd === "pdftotext") {
@@ -609,6 +618,298 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
     expect(childEnvs.find((c) => c.cmd === "pdftotext")?.env).toEqual({ PATH: "/usr/bin:/bin" });
     a1.productionApiUrl = "set";
     a1.popplerDefaultPath = "usr-bin:bin";
+  });
+
+  // Made-up Cloudflare Access service-token values; the checks record and print a hash prefix only.
+  const ACCESS_ID = "test-access-id-0001";
+  const ACCESS_SECRET = "test-access-secret-0001";
+  const accessHash = (value: string | null | undefined): string =>
+    value === null || value === undefined
+      ? "absent"
+      : new Bun.CryptoHasher("sha256").update(value).digest("hex").slice(0, 12);
+
+  /**
+   * One production run on the fake runner of the production test above. `keychain` maps an item
+   * name to its value, or to `absent` (`KeychainItemNotFoundError`); omit it to use the default
+   * `security` reader through `security`. Records each fetch (header names and hash prefixes only),
+   * each ingest pass's environment, the report and the run log.
+   */
+  async function runProductionAccess(input: {
+    home: string;
+    keychain?: Record<string, string | "absent">;
+    security?: (itemName: string) => { exitCode: number; stdout: string };
+    health?: () => Response;
+    deps?: Partial<NightlyDeps>;
+  }) {
+    await mkdir(input.home, { recursive: true, mode: 0o700 });
+    await writeProdConfig(input.home);
+    const fetches: { url: string; headerNames: string[]; idHash: string; secretHash: string }[] =
+      [];
+    const passes: Record<string, string | undefined>[] = [];
+    const reports: string[][] = [];
+    const securityCalls: string[] = [];
+    const keychain = input.keychain;
+    const code = await runNightly([], {
+      homeDir: input.home,
+      repoDir: REPO_ROOT,
+      now: () => new Date(2026, 10, 12, 6, 0, 0),
+      env: { HOME: "/fake/home", LANG: "C" },
+      ...(keychain
+        ? {
+            readKeychainSecret: async (itemName: string) => {
+              const value = keychain[itemName];
+              if (value === undefined || value === "absent") {
+                throw new KeychainItemNotFoundError(itemName);
+              }
+              return value;
+            },
+          }
+        : {}),
+      http: {
+        retryDelaysMs: [],
+        fetch: async (resource, init) => {
+          const req = new Request(resource, init);
+          fetches.push({
+            url: req.url,
+            headerNames: [...req.headers.keys()].map((name) => name.toLowerCase()),
+            idHash: accessHash(req.headers.get("cf-access-client-id")),
+            secretHash: accessHash(req.headers.get("cf-access-client-secret")),
+          });
+          if (new URL(req.url).pathname === "/api/health" && input.health) return input.health();
+          return Response.json({ ok: true });
+        },
+      },
+      runCommand: async (cmd, args, opts) => {
+        if (cmd === "security" && input.security) {
+          const itemName = args[args.indexOf("-s") + 1];
+          securityCalls.push(itemName);
+          const answer = input.security(itemName);
+          return { ...answer, signal: null, stderr: "", timedOut: false };
+        }
+        if (cmd === "pdftotext") {
+          return {
+            exitCode: 0,
+            signal: null,
+            stdout: "",
+            stderr: "pdftotext version 26.10.0",
+            timedOut: false,
+          };
+        }
+        if (args[0] === "run" && args[1] === "ingest") {
+          passes.push(opts.env);
+          return {
+            exitCode: 0,
+            signal: null,
+            stdout: ingestSummaryLine({ skipped: 1 }),
+            stderr: "",
+            timedOut: false,
+          };
+        }
+        if (cmd === process.execPath && args[0] === REPORTER_SCRIPT_PATH) reports.push(args);
+        return { exitCode: 0, signal: null, stdout: "", stderr: "", timedOut: false };
+      },
+      stdout: () => {},
+      ...input.deps,
+    });
+    expect(reports).toHaveLength(1);
+    const report = reports[0];
+    const health = fetches.filter((f) => new URL(f.url).pathname === "/api/health");
+    return {
+      code,
+      fetches,
+      health,
+      passes,
+      securityCalls,
+      summary: report[report.indexOf("--summary") + 1],
+      logText: readFileSync(report[report.indexOf("--details") + 1], "utf8"),
+    };
+  }
+
+  const NOT_SET_LINE = "Cloudflare Access service token is not set";
+
+  test("Access service token: both Keychain items set, the health wait sends both headers and both passes get the pair, never logged", async () => {
+    const run = await runProductionAccess({
+      home: join(tempRoot, "access-both"),
+      keychain: {
+        [KEYCHAIN_INGEST_TOKEN]: "fake-ingest-credential",
+        [KEYCHAIN_HC_URL]: "https://hc.invalid/ping-id",
+        [KEYCHAIN_ACCESS_CLIENT_ID]: ACCESS_ID,
+        [KEYCHAIN_ACCESS_CLIENT_SECRET]: ACCESS_SECRET,
+      },
+    });
+    expect(run.code).toBe(0);
+    expect(run.health.length).toBeGreaterThan(0);
+    for (const request of run.health) {
+      expect(request.url).toBe(`${PRODUCTION_API_URL}/api/health`);
+      expect(request.idHash).toBe(accessHash(ACCESS_ID));
+      expect(request.secretHash).toBe(accessHash(ACCESS_SECRET));
+    }
+    const others = run.fetches.filter((f) => new URL(f.url).pathname !== "/api/health");
+    expect(others.length).toBeGreaterThan(0);
+    for (const request of others) {
+      expect(request.headerNames.filter((name) => name.startsWith("cf-access-client-"))).toEqual(
+        [],
+      );
+    }
+    expect(run.passes).toHaveLength(2);
+    for (const env of run.passes) {
+      expect(Object.keys(env).sort()).toEqual(
+        [
+          "CF_ACCESS_CLIENT_ID",
+          "CF_ACCESS_CLIENT_SECRET",
+          "HOME",
+          "INGEST_API_URL",
+          "INGEST_TOKEN",
+          "LANG",
+        ].sort(),
+      );
+      expect(accessHash(env.CF_ACCESS_CLIENT_ID)).toBe(accessHash(ACCESS_ID));
+      expect(accessHash(env.CF_ACCESS_CLIENT_SECRET)).toBe(accessHash(ACCESS_SECRET));
+    }
+    expect(run.logText).not.toContain(ACCESS_ID);
+    expect(run.logText).not.toContain(ACCESS_SECRET);
+    expect(run.logText).not.toContain(NOT_SET_LINE);
+    process.stdout.write(
+      `CHECK A1 health requests=${run.health.length} url=${new URL(run.health[0].url).pathname} CF-Access-Client-Id sha256[:12]=${[...new Set(run.health.map((r) => r.idHash))].join(",")} CF-Access-Client-Secret sha256[:12]=${[...new Set(run.health.map((r) => r.secretHash))].join(",")} otherFetches=${others.length} otherCfAccessHeaders=${others.filter((r) => r.headerNames.some((name) => name.startsWith("cf-access-client-"))).length}\n`,
+    );
+    process.stdout.write(
+      `CHECK A1 passes=${run.passes.length} envKeys=${Object.keys(run.passes[0]).sort().join(",")} CF_ACCESS_CLIENT_ID sha256[:12]=${[...new Set(run.passes.map((env) => accessHash(env.CF_ACCESS_CLIENT_ID)))].join(",")} CF_ACCESS_CLIENT_SECRET sha256[:12]=${[...new Set(run.passes.map((env) => accessHash(env.CF_ACCESS_CLIENT_SECRET)))].join(",")}\n`,
+    );
+    process.stdout.write(
+      `CHECK A6 nightly log idInLog=${run.logText.includes(ACCESS_ID)} secretInLog=${run.logText.includes(ACCESS_SECRET)} exit=${run.code}\n`,
+    );
+  });
+
+  test("Access service token: neither Keychain item set, the run goes on without headers and logs one line", async () => {
+    const run = await runProductionAccess({
+      home: join(tempRoot, "access-neither"),
+      keychain: {
+        [KEYCHAIN_INGEST_TOKEN]: "fake-ingest-credential",
+        [KEYCHAIN_HC_URL]: "https://hc.invalid/ping-id",
+      },
+    });
+    expect(run.code).toBe(0);
+    expect(run.health.length).toBeGreaterThan(0);
+    for (const request of run.fetches) {
+      expect(request.headerNames.filter((name) => name.startsWith("cf-access-client-"))).toEqual(
+        [],
+      );
+    }
+    expect(run.passes).toHaveLength(2);
+    const passAccessKeys = run.passes.map((env) =>
+      Object.keys(env).filter((key) => key.startsWith("CF_ACCESS_")),
+    );
+    expect(passAccessKeys).toEqual([[], []]);
+    const notSetLines = run.logText.split("\n").filter((line) => line.includes(NOT_SET_LINE));
+    expect(notSetLines).toHaveLength(1);
+    process.stdout.write(
+      `CHECK A2 nightly exit=${run.code} healthRequests=${run.health.length} cfAccessHeaders=${run.fetches.filter((r) => r.headerNames.some((name) => name.startsWith("cf-access-client-"))).length} passEnvAccessKeys=${passAccessKeys.map((keys) => keys.length).join(",")} notSetLines=${notSetLines.length}\n`,
+    );
+    process.stdout.write(
+      `CHECK A2 nightly log line="${notSetLines[0].replace(/^.*?(Cloudflare Access)/, "$1")}"\n`,
+    );
+  });
+
+  test("Access service token: only the id set, the run stops at secrets before any request, naming the secret item", async () => {
+    const run = await runProductionAccess({
+      home: join(tempRoot, "access-half"),
+      keychain: {
+        [KEYCHAIN_INGEST_TOKEN]: "fake-ingest-credential",
+        [KEYCHAIN_HC_URL]: "https://hc.invalid/ping-id",
+        [KEYCHAIN_ACCESS_CLIENT_ID]: ACCESS_ID,
+      },
+    });
+    expect(run.code).toBe(1);
+    expect(run.summary).toBe("Nightly failed at secrets. See run log.");
+    expect(run.logText).toContain(KEYCHAIN_ACCESS_CLIENT_SECRET);
+    expect(run.logText).not.toContain(ACCESS_ID);
+    expect(run.health).toEqual([]);
+    expect(run.passes).toEqual([]);
+    const apiFetches = run.fetches.filter((f) => f.url.startsWith(PRODUCTION_API_URL));
+    expect(apiFetches).toEqual([]);
+    const missingLine =
+      run.logText.split("\n").find((line) => line.includes("is missing while")) ?? "missing";
+    process.stdout.write(
+      `CHECK A3 stage=secrets exit=${run.code} summary="${run.summary}" names=${missingLine.includes(KEYCHAIN_ACCESS_CLIENT_SECRET) ? KEYCHAIN_ACCESS_CLIENT_SECRET : "none"} idInLog=${run.logText.includes(ACCESS_ID)} apiRequests=${apiFetches.length} healthRequests=${run.health.length} ingestPasses=${run.passes.length} otherFetches=${run.fetches.map((f) => new URL(f.url).host + new URL(f.url).pathname.replace(/\/ping-id/, "/<hc>")).join(",") || "none"}\n`,
+    );
+    process.stdout.write(
+      `CHECK A3 log line="${missingLine.replace(/^.*?(Keychain item)/, "$1")}"\n`,
+    );
+  });
+
+  test("Access service token: a 403 from Access at the health wait fails the run at health with the refusal wording", async () => {
+    const run = await runProductionAccess({
+      home: join(tempRoot, "access-403"),
+      keychain: {
+        [KEYCHAIN_INGEST_TOKEN]: "fake-ingest-credential",
+        [KEYCHAIN_HC_URL]: "https://hc.invalid/ping-id",
+        [KEYCHAIN_ACCESS_CLIENT_ID]: ACCESS_ID,
+        [KEYCHAIN_ACCESS_CLIENT_SECRET]: ACCESS_SECRET,
+      },
+      health: () => new Response("Forbidden", { status: 403 }),
+      deps: { healthTimeoutMs: 2000, healthPollIntervalMs: 1000, sleep: async () => {} },
+    });
+    expect(run.code).toBe(1);
+    expect(run.summary).toContain("Nightly failed at health.");
+    expect(run.logText).toContain("Cloudflare Access refused");
+    expect(run.logText).toContain("service token is missing, wrong or expired");
+    expect(run.logText).not.toContain(ACCESS_ID);
+    expect(run.logText).not.toContain(ACCESS_SECRET);
+    expect(run.passes).toEqual([]);
+    const failLine =
+      run.logText.split("\n").find((line) => line.includes("Worker health check failed")) ??
+      "missing";
+    process.stdout.write(
+      `CHECK A5 health 403 exit=${run.code} summary="${run.summary}" healthRequests=${run.health.length} ingestPasses=${run.passes.length}\n`,
+    );
+    process.stdout.write(
+      `CHECK A5 health log line="${failLine.replace(/^.*?(Worker health check failed)/, "$1")}"\n`,
+    );
+  });
+
+  test("Access service token: the default Keychain reader counts security exit 44 as absent and stops on any other failure", async () => {
+    const present: Record<string, string> = {
+      [KEYCHAIN_INGEST_TOKEN]: "fake-ingest-credential",
+      [KEYCHAIN_HC_URL]: "https://hc.invalid/ping-id",
+    };
+    const absent = await runProductionAccess({
+      home: join(tempRoot, "access-exit-44"),
+      security: (itemName) =>
+        itemName in present
+          ? { exitCode: 0, stdout: `${present[itemName]}\n` }
+          : { exitCode: 44, stdout: "" },
+    });
+    expect(absent.securityCalls).toEqual([
+      KEYCHAIN_INGEST_TOKEN,
+      KEYCHAIN_HC_URL,
+      KEYCHAIN_ACCESS_CLIENT_ID,
+      KEYCHAIN_ACCESS_CLIENT_SECRET,
+    ]);
+    expect(absent.code).toBe(0);
+    expect(absent.logText.split("\n").filter((line) => line.includes(NOT_SET_LINE))).toHaveLength(
+      1,
+    );
+
+    const failed = await runProductionAccess({
+      home: join(tempRoot, "access-exit-1"),
+      security: (itemName) =>
+        itemName in present
+          ? { exitCode: 0, stdout: `${present[itemName]}\n` }
+          : itemName === KEYCHAIN_ACCESS_CLIENT_ID
+            ? { exitCode: 1, stdout: "" }
+            : { exitCode: 44, stdout: "" },
+    });
+    expect(failed.code).toBe(1);
+    expect(failed.summary).toBe("Nightly failed at secrets. See run log.");
+    expect(failed.logText).toContain(`Missing Keychain item "${KEYCHAIN_ACCESS_CLIENT_ID}"`);
+    expect(failed.health).toEqual([]);
+    expect(failed.passes).toEqual([]);
+    process.stdout.write(
+      `CHECK A3 security exit44 items=${absent.securityCalls.join(",")} exit=${absent.code} notSetLines=${absent.logText.split("\n").filter((line) => line.includes(NOT_SET_LINE)).length}\n`,
+    );
+    process.stdout.write(
+      `CHECK A3 security exit1 on=${KEYCHAIN_ACCESS_CLIENT_ID} exit=${failed.code} summary="${failed.summary}" names=${failed.logText.includes(`"${KEYCHAIN_ACCESS_CLIENT_ID}"`) ? KEYCHAIN_ACCESS_CLIENT_ID : "none"} healthRequests=${failed.health.length} ingestPasses=${failed.passes.length}\n`,
+    );
   });
 
   test("a final-state failure corrects the earlier report with fixed wording and the log path only", async () => {
