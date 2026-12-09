@@ -8,7 +8,7 @@ import {
   type TestWorker,
 } from "./helpers/worker.ts";
 
-const { meetA, meetB, meetC, alice, hugo, chloe, zoe } = API_V1_IDS;
+const { meetA, meetB, meetC, clubY, alice, hugo, chloe, zoe } = API_V1_IDS;
 
 /** The dive-sheet link attributes and text a total shows: its accessible name, the total, a chevron. */
 const L = (name: string, total: string) =>
@@ -101,15 +101,14 @@ describe("Find and follow on the results pages", () => {
     expect(en.body).toContain("Struck-through scores do not count.");
   });
 
-  test("an event count is labelled for screen readers", async () => {
+  test("an event's count reads as words and its round shows once", async () => {
     const fr = await page(`/meets/${meetA}?lang=fr`);
-    expect(fr.body).toContain(
-      '<span class="entry-count"><span class="sr-only">Participants\u00A0: </span>1</span>',
-    );
+    expect(fr.body).toContain('<span class="entry-count">3 plongeurs</span>');
+    expect(fr.body).toContain('<span class="entry-count">1 duo</span>');
+    expect(fr.body).not.toContain('class="badge-round"');
     const en = await page(`/meets/${meetA}?lang=en`);
-    expect(en.body).toContain(
-      '<span class="entry-count"><span class="sr-only">Entries: </span>1</span>',
-    );
+    expect(en.body).toContain('<span class="entry-count">3 divers</span>');
+    expect(en.body).toContain('<span class="entry-count">1 pair</span>');
   });
 
   test("phones get the language switch in the header", async () => {
@@ -262,9 +261,11 @@ describe("Find and follow on the results pages", () => {
   });
 
   test("the meets and clubs lists are tables for screen readers", async () => {
-    const table = '<table class="responsive-table" role="table" aria-colcount="4">';
+    const table = (cols: number) =>
+      `<table class="responsive-table compact-list" role="table" aria-colcount="${cols}">`;
     const thead = '<thead role="rowgroup">';
-    const sorted = 'class="sortable" role="columnheader" aria-colindex="2" aria-sort="descending"';
+    const sorted = (col: number) =>
+      `class="sortable" role="columnheader" aria-colindex="${col}" aria-sort="descending"`;
     const cells = (html: string, cols: Array<[string, number]>) => {
       for (const [cls, n] of cols) {
         expect(html).toContain(`<td class="${cls}" role="cell" aria-colindex="${n}" data-label="`);
@@ -272,10 +273,10 @@ describe("Find and follow on the results pages", () => {
     };
 
     const meets = (await page("/meets?lang=fr")).body;
-    expect(meets).toContain(table);
+    expect(meets).toContain(table(4));
     expect(meets).toContain(thead);
     expect(meets).toContain('<tr class="card-row" role="row">');
-    expect(meets).toContain(sorted);
+    expect(meets).toContain(sorted(2));
     expect(meets).toContain(
       '<tr class="month-row" role="row"><th colspan="4" scope="rowgroup" role="rowheader" aria-colindex="1" aria-colspan="4">Février 2026</th></tr>',
     );
@@ -289,16 +290,76 @@ describe("Find and follow on the results pages", () => {
     ]);
 
     const clubs = (await page("/clubs?lang=fr&sort=name&dir=desc")).body;
-    expect(clubs).toContain(table);
+    expect(clubs).toContain(table(3));
     expect(clubs).toContain(thead);
-    expect(clubs).toContain(sorted);
+    expect(clubs).toContain(sorted(1));
     expect(clubs).toContain('<tbody role="rowgroup">');
-    expect(clubs.match(/role="columnheader"/g)).toHaveLength(4);
+    expect(clubs.match(/role="columnheader"/g)).toHaveLength(3);
     cells(clubs, [
-      ["col-code", 1],
-      ["col-name", 2],
-      ["col-athletes num", 3],
-      ["col-meets num", 4],
+      ["col-name", 1],
+      ["col-athletes num", 2],
+      ["col-meets num", 3],
     ]);
+    expect(clubs).not.toContain("col-code");
+    expect(clubs).toContain(
+      'Club de plongeon de Sainte-Ondine</a><div class="club-code">CPSO</div><div class="row-summary"><span>CPSO</span><span> · 1 athlète</span><span> · 1 compétition</span></div>',
+    );
+  });
+
+  test("a club page counts in words", async () => {
+    const fr = await page(`/clubs/${clubY}?lang=fr`);
+    expect(fr.body).toContain('<span class="club-code-badge">CPSO</span> · <span>1 athlète</span>');
+    expect(fr.body).toContain("<span>1 compétition</span>");
+    const en = await page(`/clubs/${clubY}?lang=en`);
+    expect(en.body).toContain("<span>1 athlete</span>");
+    expect(en.body).toContain("<span>1 meet</span>");
+  });
+
+  test("meets, clubs and the calendar sort with one chip row", async () => {
+    const meets = (await page("/meets?lang=fr")).body;
+    expect(meets).toContain('<nav class="sort-chips" aria-label="Trier par">');
+    expect(meets).toContain(
+      'href="/meets?lang=fr&amp;sort=dates&amp;dir=asc" class="chip" aria-current="true">Dates ↓</a>',
+    );
+    expect(meets).toContain(
+      'href="/meets?lang=fr&amp;sort=name&amp;dir=asc" class="chip">Compétition</a>',
+    );
+    const clubs = (await page("/clubs?lang=fr")).body;
+    expect(clubs).toContain(
+      'href="/clubs?lang=fr&amp;sort=name&amp;dir=desc" class="chip" aria-current="true">Nom ↑</a>',
+    );
+    expect(clubs).toContain(
+      'href="/clubs?lang=fr&amp;sort=meets&amp;dir=asc" class="chip">Compétitions</a>',
+    );
+    const calendar = (await page("/calendar?lang=fr")).body;
+    for (const html of [meets, clubs, calendar]) {
+      expect(html).not.toContain("<select");
+      expect(html).not.toContain("Appliquer");
+      expect(html).not.toContain("mobile-sort-form");
+    }
+  });
+
+  test("the dives table shows the penalty column only when a dive has one", async () => {
+    const path = `/meets/${meetA}/1/1?lang=fr`;
+    const without = await page(path);
+    expect(without.body).not.toContain("dive-col-penalty");
+    expect(without.body).not.toContain("Pénalité");
+    expect(without.body).toContain('aria-colcount="7"');
+    const bump = "UPDATE data_version SET version = version + 1 WHERE id = 1";
+    // Made-up penalty on one dive, removed again below.
+    await worker.db
+      .prepare("UPDATE dive SET penalty = 2 WHERE entry_id = 'en-a1-1' AND round_no = 2")
+      .run();
+    await worker.db.prepare(bump).run();
+    try {
+      const withPenalty = await page(path);
+      expect(withPenalty.body).toContain(
+        '<th class="dive-col-penalty num" role="columnheader" aria-colindex="5">Pénalité</th>',
+      );
+      expect(withPenalty.body).toContain('aria-colcount="8"');
+    } finally {
+      await worker.db.prepare("UPDATE dive SET penalty = NULL WHERE entry_id = 'en-a1-1'").run();
+      await worker.db.prepare(bump).run();
+    }
   });
 });

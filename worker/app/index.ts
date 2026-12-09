@@ -452,12 +452,9 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
     const dirParam = url.searchParams.get("dir");
 
     const sort: ClubsListState["sort"] =
-      sortParam === "code" ||
-      sortParam === "name" ||
-      sortParam === "athletes" ||
-      sortParam === "meets"
+      sortParam === "name" || sortParam === "athletes" || sortParam === "meets"
         ? sortParam
-        : "code";
+        : "name";
 
     const dir: ClubsListState["dir"] = dirParam === "asc" || dirParam === "desc" ? dirParam : "asc";
 
@@ -475,9 +472,7 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
     const collator = new Intl.Collator(lang, { sensitivity: "base", numeric: true });
     clubs.sort((a, b) => {
       let diff = 0;
-      if (sort === "code") {
-        diff = collator.compare(a.code, b.code);
-      } else if (sort === "name") {
+      if (sort === "name") {
         diff = collator.compare(a.name, b.name);
       } else if (sort === "athletes") {
         diff = a.athlete_count - b.athlete_count;

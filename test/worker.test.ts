@@ -6850,7 +6850,8 @@ describe("Worker results pages behind Cloudflare Access", () => {
       'href="/calendar?sort=dates&amp;dir=desc" class="chip" aria-current="true">Dates ↑</a>',
     );
     expect(list).toContain('href="/calendar?sort=name&amp;dir=asc"');
-    expect(list).toContain('<option value="level">Niveau</option>');
+    expect(list).toContain('href="/calendar?sort=level&amp;dir=asc" class="chip">Niveau</a>');
+    expect(list).not.toContain("<select");
 
     // Search.
     for (const q of ["elan", "LAVAL", "2026elan"]) {

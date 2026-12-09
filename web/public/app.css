@@ -848,12 +848,6 @@ h2 {
   overflow-wrap: break-word;
 }
 
-.event-badges {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-shrink: 0;
-}
 
 .badge-round {
   display: inline-block;
@@ -866,18 +860,10 @@ h2 {
 }
 
 .entry-count {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 24px;
-  height: 24px;
-  padding: 0 6px;
-  background: var(--surface-hover);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  font-size: 0.8rem;
-  font-weight: 600;
+  flex-shrink: 0;
   color: var(--muted);
+  font-size: 0.85rem;
+  white-space: nowrap;
 }
 
 /* Event Header */
@@ -943,49 +929,8 @@ h2 {
   font-size: 0.85rem;
 }
 
-.mobile-sort-form {
-  margin: 12px 0 16px;
-}
 
-.mobile-sort-controls {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-
-/* Phones: both selects share one row with the button; the labels stay for screen readers */
-.mobile-sort-controls select {
-  flex: 1 1 6em;
-  min-width: 0;
-  min-height: 44px;
-  padding: 6px 10px;
-  border: 1px solid var(--control-border);
-  border-radius: 6px;
-  background: var(--bg);
-  color: var(--text);
-  font: inherit;
-}
-
-.mobile-sort-controls button {
-  min-height: 44px;
-  padding: 6px 14px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--surface);
-  color: var(--text);
-  font: inherit;
-  cursor: pointer;
-}
-
-@media (min-width: 640px) {
-  .mobile-sort-form {
-    display: none !important;
-  }
-}
-
-.sr-only,
-.mobile-sort-controls label {
+.sr-only {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -1187,6 +1132,17 @@ table.event-table .col-club {
   text-align: left;
 }
 
+/* The muted line of a meets or clubs row shows on phones only; the desktop table has columns */
+.row-summary {
+  display: none;
+}
+
+.club-code {
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-weight: 400;
+}
+
 /* Responsive Table for Meets and Clubs */
 @media (max-width: 639px) {
   table.responsive-table,
@@ -1239,7 +1195,6 @@ table.event-table .col-club {
 
   .responsive-table tr.card-row td.col-meet,
   .responsive-table tr.card-row td.col-name,
-  .responsive-table tr.card-row td.col-code,
   .responsive-table tr.card-row td.col-athlete {
     display: block;
     text-align: left;
@@ -1249,7 +1204,6 @@ table.event-table .col-club {
 
   .responsive-table tr.card-row td.col-meet::before,
   .responsive-table tr.card-row td.col-name::before,
-  .responsive-table tr.card-row td.col-code::before,
   .responsive-table tr.card-row td.col-athlete::before {
     display: none;
   }
@@ -1297,6 +1251,78 @@ table.event-table .col-club {
   .club-meet-list li a {
     font-weight: 600;
     font-size: 1.05rem;
+  }
+  /* Meets and clubs lists: two-line rows; the whole row is the link's target */
+  .compact-list tr.card-row {
+    position: relative;
+    padding: 8px 0;
+    margin: 0;
+    gap: 0;
+    background: none;
+    border: 0;
+    border-bottom: 1px solid var(--border);
+    border-radius: 0;
+  }
+
+  .compact-list tr.card-row td.col-dates,
+  .compact-list tr.card-row td.col-events,
+  .compact-list tr.card-row td.col-athletes,
+  .compact-list tr.card-row td.col-meets,
+  .compact-list .venue,
+  .compact-list .club-code {
+    display: none;
+  }
+
+  .compact-list tr.card-row td.col-meet,
+  .compact-list tr.card-row td.col-name {
+    padding: 0;
+    font-size: 1rem;
+    line-height: 1.35;
+  }
+
+  #main .compact-list tr.card-row a {
+    display: inline;
+    min-inline-size: 0;
+    min-block-size: 0;
+  }
+
+  #main .compact-list tr.card-row a::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+  }
+
+  #main .compact-list tr.card-row a:focus-visible::after {
+    outline: 2px solid var(--link);
+    outline-offset: -2px;
+  }
+
+  .compact-list .row-summary {
+    display: flex;
+    overflow: hidden;
+    margin-top: 2px;
+    color: var(--muted);
+    font-size: 0.85rem;
+    font-weight: 400;
+    line-height: 1.4;
+  }
+
+  .compact-list .row-summary > span {
+    flex: none;
+    white-space: pre;
+  }
+
+  .compact-list .row-summary > .row-summary-shrink {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* Month groups far from the screen skip rendering until scrolled near */
+  .compact-list tbody {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 600px;
   }
 }
 
@@ -1781,21 +1807,16 @@ table.board-table .num {
   gap: 12px;
 }
 
-.calendar-sort {
-  display: none;
+/* Sort chips: one row at every width on Meets, Clubs and the calendar */
+.sort-chips {
+  display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   margin: 12px 0 16px;
 }
 
-@media (min-width: 640px) {
-  .calendar-sort {
-    display: flex;
-  }
-}
-
-.calendar-sort-label {
+.sort-chips-label {
   color: var(--muted);
   font-size: 0.875rem;
 }

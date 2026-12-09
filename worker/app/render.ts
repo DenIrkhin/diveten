@@ -17,7 +17,6 @@ import {
 } from "../i18n.ts";
 import { APP_STORE_BANNER_META, APP_STORE_URL, type PublicPagePath } from "../public-pages.ts";
 import {
-  type CalendarSortKey,
   type CalendarState,
   calendarMonthRange,
   calendarSpan,
@@ -65,7 +64,7 @@ export interface MeetsListState {
 
 export interface ClubsListState {
   query: string;
-  sort: "code" | "name" | "athletes" | "meets";
+  sort: "name" | "athletes" | "meets";
   dir: "asc" | "desc";
 }
 
@@ -211,6 +210,50 @@ function followToggle(
     )
     .join("");
   return `<form method="get" action="${escapeHtml(path)}#${anchor}" class="follow-form"><input type="hidden" name="${following ? "unfollow" : "follow"}" value="${escapeHtml(diverId)}">${kept}<button type="submit" id="${anchor}" class="follow-toggle" aria-pressed="${following ? "true" : "false"}" aria-label="${escapeHtml(`${t.follow} ${name}`)}">${ICON_STAR}<span>${escapeHtml(t.follow)}</span></button></form>`;
+}
+
+/** "1 compétition" or "12 compétitions": the singular string for one, else the plural with {count}. */
+function countText(count: number, single: string, plural: string): string {
+  return count === 1 ? single : fmt(plural, { count });
+}
+
+/**
+ * The muted second line of a meets or clubs row, shown on phones: the parts joined by " · " on one
+ * line; only a part marked `shrink` (the venue) is cut with an ellipsis when the line is full.
+ */
+function rowSummary(parts: Array<{ text: string; shrink?: boolean }>): string {
+  const spans = parts
+    .filter((part) => part.text !== "")
+    .map(
+      (part, i) =>
+        `<span${part.shrink ? ' class="row-summary-shrink"' : ""}>${i > 0 ? " · " : ""}${escapeHtml(part.text)}</span>`,
+    );
+  return `<div class="row-summary">${spans.join("")}</div>`;
+}
+
+/**
+ * Sort chips, the same row at every width: one link per key. The active chip shows its direction
+ * and flips it; another chip sorts by its key in that key's first direction. `href` returns an
+ * escaped href.
+ */
+function renderSortChips<K extends string>(
+  t: (typeof APP_TEXT)["fr" | "en"],
+  keys: ReadonlyArray<{ key: K; label: string; first: "asc" | "desc" }>,
+  state: { sort: K; dir: "asc" | "desc" },
+  href: (updates: Record<string, string | null>) => string,
+): string {
+  const chips = keys
+    .map(({ key, label, first }) => {
+      const active = state.sort === key;
+      const next = active ? (state.dir === "asc" ? "desc" : "asc") : first;
+      const indicator = active ? (state.dir === "asc" ? " ↑" : " ↓") : "";
+      return `<a href="${href({ sort: key, dir: next })}" class="chip"${active ? ' aria-current="true"' : ""}>${escapeHtml(label)}${indicator}</a>`;
+    })
+    .join("\n  ");
+  return `<nav class="sort-chips" aria-label="${escapeHtml(t.sortBy)}">
+  <span class="sort-chips-label">${escapeHtml(t.sortBy)}</span>
+  ${chips}
+</nav>`;
 }
 
 /** One step of the breadcrumb trail. `label` is plain text; it is escaped when rendered. */
@@ -453,10 +496,17 @@ export function renderMeetsPage(
     const levelTag = level
       ? ` <span class="level-tag">${escapeHtml(t[LEVEL_LABELS[level]])}</span>`
       : "";
+    const summary = rowSummary([
+      { text: dates },
+      { text: m.venue ?? "", shrink: true },
+      { text: countText(m.event_count, t.eventCountSingle, t.eventCountPlural) },
+      { text: countText(m.athlete_count, t.athleteCountSingle, t.athleteCountPlural) },
+    ]);
     return `<tr class="card-row" role="row">
   <td class="col-meet" role="cell" aria-colindex="1" data-label="${escapeHtml(t.colMeet)}">
     <a href="/meets/${encodeURIComponent(m.slug)}" class="meet-link">${escapeHtml(m.name)}</a>${levelTag}
     ${m.venue ? `<div class="venue">${escapeHtml(m.venue)}</div>` : ""}
+    ${summary}
   </td>
   <td class="col-dates" role="cell" aria-colindex="2" data-label="${escapeHtml(t.colDates)}">${escapeHtml(dates)}</td>
   <td class="col-events num" role="cell" aria-colindex="3" data-label="${escapeHtml(t.colEvents)}">${m.event_count}</td>
@@ -492,7 +542,7 @@ export function renderMeetsPage(
     meets.length === 0
       ? `<p class="empty">${escapeHtml(state.query || state.level ? t.noMeetsFound : t.noMeets)}</p>`
       : `<div class="table-wrap">
-  <table class="responsive-table" role="table" aria-colcount="4">
+  <table class="responsive-table compact-list" role="table" aria-colcount="4">
     <thead role="rowgroup">
       <tr role="row">
         ${buildHeader("name", t.colMeet, 1)}
@@ -516,6 +566,20 @@ export function renderMeetsPage(
   ${MEET_LEVELS.map((level) => levelChip(level, t[LEVEL_LABELS[level]])).join("\n  ")}
 </nav>`;
 
+  const sortHref = (updates: Record<string, string | null>) =>
+    escapeHtml(buildQueryHref(ctx.url, updates));
+  const sortChips = renderSortChips(
+    t,
+    [
+      { key: "dates", label: t.colDates, first: "desc" },
+      { key: "name", label: t.colMeet, first: "asc" },
+      { key: "events", label: t.colEvents, first: "asc" },
+      { key: "athletes", label: t.colAthletes, first: "asc" },
+    ],
+    state,
+    sortHref,
+  );
+
   const body = `<h1>${escapeHtml(t.navMeets)}</h1>
 <form method="get" action="/meets" class="search-form">
   <input type="hidden" name="lang" value="${escapeHtml(ctx.lang)}">
@@ -529,26 +593,7 @@ export function renderMeetsPage(
   </div>
   ${state.query ? `<a href="${clearHref}" class="clear-search">${escapeHtml(t.clearSearch)}</a>` : ""}
 </form>
-<form method="get" action="/meets" class="mobile-sort-form">
-  <input type="hidden" name="lang" value="${escapeHtml(ctx.lang)}">
-  ${levelInput}
-  ${state.query ? `<input type="hidden" name="q" value="${escapeHtml(state.query)}">` : ""}
-  <div class="mobile-sort-controls">
-    <label for="m-sort">${escapeHtml(t.sortBy)}</label>
-    <select id="m-sort" name="sort">
-      <option value="dates"${state.sort === "dates" ? " selected" : ""}>${escapeHtml(t.colDates)}</option>
-      <option value="name"${state.sort === "name" ? " selected" : ""}>${escapeHtml(t.colMeet)}</option>
-      <option value="events"${state.sort === "events" ? " selected" : ""}>${escapeHtml(t.colEvents)}</option>
-      <option value="athletes"${state.sort === "athletes" ? " selected" : ""}>${escapeHtml(t.colAthletes)}</option>
-    </select>
-    <label for="m-dir">${escapeHtml(t.sortDirection)}</label>
-    <select id="m-dir" name="dir">
-      <option value="desc"${state.dir === "desc" ? " selected" : ""}>${escapeHtml(t.sortDesc)}</option>
-      <option value="asc"${state.dir === "asc" ? " selected" : ""}>${escapeHtml(t.sortAsc)}</option>
-    </select>
-    <button type="submit">${escapeHtml(t.applySort)}</button>
-  </div>
-</form>
+${sortChips}
 ${levelNav}
 ${tableOrEmpty}`;
 
@@ -568,7 +613,7 @@ export function renderClubsPage(
   const clearHref = escapeHtml(buildQueryHref(ctx.url, { q: null }));
 
   const buildHeader = (
-    key: "code" | "name" | "athletes" | "meets",
+    key: "name" | "athletes" | "meets",
     label: string,
     col: number,
     isNum = false,
@@ -584,27 +629,31 @@ export function renderClubsPage(
   };
 
   const rowsHtml = clubs
-    .map(
-      (c) => `<tr class="card-row" role="row">
-  <td class="col-code" role="cell" aria-colindex="1" data-label="${escapeHtml(t.colCode)}"><a href="/clubs/${encodeURIComponent(c.id)}">${escapeHtml(c.code)}</a></td>
-  <td class="col-name" role="cell" aria-colindex="2" data-label="${escapeHtml(t.colName)}"><a href="/clubs/${encodeURIComponent(c.id)}">${escapeHtml(c.name)}</a></td>
-  <td class="col-athletes num" role="cell" aria-colindex="3" data-label="${escapeHtml(t.colAthletes)}">${c.athlete_count}</td>
-  <td class="col-meets num" role="cell" aria-colindex="4" data-label="${escapeHtml(t.colMeets)}">${c.meet_count}</td>
-</tr>`,
-    )
+    .map((c) => {
+      const showCode = c.code !== c.name;
+      const summary = rowSummary([
+        { text: showCode ? c.code : "" },
+        { text: countText(c.athlete_count, t.athleteCountSingle, t.athleteCountPlural) },
+        { text: countText(c.meet_count, t.meetCountSingle, t.meetCountPlural) },
+      ]);
+      return `<tr class="card-row" role="row">
+    <td class="col-name" role="cell" aria-colindex="1" data-label="${escapeHtml(t.colClub)}"><a href="/clubs/${encodeURIComponent(c.id)}">${escapeHtml(c.name)}</a>${showCode ? `<div class="club-code">${escapeHtml(c.code)}</div>` : ""}${summary}</td>
+    <td class="col-athletes num" role="cell" aria-colindex="2" data-label="${escapeHtml(t.colAthletes)}">${c.athlete_count}</td>
+    <td class="col-meets num" role="cell" aria-colindex="3" data-label="${escapeHtml(t.colMeets)}">${c.meet_count}</td>
+  </tr>`;
+    })
     .join("");
 
   const tableOrEmpty =
     clubs.length === 0
       ? `<p class="empty">${escapeHtml(t.noClubs)}</p>`
       : `<div class="table-wrap">
-  <table class="responsive-table" role="table" aria-colcount="4">
+  <table class="responsive-table compact-list" role="table" aria-colcount="3">
     <thead role="rowgroup">
       <tr role="row">
-        ${buildHeader("code", t.colCode, 1)}
-        ${buildHeader("name", t.colName, 2)}
-        ${buildHeader("athletes", t.colAthletes, 3, true)}
-        ${buildHeader("meets", t.colMeets, 4, true)}
+        ${buildHeader("name", t.colClub, 1)}
+        ${buildHeader("athletes", t.colAthletes, 2, true)}
+        ${buildHeader("meets", t.colMeets, 3, true)}
       </tr>
     </thead>
     <tbody role="rowgroup">
@@ -612,6 +661,19 @@ export function renderClubsPage(
     </tbody>
   </table>
 </div>`;
+
+  const sortHref = (updates: Record<string, string | null>) =>
+    escapeHtml(buildQueryHref(ctx.url, updates));
+  const sortChips = renderSortChips(
+    t,
+    [
+      { key: "name", label: t.colName, first: "asc" },
+      { key: "athletes", label: t.colAthletes, first: "asc" },
+      { key: "meets", label: t.colMeets, first: "asc" },
+    ],
+    state,
+    sortHref,
+  );
 
   const body = `<h1>${escapeHtml(t.navClubs)}</h1>
 <form method="get" action="/clubs" class="search-form">
@@ -625,25 +687,7 @@ export function renderClubsPage(
   </div>
   ${state.query ? `<a href="${clearHref}" class="clear-search">${escapeHtml(t.clearSearch)}</a>` : ""}
 </form>
-<form method="get" action="/clubs" class="mobile-sort-form">
-  <input type="hidden" name="lang" value="${escapeHtml(ctx.lang)}">
-  ${state.query ? `<input type="hidden" name="q" value="${escapeHtml(state.query)}">` : ""}
-  <div class="mobile-sort-controls">
-    <label for="m-sort">${escapeHtml(t.sortBy)}</label>
-    <select id="m-sort" name="sort">
-      <option value="code"${state.sort === "code" ? " selected" : ""}>${escapeHtml(t.colCode)}</option>
-      <option value="name"${state.sort === "name" ? " selected" : ""}>${escapeHtml(t.colName)}</option>
-      <option value="athletes"${state.sort === "athletes" ? " selected" : ""}>${escapeHtml(t.colAthletes)}</option>
-      <option value="meets"${state.sort === "meets" ? " selected" : ""}>${escapeHtml(t.colMeets)}</option>
-    </select>
-    <label for="m-dir">${escapeHtml(t.sortDirection)}</label>
-    <select id="m-dir" name="dir">
-      <option value="asc"${state.dir === "asc" ? " selected" : ""}>${escapeHtml(t.sortAsc)}</option>
-      <option value="desc"${state.dir === "desc" ? " selected" : ""}>${escapeHtml(t.sortDesc)}</option>
-    </select>
-    <button type="submit">${escapeHtml(t.applySort)}</button>
-  </div>
-</form>
+${sortChips}
 ${tableOrEmpty}`;
 
   return layout(ctx, {
@@ -690,8 +734,8 @@ export function renderClubPage(
   const body = `<div class="header-card">
   <h1>${escapeHtml(club.name)}</h1>
   <div class="meta meta-counts">
-    ${codeBadge}<span>${club.athlete_count} ${escapeHtml(t.colAthletes.toLowerCase())}</span> · 
-    <span>${club.meet_count} ${escapeHtml(t.colMeets.toLowerCase())}</span>
+    ${codeBadge}<span>${escapeHtml(countText(club.athlete_count, t.athleteCountSingle, t.athleteCountPlural))}</span> · 
+    <span>${escapeHtml(countText(club.meet_count, t.meetCountSingle, t.meetCountPlural))}</span>
   </div>
 </div>
 <section class="content-section">
@@ -783,13 +827,16 @@ export function renderMeetPage(
             const groupEvents = byApparatus.get(app) ?? [];
             const items = groupEvents
               .map((ev) => {
-                const rLbl = ev.round ? roundLabel(ev.round, ctx.lang) : null;
-                const roundBdg = rLbl ? `<span class="badge-round">${escapeHtml(rLbl)}</span>` : "";
-                const entryCount = `<span class="entry-count"><span class="sr-only">${escapeHtml(t.entryCountLabel)} </span>${ev.entry_count}</span>`;
+                const [single, plural] =
+                  ev.apparatus === "team"
+                    ? [t.teamCountSingle, t.teamCountPlural]
+                    : ev.apparatus === "synchro_3m" || ev.apparatus === "synchro_10m"
+                      ? [t.pairCountSingle, t.pairCountPlural]
+                      : [t.diverCountSingle, t.diverCountPlural];
                 return `<li>
   <a href="/meets/${encodeURIComponent(meet.slug)}/${ev.source_ordinal}" class="event-title-link">${escapeHtml(eventLabel(ev, ctx.lang))}</a>
-  <div class="event-badges">${roundBdg}${entryCount}</div>
-</li>`;
+  <span class="entry-count">${escapeHtml(countText(ev.entry_count, single, plural))}</span>
+  </li>`;
               })
               .join("");
             return `<section class="board-card"><h2>${escapeHtml(boardLabel(app, ctx.lang))}</h2><ul class="event-list">${items}</ul></section>`;
@@ -939,13 +986,16 @@ export function renderDivesPage(
       ? `<p class="meta">${escapeHtml(fmt(t.carried, { points: entry.carried_total.toFixed(2) }))}</p>`
       : "";
 
+  // The penalty column only when a dive on this page has one.
+  const anyPenalty = dives.some((dv) => dv.penalty !== null && dv.penalty !== 0);
+
   const columns = [
     { cls: "dive-col-round", head: t.colRound },
     ...(team ? [{ cls: "dive-col-diver", head: t.colDiver }] : []),
     { cls: "dive-col-code", head: t.colDive },
     { cls: "dive-col-dd num", head: t.colDd },
     { cls: "dive-col-scores", head: t.colScores },
-    { cls: "dive-col-penalty num", head: t.colPenalty },
+    ...(anyPenalty ? [{ cls: "dive-col-penalty num", head: t.colPenalty }] : []),
     { cls: "dive-col-points num", head: t.colPoints },
     { cls: "dive-col-running num", head: t.colRunning },
     ...(team ? [] : [{ cls: "dive-col-rank num", head: t.colRankAfter }]),
@@ -1523,43 +1573,16 @@ export function renderCalendarPage(
   ${state.query ? `<a href="${href({ q: null, day: null })}" class="clear-search">${escapeHtml(t.clearSearch)}</a>` : ""}
 </form>`;
 
-    const sortKeys: Array<{ key: CalendarSortKey; label: string }> = [
-      { key: "dates", label: t.colDates },
-      { key: "name", label: t.colName },
-      { key: "level", label: t.calendarSortLevel },
-    ];
-    const sortLinks = sortKeys
-      .map(({ key, label }) => {
-        const active = state.sort === key;
-        const next = active && state.dir === "asc" ? "desc" : "asc";
-        const indicator = active ? (state.dir === "asc" ? " ↑" : " ↓") : "";
-        return `<a href="${href({ sort: key, dir: next })}" class="chip"${active ? ' aria-current="true"' : ""}>${escapeHtml(label)}${indicator}</a>`;
-      })
-      .join("\n  ");
-    const sortNav = `<nav class="calendar-sort" aria-label="${escapeHtml(t.sortBy)}">
-  <span class="calendar-sort-label">${escapeHtml(t.sortBy)}</span>
-  ${sortLinks}
-</nav>`;
-
-    const sortOption = (key: CalendarSortKey, label: string) =>
-      `<option value="${key}"${state.sort === key ? " selected" : ""}>${escapeHtml(label)}</option>`;
-    const mobileSort = `<form method="get" action="/calendar" class="mobile-sort-form">
-  ${hidden("lang", lang)}
-  ${isMonth ? `${hidden("view", "month")}${hidden("month", current)}${state.day ? hidden("day", state.day) : ""}` : ""}
-  ${state.query ? hidden("q", state.query) : ""}
-  <div class="mobile-sort-controls">
-    <label for="m-sort">${escapeHtml(t.sortBy)}</label>
-    <select id="m-sort" name="sort">
-      ${sortKeys.map(({ key, label }) => sortOption(key, label)).join("\n      ")}
-    </select>
-    <label for="m-dir">${escapeHtml(t.sortDirection)}</label>
-    <select id="m-dir" name="dir">
-      <option value="desc"${state.dir === "desc" ? " selected" : ""}>${escapeHtml(t.sortDesc)}</option>
-      <option value="asc"${state.dir === "asc" ? " selected" : ""}>${escapeHtml(t.sortAsc)}</option>
-    </select>
-    <button type="submit">${escapeHtml(t.applySort)}</button>
-  </div>
-</form>`;
+    const sortNav = renderSortChips(
+      t,
+      [
+        { key: "dates", label: t.colDates, first: "asc" },
+        { key: "name", label: t.colName, first: "asc" },
+        { key: "level", label: t.calendarSortLevel, first: "asc" },
+      ],
+      state,
+      href,
+    );
 
     let view: string;
     if (!isMonth) {
@@ -1677,7 +1700,6 @@ ${undatedHtml}`;
 ${viewNav}
 ${searchForm}
 ${sortNav}
-${mobileSort}
 ${view}`;
   }
 
