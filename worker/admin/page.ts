@@ -316,6 +316,33 @@ function renderMeetChecksDialog(t: (typeof ADMIN_TEXT)[Lang]): string {
         </dialog>`;
 }
 
+function renderClubMergeDialog(t: (typeof ADMIN_TEXT)[Lang]): string {
+  return `<dialog id="merge-clubs-dialog" class="edit-dialog" aria-labelledby="merge-clubs-title" aria-describedby="merge-clubs-from merge-clubs-to">
+          <div class="edit-form">
+            <h2 id="merge-clubs-title"></h2>
+            <p id="merge-clubs-from"></p>
+            <p id="merge-clubs-to"></p>
+            <div class="dialog-actions">
+              <button type="button" id="merge-clubs-cancel" class="btn btn-secondary" commandfor="merge-clubs-dialog" command="close" autofocus>${escapeHtml(t.cancel)}</button>
+              <button type="button" id="merge-clubs-confirm" class="btn btn-danger">${escapeHtml(t.mergeClubs)}</button>
+            </div>
+          </div>
+        </dialog>`;
+}
+
+function renderMeetUnpublishDialog(t: (typeof ADMIN_TEXT)[Lang]): string {
+  return `<dialog id="meet-unpublish-dialog" class="edit-dialog" aria-labelledby="meet-unpublish-title" aria-describedby="meet-unpublish-name">
+          <div class="edit-form">
+            <h2 id="meet-unpublish-title"></h2>
+            <p id="meet-unpublish-name"></p>
+            <div class="dialog-actions">
+              <button type="button" id="meet-unpublish-cancel" class="btn btn-secondary" commandfor="meet-unpublish-dialog" command="close" autofocus>${escapeHtml(t.cancel)}</button>
+              <button type="button" id="meet-unpublish-confirm" class="btn btn-danger">${escapeHtml(t.meetsYesUnpublish)}</button>
+            </div>
+          </div>
+        </dialog>`;
+}
+
 function renderRenameDialog(t: (typeof ADMIN_TEXT)[Lang]): string {
   return `<dialog id="rename-dialog" class="edit-dialog" aria-labelledby="rename-dialog-title">
           <form id="rename-form" class="edit-form" novalidate>
@@ -391,6 +418,7 @@ function renderSection(t: (typeof ADMIN_TEXT)[Lang], page: AdminPage): string {
           </div>
           ${renderMeetEditDialog(t)}
           ${renderMeetChecksDialog(t)}
+          ${renderMeetUnpublishDialog(t)}
         </section>`;
     case "matches":
       return `<section class="admin-card" id="candidates-section">
@@ -410,15 +438,17 @@ function renderSection(t: (typeof ADMIN_TEXT)[Lang], page: AdminPage): string {
           <p class="section-desc">${escapeHtml(t.clubsDesc)}</p>
           <form id="merge-clubs-form" class="merge-form">
             <div class="form-row">
-              <label for="from-club-select">${escapeHtml(t.fromClub)}</label>
-              <select id="from-club-select" required></select>
+              <label for="from-club-input">${escapeHtml(t.fromClub)}</label>
+              <input type="text" id="from-club-input" list="merge-clubs-options" placeholder="${escapeHtml(t.chooseSource)}" autocomplete="off">
             </div>
             <div class="form-row">
-              <label for="to-club-select">${escapeHtml(t.toClub)}</label>
-              <select id="to-club-select" required></select>
+              <label for="to-club-input">${escapeHtml(t.toClub)}</label>
+              <input type="text" id="to-club-input" list="merge-clubs-options" placeholder="${escapeHtml(t.chooseTarget)}" autocomplete="off">
             </div>
-            <button type="submit" id="merge-clubs-button" class="btn btn-primary">${escapeHtml(t.mergeClubs)}</button>
+            <datalist id="merge-clubs-options"></datalist>
+            <button type="button" id="merge-clubs-button" class="btn btn-primary" commandfor="merge-clubs-dialog" command="show-modal">${escapeHtml(t.mergeClubs)}</button>
           </form>
+          ${renderClubMergeDialog(t)}
         </section>
         <section class="admin-card" id="club-names-section">
           <h2>${escapeHtml(t.clubsListTitle)}</h2>
