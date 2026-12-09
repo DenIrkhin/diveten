@@ -688,6 +688,14 @@ a.breadcrumb-text:hover {
   justify-content: flex-end;
 }
 
+/* Links inside running text stay inline, so the words and commas around them keep their spacing
+   (WCAG 2.5.8 exempts them); standalone links keep the 44 px minimum above */
+#main :where(p, .meta, .athlete-clubs, .privacy-notice) a:not(.btn-pdf, .chip) {
+  display: inline;
+  min-inline-size: 0;
+  min-block-size: 0;
+}
+
 /* Typography & Headings */
 h1 {
   font-size: 1.45rem;
