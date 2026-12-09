@@ -1868,6 +1868,13 @@ a.calendar-day[aria-current="true"] .calendar-day-number {
   padding-top: 16px;
 }
 
+/* The preview line right after a page's own privacy notice joins it: one block under one rule */
+.privacy-notice + .preview-note {
+  margin-top: 8px;
+  border-top: 0;
+  padding-top: 0;
+}
+
 .settings-privacy {
   margin: 0;
   padding: 0;

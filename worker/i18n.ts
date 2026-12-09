@@ -949,6 +949,7 @@ export type AppKey =
   | "privacyNoticeSettings"
   | "privacyPolicyLink"
   | "supportLink"
+  | "previewNote"
   | "metaDescription"
   | "following"
   | "follow"
@@ -1092,6 +1093,7 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
       "Pour masquer un profil, écrivez à l'adresse donnée dans la politique de confidentialité.",
     privacyPolicyLink: "Politique de confidentialité",
     supportLink: "Aide",
+    previewNote: "Aperçu non officiel, non affilié à Plongeon Québec ni à Diving Plongeon Canada",
     metaDescription: "Résultats de plongeon\u00A0: compétitions, épreuves, plongeons et athlètes.",
     following: "Suivis",
     follow: "Suivre",
@@ -1235,6 +1237,8 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     privacyNoticeSettings: "To hide a profile, write to the address given in the privacy policy.",
     privacyPolicyLink: "Privacy policy",
     supportLink: "Support",
+    previewNote:
+      "Unofficial preview, not affiliated with Plongeon Québec or Diving Plongeon Canada",
     metaDescription: "Diving results: meets, events, dives and athletes.",
     following: "Following",
     follow: "Follow",

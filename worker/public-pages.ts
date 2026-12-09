@@ -43,14 +43,24 @@ const MARK =
   '<svg viewBox="0 0 64 64" width="32" height="32" aria-hidden="true" focusable="false"><rect width="64" height="64" rx="14" fill="#0c4a6e"/><text x="32" y="33" text-anchor="middle" dominant-baseline="central" fill="#ffffff" font-family="Arial, Helvetica, sans-serif" font-size="38" font-weight="700" letter-spacing="-1">10</text></svg>';
 
 const PRIVACY_FR = `<h1>Politique de confidentialité</h1>
-<p class="meta">Mise à jour le 24&nbsp;novembre 2026 · <a href="#en">English</a></p>
-<p>DiveTen présente les résultats publiés des compétitions de plongeon (tremplin et haut-vol) sur le site diveten.com et dans l'application iPhone DiveTen. Seules les personnes invitées peuvent s'y connecter. Cette page dit quelles données DiveTen traite, où elles sont gardées et comment demander une correction ou un retrait.</p>
+<p class="meta">Mise à jour le 8&nbsp;décembre 2026 · <a href="#en">English</a></p>
+<p>DiveTen présente les résultats publiés des compétitions de plongeon (tremplin et haut-vol) sur le site diveten.com et dans l'application iPhone DiveTen. Pendant la période d'aperçu, toute personne peut s'y connecter avec son courriel et un code à usage unique. Cette page dit quelles données DiveTen traite, où elles sont gardées et comment demander une correction ou un retrait.</p>
+<h2>Période d'aperçu</h2>
+<ul>
+<li><strong>Statut.</strong> DiveTen est un aperçu non officiel, géré par son développeur. Il est gratuit, sans publicité ni pistage, et ses pages sont exclues des moteurs de recherche. Il n'est pas affilié à Plongeon Québec ni à Diving Plongeon Canada, et n'est pas approuvé par eux.</li>
+<li><strong>Ce qui est montré sur les plongeurs.</strong> Leur nom, leur club, leur catégorie et leurs notes, tels qu'imprimés dans les livrets de résultats publiés en ligne après les compétitions (voir «&nbsp;Les résultats&nbsp;» plus bas).</li>
+<li><strong>Retrait d'un profil.</strong> Un plongeur, ou un parent ou un tuteur pour un mineur, écrit à ${CONTACT}, sans avoir à donner de raison. Le profil est masqué dans les 72&nbsp;heures, et le retrait est confirmé par écrit.</li>
+<li><strong>Les visiteurs.</strong> Le courriel que vous entrez et un journal des connexions sont gardés par Cloudflare, peut-être hors du Québec, et servent seulement à la connexion.</li>
+<li><strong>Responsable de la protection des renseignements personnels.</strong> Le développeur de DiveTen, joignable à ${CONTACT}.</li>
+<li><strong>Plainte.</strong> Vous pouvez porter plainte auprès de la <a href="https://www.cai.gouv.qc.ca">Commission d'accès à l'information du Québec</a>.</li>
+<li><strong>Durée.</strong> L'aperçu dure jusqu'au 31&nbsp;janvier 2027, date à laquelle il sera réévalué.</li>
+</ul>
 <h2>Les données</h2>
 <ul>
-<li><strong>Votre courriel.</strong> Vous l'entrez sur la page de connexion de Cloudflare Access, qui vous envoie un code et vérifie que vous êtes invité. DiveTen lit ensuite ce courriel dans votre jeton de connexion pour savoir qui est connecté. Il ne l'enregistre pas dans sa base de données.</li>
+<li><strong>Votre courriel.</strong> Vous l'entrez sur la page de connexion de Cloudflare Access, qui vous envoie un code à usage unique pour vérifier que ce courriel est bien le vôtre. DiveTen lit ensuite ce courriel dans votre jeton de connexion pour savoir qui est connecté. Il ne l'enregistre pas dans sa base de données.</li>
 <li><strong>Votre jeton de connexion.</strong> Sur le web, Cloudflare Access le garde dans un témoin (cookie) de votre navigateur. Sur iPhone, l'application le garde dans le trousseau de l'appareil et l'efface quand vous vous déconnectez. Depuis la version 1.0.4 de l'application, la fenêtre de connexion est privée&nbsp;: elle ne partage aucun témoin avec Safari. Se déconnecter ferme donc la session dans l'application, et chaque connexion redemande l'identification. Avant la version 1.0.4, une connexion laissait un témoin Cloudflare Access dans Safari, où il reste jusqu'à ce qu'Access le fasse expirer.</li>
 <li><strong>Les plongeurs que vous suivez et les copies hors ligne.</strong> Ils restent sur votre appareil, et DiveTen ne les garde pas sur ses serveurs. Sur le web, la liste suivie est dans un témoin de votre navigateur, et le navigateur garde les pages déjà ouvertes pour la consultation hors ligne, ainsi que la liste des noms et des clubs des plongeurs pour la recherche hors ligne. Sur iPhone, la liste suivie est dans les réglages de l'application, et les copies hors ligne dans son cache. Le site garde aussi votre langue et l'état du menu dans des témoins.</li>
-<li><strong>Les résultats.</strong> Les noms des athlètes, leurs clubs, leurs catégories et leurs notes, tels qu'imprimés dans les livrets de résultats publiés en ligne après les compétitions, par exemple sur les sites de Plongeon Québec et de Diving Plongeon Canada. DiveTen lit ces livrets chaque nuit et ne montre les résultats qu'aux personnes invitées.</li>
+<li><strong>Les résultats.</strong> Les noms des athlètes, leurs clubs, leurs catégories et leurs notes, tels qu'imprimés dans les livrets de résultats publiés en ligne après les compétitions, par exemple sur les sites de Plongeon Québec et de Diving Plongeon Canada. DiveTen lit ces livrets chaque nuit et ne montre les résultats qu'aux personnes connectées.</li>
 </ul>
 <h2>Ce que DiveTen n'utilise pas</h2>
 <p>DiveTen n'utilise ni statistiques d'audience, ni publicité, ni pistage. L'application iPhone n'intègre aucune bibliothèque tierce, et le site ne charge rien depuis d'autres sites.</p>
@@ -61,19 +71,29 @@ const PRIVACY_FR = `<h1>Politique de confidentialité</h1>
 <h2>Corriger ou retirer des données</h2>
 <p>Le propriétaire de DiveTen peut corriger le nom d'un athlète ou d'un club, et masquer un athlète. Pour le demander, écrivez à ${CONTACT} en indiquant la compétition et le nom concerné.</p>
 <p>Un athlète masqué disparaît aussitôt du site et de l'application. Les copies gardées sur un appareil pour la consultation hors ligne le montrent encore jusqu'à ce que cet appareil les mette à jour en ligne. Le livret original de l'organisateur, lié depuis la page de la compétition, ne change pas&nbsp;: le nom y reste.</p>
-<p>Pour ne plus avoir accès à DiveTen, demandez que votre courriel soit retiré de la liste des invités.</p>
+<p>DiveTen ne crée aucun compte&nbsp;: pour ne plus l'utiliser, il suffit de ne plus vous connecter.</p>
 <h2>Contact</h2>
 <p>Écrivez à ${CONTACT}.</p>`;
 
 const PRIVACY_EN = `<h2 class="lang-title">Privacy policy</h2>
-<p class="meta">Updated November 24, 2026</p>
-<p>DiveTen shows published springboard and platform diving results on the diveten.com website and in the DiveTen iPhone app. Only invited people can sign in. This page says what data DiveTen handles, where it is kept, and how to ask for a correction or a removal.</p>
+<p class="meta">Updated December 8, 2026</p>
+<p>DiveTen shows published springboard and platform diving results on the diveten.com website and in the DiveTen iPhone app. During the preview period, anyone can sign in with their email and a one-time code. This page says what data DiveTen handles, where it is kept, and how to ask for a correction or a removal.</p>
+<h3>Preview period</h3>
+<ul>
+<li><strong>Status.</strong> DiveTen is an unofficial preview run by its developer. It is free, has no ads and no tracking, and its pages are kept out of search engines. It is not affiliated with or endorsed by Plongeon Québec or Diving Plongeon Canada.</li>
+<li><strong>What is shown about divers.</strong> Their name, club, category and scores, as printed in the results booklets published online after competitions (see "Results" below).</li>
+<li><strong>Removing a profile.</strong> A diver, or a parent or guardian for a minor, writes to ${CONTACT}; no reason is needed. The profile is hidden within 72 hours, and the removal is confirmed in writing.</li>
+<li><strong>Visitors.</strong> The email you enter and a sign-in log are kept by Cloudflare, possibly outside Quebec, and used only to sign you in.</li>
+<li><strong>Person in charge of the protection of personal information.</strong> DiveTen's developer, reachable at ${CONTACT}.</li>
+<li><strong>Complaints.</strong> You can file a complaint with the <a href="https://www.cai.gouv.qc.ca">Commission d'accès à l'information du Québec</a>.</li>
+<li><strong>Duration.</strong> The preview runs until January 31, 2027, when it is reviewed.</li>
+</ul>
 <h3>The data</h3>
 <ul>
-<li><strong>Your email.</strong> You enter it on the Cloudflare Access sign-in page, which sends you a code and checks that you are invited. DiveTen then reads this email from your sign-in token to know who is signed in. It does not store it in its database.</li>
+<li><strong>Your email.</strong> You enter it on the Cloudflare Access sign-in page, which sends you a one-time code to check that the email is yours. DiveTen then reads this email from your sign-in token to know who is signed in. It does not store it in its database.</li>
 <li><strong>Your sign-in token.</strong> On the web, Cloudflare Access keeps it in a cookie in your browser. On iPhone, the app keeps it in the device's keychain and erases it when you sign out. From app version 1.0.4, the sign-in sheet is private: it shares no cookies with Safari. Signing out therefore ends the session in the app, and every sign-in asks you to identify yourself again. Before version 1.0.4, a sign-in left a Cloudflare Access cookie in Safari until Access expires it.</li>
 <li><strong>The divers you follow and offline copies.</strong> They stay on your device, and DiveTen does not keep them on its servers. On the web, the follow list is in a browser cookie, and the browser keeps pages you have opened for offline reading, along with the list of divers' names and clubs for offline search. On iPhone, the follow list is in the app's settings, and offline copies are in its cache. The site also keeps your language and the menu state in cookies.</li>
-<li><strong>Results.</strong> Athletes' names, clubs, categories and scores, as printed in the results booklets published online after competitions, for example on the Plongeon Québec and Diving Plongeon Canada websites. DiveTen reads these booklets every night and shows the results only to invited people.</li>
+<li><strong>Results.</strong> Athletes' names, clubs, categories and scores, as printed in the results booklets published online after competitions, for example on the Plongeon Québec and Diving Plongeon Canada websites. DiveTen reads these booklets every night and shows the results only to signed-in people.</li>
 </ul>
 <h3>What DiveTen does not use</h3>
 <p>DiveTen uses no audience analytics, no advertising and no tracking. The iPhone app includes no third-party library, and the website loads nothing from other sites.</p>
@@ -84,7 +104,7 @@ const PRIVACY_EN = `<h2 class="lang-title">Privacy policy</h2>
 <h3>Correct or remove data</h3>
 <p>DiveTen's owner can correct an athlete's or a club's name, and can hide an athlete. To ask, write to ${CONTACT} and name the competition and the person.</p>
 <p>A hidden athlete disappears at once from the site and the app. Copies saved on a device for offline reading still show the athlete until that device next updates them online. The organizer's original booklet, linked from the meet page, does not change: the name stays in it.</p>
-<p>To stop having access to DiveTen, ask for your email to be removed from the invitation list.</p>
+<p>DiveTen creates no account: to stop using it, just stop signing in.</p>
 <h3>Contact</h3>
 <p>Write to ${CONTACT}.</p>`;
 
@@ -92,7 +112,7 @@ const SUPPORT_FR = `<h1>Aide</h1>
 <p class="meta"><a href="#en">English</a></p>
 <p>DiveTen présente les résultats publiés des compétitions de plongeon (tremplin et haut-vol), en français et en anglais, sur le web et sur iPhone.</p>
 <h2>Qui peut se connecter</h2>
-<p>DiveTen est réservé aux personnes invitées par son propriétaire. La connexion passe par Cloudflare Access&nbsp;: vous entrez votre courriel, puis le code de connexion reçu par courriel, ou vous utilisez une clé d'identification déjà enregistrée. Il n'y a ni compte à créer ni mot de passe.</p>
+<p>Pendant la période d'aperçu, toute personne peut se connecter avec son courriel et le code à usage unique reçu par courriel. La connexion passe par Cloudflare Access&nbsp;: vous entrez votre courriel, puis ce code, ou vous utilisez une clé d'identification déjà enregistrée. Il n'y a ni compte à créer ni mot de passe.</p>
 <h2>Se connecter sur le web</h2>
 <ol>
 <li>Ouvrez <a href="/">diveten.com</a>.</li>
@@ -123,7 +143,7 @@ const SUPPORT_FR = `<h1>Aide</h1>
 const SUPPORT_EN = `<h2 class="lang-title">Support</h2>
 <p>DiveTen shows published springboard and platform diving results, in French and English, on the web and on iPhone.</p>
 <h3>Who can sign in</h3>
-<p>DiveTen is for people its owner has invited. Sign-in goes through Cloudflare Access: you enter your email, then the sign-in code you receive by email, or you use a passkey you have already set up. There is no account to create and no password.</p>
+<p>During the preview period, anyone can sign in with their email and the one-time code sent to it. Sign-in goes through Cloudflare Access: you enter your email, then that code, or you use a passkey you have already set up. There is no account to create and no password.</p>
 <h3>Sign in on the web</h3>
 <ol>
 <li>Open <a href="/">diveten.com</a>.</li>
