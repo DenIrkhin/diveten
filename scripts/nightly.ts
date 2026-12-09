@@ -1152,6 +1152,9 @@ async function executeOwnedRun(params: {
   };
 
   let startedState: NightlyState | undefined;
+  // A manual run before 05:00 leaves the day's clock run in place: it uses no clock attempt, sets
+  // no attempt hour, and its success does not mark the day succeeded. Set under the lock below.
+  let countsAsDayRun = true;
   let workTimer: ReturnType<typeof setTimeout> | undefined;
   let cleanupTimer: ReturnType<typeof setTimeout> | undefined;
   const workController = new AbortController();
@@ -1202,11 +1205,13 @@ async function executeOwnedRun(params: {
       return 0;
     }
 
+    countsAsDayRun = trigger === "clock" || check.localHour >= MIN_START_LOCAL_HOUR;
     startedState = {
       ...check.normalizedState,
       date: check.localDate,
-      attempts: check.normalizedState.attempts + 1,
-      lastAttemptHour: check.localHour,
+      ...(countsAsDayRun
+        ? { attempts: check.normalizedState.attempts + 1, lastAttemptHour: check.localHour }
+        : {}),
       lastRunId: runId,
     };
     await writeJsonAtomic(statePath, startedState, 0o600);
@@ -1792,7 +1797,9 @@ async function executeOwnedRun(params: {
 
         const finalState: NightlyState = {
           ...startedState,
-          succeeded: startedState.succeeded || (finalOutcome !== "failed" && reportDelivered),
+          succeeded:
+            startedState.succeeded ||
+            (countsAsDayRun && finalOutcome !== "failed" && reportDelivered),
           lastOutcome: finalOutcome,
           lastCompletedAt: completedAt,
         };

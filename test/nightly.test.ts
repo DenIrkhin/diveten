@@ -207,7 +207,8 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
       const atFive = new Date("2026-11-11T05:00:00-05:00");
       expect(evaluateEligibility(null, atFive, "clock").eligible).toBe(true);
 
-      // Manual success at 04:30 suppresses clock tick at 05:00 same local date
+      // A saved success for the local date suppresses the 05:00 clock tick. Only an older runner
+      // saved one before 05:00, after a manual run at 04:30.
       const stateAfterManualSuccess = {
         date: "2026-11-11",
         attempts: 1,
@@ -1691,6 +1692,130 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
         newPass: nothingNew,
       });
       expect(run3.ingestCalls.map((c) => maxRowsOf(c.args))).toEqual(["0", "0"]);
+    });
+  });
+
+  describe("manual runs and the day's scheduled run", () => {
+    const pings: string[] = [];
+    let origTz: string | undefined;
+    let statePath: string;
+    const nothingNew: FakeIngestPass = {
+      exitCode: 0,
+      stdout: ingestSummaryLine({ skipped: 26 }),
+    };
+    const maxRowsOf = (args: string[]) => args[args.indexOf("--max-rows") + 1];
+
+    // America/Montreal is UTC-5 in December: local 00:35 and 05:00 on 2026-12-08 are 05:35 and
+    // 10:00 UTC, the same UTC day.
+    beforeEach(async () => {
+      origTz = process.env.TZ;
+      process.env.TZ = "America/Montreal";
+      pings.length = 0;
+      server = Bun.serve({
+        hostname: "127.0.0.1",
+        port: 0,
+        fetch(req) {
+          const url = new URL(req.url);
+          if (url.pathname.startsWith("/hc")) pings.push(url.pathname);
+          return new Response("ok");
+        },
+      });
+      const apiUrl = `http://127.0.0.1:${server.port}`;
+      await writeLocalConfig(homeDir, {
+        apiUrl,
+        sourcePages: [`${apiUrl}/season`],
+        healthchecksUrl: `${apiUrl}/hc/day`,
+        reportCommand: ["mock-report"],
+      });
+      statePath = join(homeDir, ".config", "diveten-nightly", "state.json");
+    });
+
+    afterEach(() => {
+      if (origTz !== undefined) process.env.TZ = origTz;
+      else delete process.env.TZ;
+    });
+
+    test("a manual run before 05:00 leaves the day's attempts, hour and 05:00 run in place", async () => {
+      // Yesterday's scheduled run succeeded.
+      await writeJsonAtomic(
+        statePath,
+        {
+          date: "2026-12-07",
+          attempts: 1,
+          lastAttemptHour: 5,
+          succeeded: true,
+          lastOutcome: "ok",
+          budgetUtcDate: "2026-12-07",
+          rowsWrittenToday: 40_000,
+        },
+        0o600,
+      );
+
+      // 1. A manual run at 00:35 local succeeds. It uses no attempt, records no hour and does
+      // not mark the day succeeded; its rows count for the UTC day.
+      const early = await runWithFakeIngest({
+        homeDir,
+        now: new Date(2026, 11, 8, 0, 35, 0),
+        manual: true,
+        newPass: nothingNew,
+        rereadPass: {
+          exitCode: 0,
+          stdout: ingestSummaryLine({ ingested: 1, skipped: 25, rowsWritten: 12_000 }),
+        },
+      });
+      expect(early.code).toBe(0);
+      expect(early.outcome).toBe("update");
+      expect(early.state).toMatchObject({
+        date: "2026-12-08",
+        attempts: 0,
+        lastAttemptHour: null,
+        succeeded: false,
+        lastOutcome: "update",
+        budgetUtcDate: "2026-12-08",
+        rowsWrittenToday: 12_000,
+      });
+
+      // 2. The 05:00 clock tick is still eligible.
+      const atFive = new Date(2026, 11, 8, 5, 0, 0);
+      expect(evaluateEligibility(early.state, atFive, "clock").eligible).toBe(true);
+
+      // 3. The 05:00 clock run runs, pings Healthchecks and reports; the early rows stay spent.
+      const clock = await runWithFakeIngest({ homeDir, now: atFive, newPass: nothingNew });
+      expect(clock.code).toBe(0);
+      expect(clock.outcome).toBe("ok");
+      expect(clock.ingestCalls[0].args).toContain("--reread");
+      expect(maxRowsOf(clock.ingestCalls[0].args)).toBe("488000");
+      expect(pings).toEqual(["/hc/day/start", "/hc/day", "/hc/day/start", "/hc/day"]);
+      expect(clock.state).toMatchObject({
+        date: "2026-12-08",
+        attempts: 1,
+        lastAttemptHour: 5,
+        succeeded: true,
+      });
+      expect(evaluateEligibility(clock.state, new Date(2026, 11, 8, 6, 0, 0), "clock")).toEqual({
+        eligible: false,
+        reason: "already succeeded today",
+      });
+    });
+
+    test("a manual run at 10:00 marks the day succeeded, so the 11:00 clock tick skips", async () => {
+      const late = await runWithFakeIngest({
+        homeDir,
+        now: new Date(2026, 11, 8, 10, 0, 0),
+        manual: true,
+        newPass: nothingNew,
+      });
+      expect(late.code).toBe(0);
+      expect(late.state).toMatchObject({
+        date: "2026-12-08",
+        attempts: 1,
+        lastAttemptHour: 10,
+        succeeded: true,
+      });
+      expect(evaluateEligibility(late.state, new Date(2026, 11, 8, 11, 0, 0), "clock")).toEqual({
+        eligible: false,
+        reason: "already succeeded today",
+      });
     });
   });
 
