@@ -3324,6 +3324,7 @@ describe("ingest --reread of stored booklets", () => {
         `GET /api/ingest/raw/${stored.sha256}`,
         "POST /api/ingest",
         "GET /api/ingest/state",
+        "POST /api/ingest/candidates", // the French-name pass's near candidates
         "POST /api/ingest/candidates",
       ]);
 
@@ -3398,7 +3399,7 @@ describe("ingest --reread of stored booklets", () => {
         }),
       );
       expect(summary).toMatchObject({ ingested: 1, failed: 0 });
-      expect(seen.length).toBe(5);
+      expect(seen.length).toBe(6);
       for (const r of seen) {
         expect(
           r.headerNames.filter((name) => name.startsWith("cf-access-client-")),
