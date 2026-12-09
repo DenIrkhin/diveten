@@ -184,8 +184,9 @@ jobs:
     if: needs.rate_guard.outputs.review == 'true'
     runs-on: formik-diveten
     # Opus at `xhigh` takes 7-11 minutes on a typical diff (Sepay's runs). 25 sits above the worst
-    # observed run and is the only spend ceiling here (`--max-turns` is unset). A cycle that
-    # approaches it calls for a smaller PR, not a bigger number.
+    # observed run and is the job's only time and spend ceiling (`--max-turns` is unset). Both
+    # review tries share it, and a review on the API key is also bounded by that key's spend
+    # limit. A cycle that approaches it calls for a smaller PR, not a bigger number.
     timeout-minutes: 25
     concurrency:
       group: claude-review-${{ github.repository }}-${{ github.event.pull_request.number || github.event.issue.number }}
@@ -511,16 +512,19 @@ jobs:
 
       # Reads the first try's last result message (the action's `execution_file` output, else its
       # default path in runner temp) and logs why it failed. The out-of-usage signature: the run
-      # gave up at once (0 or 1 turns, no cost, under 2 s), or its result text names a usage
-      # limit. Anything else, an unreadable file included, is not the signature. The key comes in
-      # through `env` only to output whether it is set, because `if:` cannot read secrets; it is
-      # never printed. Every input arrives through `env`, so the script holds no expression.
+      # failed (`is_error`) and gave up at once (0 or 1 turns, no cost, under 2 s), or it failed
+      # and its result text names a usage limit. A result text that names a sign-in failure (401,
+      # authentication, an invalid or expired key or token, `/login`) is never the signature: a
+      # revoked or expired login fails at once too. Anything else, an unreadable file included, is
+      # not the signature. `if:` cannot read secrets, so the step gets only whether the key is set;
+      # the key itself never reaches the script. Every input arrives through `env`, so the script
+      # holds no expression.
       - name: Detect out-of-usage
         id: detect
         if: steps.review.outcome == 'failure'
         env:
           EXECUTION_FILE: ${{ steps.review.outputs.execution_file }}
-          FALLBACK_KEY: ${{ secrets.REVIEWER_ANTHROPIC_API_KEY }}
+          HAS_FALLBACK_KEY: ${{ secrets.REVIEWER_ANTHROPIC_API_KEY != '' }}
         run: |
           set -euo pipefail
           FILE="${EXECUTION_FILE:-}"
@@ -538,17 +542,20 @@ jobs:
             echo "First try result: $(jq -c '{subtype, is_error, num_turns, duration_ms, total_cost_usd}' <<< "$RESULT")"
             echo "First try result text: $(jq -c '(.result // "") | tostring | .[0:1000]' <<< "$RESULT")"
             OUT_OF_USAGE=$(jq -r '
-              (.num_turns // -1) as $turns
+              (.is_error == true) as $failed
+              | (.num_turns // -1) as $turns
               | (.total_cost_usd // -1) as $cost
               | (.duration_ms // -1) as $ms
               | ((.result // "") | tostring) as $text
-              | if (($turns == 0 or $turns == 1) and $cost == 0 and $ms >= 0 and $ms < 2000)
-                  or ($text | test("usage limit|limit reached|out of usage|weekly limit"; "i"))
+              | ($text | test("\\b401\\b|unauthori[sz]ed|authenticat|invalid[^.]*(key|token)|expired|/login"; "i")) as $signin
+              | if $failed and ($signin | not)
+                  and ((($turns == 0 or $turns == 1) and $cost == 0 and $ms >= 0 and $ms < 2000)
+                    or ($text | test("usage limit|limit reached|out of usage|weekly limit"; "i")))
                 then "true" else "false" end
             ' <<< "$RESULT")
           fi
           KEY_SET=false
-          if [ -n "${FALLBACK_KEY:-}" ]; then
+          if [ "${HAS_FALLBACK_KEY:-}" = "true" ]; then
             KEY_SET=true
           fi
           echo "Out-of-usage signature: ${OUT_OF_USAGE}. API-key fallback set: ${KEY_SET}."
