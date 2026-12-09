@@ -478,6 +478,47 @@ describe("Contrast", () => {
   });
 });
 
+describe("Meet row", () => {
+  test("case 8: note-only check shows detail button, source line, one-line dates class", async () => {
+    const env = makeEnv("fr");
+    const dialog = env.el("dialog", "meet-checks-dialog");
+    env.el("h2", "meet-checks-title");
+    const body = env.el("div", "meet-checks-body");
+    const opener = env.el("button", "meet-checks-opener");
+    const meet = { ...publishedMeet, venue: "", city: "", checks: { noVenue: 1 } };
+    const row = env.api.buildMeetRow({ ...meet }, "4–6 déc. 2026");
+    const detailButtons = findAll(
+      row,
+      (n) => n.tagName === "BUTTON" && n.textContent === ADMIN_TEXT.fr.meetChecksButton,
+    );
+    const detailDivs = findAll(row, (n) => n.className.split(" ").includes("meet-checks-detail"));
+    const cells = row.children;
+    const sourceCell = cells.find((c) => c.getAttribute("data-label") === ADMIN_TEXT.fr.colSource);
+    const datesCell = cells.find((c) => c.className.split(" ").includes("cell-dates"));
+    const meetCell = cells[1];
+    const sourceLine = meetCell
+      ? findAll(meetCell, (n) => n.className.split(" ").includes("meet-source"))[0]
+      : undefined;
+    console.log(
+      `case8 detailButtons=${detailButtons.length} detailDivs=${detailDivs.length} cells=${cells.length} hasSourceCell=${sourceCell !== undefined} datesClass=${datesCell?.className} sourceLine=${sourceLine?.textContent}`,
+    );
+    expect(detailButtons).toHaveLength(1);
+    expect(detailDivs).toHaveLength(0);
+    expect(cells).toHaveLength(9);
+    expect(sourceCell).toBeUndefined();
+    expect(datesCell?.className).toContain("cell-dates");
+    expect(sourceLine?.textContent).toBe(publishedMeet.source);
+
+    await env.api.openMeetChecksDialog({ ...meet }, opener);
+    console.log(
+      `case8 dialogOpen=${dialog.open} body=${body.textContent} fetchCalls=${env.calls.length}`,
+    );
+    expect(dialog.open).toBe(true);
+    expect(body.textContent).toContain(ADMIN_TEXT.fr.checkNoVenue);
+    expect(env.calls).toHaveLength(0);
+  });
+});
+
 describe("Page markup", () => {
   test("case 9: clubs inputs, datalist, dialog order; meets unpublish dialog order", async () => {
     const clubsHtml = await renderAdminPage(

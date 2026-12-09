@@ -128,6 +128,21 @@ const MEET_DETAIL_CHECKS = [
   ["problems", "checkParseProblems"],
 ];
 
+/** The meet-level checks the detail request does not list: [reply key, text key]. */
+const MEET_NOTE_CHECKS = [
+  ["noStartDate", "checkNoStartDate"],
+  ["venueIsName", "checkVenueIsName"],
+  ["noVenue", "checkNoVenue"],
+  ["datesFromPrint", "checkDatesFromPrint"],
+];
+
+/** The localized lines for the note checks a meet fails, in `MEET_NOTE_CHECKS` order. */
+function meetCheckNotes(m) {
+  return MEET_NOTE_CHECKS.filter(([key]) => (m.checks?.[key] ?? 0) > 0).map(
+    ([, textKey]) => T[textKey],
+  );
+}
+
 /** True when the meet fails a check the detail request lists (parse problems included). */
 function meetHasCheckDetails(m) {
   return MEET_DETAIL_CHECKS.some(([key]) =>
@@ -440,13 +455,25 @@ function initMeetEditDialog() {
 let meetChecksSeq = 0;
 let meetChecksOpener = null;
 
-function renderMeetChecksBody(body, view) {
+function renderMeetChecksBody(body, view, notes = []) {
   body.textContent = "";
+  if (notes.length > 0) {
+    const ul = document.createElement("ul");
+    ul.className = "meet-checks-items meet-checks-notes";
+    for (const note of notes) {
+      const li = document.createElement("li");
+      li.textContent = note;
+      ul.appendChild(li);
+    }
+    body.appendChild(ul);
+  }
   if (view.empty) {
-    const p = document.createElement("p");
-    p.className = "meet-checks-empty";
-    p.textContent = view.empty;
-    body.appendChild(p);
+    if (notes.length === 0) {
+      const p = document.createElement("p");
+      p.className = "meet-checks-empty";
+      p.textContent = view.empty;
+      body.appendChild(p);
+    }
     return;
   }
   for (const section of view.sections) {
@@ -502,6 +529,12 @@ async function openMeetChecksDialog(m, opener) {
   const seq = ++meetChecksSeq;
   meetChecksOpener = opener;
   titleEl.textContent = fmt(T.meetChecksTitle, { meet: m.name });
+  const notes = meetCheckNotes(m);
+  if (!meetHasCheckDetails(m)) {
+    renderMeetChecksBody(body, { sections: [], empty: null }, notes);
+    dialog.showModal();
+    return;
+  }
   body.textContent = T.loading;
   dialog.showModal();
   try {
@@ -510,7 +543,7 @@ async function openMeetChecksDialog(m, opener) {
     if (!res.ok) throw new Error(fmt(T.httpError, { status: res.status }));
     const reply = await res.json();
     if (seq !== meetChecksSeq) return;
-    renderMeetChecksBody(body, meetCheckDetailView(reply));
+    renderMeetChecksBody(body, meetCheckDetailView(reply), notes);
   } catch (err) {
     if (seq !== meetChecksSeq) return;
     body.textContent = err instanceof Error ? err.message : String(err);
@@ -1726,12 +1759,6 @@ const MEET_COLUMNS = [
       TEXT_COLLATOR.compare(a.name, b.name) || TEXT_COLLATOR.compare(a.venue ?? "", b.venue ?? ""),
   },
   {
-    key: "source",
-    label: T.colSource,
-    sortable: true,
-    compare: (a, b) => TEXT_COLLATOR.compare(a.source ?? "", b.source ?? ""),
-  },
-  {
     key: "dates",
     label: T.colDates,
     sortable: true,
@@ -1851,15 +1878,16 @@ function buildMeetRow(m, formattedDates) {
     venueDiv.textContent = place;
     tdMeet.appendChild(venueDiv);
   }
+  if (m.source) {
+    const sourceDiv = document.createElement("div");
+    sourceDiv.className = "meet-source";
+    sourceDiv.textContent = m.source;
+    tdMeet.appendChild(sourceDiv);
+  }
   tr.appendChild(tdMeet);
 
-  const tdSource = document.createElement("td");
-  tdSource.setAttribute("role", "cell");
-  tdSource.setAttribute("data-label", T.colSource);
-  tdSource.textContent = m.source;
-  tr.appendChild(tdSource);
-
   const tdDates = document.createElement("td");
+  tdDates.className = "cell-dates";
   tdDates.setAttribute("role", "cell");
   tdDates.setAttribute("data-label", T.colDates);
   tdDates.textContent = formattedDates;
@@ -1901,23 +1929,13 @@ function buildMeetRow(m, formattedDates) {
   }
   checksBox.appendChild(checksBadge);
   if (reviewCount > 0) {
-    const detail = document.createElement("div");
-    detail.className = "meet-checks-detail";
-    for (const line of checkLines) {
-      const lineEl = document.createElement("div");
-      lineEl.textContent = line;
-      detail.appendChild(lineEl);
-    }
-    checksBox.appendChild(detail);
-    if (meetHasCheckDetails(m)) {
-      const openBtn = document.createElement("button");
-      openBtn.type = "button";
-      openBtn.className = "btn btn-secondary btn-sm meet-checks-open";
-      openBtn.textContent = T.meetChecksButton;
-      openBtn.setAttribute("aria-label", fmt(T.meetChecksButtonLabel, { name: m.name }));
-      openBtn.addEventListener("click", () => openMeetChecksDialog(m, openBtn));
-      checksBox.appendChild(openBtn);
-    }
+    const openBtn = document.createElement("button");
+    openBtn.type = "button";
+    openBtn.className = "btn btn-secondary btn-sm meet-checks-open";
+    openBtn.textContent = T.meetChecksButton;
+    openBtn.setAttribute("aria-label", fmt(T.meetChecksButtonLabel, { name: m.name }));
+    openBtn.addEventListener("click", () => openMeetChecksDialog(m, openBtn));
+    checksBox.appendChild(openBtn);
   }
   tdChecks.appendChild(checksBox);
   tr.appendChild(tdChecks);

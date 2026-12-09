@@ -781,8 +781,28 @@ input:focus-visible {
 .bulk-paste summary {
   display: flex;
   align-items: center;
+  gap: 0.5rem;
   min-height: 44px;
   cursor: pointer;
+  list-style: none;
+}
+
+.bulk-paste summary::-webkit-details-marker {
+  display: none;
+}
+
+.bulk-paste summary::before {
+  content: "";
+  flex-shrink: 0;
+  width: 0.45rem;
+  height: 0.45rem;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: rotate(-45deg);
+}
+
+.bulk-paste[open] > summary::before {
+  transform: rotate(45deg);
 }
 
 .bulk-paste textarea {
@@ -945,7 +965,8 @@ input:focus-visible {
   overflow-wrap: anywhere;
 }
 
-.meet-venue {
+.meet-venue,
+.meet-source {
   color: var(--text-muted);
   font-size: 0.8rem;
   overflow-wrap: anywhere;
@@ -1002,10 +1023,8 @@ input:focus-visible {
   min-width: 0;
 }
 
-.meet-checks-detail {
-  font-size: 0.8rem;
-  color: var(--text-muted);
-  overflow-wrap: anywhere;
+.meet-checks-open {
+  white-space: nowrap;
 }
 
 .confirm-group {
@@ -1275,6 +1294,10 @@ input:focus-visible {
     font-style: italic;
     padding: 1.5rem 0.75rem;
   }
+
+  .meets-table td.cell-dates {
+    white-space: nowrap;
+  }
 }
 
 /* Desktop (>= 1280 px) */
@@ -1527,6 +1550,56 @@ input:focus-visible {
   input[type="search"],
   input[type="text"] {
     min-height: 36px;
+  }
+
+  .meets-table {
+    margin-top: 0;
+    font-size: 0.8125rem;
+  }
+
+  .meets-table th,
+  .meets-table td {
+    padding: 0.25rem 0.5rem;
+  }
+
+  .meets-table td.cell-primary {
+    line-height: 1.3;
+  }
+
+  .meets-table .meet-venue,
+  .meets-table .meet-source {
+    font-size: 0.75rem;
+  }
+
+  .meets-table .meet-checks {
+    gap: 0.125rem;
+  }
+
+  .meets-table .row-actions {
+    flex-wrap: nowrap;
+  }
+
+  .select-all-field,
+  .bulk-paste summary {
+    min-height: 36px;
+  }
+
+  #meets-toolbar .bulk-paste:not([open]) {
+    flex: 0 1 auto;
+  }
+}
+
+/* Wide desktop (>= 1440 px): the meets table fits the card, so its header can stick to the page. */
+@media (min-width: 1440px) {
+  #meets-list {
+    overflow-x: visible;
+  }
+
+  .meets-table thead th {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    box-shadow: inset 0 -1px 0 var(--border);
   }
 }
 
