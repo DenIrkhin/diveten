@@ -510,7 +510,7 @@ export const ADMIN_TEXT: Record<Lang, Record<AdminKey, string>> = {
     noClubs: "Aucun club stocké.",
     mergesTitle: "Fusions récentes",
     mergesDesc:
-      "Les 20 dernières fusions de plongeurs. Annuler une fusion rend au plongeur fusionné son nom, ses résultats et son statut, et rouvre les candidats que la fusion avait fermés. Les fusions faites avant cette version n’y figurent pas.",
+      "Toutes les fusions de plongeurs, automatiques ou faites à la main, des plus récentes aux plus anciennes. Annuler une fusion rend au plongeur fusionné son nom, ses résultats et son statut, et rouvre les candidats que la fusion avait fermés. Les fusions faites avant cette version n’y figurent pas.",
     noMerges: "Aucune fusion récente.",
     mergeLine: "{discarded} fusionné dans {kept}",
     diverGone: "(plongeur supprimé)",
@@ -791,7 +791,7 @@ export const ADMIN_TEXT: Record<Lang, Record<AdminKey, string>> = {
     noClubs: "No stored clubs.",
     mergesTitle: "Recent merges",
     mergesDesc:
-      "The last 20 diver merges. Undoing one gives the merged diver back their name, results and status, and reopens the candidates the merge closed. Merges made before this version are not listed.",
+      "Every diver merge, automatic or by hand, newest first. Undoing one gives the merged diver back their name, results and status, and reopens the candidates the merge closed. Merges made before this version are not listed.",
     noMerges: "No recent merges.",
     mergeLine: "{discarded} merged into {kept}",
     diverGone: "(diver removed)",
