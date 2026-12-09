@@ -3,10 +3,11 @@
   --bg: #f8fafc;
   --surface: #ffffff;
   --border: #e2e8f0;
+  --control-border: #64748b;
   --text: #0f172a;
   --text-muted: #64748b;
-  --primary: #0284c7;
-  --primary-hover: #0369a1;
+  --primary: #0369a1;
+  --primary-hover: #075985;
   --danger: #dc2626;
   --danger-hover: #b91c1c;
   --success-bg: #ecfdf5;
@@ -575,6 +576,15 @@ body:has(#meets-bulk-bar:not([hidden])) .toast-stack {
   flex-direction: column;
   gap: 0.5rem;
   margin-bottom: 1rem;
+  min-width: 0;
+  border: 0;
+}
+
+.candidate-choices legend {
+  padding: 0;
+  margin-bottom: 0.25rem;
+  font-size: 0.85rem;
+  font-weight: 600;
 }
 
 .choice-option {
@@ -636,7 +646,7 @@ input[type="date"] {
   min-width: 0;
   max-width: 100%;
   padding: 0.5rem 0.75rem;
-  border: 1px solid var(--border);
+  border: 1px solid var(--control-border);
   border-radius: 6px;
   font-size: 0.95rem;
   background-color: #ffffff;
@@ -780,7 +790,7 @@ input:focus-visible {
   width: 100%;
   margin-bottom: 0.5rem;
   padding: 0.5rem;
-  border: 1px solid var(--border);
+  border: 1px solid var(--control-border);
   border-radius: 6px;
   font: inherit;
   font-size: 0.85rem;

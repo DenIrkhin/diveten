@@ -1258,6 +1258,103 @@ async function loadStatus() {
   }
 }
 
+function buildCandidateCard(c) {
+  const card = document.createElement("div");
+  card.className = "candidate-card";
+  card.setAttribute("data-candidate-id", c.id);
+
+  const header = document.createElement("div");
+  header.className = "candidate-header";
+  const scoreSpan = document.createElement("span");
+  scoreSpan.className = "candidate-score";
+  scoreSpan.textContent = similarityText(c.score);
+  header.appendChild(scoreSpan);
+  card.appendChild(header);
+
+  const form = document.createElement("fieldset");
+  form.className = "candidate-choices";
+  const legend = document.createElement("legend");
+  legend.textContent = T.diverMergeKeepLabel;
+  form.appendChild(legend);
+
+  const optA = document.createElement("label");
+  optA.className = "choice-option";
+  const radioA = document.createElement("input");
+  radioA.type = "radio";
+  radioA.name = `keep-${c.id}`;
+  radioA.value = c.aliasA.diverId;
+  radioA.checked = true;
+  const labelA = document.createElement("span");
+  labelA.className = "choice-label";
+  labelA.textContent = aliasLabel(c.aliasA);
+  appendLatestMeet(labelA, c.aliasA);
+  optA.appendChild(radioA);
+  optA.appendChild(labelA);
+
+  const optB = document.createElement("label");
+  optB.className = "choice-option";
+  const radioB = document.createElement("input");
+  radioB.type = "radio";
+  radioB.name = `keep-${c.id}`;
+  radioB.value = c.aliasB.diverId;
+  const labelB = document.createElement("span");
+  labelB.className = "choice-label";
+  labelB.textContent = aliasLabel(c.aliasB);
+  appendLatestMeet(labelB, c.aliasB);
+  optB.appendChild(radioB);
+  optB.appendChild(labelB);
+
+  form.appendChild(optA);
+  form.appendChild(optB);
+  card.appendChild(form);
+
+  const actions = document.createElement("div");
+  actions.className = "candidate-actions";
+
+  const mergeBtn = document.createElement("button");
+  mergeBtn.type = "button";
+  mergeBtn.className = "btn btn-primary";
+  mergeBtn.textContent = T.merge;
+  mergeBtn.addEventListener("click", async () => {
+    mergeBtn.disabled = true;
+    rejectBtn.disabled = true;
+    try {
+      const keepDiverId = radioA.checked ? c.aliasA.diverId : c.aliasB.diverId;
+      await postJson(`/admin/api/candidates/${c.id}/merge`, { keepDiverId });
+      showNotice(T.merged);
+      await loadState();
+    } catch (err) {
+      mergeBtn.disabled = false;
+      rejectBtn.disabled = false;
+      await actionFailed(err, loadState);
+    }
+  });
+
+  const rejectBtn = document.createElement("button");
+  rejectBtn.type = "button";
+  rejectBtn.className = "btn btn-secondary";
+  rejectBtn.textContent = T.reject;
+  rejectBtn.addEventListener("click", async () => {
+    mergeBtn.disabled = true;
+    rejectBtn.disabled = true;
+    try {
+      await postJson(`/admin/api/candidates/${c.id}/reject`, {});
+      showNotice(T.rejected);
+      await loadState();
+    } catch (err) {
+      mergeBtn.disabled = false;
+      rejectBtn.disabled = false;
+      await actionFailed(err, loadState);
+    }
+  });
+
+  actions.appendChild(mergeBtn);
+  actions.appendChild(rejectBtn);
+  card.appendChild(actions);
+
+  return card;
+}
+
 async function loadState() {
   const countEl = document.getElementById("candidates-count");
   const listEl = document.getElementById("candidates-list");
@@ -1278,97 +1375,7 @@ async function loadState() {
         listEl.appendChild(emptyMsg);
       } else {
         for (const c of state.candidates) {
-          const card = document.createElement("div");
-          card.className = "candidate-card";
-          card.setAttribute("data-candidate-id", c.id);
-
-          const header = document.createElement("div");
-          header.className = "candidate-header";
-          const scoreSpan = document.createElement("span");
-          scoreSpan.className = "candidate-score";
-          scoreSpan.textContent = similarityText(c.score);
-          header.appendChild(scoreSpan);
-          card.appendChild(header);
-
-          const form = document.createElement("div");
-          form.className = "candidate-choices";
-
-          const optA = document.createElement("label");
-          optA.className = "choice-option";
-          const radioA = document.createElement("input");
-          radioA.type = "radio";
-          radioA.name = `keep-${c.id}`;
-          radioA.value = c.aliasA.diverId;
-          radioA.checked = true;
-          const labelA = document.createElement("span");
-          labelA.className = "choice-label";
-          labelA.textContent = aliasLabel(c.aliasA);
-          appendLatestMeet(labelA, c.aliasA);
-          optA.appendChild(radioA);
-          optA.appendChild(labelA);
-
-          const optB = document.createElement("label");
-          optB.className = "choice-option";
-          const radioB = document.createElement("input");
-          radioB.type = "radio";
-          radioB.name = `keep-${c.id}`;
-          radioB.value = c.aliasB.diverId;
-          const labelB = document.createElement("span");
-          labelB.className = "choice-label";
-          labelB.textContent = aliasLabel(c.aliasB);
-          appendLatestMeet(labelB, c.aliasB);
-          optB.appendChild(radioB);
-          optB.appendChild(labelB);
-
-          form.appendChild(optA);
-          form.appendChild(optB);
-          card.appendChild(form);
-
-          const actions = document.createElement("div");
-          actions.className = "candidate-actions";
-
-          const mergeBtn = document.createElement("button");
-          mergeBtn.type = "button";
-          mergeBtn.className = "btn btn-primary";
-          mergeBtn.textContent = T.merge;
-          mergeBtn.addEventListener("click", async () => {
-            mergeBtn.disabled = true;
-            rejectBtn.disabled = true;
-            try {
-              const keepDiverId = radioA.checked ? c.aliasA.diverId : c.aliasB.diverId;
-              await postJson(`/admin/api/candidates/${c.id}/merge`, { keepDiverId });
-              showNotice(T.merged);
-              await loadState();
-            } catch (err) {
-              mergeBtn.disabled = false;
-              rejectBtn.disabled = false;
-              await actionFailed(err, loadState);
-            }
-          });
-
-          const rejectBtn = document.createElement("button");
-          rejectBtn.type = "button";
-          rejectBtn.className = "btn btn-secondary";
-          rejectBtn.textContent = T.reject;
-          rejectBtn.addEventListener("click", async () => {
-            mergeBtn.disabled = true;
-            rejectBtn.disabled = true;
-            try {
-              await postJson(`/admin/api/candidates/${c.id}/reject`, {});
-              showNotice(T.rejected);
-              await loadState();
-            } catch (err) {
-              mergeBtn.disabled = false;
-              rejectBtn.disabled = false;
-              await actionFailed(err, loadState);
-            }
-          });
-
-          actions.appendChild(mergeBtn);
-          actions.appendChild(rejectBtn);
-          card.appendChild(actions);
-
-          listEl.appendChild(card);
+          listEl.appendChild(buildCandidateCard(c));
         }
       }
     }

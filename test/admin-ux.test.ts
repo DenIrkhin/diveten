@@ -6,6 +6,7 @@ import { renderAdminPage } from "../worker/admin/page.ts";
 import { ADMIN_TEXT } from "../worker/i18n.ts";
 
 const adminScript = readFileSync(resolve(__dirname, "../web/public/admin/admin.js"), "utf-8");
+const adminCss = readFileSync(resolve(__dirname, "../web/public/admin/admin.css"), "utf-8");
 
 type Listener = (event: Record<string, unknown>) => unknown;
 
@@ -171,7 +172,7 @@ function makeEnv(lang: "fr" | "en") {
     };
   };
   const api = runInNewContext(
-    `${adminScript}\n;({ fillClubOptions, initClubMerge, initMeetUnpublishDialog, buildMeetRow, openMeetChecksDialog });`,
+    `${adminScript}\n;({ fillClubOptions, initClubMerge, initMeetUnpublishDialog, buildMeetRow, buildCandidateCard, openMeetChecksDialog });`,
     { document, fetch: fetchStub, console, setTimeout, clearTimeout },
   ) as AdminApi;
   const el = (tag: string, id: string): FakeElement => {
@@ -395,6 +396,85 @@ describe("Retirer asks first", () => {
     console.log(`case5 Publier body=${publishPosts[1]?.init?.body}`);
     expect(publishPosts).toHaveLength(2);
     expect(publishPosts[1]?.init?.body).toBe('{"published":true}');
+  });
+});
+
+describe("Doublons labelled", () => {
+  test("case 6: radios sit in a fieldset legend Plongeur à garder", () => {
+    const env = makeEnv("fr");
+    const candidate = {
+      id: "cand-1",
+      score: 0.955,
+      aliasA: { diverId: "diver-a", name: "ROCHE, NOA", sex: "F", clubs: ["LSL"] },
+      aliasB: { diverId: "diver-b", name: "ROCHE, NOAH", sex: "F", clubs: ["LSL"] },
+    };
+    const card = env.api.buildCandidateCard(candidate);
+    const fieldsets = findAll(card, (n) => n.tagName === "FIELDSET");
+    console.log(
+      `case6 fieldsets=${fieldsets.length} class=${fieldsets[0]?.className} firstChild=${fieldsets[0]?.children[0]?.tagName}:${fieldsets[0]?.children[0]?.textContent}`,
+    );
+    expect(fieldsets).toHaveLength(1);
+    expect(fieldsets[0]?.className).toBe("candidate-choices");
+    const legend = fieldsets[0]?.children[0];
+    expect(legend?.tagName).toBe("LEGEND");
+    expect(legend?.textContent).toBe("Plongeur à garder");
+    const radios = findAll(
+      fieldsets[0] as FakeElement,
+      (n) => n.tagName === "INPUT" && n.type === "radio",
+    );
+    console.log(`case6 radios=${JSON.stringify(radios.map((r) => r.name))}`);
+    expect(radios.map((r) => r.name)).toEqual(["keep-cand-1", "keep-cand-1"]);
+  });
+});
+
+describe("Contrast", () => {
+  const rootBlock = adminCss.match(/^:root\s*\{([^}]*)\}/m)?.[1] ?? "";
+  const palette: Record<string, string> = {};
+  for (const [, name, value] of rootBlock.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)) {
+    palette[name] = value.trim();
+  }
+  const luminance = (hex: string): number => {
+    const match = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex);
+    if (match === null) throw new Error(`not a #rrggbb colour: ${hex}`);
+    const [r, g, b] = match.slice(1).map((part) => {
+      const c = Number.parseInt(part, 16) / 255;
+      return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const ratio = (fg: string, bg: string): number => {
+    const a = luminance(palette[fg] as string);
+    const b = luminance(palette[bg] as string);
+    return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+  };
+
+  test("case 7: primary and control border pass contrast, controls use --control-border", () => {
+    const onPrimary = ratio("--surface", "--primary");
+    console.log(
+      `case7 --surface on --primary ${palette["--primary"]} = ${onPrimary.toFixed(2)}:1 (min 4.5:1)`,
+    );
+    expect(onPrimary).toBeGreaterThanOrEqual(4.5);
+    const onHover = ratio("--surface", "--primary-hover");
+    console.log(
+      `case7 --surface on --primary-hover ${palette["--primary-hover"]} = ${onHover.toFixed(2)}:1 (min 4.5:1)`,
+    );
+    expect(onHover).toBeGreaterThanOrEqual(4.5);
+    const control = ratio("--control-border", "--surface");
+    console.log(
+      `case7 --control-border ${palette["--control-border"]} on --surface = ${control.toFixed(2)}:1 (min 3:1)`,
+    );
+    expect(control).toBeGreaterThanOrEqual(3);
+    const controlRule =
+      adminCss.match(/select,\s*input\[type="search"\][^}]*\{([^}]*)\}/)?.[1] ?? "";
+    console.log(
+      `case7 control rule declares control-border=${controlRule.includes("border: 1px solid var(--control-border)")}`,
+    );
+    expect(controlRule).toContain("border: 1px solid var(--control-border)");
+    const pasteRule = adminCss.match(/\.bulk-paste textarea\s*\{([^}]*)\}/)?.[1] ?? "";
+    console.log(
+      `case7 paste rule declares control-border=${pasteRule.includes("border: 1px solid var(--control-border)")}`,
+    );
+    expect(pasteRule).toContain("border: 1px solid var(--control-border)");
   });
 });
 
