@@ -6562,7 +6562,7 @@ describe("Worker results pages behind Cloudflare Access", () => {
     expect(badRes.headers.get("set-cookie") ?? "").not.toContain("diveten-follow");
   });
 
-  test("settings page lists language, followed divers, sources and privacy in French and English", async () => {
+  test("settings page lists language, followed divers, sources, privacy and the App Store in French and English", async () => {
     const shaA = "a".repeat(64);
     await ingest(meetFixtureText, shaA);
     await publish(shaA, true);
@@ -6587,6 +6587,12 @@ describe("Worker results pages behind Cloudflare Access", () => {
     expect(html).not.toContain("ce profil");
     expect(html).toContain('<li><a href="/privacy">Politique de confidentialité</a></li>');
     expect(html).toContain('<li><a href="/support">Aide</a></li>');
+    expect(html).toContain(
+      '<ul class="settings-list"><li><a href="/privacy">Politique de confidentialité</a></li><li><a href="/support">Aide</a></li><li><a href="https://apps.apple.com/ca/app/diveten/id6835265959">Télécharger DiveTen sur l&#39;App Store</a></li></ul>',
+    );
+    expect(html.slice(0, html.indexOf("</head>"))).toContain(
+      '<meta name="apple-itunes-app" content="app-id=6835265959">',
+    );
     expect(html).not.toContain("qui vous a invité");
 
     const enHtml = await (await worker.fetch("/settings?lang=en", { headers: followed })).text();
@@ -6596,6 +6602,9 @@ describe("Worker results pages behind Cloudflare Access", () => {
     );
     expect(enHtml).toContain('<li><a href="/privacy#en">Privacy policy</a></li>');
     expect(enHtml).toContain('<li><a href="/support#en">Support</a></li>');
+    expect(enHtml).toContain(
+      '<li><a href="/support#en">Support</a></li><li><a href="https://apps.apple.com/ca/app/diveten/id6835265959">Get DiveTen on the App Store</a></li></ul>',
+    );
     expect(enHtml).not.toContain("invited you");
 
     const emptyHtml = await (

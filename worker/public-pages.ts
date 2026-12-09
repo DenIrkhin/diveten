@@ -8,6 +8,12 @@ export type PublicPagePath = "/privacy" | "/support";
 const CONTACT_EMAIL = "support@i-den.click";
 const CONTACT = `<a href="mailto:${CONTACT_EMAIL}">${CONTACT_EMAIL}</a>`;
 
+/** DiveTen on the Canadian App Store: Safari's app banner and the links on /support and Settings. */
+const APP_STORE_ID = "6835265959";
+export const APP_STORE_URL = `https://apps.apple.com/ca/app/diveten/id${APP_STORE_ID}`;
+/** Safari on iPhone shows Apple's own banner for the app, with Get or Open. */
+export const APP_STORE_BANNER_META = `<meta name="apple-itunes-app" content="app-id=${APP_STORE_ID}">`;
+
 const PUBLIC_PAGE_HEADERS: Record<string, string> = {
   "content-type": "text/html; charset=utf-8",
   "cache-control": "no-store",
@@ -111,6 +117,9 @@ const PRIVACY_EN = `<h2 class="lang-title">Privacy policy</h2>
 const SUPPORT_FR = `<h1>Aide</h1>
 <p class="meta"><a href="#en">English</a></p>
 <p>DiveTen présente les résultats publiés des compétitions de plongeon (tremplin et haut-vol), en français et en anglais, sur le web et sur iPhone.</p>
+<h2>Application iPhone</h2>
+<p>L'application DiveTen pour iPhone est offerte sur l'App Store au Canada.</p>
+<p><a href="${APP_STORE_URL}">Télécharger DiveTen sur l'App Store</a></p>
 <h2>Qui peut se connecter</h2>
 <p>Pendant la période d'aperçu, toute personne peut se connecter avec son courriel et le code à usage unique reçu par courriel. La connexion passe par Cloudflare Access&nbsp;: vous entrez votre courriel, puis ce code, ou vous utilisez une clé d'identification déjà enregistrée. Il n'y a ni compte à créer ni mot de passe.</p>
 <h2>Se connecter sur le web</h2>
@@ -142,6 +151,9 @@ const SUPPORT_FR = `<h1>Aide</h1>
 
 const SUPPORT_EN = `<h2 class="lang-title">Support</h2>
 <p>DiveTen shows published springboard and platform diving results, in French and English, on the web and on iPhone.</p>
+<h3>iPhone app</h3>
+<p>The DiveTen iPhone app is on the App Store in Canada.</p>
+<p><a href="${APP_STORE_URL}">Get DiveTen on the App Store</a></p>
 <h3>Who can sign in</h3>
 <p>During the preview period, anyone can sign in with their email and the one-time code sent to it. Sign-in goes through Cloudflare Access: you enter your email, then that code, or you use a passkey you have already set up. There is no account to create and no password.</p>
 <h3>Sign in on the web</h3>
@@ -177,6 +189,7 @@ function page(title: string, fr: string, en: string, footer: string): string {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+${APP_STORE_BANNER_META}
 <title>${title}</title>
 <link rel="icon" href="data:,">
 <style>${STYLE}</style>
