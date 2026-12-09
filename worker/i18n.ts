@@ -73,6 +73,7 @@ export type AdminKey =
   | "noCandidates"
   | "similarity"
   | "aliasLine"
+  | "latestMeetLine"
   | "none"
   | "merge"
   | "merged"
@@ -340,6 +341,7 @@ export const ADMIN_TEXT: Record<Lang, Record<AdminKey, string>> = {
     noCandidates: "Aucun candidat en attente de révision.",
     similarity: "Score de similarité\u00A0: {score}",
     aliasLine: "{name} ({sex}, clubs\u00A0: {clubs})",
+    latestMeetLine: "Dernière compétition\u00A0: {meet}, {dates}",
     none: "Aucun",
     merge: "Fusionner",
     merged: "Candidat fusionné avec succès.",
@@ -508,7 +510,7 @@ export const ADMIN_TEXT: Record<Lang, Record<AdminKey, string>> = {
     noClubs: "Aucun club stocké.",
     mergesTitle: "Fusions récentes",
     mergesDesc:
-      "Les 20 dernières fusions de plongeurs. Annuler une fusion rend au plongeur fusionné son nom, ses résultats et son statut, et rouvre les candidats que la fusion avait fermés. Les fusions faites avant cette version n’y figurent pas.",
+      "Toutes les fusions de plongeurs, automatiques ou faites à la main, des plus récentes aux plus anciennes. Annuler une fusion rend au plongeur fusionné son nom, ses résultats et son statut, et rouvre les candidats que la fusion avait fermés. Les fusions faites avant cette version n’y figurent pas.",
     noMerges: "Aucune fusion récente.",
     mergeLine: "{discarded} fusionné dans {kept}",
     diverGone: "(plongeur supprimé)",
@@ -624,6 +626,7 @@ export const ADMIN_TEXT: Record<Lang, Record<AdminKey, string>> = {
     noCandidates: "No candidates waiting for review.",
     similarity: "Similarity score: {score}",
     aliasLine: "{name} ({sex}, clubs: {clubs})",
+    latestMeetLine: "Latest meet: {meet}, {dates}",
     none: "None",
     merge: "Merge",
     merged: "Candidate merged.",
@@ -788,7 +791,7 @@ export const ADMIN_TEXT: Record<Lang, Record<AdminKey, string>> = {
     noClubs: "No stored clubs.",
     mergesTitle: "Recent merges",
     mergesDesc:
-      "The last 20 diver merges. Undoing one gives the merged diver back their name, results and status, and reopens the candidates the merge closed. Merges made before this version are not listed.",
+      "Every diver merge, automatic or by hand, newest first. Undoing one gives the merged diver back their name, results and status, and reopens the candidates the merge closed. Merges made before this version are not listed.",
     noMerges: "No recent merges.",
     mergeLine: "{discarded} merged into {kept}",
     diverGone: "(diver removed)",
@@ -949,6 +952,7 @@ export type AppKey =
   | "privacyNoticeSettings"
   | "privacyPolicyLink"
   | "supportLink"
+  | "previewNote"
   | "metaDescription"
   | "following"
   | "follow"
@@ -1092,6 +1096,7 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
       "Pour masquer un profil, écrivez à l'adresse donnée dans la politique de confidentialité.",
     privacyPolicyLink: "Politique de confidentialité",
     supportLink: "Aide",
+    previewNote: "Aperçu non officiel, non affilié à Plongeon Québec ni à Diving Plongeon Canada",
     metaDescription: "Résultats de plongeon\u00A0: compétitions, épreuves, plongeons et athlètes.",
     following: "Suivis",
     follow: "Suivre",
@@ -1235,6 +1240,8 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     privacyNoticeSettings: "To hide a profile, write to the address given in the privacy policy.",
     privacyPolicyLink: "Privacy policy",
     supportLink: "Support",
+    previewNote:
+      "Unofficial preview, not affiliated with Plongeon Québec or Diving Plongeon Canada",
     metaDescription: "Diving results: meets, events, dives and athletes.",
     following: "Following",
     follow: "Follow",

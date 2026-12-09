@@ -310,6 +310,8 @@ export function layout(
     ? `<a href="${toggleHref}" class="rail-toggle-link" aria-label="${toggleLabel}" title="${toggleLabel}">${toggleIcon}</a>`
     : `<a href="${toggleHref}" class="rail-toggle-link">${toggleIcon}<span class="rail-toggle-label">${toggleLabel}</span></a>`;
   const breadcrumbsHtml = breadcrumbs ? renderBreadcrumbs(breadcrumbs, t) : "";
+  // Every app page ends with the preview line; English readers land on the policy's English half.
+  const previewNote = `<p class="privacy-notice preview-note">${escapeHtml(t.previewNote)} · <a href="${escapeHtml(publicPageHref("/privacy", lang))}">${escapeHtml(t.privacy)}</a></p>`;
   const current = (id: string) => (activeNav === id ? ' aria-current="page"' : "");
   const railItems = NAV_ITEMS.map(
     (item) =>
@@ -375,6 +377,7 @@ export function layout(
       ${breadcrumbsHtml}
       <main id="main" tabindex="-1">
         ${body}
+        ${previewNote}
       </main>
     </div>
   </div>

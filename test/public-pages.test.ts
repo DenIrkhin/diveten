@@ -45,7 +45,10 @@ describe("public /privacy and /support pages", () => {
     expect(en).toBeGreaterThan(fr);
     expect(body).toContain('href="mailto:support@i-den.click"');
     expect(body).not.toContain("<script");
-    expect(body).not.toMatch(/(?:src|href)="(?:https?:)?\/\//);
+    expect(body).not.toMatch(/src="(?:https?:)?\/\//);
+    // The one link off the site: the privacy page names the Quebec privacy commission.
+    const offSite = new Set(body.match(/href="(?:https?:)?\/\/[^"]*"/g) ?? []);
+    expect([...offSite]).toEqual(path === "/privacy" ? ['href="https://www.cai.gouv.qc.ca"'] : []);
   });
 
   test("/privacy names the site diveten.com, never the old host", async () => {
