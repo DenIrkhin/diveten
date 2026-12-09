@@ -528,6 +528,48 @@ function initMeetChecksDialog() {
   });
 }
 
+let meetUnpublishTarget = null;
+let meetUnpublishOpener = null;
+
+function openMeetUnpublishDialog(m, opener) {
+  const dialog = document.getElementById("meet-unpublish-dialog");
+  const titleEl = document.getElementById("meet-unpublish-title");
+  const nameEl = document.getElementById("meet-unpublish-name");
+  if (!dialog || !titleEl || !nameEl) return;
+  meetUnpublishTarget = m;
+  meetUnpublishOpener = opener;
+  titleEl.textContent = countText("meetsConfirmUnpublish", 1);
+  nameEl.textContent = m.name;
+  dialog.showModal();
+}
+
+function initMeetUnpublishDialog() {
+  const dialog = document.getElementById("meet-unpublish-dialog");
+  const confirmBtn = document.getElementById("meet-unpublish-confirm");
+  if (!dialog || !confirmBtn) return;
+  confirmBtn.addEventListener("click", async () => {
+    const m = meetUnpublishTarget;
+    if (!m) return;
+    confirmBtn.disabled = true;
+    try {
+      await postJson(`/admin/api/meets/${m.slug}/publish`, { published: false });
+      dialog.close();
+      showNotice(T.meetUnpublished);
+      await loadMeets();
+    } catch (err) {
+      dialog.close();
+      await actionFailed(err, loadMeets);
+    } finally {
+      confirmBtn.disabled = false;
+    }
+  });
+  dialog.addEventListener("close", () => {
+    if (meetUnpublishOpener?.isConnected) meetUnpublishOpener.focus();
+    meetUnpublishTarget = null;
+    meetUnpublishOpener = null;
+  });
+}
+
 let renameTarget = null;
 
 function openRenameDialog(target) {
@@ -1219,8 +1261,6 @@ async function loadStatus() {
 async function loadState() {
   const countEl = document.getElementById("candidates-count");
   const listEl = document.getElementById("candidates-list");
-  const fromSelect = document.getElementById("from-club-select");
-  const toSelect = document.getElementById("to-club-select");
 
   try {
     const res = await fetch("/admin/api/state", { credentials: "same-origin" });
@@ -1333,33 +1373,8 @@ async function loadState() {
       }
     }
 
-    // 2. Render club selects
-    if (fromSelect && toSelect) {
-      fromSelect.textContent = "";
-      toSelect.textContent = "";
-
-      const defaultOpt1 = document.createElement("option");
-      defaultOpt1.value = "";
-      defaultOpt1.textContent = T.chooseSource;
-      fromSelect.appendChild(defaultOpt1);
-
-      const defaultOpt2 = document.createElement("option");
-      defaultOpt2.value = "";
-      defaultOpt2.textContent = T.chooseTarget;
-      toSelect.appendChild(defaultOpt2);
-
-      for (const club of state.clubs) {
-        const opt1 = document.createElement("option");
-        opt1.value = club.id;
-        opt1.textContent = `${club.name} (${club.code})`;
-        fromSelect.appendChild(opt1);
-
-        const opt2 = document.createElement("option");
-        opt2.value = club.id;
-        opt2.textContent = `${club.name} (${club.code})`;
-        toSelect.appendChild(opt2);
-      }
-    }
+    // 2. Render club options
+    fillClubOptions(Array.isArray(state.clubs) ? state.clubs : []);
 
     // 3. Clubs to rename and recent merges to undo
     renderClubsList(Array.isArray(state.clubs) ? state.clubs : []);
@@ -1369,6 +1384,93 @@ async function loadState() {
     return false;
   }
   return true;
+}
+
+let clubsByLabel = new Map();
+let pendingClubMerge = null;
+
+function clubOptionLabels(clubs) {
+  const counts = new Map();
+  for (const club of clubs) {
+    const base = `${club.name} (${club.code})`;
+    counts.set(base, (counts.get(base) ?? 0) + 1);
+  }
+  return clubs.map((club) => {
+    const base = `${club.name} (${club.code})`;
+    return [counts.get(base) > 1 ? `${base} · ${club.id}` : base, club];
+  });
+}
+
+function fillClubOptions(clubs) {
+  const list = document.getElementById("merge-clubs-options");
+  if (!list) return;
+  list.textContent = "";
+  clubsByLabel = new Map();
+  for (const [label, club] of clubOptionLabels(clubs)) {
+    clubsByLabel.set(label, club);
+    const option = document.createElement("option");
+    option.value = label;
+    list.appendChild(option);
+  }
+}
+
+function prepareClubMerge() {
+  const fromLabel = fieldValue("from-club-input");
+  const toLabel = fieldValue("to-club-input");
+  const from = clubsByLabel.get(fromLabel);
+  const to = clubsByLabel.get(toLabel);
+  if (!from || !to) {
+    showNotice(T.pickTwo, true);
+    return false;
+  }
+  if (from.id === to.id) {
+    showNotice(T.sameClub, true);
+    return false;
+  }
+  pendingClubMerge = { fromClubId: from.id, toClubId: to.id };
+  const titleEl = document.getElementById("merge-clubs-title");
+  const fromEl = document.getElementById("merge-clubs-from");
+  const toEl = document.getElementById("merge-clubs-to");
+  if (titleEl) {
+    titleEl.textContent = `${T.mergeClubs}${PAGE_LANG === "fr" ? "\u00A0: " : ": "}${fromLabel} → ${toLabel}`;
+  }
+  if (fromEl) fromEl.textContent = `${T.fromClub} ${fromLabel}`;
+  if (toEl) toEl.textContent = `${T.toClub} ${toLabel}`;
+  return true;
+}
+
+async function confirmClubMerge() {
+  const merge = pendingClubMerge;
+  if (!merge) return;
+  const dialog = document.getElementById("merge-clubs-dialog");
+  const confirmBtn = document.getElementById("merge-clubs-confirm");
+  if (confirmBtn) confirmBtn.disabled = true;
+  try {
+    await postJson("/admin/api/clubs/merge", merge);
+    dialog?.close();
+    showNotice(T.clubsMerged);
+    setFieldValue("from-club-input", "");
+    setFieldValue("to-club-input", "");
+    await loadState();
+  } catch (err) {
+    dialog?.close();
+    await actionFailed(err, loadState);
+  } finally {
+    if (confirmBtn) confirmBtn.disabled = false;
+  }
+}
+
+function initClubMerge() {
+  const dialog = document.getElementById("merge-clubs-dialog");
+  const confirmBtn = document.getElementById("merge-clubs-confirm");
+  if (!dialog || !confirmBtn) return;
+  dialog.addEventListener("command", (e) => {
+    if (e.command === "show-modal" && !prepareClubMerge()) e.preventDefault();
+  });
+  dialog.addEventListener("close", () => {
+    pendingClubMerge = null;
+  });
+  confirmBtn.addEventListener("click", confirmClubMerge);
 }
 
 /** On Clubs (`?club=<id>`) and Doublons (`?candidate=<id>`): scrolls to and marks the row a Meets check links to, or says it is gone. */
@@ -1840,10 +1942,14 @@ function buildMeetRow(m, formattedDates) {
   toggleBtn.className = m.published ? "btn btn-secondary btn-sm" : "btn btn-primary btn-sm";
   toggleBtn.textContent = m.published ? T.unpublish : T.publish;
   toggleBtn.addEventListener("click", async () => {
+    if (m.published) {
+      openMeetUnpublishDialog(m, toggleBtn);
+      return;
+    }
     toggleBtn.disabled = true;
     try {
-      await postJson(`/admin/api/meets/${m.slug}/publish`, { published: !m.published });
-      showNotice(m.published ? T.meetUnpublished : T.meetPublished);
+      await postJson(`/admin/api/meets/${m.slug}/publish`, { published: true });
+      showNotice(T.meetPublished);
       await loadMeets();
     } catch (err) {
       toggleBtn.disabled = false;
@@ -2680,6 +2786,7 @@ document.addEventListener("DOMContentLoaded", () => {
   initMeetEditDialog();
   initRenameDialog();
   initMeetChecksDialog();
+  initMeetUnpublishDialog();
 
   // Tablets: the tab strip scrolls sideways; open it on the current page's tab.
   document
@@ -2731,38 +2838,7 @@ document.addEventListener("DOMContentLoaded", () => {
     closeOnDesktop(desktopMq.matches);
   }
 
-  const clubForm = document.getElementById("merge-clubs-form");
-  if (clubForm) {
-    clubForm.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const fromSelect = document.getElementById("from-club-select");
-      const toSelect = document.getElementById("to-club-select");
-      const fromClubId = fromSelect ? fromSelect.value : "";
-      const toClubId = toSelect ? toSelect.value : "";
-
-      if (!fromClubId || !toClubId) {
-        showNotice(T.pickTwo, true);
-        return;
-      }
-      if (fromClubId === toClubId) {
-        showNotice(T.sameClub, true);
-        return;
-      }
-
-      const submitBtn = document.getElementById("merge-clubs-button");
-      if (submitBtn) submitBtn.disabled = true;
-
-      try {
-        await postJson("/admin/api/clubs/merge", { fromClubId, toClubId });
-        showNotice(T.clubsMerged);
-        await loadState();
-      } catch (err) {
-        await actionFailed(err, loadState);
-      } finally {
-        if (submitBtn) submitBtn.disabled = false;
-      }
-    });
-  }
+  initClubMerge();
 
   if (document.getElementById("divers-results")) {
     diversState.syncMobile = initMobileSortControls(

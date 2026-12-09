@@ -1,0 +1,445 @@
+import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { runInNewContext } from "node:vm";
+import { renderAdminPage } from "../worker/admin/page.ts";
+import { ADMIN_TEXT } from "../worker/i18n.ts";
+
+const adminScript = readFileSync(resolve(__dirname, "../web/public/admin/admin.js"), "utf-8");
+
+type Listener = (event: Record<string, unknown>) => unknown;
+
+class FakeElement {
+  tagName: string;
+  id = "";
+  className = "";
+  children: FakeElement[] = [];
+  value = "";
+  type = "";
+  name = "";
+  checked = false;
+  disabled = false;
+  title = "";
+  open = false;
+  hidden = false;
+  isConnected = true;
+  focused = false;
+  dataset: Record<string, string> = {};
+  attributes = new Map<string, string>();
+  listeners = new Map<string, Listener[]>();
+  parent: FakeElement | null = null;
+  classList = {
+    add: () => {},
+    remove: () => {},
+  };
+  private ownText = "";
+
+  constructor(tag: string) {
+    this.tagName = tag.toUpperCase();
+  }
+
+  get textContent(): string {
+    return this.ownText + this.children.map((c) => c.textContent).join("");
+  }
+
+  set textContent(value: string) {
+    this.ownText = value;
+    this.children = [];
+  }
+
+  setAttribute(name: string, value: string): void {
+    this.attributes.set(name, value);
+    if (name === "id") this.id = value;
+    if (name === "class") this.className = value;
+  }
+
+  getAttribute(name: string): string | null {
+    return this.attributes.get(name) ?? null;
+  }
+
+  appendChild(child: FakeElement): FakeElement {
+    child.parent = this;
+    child.isConnected = true;
+    this.children.push(child);
+    return child;
+  }
+
+  append(...nodes: FakeElement[]): void {
+    for (const node of nodes) this.appendChild(node);
+  }
+
+  remove(): void {
+    if (this.parent) this.parent.children = this.parent.children.filter((c) => c !== this);
+    this.parent = null;
+    this.isConnected = false;
+  }
+
+  addEventListener(type: string, fn: Listener): void {
+    const list = this.listeners.get(type) ?? [];
+    list.push(fn);
+    this.listeners.set(type, list);
+  }
+
+  removeEventListener(type: string, fn: Listener): void {
+    this.listeners.set(
+      type,
+      (this.listeners.get(type) ?? []).filter((f) => f !== fn),
+    );
+  }
+
+  async dispatch(
+    type: string,
+    event: Record<string, unknown> = {},
+  ): Promise<Record<string, unknown>> {
+    for (const fn of [...(this.listeners.get(type) ?? [])]) await fn(event);
+    return event;
+  }
+
+  async click(): Promise<unknown> {
+    let result: unknown;
+    await this.dispatch("click", {
+      preventDefault: () => {},
+      detail: 1,
+      set result(value: unknown) {
+        result = value;
+      },
+    });
+    return result;
+  }
+
+  focus(): void {
+    this.focused = true;
+  }
+
+  select(): void {}
+
+  showModal(): void {
+    this.open = true;
+  }
+
+  close(): void {
+    this.open = false;
+    void this.dispatch("close", {});
+  }
+
+  querySelector(): null {
+    return null;
+  }
+
+  querySelectorAll(): FakeElement[] {
+    return [];
+  }
+
+  contains(): boolean {
+    return false;
+  }
+}
+
+interface FetchCall {
+  url: string;
+  init?: { method?: string; body?: string };
+}
+
+interface AdminApi {
+  fillClubOptions: (clubs: Array<{ id: string; code: string; name: string }>) => void;
+  initClubMerge: () => void;
+  initMeetUnpublishDialog: () => void;
+  buildMeetRow: (m: Record<string, unknown>, dates: string) => FakeElement;
+  buildCandidateCard: (c: Record<string, unknown>) => FakeElement;
+  openMeetChecksDialog: (m: Record<string, unknown>, opener: FakeElement) => Promise<void>;
+}
+
+function makeEnv(lang: "fr" | "en") {
+  const registry = new Map<string, FakeElement>();
+  const adminText = new FakeElement("script");
+  adminText.textContent = JSON.stringify(ADMIN_TEXT[lang]);
+  const document = {
+    documentElement: { lang },
+    getElementById: (id: string) => (id === "admin-text" ? adminText : (registry.get(id) ?? null)),
+    createElement: (tag: string) => new FakeElement(tag),
+    addEventListener: () => {},
+    querySelector: () => null,
+    querySelectorAll: () => [],
+  };
+  const calls: FetchCall[] = [];
+  const fetchStub = async (url: string, init?: FetchCall["init"]) => {
+    calls.push({ url, init });
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({ meets: [], candidates: [], clubs: [], merges: [] }),
+    };
+  };
+  const api = runInNewContext(
+    `${adminScript}\n;({ fillClubOptions, initClubMerge, initMeetUnpublishDialog, buildMeetRow, openMeetChecksDialog });`,
+    { document, fetch: fetchStub, console, setTimeout, clearTimeout },
+  ) as AdminApi;
+  const el = (tag: string, id: string): FakeElement => {
+    const node = new FakeElement(tag);
+    node.id = id;
+    registry.set(id, node);
+    return node;
+  };
+  const mergeCalls = () =>
+    calls.filter((c) => c.url === "/admin/api/clubs/merge" && c.init?.method === "POST");
+  const publishCalls = () =>
+    calls.filter((c) => /\/publish$/.test(c.url) && c.init?.method === "POST");
+  return { api, el, calls, mergeCalls, publishCalls };
+}
+
+function findAll(root: FakeElement, pred: (node: FakeElement) => boolean): FakeElement[] {
+  const found: FakeElement[] = [];
+  const walk = (node: FakeElement) => {
+    if (pred(node)) found.push(node);
+    for (const child of node.children) walk(child);
+  };
+  walk(root);
+  return found;
+}
+
+function commandEvent(command: string) {
+  return {
+    command,
+    defaultPrevented: false,
+    preventDefault(this: { defaultPrevented: boolean }) {
+      this.defaultPrevented = true;
+    },
+  };
+}
+
+const CLUBS = [
+  { id: "club-lsl", code: "LSL", name: "Les Sauteurs du Lac" },
+  { id: "club-pbl", code: "PBL", name: "Pointe Bleue" },
+  { id: "club-nor", code: "NOR", name: "Nordiques" },
+];
+const LSL_LABEL = "Les Sauteurs du Lac (LSL)";
+const PBL_LABEL = "Pointe Bleue (PBL)";
+const MEET_SLUG = "a".repeat(64);
+
+function clubEnv(lang: "fr" | "en") {
+  const env = makeEnv(lang);
+  const from = env.el("input", "from-club-input");
+  const to = env.el("input", "to-club-input");
+  const options = env.el("datalist", "merge-clubs-options");
+  const dialog = env.el("dialog", "merge-clubs-dialog");
+  const title = env.el("h2", "merge-clubs-title");
+  const fromLine = env.el("p", "merge-clubs-from");
+  const toLine = env.el("p", "merge-clubs-to");
+  const confirm = env.el("button", "merge-clubs-confirm");
+  return { ...env, from, to, options, dialog, title, fromLine, toLine, confirm };
+}
+
+const publishedMeet = {
+  slug: MEET_SLUG,
+  name: "Invitation d'automne 2026",
+  venue: "Piscine Olympique",
+  city: "Laval",
+  source: "Source web",
+  startDate: "2026-12-04",
+  endDate: "2026-12-06",
+  events: 10,
+  dives: 20,
+  problems: 0,
+  checks: {},
+  published: true,
+  edited: false,
+};
+
+describe("Club merge asks first", () => {
+  test("case 1: dialog names both clubs and nothing posts before confirming", async () => {
+    const env = clubEnv("fr");
+    env.api.fillClubOptions(CLUBS);
+    const values = env.options.children.map((o) => o.value);
+    console.log(`case1 options=${JSON.stringify(values)}`);
+    expect(values).toHaveLength(3);
+    const narrowed = values.filter((v) => v.toLowerCase().includes("lsl"));
+    console.log(`case1 datalist match for "lsl" = ${JSON.stringify(narrowed)}`);
+    expect(narrowed).toEqual([LSL_LABEL]);
+
+    env.from.value = LSL_LABEL;
+    env.to.value = PBL_LABEL;
+    env.api.initClubMerge();
+    const show = commandEvent("show-modal");
+    await env.dialog.dispatch("command", show);
+    console.log(`case1 command defaultPrevented=${show.defaultPrevented}`);
+    expect(show.defaultPrevented).toBe(false);
+    console.log(`case1 heading=${env.title.textContent}`);
+    expect(env.title.textContent).toBe(`Fusionner les clubs\u00A0: ${LSL_LABEL} → ${PBL_LABEL}`);
+    expect(env.fromLine.textContent.startsWith(ADMIN_TEXT.fr.fromClub)).toBe(true);
+    expect(env.toLine.textContent.startsWith(ADMIN_TEXT.fr.toClub)).toBe(true);
+    console.log(
+      `case1 lines from=${env.fromLine.textContent} | to=${env.toLine.textContent} mergeCalls=${env.mergeCalls().length}`,
+    );
+    expect(env.mergeCalls()).toHaveLength(0);
+
+    await env.dialog.dispatch("close", {});
+    await env.confirm.click();
+    console.log(`case1 after Annuler/close mergeCalls=${env.mergeCalls().length}`);
+    expect(env.mergeCalls()).toHaveLength(0);
+
+    const showAgain = commandEvent("show-modal");
+    await env.dialog.dispatch("command", showAgain);
+    expect(showAgain.defaultPrevented).toBe(false);
+    await env.confirm.click();
+    const posts = env.mergeCalls();
+    console.log(`case1 after confirm posts=${JSON.stringify(posts.map((p) => p.init?.body))}`);
+    expect(posts).toHaveLength(1);
+    expect(posts[0]?.init?.body).toBe('{"fromClubId":"club-lsl","toClubId":"club-pbl"}');
+  });
+
+  test("case 2: unknown typed value and same club twice are refused", async () => {
+    const env = clubEnv("fr");
+    env.api.fillClubOptions(CLUBS);
+    env.api.initClubMerge();
+
+    env.from.value = "LSL";
+    env.to.value = PBL_LABEL;
+    const unknown = commandEvent("show-modal");
+    await env.dialog.dispatch("command", unknown);
+    console.log(`case2 unknown value defaultPrevented=${unknown.defaultPrevented}`);
+    expect(unknown.defaultPrevented).toBe(true);
+    expect(env.mergeCalls()).toHaveLength(0);
+
+    env.from.value = LSL_LABEL;
+    env.to.value = LSL_LABEL;
+    const same = commandEvent("show-modal");
+    await env.dialog.dispatch("command", same);
+    console.log(`case2 same club defaultPrevented=${same.defaultPrevented}`);
+    expect(same.defaultPrevented).toBe(true);
+    expect(env.mergeCalls()).toHaveLength(0);
+  });
+
+  test("case 3: two clubs with the same label resolve to their own ids", async () => {
+    const env = clubEnv("fr");
+    const clubs = [...CLUBS, { id: "club-pbl-2", code: "PBL", name: "Pointe Bleue" }];
+    env.api.fillClubOptions(clubs);
+    const values = env.options.children.map((o) => o.value);
+    console.log(`case3 options=${JSON.stringify(values)}`);
+    expect(values).toContain(`${PBL_LABEL} · club-pbl`);
+    expect(values).toContain(`${PBL_LABEL} · club-pbl-2`);
+    env.api.initClubMerge();
+
+    env.from.value = `${PBL_LABEL} · club-pbl`;
+    env.to.value = LSL_LABEL;
+    await env.dialog.dispatch("command", commandEvent("show-modal"));
+    await env.confirm.click();
+    expect(env.mergeCalls()).toHaveLength(1);
+    console.log(`case3 first body=${env.mergeCalls()[0]?.init?.body}`);
+    expect(env.mergeCalls()[0]?.init?.body).toBe('{"fromClubId":"club-pbl","toClubId":"club-lsl"}');
+
+    env.api.fillClubOptions(clubs);
+    env.from.value = `${PBL_LABEL} · club-pbl-2`;
+    env.to.value = LSL_LABEL;
+    await env.dialog.dispatch("command", commandEvent("show-modal"));
+    await env.confirm.click();
+    expect(env.mergeCalls()).toHaveLength(2);
+    console.log(`case3 second body=${env.mergeCalls()[1]?.init?.body}`);
+    expect(env.mergeCalls()[1]?.init?.body).toBe(
+      '{"fromClubId":"club-pbl-2","toClubId":"club-lsl"}',
+    );
+  });
+
+  test("case 4: English heading uses a plain colon", async () => {
+    const env = clubEnv("en");
+    env.api.fillClubOptions(CLUBS);
+    env.from.value = LSL_LABEL;
+    env.to.value = PBL_LABEL;
+    env.api.initClubMerge();
+    await env.dialog.dispatch("command", commandEvent("show-modal"));
+    console.log(`case4 heading=${env.title.textContent}`);
+    expect(env.title.textContent).toBe(`Merge clubs: ${LSL_LABEL} → ${PBL_LABEL}`);
+  });
+});
+
+describe("Retirer asks first", () => {
+  test("case 5: published row opens the dialog; Publier posts at once", async () => {
+    const env = makeEnv("fr");
+    const dialog = env.el("dialog", "meet-unpublish-dialog");
+    const title = env.el("h2", "meet-unpublish-title");
+    const nameLine = env.el("p", "meet-unpublish-name");
+    const confirm = env.el("button", "meet-unpublish-confirm");
+    env.api.initMeetUnpublishDialog();
+
+    const row = env.api.buildMeetRow({ ...publishedMeet }, "4–6 déc. 2026");
+    const retirer = findAll(
+      row,
+      (n) => n.tagName === "BUTTON" && n.textContent === ADMIN_TEXT.fr.unpublish,
+    )[0];
+    expect(retirer).toBeDefined();
+    await retirer?.click();
+    console.log(
+      `case5 dialogOpen=${dialog.open} heading=${title.textContent} name=${nameLine.textContent} publishCalls=${env.publishCalls().length}`,
+    );
+    expect(dialog.open).toBe(true);
+    expect(title.textContent).toBe("Retirer 1 compétition\u202F?");
+    expect(nameLine.textContent).toBe(publishedMeet.name);
+    expect(env.publishCalls()).toHaveLength(0);
+
+    await confirm.click();
+    const posts = env.publishCalls();
+    console.log(
+      `case5 after confirm posts=${JSON.stringify(posts.map((p) => `${p.url} ${p.init?.body}`))}`,
+    );
+    expect(posts).toHaveLength(1);
+    expect(posts[0]?.url).toBe(`/admin/api/meets/${MEET_SLUG}/publish`);
+    expect(posts[0]?.init?.body).toBe('{"published":false}');
+
+    const draftRow = env.api.buildMeetRow({ ...publishedMeet, published: false }, "4–6 déc. 2026");
+    const publier = findAll(
+      draftRow,
+      (n) => n.tagName === "BUTTON" && n.textContent === ADMIN_TEXT.fr.publish,
+    )[0];
+    expect(publier).toBeDefined();
+    await publier?.click();
+    const publishPosts = env.publishCalls();
+    console.log(`case5 Publier body=${publishPosts[1]?.init?.body}`);
+    expect(publishPosts).toHaveLength(2);
+    expect(publishPosts[1]?.init?.body).toBe('{"published":true}');
+  });
+});
+
+describe("Page markup", () => {
+  test("case 9: clubs inputs, datalist, dialog order; meets unpublish dialog order", async () => {
+    const clubsHtml = await renderAdminPage(
+      "fr",
+      new URL("https://diveten.test/admin/clubs"),
+      "clubs",
+      "owner@example.test",
+      false,
+    ).text();
+    console.log(
+      `case9 clubs hasList=${clubsHtml.includes('list="merge-clubs-options"')} hasDatalist=${clubsHtml.includes('<datalist id="merge-clubs-options">')} hasOldSelect=${clubsHtml.includes("from-club-select")}`,
+    );
+    expect(clubsHtml).toMatch(/id="from-club-input"[^>]*list="merge-clubs-options"/);
+    expect(clubsHtml).toMatch(/id="to-club-input"[^>]*list="merge-clubs-options"/);
+    expect(clubsHtml).toContain('<datalist id="merge-clubs-options">');
+    expect(clubsHtml).not.toContain("from-club-select");
+    expect(clubsHtml).toContain('commandfor="merge-clubs-dialog"');
+    expect(clubsHtml).toContain('command="show-modal"');
+    const mergeDialog = clubsHtml.slice(clubsHtml.indexOf('id="merge-clubs-dialog"'));
+    const cancelIdx = mergeDialog.indexOf('id="merge-clubs-cancel"');
+    const confirmIdx = mergeDialog.indexOf('id="merge-clubs-confirm"');
+    const cancelTag = mergeDialog.slice(cancelIdx, mergeDialog.indexOf(">", cancelIdx));
+    console.log(`case9 merge cancelBeforeConfirm=${cancelIdx < confirmIdx} cancelTag=${cancelTag}`);
+    expect(cancelIdx).toBeGreaterThanOrEqual(0);
+    expect(cancelIdx).toBeLessThan(confirmIdx);
+    expect(cancelTag).toContain("autofocus");
+    expect(cancelTag).toContain('command="close"');
+
+    const meetsHtml = await renderAdminPage(
+      "fr",
+      new URL("https://diveten.test/admin"),
+      "meets",
+      "owner@example.test",
+      false,
+    ).text();
+    const unpublishDialog = meetsHtml.slice(meetsHtml.indexOf('id="meet-unpublish-dialog"'));
+    const uCancel = unpublishDialog.indexOf('id="meet-unpublish-cancel"');
+    const uYes = unpublishDialog.indexOf(ADMIN_TEXT.fr.meetsYesUnpublish);
+    console.log(
+      `case9 unpublish cancelBeforeYes=${uCancel < uYes} cancelIdx=${uCancel} yesIdx=${uYes}`,
+    );
+    expect(uCancel).toBeGreaterThanOrEqual(0);
+    expect(uCancel).toBeLessThan(uYes);
+  });
+});
