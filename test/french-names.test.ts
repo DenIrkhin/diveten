@@ -86,16 +86,16 @@ describe("French key", () => {
 });
 
 describe("kept diver", () => {
-  const a = { id: "a", displayName: "CAVANAGH, LOIC", lastDate: "2023-06-04" };
-  const b = { id: "b", displayName: "CAVANNAGH, LOÏC", lastDate: "2019-06-02" };
+  const a = { id: "a", displayName: "VERCHERES, NOELE", lastDate: "2023-06-04" };
+  const b = { id: "b", displayName: "VERCHÈRES, NOËLLE", lastDate: "2019-06-02" };
 
   test("more accents wins", () => {
-    expect(accentCount("CAVANNAGH, LOÏC")).toBe(1);
+    expect(accentCount("VERCHÈRES, NOËLLE")).toBe(2);
     expect(pickKeptDiver(a, b).keep.id).toBe("b");
   });
 
   test("tie: later last meet wins, null is lowest", () => {
-    const plain = { ...b, displayName: "CAVANNAGH, LOIC" };
+    const plain = { ...b, displayName: "VERCHERES, NOELLE" };
     expect(pickKeptDiver(a, plain).keep.id).toBe("a");
     expect(pickKeptDiver({ ...a, lastDate: null }, plain).keep.id).toBe("b");
   });
