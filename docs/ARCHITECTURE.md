@@ -62,7 +62,7 @@ with `PUT /api/ingest/calendar` and the app shows them in the Calendrier tab.
 | `src/match/` | Normalize diver and club names, score candidate duplicates | TypeScript |
 | `ingest/` | Discover results PDFs from the 2010–11 season on, newest season first, skip booklets whose meet starts before 1 September 2010, skip known SHA-256 hashes, upload originals via `PUT /api/ingest/raw/<sha256>`, parse, POST to `/api/ingest`, isolate failures, run matching. With `--reread` (the nightly's first pass): re-read stored originals with an older parser version from the Worker | Bun CLI via `scripts/nightly.ts` on Formik, `pdftotext -layout` (pinned poppler) |
 | `scripts/dev-local.ts` | Local check before anything reaches Cloudflare: serve the real Worker with local D1 and R2, load every booklet on the source pages with the real ingest, and open the app and `/admin` as the owner (`bun run dev:local`) | `wrangler dev` (workerd, state in `.wrangler/state`), a loopback stand-in for Cloudflare Access, Bun |
-| `worker/` API | Token-checked `/api/ingest/raw/<sha256>` (`PUT` upload, `GET` stored original), `/api/ingest`, `/api/ingest/state` (files with their `parser_version`), `/api/ingest/candidates`, health probe; every request that passes the token check is recorded in ingest_log (kept 15 days) for /admin/status | Cloudflare Worker, Kysely on D1, R2 |
+| `worker/` API | Token-checked `/api/ingest/raw/<sha256>` (`PUT` upload, `GET` stored original), `/api/ingest`, `/api/ingest/state` (files with their `parser_version`; with `?dedup=1` also each diver's first and last meet date and every candidate's alias pair), `/api/ingest/candidates`, `/api/ingest/merges` (same-name merges), health probe; every request that passes the token check is recorded in ingest_log (kept 15 days) for /admin/status | Cloudflare Worker, Kysely on D1, R2 |
 | `worker/` LiveMeet | One per live meet: fetch ISS-Live every 10 s, parse, write changes to D1, keep a snapshot for phones. Stops when the meet ends. | Durable Object with an alarm (planned) |
 | `worker/` cron | Every 5 min: read the ISS-Live schedule and wake the LiveMeet for an active meet | Cron Trigger (planned) |
 | `worker/app/` | Published meets, clubs, and athletes as Worker-rendered HTML in French and English, and the diver index `/athletes/index.json` that Athlètes saves for offline search, behind Cloudflare Access | Same Worker, `lang` cookie + `worker/i18n.ts`; the diver index, the meets list and the clubs list are built once per data change and stored in R2 |
@@ -193,8 +193,16 @@ Parser rules taken from real booklets:
   canonical club. Candidates with distance 1 (substitutions, insertions, deletions) are created; transpositions
   count as two edits. A second rule, across all files and clubs, pairs a name printed without a comma
   with another diver's `LAST, First` name at any word break (in place or turned around), score 1,
-  unless one diver is F and the other M; a pair both rules find keeps its one-edit score. Admin
-  decides merges and rejections in `/admin`.
+  unless one diver is F and the other M; a pair both rules find keeps its one-edit score.
+  French names (`src/match/french.ts`) read accents, `Œ`/`Æ`, hyphens, apostrophes, periods, repeated
+  spaces, `SAINT`/`SAINTE` as `ST`/`STE` and doubled letters as equal, and a name without a comma
+  matches in either order. Two divers with the same French name, sexes that agree (or one unknown),
+  no shared event and no candidate between them are merged by the Worker (`POST /api/ingest/merges`),
+  kept under the spelling with more accents (then the latest meet), and recorded like an /admin merge,
+  so Duplicates can undo it; an undone pair stays a candidate. Two divers one edit apart in any meets,
+  same F/M sex, become a candidate scored 0.6, 0.8 with a shared club or a meet span of 12 years or
+  less, 1 with both; never when only the given name's first letter differs or when both dived in one
+  event. Admin decides merges and rejections in `/admin`.
 - The whole site sits behind one Cloudflare Access application (`DiveTen`), with a second Bypass application covering `/api/health` and `/api/ingest*`, so Formik nightly ingestion runs without a login, and the public `/privacy` and `/support` pages, which the Worker answers before any Access check (`worker/public-pages.ts`: French then English, inline CSS, no script). On `diveten.com` only, the bypass also covers three exact app sign-in paths: `/.well-known/apple-app-site-association`, `/api/v1/app-sign-in/callback` and `/api/v1/app-sign-in/exchange`. Every other page and asset—including the shared pool-blue `"10"` mark at `/favicon.svg`, `/favicon.png` (32×32), and `/apple-touch-icon.png` (180×180)—checks the Cloudflare Access JWT assertion (RS256 via `/cdn-cgi/access/certs`), and `/admin*` additionally requires the JWT `email` claim to match `OWNER_EMAIL` (returning 403 for other signed-in viewers, or 503 if unset). In `separate` mode (`ACCESS_ADMIN_MODE`) `/admin*` requires a distinct admin audience (`ACCESS_ADMIN_AUD`) instead of the site's, so a site token is not an admin credential; a missing or unknown mode, or a bad admin audience, answers 503. The iOS app's JSON API under `/api/v1/*` sits under the main application too (no bypass except the three paths above): the app signs in through Access in Safari's login sheet, gets a one-time code on the HTTPS callback, exchanges it at `/api/v1/app-sign-in/exchange` for its Access token, and sends it as the `cf-access-token` header, which Access turns into the `Cf-Access-Jwt-Assertion` the Worker checks.
 - The old host redirects browser GET and HEAD requests to the same path and query on `https://diveten.com` with a non-cacheable `308`. The public pages redirect without sign-in; protected pages redirect after Access, and admin pages also require owner authorization. The old origin still handles the data API, legacy app sign-in, health and ingest, and protected assets and offline index data. The modern sign-in endpoints and Apple association file keep their existing host checks.
 - Language defaults to French, controlled by `?lang=fr|en` and stored in an `HttpOnly` `lang` cookie, with one French/English dictionary per surface (`APP_TEXT` and `ADMIN_TEXT` in `worker/i18n.ts`). A `?lang=` from another site is ignored (see the follow cookie below): the cookie's language stands and no cookie is set. Document titles end with the suffix `· DiveTen Admin` (after a space) in admin (`img-src 'self'` added to its strict CSP) and `· DiveTen` in the results app.
@@ -211,7 +219,7 @@ Parser rules taken from real booklets:
   - **Merge snapshot.** Each diver merge, from a candidate or picked by hand
     (`POST /admin/api/divers/<id>/merge`), writes a `diver_merge_undo` row in its own batch; both
     routes share the same statements.
-  - **Undo.** Duplicates lists the newest 20, and `POST /admin/api/merges/<id>/undo` puts back:
+  - **Undo.** Duplicates lists every merge, and `POST /admin/api/merges/<id>/undo` puts back:
     - the discarded diver, with its aliases and entry rows;
     - the kept diver's sex and hidden flag;
     - the earlier redirects;
@@ -301,7 +309,7 @@ Parser rules taken from real booklets:
   (`BOOKLET_ROW_CEILING`) still fit in `--max-rows`.
 - The Worker enforces that same 500,000 rows per UTC day for every ingest caller, not only the
   nightly. Before each mutation (`POST /api/ingest`, `PUT /api/ingest/calendar`,
-  `POST /api/ingest/candidates`) it reads today's `ingest_write_budget` row. At 500,000 or more it
+  `POST /api/ingest/candidates`, `POST /api/ingest/merges`) it reads today's `ingest_write_budget` row. At 500,000 or more it
   answers 429 `ingest_daily_write_budget` and writes nothing; otherwise it runs the batch and adds the
   `rowsWritten` the route returns with one additive upsert. A batch that throws charges nothing.
   The read and the add are separate, so concurrent calls can both read a total below 500,000; the
