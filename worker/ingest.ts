@@ -6,6 +6,7 @@ import {
   INGEST_CANDIDATE_PAIR_CEILING_CODE,
   INGEST_DAILY_WRITE_BUDGET_CODE,
   INGEST_REQUEST_ROW_CEILING_CODE,
+  MERGE_PAIR_CEILING,
 } from "../src/ingest/budget.ts";
 import { seasonStartYearBounds } from "../src/ingest/source-pages.ts";
 import {
@@ -14,11 +15,14 @@ import {
   type CalendarRequestBody,
   type CalendarResponse,
   type CalendarSection,
+  type DiverDates,
   type DiverObservation,
   INGEST_STEP_HEADER,
   type IngestRequestBody,
   type IngestResponse,
   type IngestStateResponse,
+  type MergePairResult,
+  type MergesResponse,
 } from "../src/ingest/types.ts";
 import { normalizeName } from "../src/match/names.ts";
 import {
@@ -28,6 +32,7 @@ import {
   resultsChanged,
   sumRowsWritten,
 } from "./db.ts";
+import { candidateBetweenSql, diversShareEventSql, mergeSameNamePair } from "./diver-merge.ts";
 import type { Bindings } from "./index.ts";
 import {
   chunkJsonArray,
@@ -809,6 +814,20 @@ async function routeIngest(request: Request, env: Bindings): Promise<Response> {
       files,
       observations: obsRes as DiverObservation[],
     };
+    if (url.searchParams.get("dedup") === "1") {
+      const dates = await env.DB.prepare(
+        `SELECT ed.diver_id AS diverId, MIN(COALESCE(m.start_date, m.end_date)) AS firstDate,
+           MAX(COALESCE(m.end_date, m.start_date)) AS lastDate
+         FROM entry_diver ed JOIN entry e ON e.id = ed.entry_id
+           JOIN event ev ON ev.id = e.event_id JOIN meet m ON m.id = ev.meet_id
+         GROUP BY ed.diver_id ORDER BY ed.diver_id`,
+      ).all<DiverDates>();
+      const pairs = await env.DB.prepare(
+        "SELECT alias_a AS aliasA, alias_b AS aliasB FROM merge_candidate ORDER BY alias_a, alias_b",
+      ).all<{ aliasA: string; aliasB: string }>();
+      body.divers = dates.results;
+      body.candidatePairs = pairs.results;
+    }
     return Response.json(body, { status: 200, headers: COMMON_HEADERS });
   }
 
@@ -847,6 +866,20 @@ async function routeIngest(request: Request, env: Bindings): Promise<Response> {
         { status: 400, headers: COMMON_HEADERS },
       );
     }
+    const rule: unknown = payload.rule;
+    if (rule !== undefined && rule !== "french-near") {
+      return Response.json(
+        { error: "rule must be french-near when set" },
+        { status: 400, headers: COMMON_HEADERS },
+      );
+    }
+    // The French near rule never pairs two divers who share an event or already have a candidate.
+    const diverA = sql`(SELECT diver_id FROM diver_alias WHERE id = json_extract(value, '$.aliasA'))`;
+    const diverB = sql`(SELECT diver_id FROM diver_alias WHERE id = json_extract(value, '$.aliasB'))`;
+    const nearGuard =
+      rule === "french-near"
+        ? sql`AND NOT ${diversShareEventSql(diverA, diverB)} AND NOT ${candidateBetweenSql(diverA, diverB)}`
+        : sql.raw("");
 
     const candidateItems = payload.candidates;
     if (candidateItems.length > CANDIDATE_PAIR_CEILING) {
@@ -922,6 +955,7 @@ async function routeIngest(request: Request, env: Bindings): Promise<Response> {
            AND (SELECT diver_id FROM diver_alias WHERE id = json_extract(value, '$.aliasA')) IS NOT NULL
            AND (SELECT diver_id FROM diver_alias WHERE id = json_extract(value, '$.aliasB')) IS NOT NULL
            AND (SELECT diver_id FROM diver_alias WHERE id = json_extract(value, '$.aliasA')) != (SELECT diver_id FROM diver_alias WHERE id = json_extract(value, '$.aliasB'))
+           ${nearGuard}
          ON CONFLICT (alias_a, alias_b) DO NOTHING`.compile(db),
     );
 
@@ -962,6 +996,84 @@ async function routeIngest(request: Request, env: Bindings): Promise<Response> {
         return Response.json({ error: err.message }, { status: 413, headers: COMMON_HEADERS });
       }
       console.error("Failed to insert candidates");
+      return Response.json(
+        { error: "Internal Server Error" },
+        { status: 500, headers: COMMON_HEADERS },
+      );
+    }
+  }
+
+  if (pathname === "/api/ingest/merges") {
+    if (request.method !== "POST") {
+      return Response.json(
+        { error: "Method Not Allowed" },
+        { status: 405, headers: { allow: "POST", ...COMMON_HEADERS } },
+      );
+    }
+
+    const bodyResult = await readBodyWithCap(request, MAX_BODY_BYTES);
+    if (!bodyResult.ok) {
+      return Response.json(
+        { error: "Payload Too Large: envelope exceeds 8 MiB" },
+        { status: 413, headers: COMMON_HEADERS },
+      );
+    }
+    let payload: unknown;
+    try {
+      payload = JSON.parse(new TextDecoder().decode(bodyResult.bytes));
+    } catch {
+      return Response.json(
+        { error: "Invalid JSON body" },
+        { status: 400, headers: COMMON_HEADERS },
+      );
+    }
+    const pairError = {
+      error: `pairs must be 1 to ${MERGE_PAIR_CEILING} alias pairs, each with aliasA < aliasB`,
+    };
+    if (
+      !isNonNullableObject(payload) ||
+      !Array.isArray(payload.pairs) ||
+      payload.pairs.length < 1 ||
+      payload.pairs.length > MERGE_PAIR_CEILING
+    ) {
+      return Response.json(pairError, { status: 400, headers: COMMON_HEADERS });
+    }
+    const pairs: Array<{ aliasA: string; aliasB: string }> = [];
+    for (const item of payload.pairs) {
+      if (
+        !isNonNullableObject(item) ||
+        typeof item.aliasA !== "string" ||
+        typeof item.aliasB !== "string" ||
+        item.aliasA >= item.aliasB
+      ) {
+        return Response.json(pairError, { status: 400, headers: COMMON_HEADERS });
+      }
+      pairs.push({ aliasA: item.aliasA, aliasB: item.aliasB });
+    }
+
+    try {
+      const budgetDate = await admitIngestForToday(env.DB);
+      if (budgetDate === null) return dailyBudgetRefusal();
+      const db = createDb(env.DB);
+      const results: MergePairResult[] = [];
+      let rowsWritten = 0;
+      for (const pair of pairs) {
+        const outcome = await mergeSameNamePair(env.DB, db, pair);
+        results.push(outcome.result);
+        rowsWritten += outcome.rowsWritten;
+      }
+      const chargeFailure = await chargeIngestForToday(env.DB, budgetDate, rowsWritten);
+      if (chargeFailure) return chargeFailure;
+      const merged = results.filter((result) => result.status === "merged").length;
+      const body: MergesResponse = {
+        results,
+        merged,
+        skipped: results.length - merged,
+        rowsWritten,
+      };
+      return Response.json(body, { status: 200, headers: COMMON_HEADERS });
+    } catch {
+      console.error("Failed to merge same-name divers");
       return Response.json(
         { error: "Internal Server Error" },
         { status: 500, headers: COMMON_HEADERS },

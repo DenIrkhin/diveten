@@ -11,6 +11,8 @@ export const DAILY_INGEST_ROW_BUDGET = 500_000;
 export const INGEST_REQUEST_ROW_CEILING = 50_000;
 /** Submitted pairs one candidate request may carry (also the CLI's batch size). */
 export const CANDIDATE_PAIR_CEILING = 19_000;
+/** Alias pairs one merge request may carry (also the CLI's batch size). */
+export const MERGE_PAIR_CEILING = 5;
 
 export const INGEST_DAILY_WRITE_BUDGET_CODE = "ingest_daily_write_budget";
 export const INGEST_REQUEST_ROW_CEILING_CODE = "ingest_request_row_ceiling";

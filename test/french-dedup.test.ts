@@ -1,0 +1,285 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { runFrenchPass } from "../ingest/french-pass.ts";
+import { INGEST_DAILY_WRITE_BUDGET_CODE } from "../src/ingest/budget.ts";
+import type { IngestStateResponse } from "../src/ingest/types.ts";
+import {
+  aliasIdOf,
+  assertOnlyPlantedRelations,
+  diverIdOf,
+  FRENCH_DEDUP_DIVERS,
+  FRENCH_DEDUP_EXPECT,
+  FRENCH_DEDUP_SEED,
+  plantedCase,
+  rejectedK3Statement,
+  type SeedDiver,
+  seedStatements,
+} from "./helpers/french-dedup-seed.ts";
+import {
+  createTestJwtIssuer,
+  createTestWorker,
+  resetWorkerBundleCache,
+  type TestJwtIssuer,
+  type TestWorker,
+} from "./helpers/worker.ts";
+
+const TOKEN = "french-dedup-ingest-token";
+
+describe("French-name pass", () => {
+  let jwtIssuer: TestJwtIssuer;
+  let worker: TestWorker;
+
+  beforeEach(async () => {
+    resetWorkerBundleCache();
+    jwtIssuer = await createTestJwtIssuer("french-dedup-aud");
+    worker = await createTestWorker({
+      ingestToken: TOKEN,
+      accessIssuer: jwtIssuer.issuer,
+      accessAud: jwtIssuer.audience,
+      ownerEmail: "owner@example.com",
+    });
+  });
+
+  afterEach(async () => {
+    jwtIssuer.close();
+    await worker.dispose();
+  });
+
+  const seed = async (statements: string[]) => {
+    for (const statement of statements) await worker.db.prepare(statement).run();
+  };
+  const authHeaders = { authorization: `Bearer ${TOKEN}` };
+  const fetchState = async (): Promise<IngestStateResponse> => {
+    const res = await worker.fetch("/api/ingest/state?dedup=1", { headers: authHeaders });
+    expect(res.status).toBe(200);
+    return (await res.json()) as IngestStateResponse;
+  };
+  const runPass = async () =>
+    runFrenchPass(await fetchState(), {
+      apiUrl: worker.url.href,
+      token: TOKEN,
+      http: { dailyBudgetCode: INGEST_DAILY_WRITE_BUDGET_CODE },
+    });
+  const count = async (query: string) =>
+    (await worker.db.prepare(query).first<{ n: number }>())?.n ?? -1;
+  const pairOf = (a: number, b: number) =>
+    aliasIdOf(a) < aliasIdOf(b)
+      ? { aliasA: aliasIdOf(a), aliasB: aliasIdOf(b) }
+      : { aliasA: aliasIdOf(b), aliasB: aliasIdOf(a) };
+  const postMerges = (pairs: unknown) =>
+    worker.fetch("/api/ingest/merges", {
+      method: "POST",
+      headers: { ...authHeaders, "content-type": "application/json" },
+      body: JSON.stringify({ pairs }),
+    });
+  const adminHeaders = async () => ({
+    "cf-access-jwt-assertion": await jwtIssuer.signToken(),
+    "content-type": "application/json",
+    origin: worker.url.origin,
+  });
+
+  test("same-key divers merge into the accented spelling with all results, and an /admin undo keeps them apart on the next pass", async () => {
+    await seed(seedStatements(plantedCase("S1").divers));
+    const result = await runPass();
+    expect(result).toMatchObject({ merged: 1, candidates: 0, skipped: 0 });
+
+    const divers = await worker.db.prepare("SELECT id, display_name FROM diver").all();
+    expect(divers.results).toHaveLength(1);
+    expect((divers.results[0] as { display_name: string }).display_name).toBe("VERCHÈRES, NOËLLE");
+    expect(await count("SELECT count(*) AS n FROM diver_alias")).toBe(2);
+    expect(await count("SELECT count(DISTINCT diver_id) AS n FROM entry_diver")).toBe(1);
+    expect(await count("SELECT count(*) AS n FROM entry_diver")).toBe(2);
+    console.log("CHECK test1 merged=1 divers=1 aliases=2 entry_diver=2");
+
+    const stateRes = await worker.fetch("/admin/api/state", {
+      headers: { "cf-access-jwt-assertion": await jwtIssuer.signToken() },
+    });
+    const adminState = (await stateRes.json()) as { merges: Array<{ id: number }> };
+    expect(adminState.merges).toHaveLength(1);
+    console.log("CHECK test1 admin merges listed=1");
+
+    const undo = await worker.fetch(`/admin/api/merges/${adminState.merges[0]?.id}/undo`, {
+      method: "POST",
+      headers: await adminHeaders(),
+      body: JSON.stringify({}),
+    });
+    expect(undo.status).toBe(200);
+    expect(await count("SELECT count(*) AS n FROM diver")).toBe(2);
+    expect(await count("SELECT count(*) AS n FROM merge_candidate WHERE status = 'open'")).toBe(1);
+    console.log("CHECK test1 undo status=200 divers=2 openCandidates=1");
+
+    const second = await runPass();
+    expect(second).toMatchObject({ merged: 0, candidates: 0, skipped: 1 });
+    expect(await count("SELECT count(*) AS n FROM diver")).toBe(2);
+    console.log("CHECK test1 second pass merged=0 skipped=1 divers=2");
+  });
+
+  test("the merge endpoint refuses names that differ, F with M, a shared event and a decided pair", async () => {
+    const k1 = plantedCase("K1").divers;
+    const k2 = plantedCase("K2").divers;
+    const k3 = plantedCase("K3").divers;
+    const divers: SeedDiver[] = [...k1, ...k2, ...k3];
+    await seed(seedStatements(divers, [rejectedK3Statement()]));
+    const [k1a, k1b] = k1 as [SeedDiver, SeedDiver];
+    const [k2a, k2b] = k2 as [SeedDiver, SeedDiver];
+    const [k3a, k3b] = k3 as [SeedDiver, SeedDiver];
+
+    const res = await postMerges([
+      pairOf(k1a.n, k2a.n),
+      pairOf(k1a.n, k1b.n),
+      pairOf(k2a.n, k2b.n),
+      pairOf(k3a.n, k3b.n),
+    ]);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      results: Array<{ status: string; reason?: string }>;
+      merged: number;
+      skipped: number;
+    };
+    expect(body.results.map((r) => r.reason)).toEqual([
+      "names_differ",
+      "sex",
+      "same_event",
+      "decided",
+    ]);
+    expect(body.merged).toBe(0);
+    expect(body.skipped).toBe(4);
+    expect(await count("SELECT count(*) AS n FROM diver")).toBe(6);
+    console.log("CHECK test2 reasons=names_differ,sex,same_event,decided merged=0 divers=6");
+
+    expect((await postMerges([])).status).toBe(400);
+    const six = Array.from({ length: 6 }, () => pairOf(k1a.n, k1b.n));
+    expect((await postMerges(six)).status).toBe(400);
+    expect((await postMerges([{ aliasA: "b", aliasB: "a" }])).status).toBe(400);
+    expect((await postMerges([{ aliasA: "a", aliasB: "a" }])).status).toBe(400);
+    const get = await worker.fetch("/api/ingest/merges", { headers: authHeaders });
+    expect(get.status).toBe(405);
+    console.log("CHECK test2 400 for 0 pairs, 6 pairs, aliasA>=aliasB; 405 for GET");
+  });
+
+  test("near: two divers in different meets one edit apart become one candidate; same event and given initial make none", async () => {
+    const divers = [
+      ...plantedCase("N2").divers,
+      ...plantedCase("E1").divers,
+      ...plantedCase("E2").divers,
+    ];
+    await seed(seedStatements(divers));
+    const result = await runPass();
+    expect(result).toMatchObject({ merged: 0, candidates: 1, skipped: 0 });
+
+    const rows = await worker.db
+      .prepare("SELECT alias_a, alias_b, score, status FROM merge_candidate")
+      .all<{ alias_a: string; alias_b: string; score: number; status: string }>();
+    const n2 = plantedCase("N2").divers;
+    expect(rows.results).toEqual([
+      {
+        ...(({ aliasA, aliasB }) => ({ alias_a: aliasA, alias_b: aliasB }))(
+          pairOf((n2[0] as SeedDiver).n, (n2[1] as SeedDiver).n),
+        ),
+        score: 0.8,
+        status: "open",
+      },
+    ]);
+    console.log(
+      "CHECK test3 candidates=1 score=0.8 (N2); E1 given initial and E2 same event: none",
+    );
+
+    const bad = await worker.fetch("/api/ingest/candidates", {
+      method: "POST",
+      headers: { ...authHeaders, "content-type": "application/json" },
+      body: JSON.stringify({ candidates: [], rule: "nope" }),
+    });
+    expect(bad.status).toBe(400);
+    console.log("CHECK test3 rule=nope status=400");
+  });
+
+  test("existing-data pass over 237 seeded divers merges every planted same-key group, proposes every planted near pair and changes nothing else", async () => {
+    assertOnlyPlantedRelations();
+    await seed(FRENCH_DEDUP_SEED);
+    expect(FRENCH_DEDUP_DIVERS).toHaveLength(237);
+    expect(await count("SELECT count(*) AS n FROM diver")).toBe(237);
+    console.log("CHECK a4 divers before=237");
+
+    const first = await runPass();
+    expect(first).toMatchObject(FRENCH_DEDUP_EXPECT);
+    expect(await count("SELECT count(*) AS n FROM diver")).toBe(228);
+    console.log("CHECK a4 divers after=228 merged=9 candidates=4 skipped=3");
+
+    const keptNames: Record<string, string> = {
+      S1: "VERCHÈRES, NOËLLE",
+      S2: "CŒURDEROY, ANAÏS",
+      S3: "TRUDELLE, JEAN-SÉBASTIEN",
+      S4: "D'ARGENSON, MAÉLIS",
+      S5: "ST AUBERTIN, LUDOVIC",
+      S6: "ST-VALLIER, OCTAVE",
+      S7: "CARIGNAN, PERINE",
+      S8: "FALARDEAU, ZÉPHIR",
+    };
+    const aliasRows = await worker.db
+      .prepare(
+        "SELECT da.id AS alias_id, da.diver_id, d.display_name FROM diver_alias da JOIN diver d ON d.id = da.diver_id",
+      )
+      .all<{ alias_id: string; diver_id: string; display_name: string }>();
+    const byAlias = new Map(aliasRows.results.map((r) => [r.alias_id, r]));
+    const grouped = new Set<string>();
+    for (const [code, expectedName] of Object.entries(keptNames)) {
+      const rows = plantedCase(code).divers.map((d) => byAlias.get(aliasIdOf(d.n)));
+      const ids = new Set(rows.map((r) => r?.diver_id));
+      expect(ids.size).toBe(1);
+      expect(rows[0]?.display_name).toBe(expectedName);
+      for (const d of plantedCase(code).divers) grouped.add(aliasIdOf(d.n));
+    }
+    for (const diver of FRENCH_DEDUP_DIVERS) {
+      if (grouped.has(aliasIdOf(diver.n))) continue;
+      expect(byAlias.get(aliasIdOf(diver.n))?.diver_id).toBe(diverIdOf(diver.n));
+    }
+    console.log("CHECK a4 S1-S8 each on one diver with the kept name; every other alias unmoved");
+
+    const open = await worker.db
+      .prepare(
+        "SELECT alias_a, alias_b, score FROM merge_candidate WHERE status = 'open' ORDER BY score, alias_a",
+      )
+      .all<{ alias_a: string; alias_b: string; score: number }>();
+    const expectedOpen = [
+      ["N1", 0.6],
+      ["N2", 0.8],
+      ["N3", 1],
+      ["N4", 0.8],
+    ] as const;
+    const toRow = (code: string, score: number) => {
+      const [a, b] = plantedCase(code).divers as [SeedDiver, SeedDiver];
+      const pair =
+        aliasIdOf(a.n) < aliasIdOf(b.n)
+          ? [aliasIdOf(a.n), aliasIdOf(b.n)]
+          : [aliasIdOf(b.n), aliasIdOf(a.n)];
+      return { alias_a: pair[0] as string, alias_b: pair[1] as string, score };
+    };
+    const sortRows = (rows: Array<{ alias_a: string; score: number }>) =>
+      [...rows].sort((x, y) => x.score - y.score || x.alias_a.localeCompare(y.alias_a));
+    expect(open.results).toEqual(sortRows(expectedOpen.map(([code, score]) => toRow(code, score))));
+    console.log("CHECK a4 open candidates N1=0.6 N2=0.8 N3=1 N4=0.8");
+
+    const rejected = await worker.db
+      .prepare("SELECT status FROM merge_candidate WHERE id = 'cand-k3'")
+      .first<{ status: string }>();
+    expect(rejected?.status).toBe("rejected");
+    console.log("CHECK a4 K3 candidate row still rejected");
+
+    const dump = async () =>
+      JSON.stringify(
+        await Promise.all(
+          [
+            "SELECT * FROM diver ORDER BY id",
+            "SELECT * FROM diver_alias ORDER BY id",
+            "SELECT * FROM entry_diver ORDER BY entry_id, position",
+            "SELECT * FROM merge_candidate ORDER BY id",
+            "SELECT * FROM diver_merge ORDER BY discarded_id",
+          ].map(async (q) => (await worker.db.prepare(q).all()).results),
+        ),
+      );
+    const before = await dump();
+    const second = await runPass();
+    expect(second).toMatchObject({ merged: 0, candidates: 0, skipped: 3 });
+    expect(await dump()).toBe(before);
+    console.log("CHECK a4 second pass merged=0 candidates=0 skipped=3, no row changed");
+  });
+});

@@ -30,6 +30,7 @@ import {
 import { generateCandidates } from "../src/match/names.ts";
 import { parseIssBooklet } from "../src/parsers/iss-booklet.ts";
 import { parseSeasonCalendar } from "./calendar.ts";
+import { type FrenchPassResult, runFrenchPass } from "./french-pass.ts";
 import {
   type HttpRetryOptions,
   HttpStatusError,
@@ -644,6 +645,11 @@ function parseStateResponse(text: string, context: string): IngestStateResponse 
       throw new NonRetriableError(`${context}: malformed state file entry`);
     }
   }
+  for (const field of [obj.divers, obj.candidatePairs]) {
+    if (field !== undefined && !Array.isArray(field)) {
+      throw new NonRetriableError(`${context}: malformed state payload`);
+    }
+  }
   return obj as unknown as IngestStateResponse;
 }
 
@@ -1164,6 +1170,7 @@ export async function runIngest(
     // changed nothing sends nothing. This second state read of the pass carries
     // INGEST_STEP_HEADER, so the Worker's ingest log counts each pass once (/admin/status).
     let candidatesInserted = 0;
+    let frenchCandidates = 0;
     let candidateRowsWritten = 0;
     if (!opts.reread || rereadPostAttempted) {
       if (workerFull) {
@@ -1172,7 +1179,7 @@ export async function runIngest(
         );
       } else {
         const freshState = await requestWithRetry(
-          stateUrl,
+          new URL("/api/ingest/state?dedup=1", opts.apiUrl).href,
           {
             redirect: "error",
             headers: {
@@ -1193,73 +1200,95 @@ export async function runIngest(
           throw new Error(`Fresh-state request failed: ${formatSafeError(err, opts.token)}`);
         });
 
-        const candidates = generateCandidates(freshState.observations ?? []);
-        const candUrl = new URL("/api/ingest/candidates", opts.apiUrl).href;
-        const startedAt = performance.now();
-        for (let start = 0; start < candidates.length; start += CANDIDATE_PAIR_CEILING) {
-          const candReq: CandidatesRequestBody = {
-            candidates: candidates.slice(start, start + CANDIDATE_PAIR_CEILING),
-          };
-          try {
-            const candJson = await requestWithRetry(
-              candUrl,
-              {
-                method: "POST",
-                redirect: "error",
-                headers: {
-                  authorization: `Bearer ${opts.token}`,
-                  "content-type": "application/json",
-                  accept: "application/json",
-                },
-                body: JSON.stringify(candReq),
-              },
-              async (res) => {
-                if (!res.ok) {
-                  throw new NonRetriableError(`Candidate POST failed: HTTP ${res.status}`);
-                }
-                const text = await res.text();
-                const parsed = parseJsonObject(text, "Candidate POST response");
-                if (typeof parsed.inserted !== "number" || typeof parsed.rowsWritten !== "number") {
-                  throw new NonRetriableError(
-                    "Candidate POST response: missing numeric inserted or rowsWritten field",
-                  );
-                }
-                return parsed as unknown as CandidatesResponse;
-              },
-              mutationHttp,
-            );
-            candidatesInserted += candJson.inserted;
-            candidateRowsWritten += candJson.rowsWritten;
-          } catch (err) {
-            if (err instanceof IngestDailyBudgetError) {
-              workerFull = true;
-              console.log(
-                JSON.stringify({
-                  kind: "candidates",
-                  status: "deferred",
-                  inserted: candidatesInserted,
-                  rowsWritten: candidateRowsWritten,
-                }),
-              );
-              break;
-            }
-            throw new Error(`Candidate POST failed: ${formatSafeError(err, opts.token)}`);
-          }
+        let frenchResult: FrenchPassResult | null;
+        try {
+          frenchResult = await runFrenchPass(freshState, {
+            apiUrl: opts.apiUrl,
+            token: opts.token,
+            http: mutationHttp,
+          });
+        } catch (err) {
+          throw new Error(`French-name pass failed: ${formatSafeError(err, opts.token)}`);
         }
-        if (!workerFull && candidates.length > 0) {
+        frenchCandidates = frenchResult?.candidates ?? 0;
+
+        if (frenchResult?.deferred) {
+          workerFull = true;
           console.log(
-            JSON.stringify({
-              kind: "candidates",
-              inserted: candidatesInserted,
-              rowsWritten: candidateRowsWritten,
-              elapsedSeconds: elapsedSince(startedAt),
-            }),
+            JSON.stringify({ kind: "candidates", status: "deferred", inserted: 0, rowsWritten: 0 }),
           );
+        } else {
+          const candidates = generateCandidates(freshState.observations ?? []);
+          const candUrl = new URL("/api/ingest/candidates", opts.apiUrl).href;
+          const startedAt = performance.now();
+          for (let start = 0; start < candidates.length; start += CANDIDATE_PAIR_CEILING) {
+            const candReq: CandidatesRequestBody = {
+              candidates: candidates.slice(start, start + CANDIDATE_PAIR_CEILING),
+            };
+            try {
+              const candJson = await requestWithRetry(
+                candUrl,
+                {
+                  method: "POST",
+                  redirect: "error",
+                  headers: {
+                    authorization: `Bearer ${opts.token}`,
+                    "content-type": "application/json",
+                    accept: "application/json",
+                  },
+                  body: JSON.stringify(candReq),
+                },
+                async (res) => {
+                  if (!res.ok) {
+                    throw new NonRetriableError(`Candidate POST failed: HTTP ${res.status}`);
+                  }
+                  const text = await res.text();
+                  const parsed = parseJsonObject(text, "Candidate POST response");
+                  if (
+                    typeof parsed.inserted !== "number" ||
+                    typeof parsed.rowsWritten !== "number"
+                  ) {
+                    throw new NonRetriableError(
+                      "Candidate POST response: missing numeric inserted or rowsWritten field",
+                    );
+                  }
+                  return parsed as unknown as CandidatesResponse;
+                },
+                mutationHttp,
+              );
+              candidatesInserted += candJson.inserted;
+              candidateRowsWritten += candJson.rowsWritten;
+            } catch (err) {
+              if (err instanceof IngestDailyBudgetError) {
+                workerFull = true;
+                console.log(
+                  JSON.stringify({
+                    kind: "candidates",
+                    status: "deferred",
+                    inserted: candidatesInserted,
+                    rowsWritten: candidateRowsWritten,
+                  }),
+                );
+                break;
+              }
+              throw new Error(`Candidate POST failed: ${formatSafeError(err, opts.token)}`);
+            }
+          }
+          if (!workerFull && candidates.length > 0) {
+            console.log(
+              JSON.stringify({
+                kind: "candidates",
+                inserted: candidatesInserted,
+                rowsWritten: candidateRowsWritten,
+                elapsedSeconds: elapsedSince(startedAt),
+              }),
+            );
+          }
         }
       }
     }
 
-    return emitSummary(candidatesInserted);
+    return emitSummary(candidatesInserted + frenchCandidates);
   } finally {
     await rm(tempDir, { recursive: true, force: true });
   }

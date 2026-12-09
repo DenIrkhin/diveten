@@ -91,6 +91,10 @@ export interface AliasPair {
 export interface IngestStateResponse {
   files: Array<{ sha256: string; url: string; parser_version: string }>;
   observations: DiverObservation[];
+  /** Each diver's first and last meet date. Present only on `?dedup=1`. */
+  divers?: DiverDates[];
+  /** Every merge candidate's alias pair, whatever its status. Present only on `?dedup=1`. */
+  candidatePairs?: AliasPair[];
 }
 
 /**
@@ -108,10 +112,33 @@ export interface CandidatePairInput {
 
 export interface CandidatesRequestBody {
   candidates: CandidatePairInput[];
+  /** `french-near`: the French-name pass's near pairs, which the Worker also checks for a shared event and an earlier decision. */
+  rule?: "french-near";
 }
 
 export interface CandidatesResponse {
   inserted: number;
   /** D1 `meta.rows_written` summed over the candidate batches. */
+  rowsWritten: number;
+}
+
+export interface MergesRequestBody {
+  pairs: AliasPair[];
+}
+export type MergeSkipReason =
+  | "missing"
+  | "same_diver"
+  | "names_differ"
+  | "sex"
+  | "same_event"
+  | "decided"
+  | "changed";
+export type MergePairResult =
+  | (AliasPair & { status: "merged"; keptDiverId: string; discardedDiverId: string })
+  | (AliasPair & { status: "skipped"; reason: MergeSkipReason });
+export interface MergesResponse {
+  results: MergePairResult[];
+  merged: number;
+  skipped: number;
   rowsWritten: number;
 }
