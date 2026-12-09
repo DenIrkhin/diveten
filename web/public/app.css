@@ -28,6 +28,8 @@
   --cal-provincial: #0369a1;
   --cal-regional: #0f766e;
   --cal-other: #5b6b82;
+  --star: #b45309;
+  --star-bg: #fef3c7;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -61,6 +63,8 @@
     --cal-provincial: #38bdf8;
     --cal-regional: #2dd4bf;
     --cal-other: #94a3b8;
+    --star: #fbbf24;
+    --star-bg: #422006;
   }
 }
 
@@ -89,7 +93,7 @@ a:hover {
 }
 
 /* Links inside running text are underlined, so they never rely on colour alone */
-:where(p, .meta, .empty, .privacy-notice) a:not(.btn-pdf, .chip, .follow-link, .tab-item) {
+:where(p, .meta, .empty, .privacy-notice) a:not(.btn-pdf, .chip, .tab-item) {
   text-decoration: underline;
 }
 
@@ -494,7 +498,8 @@ main {
 }
 
 .app-sidebar .lang-switch a,
-.mobile-header .lang-switch a {
+.mobile-header .lang-switch a,
+.settings-lang .lang-switch a {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -509,14 +514,16 @@ main {
 }
 
 .app-sidebar .lang-switch a:hover,
-.mobile-header .lang-switch a:hover {
+.mobile-header .lang-switch a:hover,
+.settings-lang .lang-switch a:hover {
   background: rgba(255, 255, 255, 0.1);
   color: var(--rail-text);
   text-decoration: none;
 }
 
 .app-sidebar .lang-switch a[aria-current="true"],
-.mobile-header .lang-switch a[aria-current="true"] {
+.mobile-header .lang-switch a[aria-current="true"],
+.settings-lang .lang-switch a[aria-current="true"] {
   background: var(--rail-text);
   color: var(--rail-bg);
 }
@@ -531,27 +538,11 @@ main {
   outline-offset: 1px;
 }
 
-/* Settings page */
+/* Settings page: the same switch as the header and the rail, in the rail colours */
 .settings-lang .lang-switch {
   max-width: 200px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-}
-
-.settings-lang .lang-switch a {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 44px;
-  border-radius: 6px;
-  color: var(--text);
-  font-weight: 600;
-  text-decoration: none;
-}
-
-.settings-lang .lang-switch a[aria-current="true"] {
   background: var(--rail-bg);
-  color: var(--rail-text);
+  border-color: var(--rail-border);
 }
 
 .settings-list {
@@ -1635,17 +1626,63 @@ table.board-table .num {
   color: var(--muted);
 }
 
-/* Followed divers */
-.follow-link {
+/* Follow toggle: one button; a filled amber star and tint while the diver is followed */
+.follow-form {
+  margin: 0;
+  flex: none;
+}
+
+.follow-toggle {
   display: inline-flex;
   align-items: center;
+  gap: 6px;
   min-height: 44px;
-  padding: 0 16px;
-  margin-top: 12px;
-  border: 1px solid var(--link);
-  border-radius: 8px;
+  padding: 0 14px;
+  border: 1px solid var(--control-border);
+  border-radius: 22px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
   font-weight: 600;
-  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  /* After the #follow-<id> jump the phone's sticky 56 px top bar never covers the button */
+  scroll-margin-top: 72px;
+}
+
+.follow-toggle:hover {
+  background: var(--surface-hover);
+}
+
+.follow-toggle[aria-pressed="true"] {
+  background: var(--star-bg);
+  border-color: var(--star);
+}
+
+.follow-star {
+  flex: none;
+}
+
+.follow-toggle[aria-pressed="true"] .follow-star {
+  fill: var(--star);
+  stroke: var(--star);
+}
+
+/* The name and the toggle share the diver card's first row; a long name wraps beside it */
+.header-title {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: start;
+}
+
+.followed-mark {
+  color: var(--star);
+}
+
+.followed-star {
+  fill: currentColor;
+  vertical-align: -2px;
 }
 
 .followed-list {
@@ -1655,8 +1692,22 @@ table.board-table .num {
 }
 
 .followed-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 12px;
+  align-items: start;
   padding: 10px 0;
   border-bottom: 1px solid var(--border);
+}
+
+.followed-list li > * {
+  grid-column: 1;
+  justify-self: start;
+}
+
+.followed-list li > .follow-form {
+  grid-column: 2;
+  grid-row: 1 / span 3;
 }
 
 .followed-list li:last-child {

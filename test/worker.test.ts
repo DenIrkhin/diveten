@@ -6414,11 +6414,11 @@ describe("Worker results pages behind Cloudflare Access", () => {
     const diverHtml = await (
       await worker.fetch(`/athletes/${aliceId}`, { headers: followed })
     ).text();
-    expect(diverHtml).toContain(`?unfollow=${aliceId}`);
+    expect(diverHtml).toContain(`<input type="hidden" name="unfollow" value="${aliceId}">`);
     const firstDives = diverHtml.match(/href="(\/meets\/[0-9a-f]{64}\/\d+\/\d+)"/)?.[1];
     expect(firstDives).toBeDefined();
     const notFollowingHtml = await (await worker.fetch(`/athletes/${aliceId}`, { headers })).text();
-    expect(notFollowingHtml).toContain(`?follow=${aliceId}`);
+    expect(notFollowingHtml).toContain(`<input type="hidden" name="follow" value="${aliceId}">`);
 
     const athletesHtml = await (await worker.fetch("/athletes", { headers: followed })).text();
     const section = athletesHtml.split('class="followed"')[1]?.split("</section>")[0] ?? "";
@@ -6580,7 +6580,9 @@ describe("Worker results pages behind Cloudflare Access", () => {
     const html = await res.text();
     expect(html).toContain('<html lang="fr">');
     expect(html).toContain(`/athletes/${aliceId}`);
-    expect(html).toContain(`/settings?unfollow=${aliceId}`);
+    expect(html).toContain(
+      `<form method="get" action="/settings#follow-${aliceId}" class="follow-form"><input type="hidden" name="unfollow" value="${aliceId}">`,
+    );
     for (const page of DEFAULT_SOURCE_PAGES) expect(html).toContain(`href="${page}"`);
     expect(html).not.toContain("mailto:");
     expect(html).toContain("Pour masquer un profil");
@@ -7105,7 +7107,11 @@ describe("Worker results pages behind Cloudflare Access", () => {
     const settings = await (
       await worker.fetch("/settings", { headers: await viewerHeaders({ cookie }) })
     ).text();
-    expect(settings.split(`/settings?unfollow=${kept.diver_id}`)).toHaveLength(2);
+    expect(
+      settings.split(
+        `<form method="get" action="/settings#follow-${kept.diver_id}" class="follow-form"><input type="hidden" name="unfollow" value="${kept.diver_id}">`,
+      ),
+    ).toHaveLength(2);
     expect(settings).not.toContain(discarded.diver_id);
     const athletes = await (
       await worker.fetch("/athletes", { headers: await viewerHeaders({ cookie }) })

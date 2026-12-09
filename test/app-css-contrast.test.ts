@@ -52,6 +52,11 @@ const PAIRS = [
   { what: "first-place medal text", fg: "--medal-1-text", bg: "--medal-1-bg", min: 4.5 },
   { what: "penalty on a phone dive card", fg: "--danger", bg: "--surface", min: 4.5 },
   { what: "input and select border", fg: "--control-border", bg: "--bg", min: 3 },
+  { what: "pressed follow star on its fill", fg: "--star", bg: "--star-bg", min: 3 },
+  { what: "pressed follow star on a card", fg: "--star", bg: "--surface", min: 3 },
+  { what: "follow toggle label on its pressed fill", fg: "--text", bg: "--star-bg", min: 4.5 },
+  { what: "follow toggle border on a card", fg: "--control-border", bg: "--surface", min: 3 },
+  { what: "selected language on the settings switch", fg: "--rail-text", bg: "--rail-bg", min: 3 },
 ] as const;
 
 const SCHEMES = [

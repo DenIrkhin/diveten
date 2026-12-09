@@ -130,29 +130,64 @@ describe("Find and follow on the results pages", () => {
     expect(enBar).toContain('title="English" aria-current="true">EN</a>');
   });
 
-  test("a followed athlete shows that it is followed", async () => {
-    const cookie = `diveten-follow=${alice}`;
-    const fr = await page(`/athletes/${alice}?lang=fr`, cookie);
-    expect(fr.body).toContain(
-      '<span class="follow-status"><span aria-hidden="true">★</span> Suivi</span>',
-    );
-    expect(fr.body).toContain(
-      `<a class="follow-link" href="/athletes/${alice}?unfollow=${alice}" rel="nofollow">Ne plus suivre</a>`,
-    );
-
-    const en = await page(`/athletes/${alice}?lang=en`, cookie);
-    expect(en.body).toContain('<span aria-hidden="true">★</span> Following</span>');
-    expect(en.body).toContain('rel="nofollow">Unfollow</a>');
+  test("the follow toggle keeps one name and shows its state with aria-pressed", async () => {
+    const form = (field: "follow" | "unfollow", kept: string) =>
+      `<form method="get" action="/athletes/${alice}#follow-${alice}" class="follow-form"><input type="hidden" name="${field}" value="${alice}">${kept}<button type="submit" id="follow-${alice}" class="follow-toggle"`;
+    const lang = (code: string) => `<input type="hidden" name="lang" value="${code}">`;
 
     const plain = await page(`/athletes/${alice}?lang=fr`);
+    expect(plain.body).toContain(form("follow", lang("fr")));
     expect(plain.body).toContain(
-      `<a class="follow-link" href="/athletes/${alice}?follow=${alice}" rel="nofollow">Suivre</a>`,
+      `id="follow-${alice}" class="follow-toggle" aria-pressed="false" aria-label="Suivre COURVILLE, Alice">`,
     );
-    expect(plain.body).not.toContain("follow-status");
+    expect(plain.body.split('class="follow-toggle"')).toHaveLength(2);
+    for (const gone of ["follow-status", "follow-link", "Ne plus suivre"]) {
+      expect(plain.body).not.toContain(gone);
+    }
 
-    const follow = await page(`/athletes/${alice}?follow=${alice}`);
+    const cookie = `diveten-follow=${alice}`;
+    const fr = await page(`/athletes/${alice}?lang=fr`, cookie);
+    expect(fr.body).toContain(form("unfollow", lang("fr")));
+    expect(fr.body).toContain('aria-pressed="true" aria-label="Suivre COURVILLE, Alice">');
+    expect(fr.body).toContain("<span>Suivre</span></button></form>");
+    expect(fr.body).not.toContain("Ne plus suivre");
+
+    const en = await page(`/athletes/${alice}?lang=en`, cookie);
+    expect(en.body).toContain('aria-pressed="true" aria-label="Follow COURVILLE, Alice">');
+    expect(en.body).toContain("<span>Follow</span></button></form>");
+    expect(en.body).not.toContain("Unfollow");
+
+    // The board view keeps its view through the toggle.
+    const board = await page(`/athletes/${alice}?view=board&lang=fr`);
+    expect(board.body).toContain(
+      form("follow", `<input type="hidden" name="view" value="board">${lang("fr")}`),
+    );
+    const follow = await page(`/athletes/${alice}?follow=${alice}&view=board`);
     expect(follow.status).toBe(302);
-    expect(new URL(follow.location ?? "", "http://localhost").pathname).toBe(`/athletes/${alice}`);
+    const target = new URL(follow.location ?? "", "http://localhost");
+    expect(target.pathname).toBe(`/athletes/${alice}`);
+    expect(target.search).toBe("?view=board");
+  });
+
+  test("Suivis, Réglages and search results show the same follow state", async () => {
+    const cookie = `diveten-follow=${alice}`;
+    const row = (path: string) =>
+      `<form method="get" action="${path}#follow-${alice}" class="follow-form"><input type="hidden" name="unfollow" value="${alice}"><input type="hidden" name="lang" value="fr"><button type="submit" id="follow-${alice}" class="follow-toggle" aria-pressed="true" aria-label="Suivre COURVILLE, Alice">`;
+
+    const athletes = await page("/athletes?lang=fr", cookie);
+    expect(athletes.body).toContain('<h2 id="followed-title">Suivis (1)</h2>');
+    expect(athletes.body).toContain(row("/athletes"));
+
+    const settings = await page("/settings?lang=fr", cookie);
+    expect(settings.body).toContain(row("/settings"));
+    expect(settings.body).not.toContain("Ne plus suivre");
+
+    const search = await page("/athletes?q=courville&lang=fr", cookie);
+    expect(search.body).toContain(
+      `<a href="/athletes/${alice}">COURVILLE, Alice</a> <span class="followed-mark">`,
+    );
+    expect(search.body).toContain('<span class="sr-only">Suivi</span></span>');
+    expect((await page("/athletes?q=courville&lang=fr")).body).not.toContain("followed-mark");
   });
 
   test("the HC and V legend lists only the tags the ranking shows", async () => {

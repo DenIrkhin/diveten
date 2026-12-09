@@ -151,6 +151,13 @@ const ICON_SETTINGS = svgIcon(
   '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
 );
 
+// The follow star: an outline that CSS fills while the toggle is pressed, and the mark on a
+// followed diver in search results.
+const STAR_SHAPE =
+  '<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>';
+const ICON_STAR = svgIcon(20, "follow-star", STAR_SHAPE);
+const ICON_STAR_MARK = svgIcon(16, "followed-star", STAR_SHAPE);
+
 const NAV_ITEMS: Array<{
   id: "meets" | "calendar" | "athletes" | "clubs" | "settings";
   href: string;
@@ -180,6 +187,30 @@ export function buildQueryHref(url: URL, updates: Record<string, string | null>)
     }
   }
   return `${target.pathname}${target.search}`;
+}
+
+/**
+ * The follow toggle: a GET form to `path` that sends `follow` or `unfollow` with the page's other
+ * query parameters and returns to the button through `#follow-<id>`. Its name stays
+ * "Suivre <name>" / "Follow <name>" in both states; aria-pressed and the filled star show the state.
+ */
+function followToggle(
+  ctx: AppPageContext,
+  path: string,
+  diverId: string,
+  name: string,
+  following: boolean,
+): string {
+  const t = APP_TEXT[ctx.lang];
+  const anchor = `follow-${encodeURIComponent(diverId)}`;
+  const kept = [...ctx.url.searchParams]
+    .filter(([key]) => key !== "follow" && key !== "unfollow")
+    .map(
+      ([key, value]) =>
+        `<input type="hidden" name="${escapeHtml(key)}" value="${escapeHtml(value)}">`,
+    )
+    .join("");
+  return `<form method="get" action="${escapeHtml(path)}#${anchor}" class="follow-form"><input type="hidden" name="${following ? "unfollow" : "follow"}" value="${escapeHtml(diverId)}">${kept}<button type="submit" id="${anchor}" class="follow-toggle" aria-pressed="${following ? "true" : "false"}" aria-label="${escapeHtml(`${t.follow} ${name}`)}">${ICON_STAR}<span>${escapeHtml(t.follow)}</span></button></form>`;
 }
 
 /** One step of the breadcrumb trail. `label` is plain text; it is escaped when rendered. */
@@ -1050,11 +1081,14 @@ export function renderAthletesPage(
   } else if (athletes.length === 0) {
     resultsHtml = `<p class="empty">${escapeHtml(t.noAthletes)}</p>`;
   } else {
-    // Each name with its club; app.js builds the same markup for offline results.
+    // Each name with its club, and a star on a followed diver;
+    // app.js builds the same markup for offline results, without the star (the follow cookie is
+    // HttpOnly).
+    const followedIds = new Set(ctx.followedIds);
     const items = athletes
       .map(
         (d) =>
-          `<li><a href="/athletes/${encodeURIComponent(d.id)}">${escapeHtml(d.display_name)}</a>${d.club ? ` <span class="athlete-club">· ${escapeHtml(d.club)}</span>` : ""}</li>`,
+          `<li><a href="/athletes/${encodeURIComponent(d.id)}">${escapeHtml(d.display_name)}</a>${followedIds.has(d.id) ? ` <span class="followed-mark">${ICON_STAR_MARK}<span class="sr-only">${escapeHtml(t.followingStatus)}</span></span>` : ""}${d.club ? ` <span class="athlete-club">· ${escapeHtml(d.club)}</span>` : ""}</li>`,
       )
       .join("");
     const moreHtml = hasMore ? `<p class="meta">${escapeHtml(t.tooMany)}</p>` : "";
@@ -1073,13 +1107,14 @@ export function renderAthletesPage(
       if (r.apparatus === "team" && r.club) latest.push(escapeHtml(r.club));
       return `<li><a class="followed-name" href="/athletes/${encodeURIComponent(r.diver_id)}">${escapeHtml(r.display_name)}</a>
         <span class="followed-latest">${latest.filter((part) => part !== "").join(" · ")}</span>
-        ${r.has_dives === 1 ? divesLink(divesHref, r.display_name, r.total, t, "followed-total") : `<span class="followed-total">${totalText}</span>`}</li>`;
+        ${r.has_dives === 1 ? divesLink(divesHref, r.display_name, r.total, t, "followed-total") : `<span class="followed-total">${totalText}</span>`}
+        ${followToggle(ctx, "/athletes", r.diver_id, r.display_name, true)}</li>`;
     })
     .join("");
   const followedHtml =
     followed.length > 0
       ? `<section class="followed" aria-labelledby="followed-title">
-  <h2 id="followed-title">${escapeHtml(t.following)}</h2>
+  <h2 id="followed-title">${escapeHtml(t.following)} (${followed.length})</h2>
   <ul class="followed-list">${followedItems}</ul>
 </section>
 `
@@ -1206,24 +1241,26 @@ export function renderAthletePage(
   const privacyHtml = `<p class="privacy-notice">${escapeHtml(t.privacyNotice)} <a href="${escapeHtml(publicPageHref("/privacy", ctx.lang))}">${escapeHtml(t.privacyPolicyLink)}</a></p>`;
 
   const following = ctx.followedIds.includes(athlete.id);
-  const followHref = `/athletes/${encodeURIComponent(athlete.id)}?${following ? "unfollow" : "follow"}=${encodeURIComponent(athlete.id)}`;
-  const followLink = `<a class="follow-link" href="${followHref}" rel="nofollow">${escapeHtml(following ? t.unfollow : t.follow)}</a>`;
-  // Followed: a status beside the link that ends it. Not followed: the link alone.
-  const followHtml = following
-    ? `<span class="follow-status"><span aria-hidden="true">★</span> ${escapeHtml(t.followingStatus)}</span>
-  ${followLink}`
-    : followLink;
+  const followHtml = followToggle(
+    ctx,
+    `/athletes/${encodeURIComponent(athlete.id)}`,
+    athlete.id,
+    athlete.display_name,
+    following,
+  );
 
   const viewChip = (value: AthleteView, label: string) =>
     `<a href="${escapeHtml(buildQueryHref(ctx.url, { view: value === "board" ? "board" : null }))}" class="chip"${view === value ? ' aria-current="true"' : ""}>${escapeHtml(label)}</a>`;
 
   const body = `<div class="header-card">
-  <h1>${escapeHtml(athlete.display_name)}</h1>
+  <div class="header-title">
+    <h1>${escapeHtml(athlete.display_name)}</h1>
+    ${followHtml}
+  </div>
   <div class="meta meta-counts">
     ${clubsHtml ? `${clubsHtml} · ` : ""}
     <span class="meet-count">${escapeHtml(meetCountLabel)}</span>
   </div>
-  ${followHtml}
 </div>
 <nav class="filter-chips" aria-label="${escapeHtml(t.resultsView)}">
   ${viewChip("meets", t.viewByMeet)}
@@ -1656,9 +1693,7 @@ export function renderSettingsPage(ctx: AppPageContext, followed: FollowedResult
     followed.length > 0
       ? `<ul class="settings-list">${followed
           .map((r) => {
-            const id = encodeURIComponent(r.diver_id);
-            const name = escapeHtml(r.display_name);
-            return `<li><a href="/athletes/${id}">${name}</a><a href="/settings?unfollow=${id}" aria-label="${escapeHtml(t.unfollow)} ${name}">${escapeHtml(t.unfollow)}</a></li>`;
+            return `<li><a href="/athletes/${encodeURIComponent(r.diver_id)}">${escapeHtml(r.display_name)}</a>${followToggle(ctx, "/settings", r.diver_id, r.display_name, true)}</li>`;
           })
           .join("")}</ul>`
       : `<p class="empty">${escapeHtml(t.noFollowed)} <a href="/athletes">${escapeHtml(t.navAthletes)}</a></p>`;

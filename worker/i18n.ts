@@ -957,7 +957,6 @@ export type AppKey =
   | "metaDescription"
   | "following"
   | "follow"
-  | "unfollow"
   | "followingStatus"
   | "navSettings"
   | "followedDivers"
@@ -1102,7 +1101,6 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     metaDescription: "Résultats de plongeon\u00A0: compétitions, épreuves, plongeons et athlètes.",
     following: "Suivis",
     follow: "Suivre",
-    unfollow: "Ne plus suivre",
     followingStatus: "Suivi",
     navSettings: "Réglages",
     followedDivers: "Plongeurs suivis",
@@ -1248,7 +1246,6 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     metaDescription: "Diving results: meets, events, dives and athletes.",
     following: "Following",
     follow: "Follow",
-    unfollow: "Unfollow",
     followingStatus: "Following",
     navSettings: "Settings",
     followedDivers: "Followed divers",
