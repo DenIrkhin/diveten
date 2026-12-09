@@ -15,7 +15,7 @@ import {
   langSwitchHref,
   roundLabel,
 } from "../i18n.ts";
-import type { PublicPagePath } from "../public-pages.ts";
+import { APP_STORE_BANNER_META, APP_STORE_URL, type PublicPagePath } from "../public-pages.ts";
 import {
   type CalendarSortKey,
   type CalendarState,
@@ -332,6 +332,7 @@ export function layout(
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="light dark">
   <meta name="robots" content="noindex">
+  ${APP_STORE_BANNER_META}
   <title>${escapeHtml(title)} · DiveTen</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="icon" type="image/png" sizes="32x32" href="/favicon.png">
@@ -1687,7 +1688,7 @@ export function renderSettingsPage(ctx: AppPageContext, followed: FollowedResult
 <section class="content-section">
   <h2>${escapeHtml(t.privacy)}</h2>
   <p class="settings-privacy">${escapeHtml(t.privacyNoticeSettings)}</p>
-  <ul class="settings-list"><li><a href="${escapeHtml(publicPageHref("/privacy", ctx.lang))}">${escapeHtml(t.privacyPolicyLink)}</a></li><li><a href="${escapeHtml(publicPageHref("/support", ctx.lang))}">${escapeHtml(t.supportLink)}</a></li></ul>
+  <ul class="settings-list"><li><a href="${escapeHtml(publicPageHref("/privacy", ctx.lang))}">${escapeHtml(t.privacyPolicyLink)}</a></li><li><a href="${escapeHtml(publicPageHref("/support", ctx.lang))}">${escapeHtml(t.supportLink)}</a></li><li><a href="${escapeHtml(APP_STORE_URL)}">${escapeHtml(t.appStoreLink)}</a></li></ul>
 </section>`;
 
   return layout(ctx, { title: t.navSettings, activeNav: "settings", body });

@@ -46,9 +46,13 @@ describe("public /privacy and /support pages", () => {
     expect(body).toContain('href="mailto:support@i-den.click"');
     expect(body).not.toContain("<script");
     expect(body).not.toMatch(/src="(?:https?:)?\/\//);
-    // The one link off the site: the privacy page names the Quebec privacy commission.
+    // Links off the site: the Quebec privacy commission on /privacy, the App Store on /support.
     const offSite = new Set(body.match(/href="(?:https?:)?\/\/[^"]*"/g) ?? []);
-    expect([...offSite]).toEqual(path === "/privacy" ? ['href="https://www.cai.gouv.qc.ca"'] : []);
+    expect([...offSite]).toEqual(
+      path === "/privacy"
+        ? ['href="https://www.cai.gouv.qc.ca"']
+        : ['href="https://apps.apple.com/ca/app/diveten/id6835265959"'],
+    );
   });
 
   test("/privacy names the site diveten.com, never the old host", async () => {
@@ -68,6 +72,26 @@ describe("public /privacy and /support pages", () => {
     expect(body.replaceAll(NOTE_FR, "").replaceAll(NOTE_EN, "")).not.toContain(
       "diveten.i-den.click",
     );
+  });
+
+  test.each([
+    "/privacy",
+    "/support",
+  ])("%s carries Safari's App Store banner tag in its head", async (path) => {
+    const body = await (await worker.fetch(path)).text();
+    const head = body.slice(0, body.indexOf("</head>"));
+    expect(head).toContain('<meta name="apple-itunes-app" content="app-id=6835265959">');
+  });
+
+  test("/support links the iPhone app on the App Store, in French and English", async () => {
+    const body = await (await worker.fetch("/support")).text();
+    const split = body.indexOf('<section id="en"');
+    expect(split).toBeGreaterThan(0);
+    const href = 'href="https://apps.apple.com/ca/app/diveten/id6835265959"';
+    expect(body.slice(0, split)).toContain("<h2>Application iPhone</h2>");
+    expect(body.slice(0, split)).toContain(`<a ${href}>Télécharger DiveTen sur l'App Store</a>`);
+    expect(body.slice(split)).toContain("<h3>iPhone app</h3>");
+    expect(body.slice(split)).toContain(`<a ${href}>Get DiveTen on the App Store</a>`);
   });
 
   test.each(["/privacy", "/support"])("HEAD %s answers headers without a body", async (path) => {
