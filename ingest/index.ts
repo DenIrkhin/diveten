@@ -32,6 +32,8 @@ import { parseIssBooklet } from "../src/parsers/iss-booklet.ts";
 import { parseSeasonCalendar } from "./calendar.ts";
 import { type FrenchPassResult, runFrenchPass } from "./french-pass.ts";
 import {
+  ACCESS_CLIENT_ID_HEADER,
+  ACCESS_CLIENT_SECRET_HEADER,
   type HttpRetryOptions,
   HttpStatusError,
   IngestDailyBudgetError,
@@ -68,6 +70,11 @@ export interface IngestCliOptions {
    * the rows used so far plus `BOOKLET_ROW_CEILING` would exceed it.
    */
   maxRows: number;
+  /**
+   * Cloudflare Access service-token headers for the production API; empty in `--local` mode or
+   * when no token is set.
+   */
+  accessHeaders: Record<string, string>;
 }
 
 export interface IngestSummary {
@@ -178,6 +185,26 @@ export function parseCliArgs(
     }
   }
 
+  let accessHeaders: Record<string, string> = {};
+  if (!local) {
+    const accessClientId = env.CF_ACCESS_CLIENT_ID || undefined;
+    const accessClientSecret = env.CF_ACCESS_CLIENT_SECRET || undefined;
+    if (accessClientId !== undefined && accessClientSecret !== undefined) {
+      accessHeaders = {
+        [ACCESS_CLIENT_ID_HEADER]: accessClientId,
+        [ACCESS_CLIENT_SECRET_HEADER]: accessClientSecret,
+      };
+    } else if (accessClientId !== undefined) {
+      throw new Error(
+        "Missing CF_ACCESS_CLIENT_SECRET environment variable: CF_ACCESS_CLIENT_ID is set",
+      );
+    } else if (accessClientSecret !== undefined) {
+      throw new Error(
+        "Missing CF_ACCESS_CLIENT_ID environment variable: CF_ACCESS_CLIENT_SECRET is set",
+      );
+    }
+  }
+
   const seasonIndex =
     seasonIndexFlag ?? (local || sourcePages.length > 0 ? null : SEASON_INDEX_PAGE);
   const basePages = local
@@ -218,6 +245,7 @@ export function parseCliArgs(
     token,
     reread,
     maxRows,
+    accessHeaders,
   };
 }
 
@@ -452,23 +480,39 @@ export async function downloadPdf(
   return saveWithHash(bytes, destPath);
 }
 
+/** A request to the Worker API: adds the Access service-token headers and explains an Access refusal. */
+function apiRequest<T>(
+  opts: Pick<IngestCliOptions, "local" | "accessHeaders">,
+  url: string,
+  init: RequestInit & { headers: Record<string, string> },
+  consume: (res: Response) => Promise<T>,
+  http?: HttpRetryOptions,
+): Promise<T> {
+  return requestWithRetry(
+    url,
+    { ...init, headers: { ...init.headers, ...opts.accessHeaders } },
+    consume,
+    { ...http, accessProtected: !opts.local },
+  );
+}
+
 /**
  * Reads a stored original from the Worker's private raw route. This request carries the bearer
  * token to the Worker only: it never follows a redirect and never touches the source site.
  */
 async function downloadStoredPdf(
-  apiUrl: string,
+  opts: IngestCliOptions,
   sha256: string,
   destPath: string,
-  token: string,
   http?: HttpRetryOptions,
 ): Promise<void> {
-  const rawUrl = new URL(`/api/ingest/raw/${sha256}`, apiUrl).href;
-  const bytes = await requestWithRetry(
+  const rawUrl = new URL(`/api/ingest/raw/${sha256}`, opts.apiUrl).href;
+  const bytes = await apiRequest(
+    opts,
     rawUrl,
     {
       redirect: "error",
-      headers: { authorization: `Bearer ${token}`, accept: "application/pdf" },
+      headers: { authorization: `Bearer ${opts.token}`, accept: "application/pdf" },
     },
     async (res) => {
       if (!res.ok) {
@@ -695,7 +739,8 @@ export async function runIngest(
   try {
     // 1. Fetch current known state from API
     const stateUrl = new URL("/api/ingest/state", opts.apiUrl).href;
-    const state = await requestWithRetry(
+    const state = await apiRequest(
+      opts,
       stateUrl,
       {
         redirect: "error",
@@ -776,7 +821,8 @@ export async function runIngest(
     ): Promise<IngestResponse> => {
       const ingestUrl = new URL("/api/ingest", opts.apiUrl).href;
       const payload: IngestRequestBody = reread ? { source, booklet, reread } : { source, booklet };
-      return requestWithRetry(
+      return apiRequest(
+        opts,
         ingestUrl,
         {
           method: "POST",
@@ -857,7 +903,7 @@ export async function runIngest(
         // Set while a POST is unanswered: a lost answer may hide committed rows.
         let postUnanswered = false;
         try {
-          await downloadStoredPdf(opts.apiUrl, sha256, tempPdfPath, opts.token, http);
+          await downloadStoredPdf(opts, sha256, tempPdfPath, http);
           const booklet = parseIssBooklet(
             await extractTextFromPdf(tempPdfPath, undefined, converterTimeoutMs),
           );
@@ -949,7 +995,8 @@ export async function runIngest(
               entries,
             };
             putUnanswered = true;
-            const result = await requestWithRetry(
+            const result = await apiRequest(
+              opts,
               calendarUrl,
               {
                 method: "PUT",
@@ -1075,7 +1122,8 @@ export async function runIngest(
           // Upload raw original through Worker API before calling POST /api/ingest
           const rawUrl = new URL(`/api/ingest/raw/${sha256}`, opts.apiUrl).href;
           const pdfBytes = await Bun.file(tempPdfPath).bytes();
-          await requestWithRetry(
+          await apiRequest(
+            opts,
             rawUrl,
             {
               method: "PUT",
@@ -1178,7 +1226,8 @@ export async function runIngest(
           JSON.stringify({ kind: "candidates", status: "deferred", inserted: 0, rowsWritten: 0 }),
         );
       } else {
-        const freshState = await requestWithRetry(
+        const freshState = await apiRequest(
+          opts,
           new URL("/api/ingest/state?dedup=1", opts.apiUrl).href,
           {
             redirect: "error",
@@ -1205,6 +1254,8 @@ export async function runIngest(
           frenchResult = await runFrenchPass(freshState, {
             apiUrl: opts.apiUrl,
             token: opts.token,
+            accessHeaders: opts.accessHeaders,
+            accessProtected: !opts.local,
             http: mutationHttp,
           });
         } catch (err) {
@@ -1226,7 +1277,8 @@ export async function runIngest(
               candidates: candidates.slice(start, start + CANDIDATE_PAIR_CEILING),
             };
             try {
-              const candJson = await requestWithRetry(
+              const candJson = await apiRequest(
+                opts,
                 candUrl,
                 {
                   method: "POST",

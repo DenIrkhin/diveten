@@ -59,6 +59,8 @@ describe("French-name pass", () => {
     runFrenchPass(await fetchState(), {
       apiUrl: worker.url.href,
       token: TOKEN,
+      accessHeaders: {},
+      accessProtected: false,
       http: { dailyBudgetCode: INGEST_DAILY_WRITE_BUDGET_CODE },
     });
   const count = async (query: string) =>

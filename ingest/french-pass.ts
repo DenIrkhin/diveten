@@ -18,6 +18,10 @@ import {
 export interface FrenchPassContext {
   apiUrl: string;
   token: string;
+  /** The Cloudflare Access service-token headers, empty when none is configured. */
+  accessHeaders: Record<string, string>;
+  /** True when the Worker sits behind Access, so a refusal is explained. */
+  accessProtected: boolean;
   http: HttpRetryOptions;
 }
 
@@ -45,6 +49,7 @@ function postJson<T>(
         authorization: `Bearer ${ctx.token}`,
         "content-type": "application/json",
         accept: "application/json",
+        ...ctx.accessHeaders,
       },
       body: JSON.stringify(body),
     },
@@ -52,7 +57,7 @@ function postJson<T>(
       if (!res.ok) throw new NonRetriableError(`${label} POST failed: HTTP ${res.status}`);
       return validate(parseJsonObject(await res.text(), `${label} POST response`));
     },
-    ctx.http,
+    { ...ctx.http, accessProtected: ctx.accessProtected },
   );
 }
 

@@ -15,6 +15,11 @@ export interface HttpRetryOptions {
    * generic retry. Pass it only for the Worker ingest mutations.
    */
   dailyBudgetCode?: string;
+  /**
+   * The request goes to a host behind Cloudflare Access: a 403, or a redirect rejected by
+   * `redirect: "error"`, throws `AccessRefusedError`.
+   */
+  accessProtected?: boolean;
 }
 
 export class NonRetriableError extends Error {
@@ -22,6 +27,30 @@ export class NonRetriableError extends Error {
     super(message);
     this.name = "NonRetriableError";
   }
+}
+
+export const ACCESS_CLIENT_ID_HEADER = "CF-Access-Client-Id";
+export const ACCESS_CLIENT_SECRET_HEADER = "CF-Access-Client-Secret";
+
+/** Cloudflare Access refused a request to an Access-protected host (403 or a login redirect). */
+export class AccessRefusedError extends NonRetriableError {
+  constructor(safeUrl: string) {
+    super(
+      `Cloudflare Access refused the request to ${safeUrl}: the service token is missing, wrong or expired`,
+    );
+    this.name = "AccessRefusedError";
+  }
+}
+
+/** The Cloudflare Access service-token headers, or none when no token is set. */
+export function accessServiceTokenHeaders(
+  token: { clientId: string; clientSecret: string } | null,
+): Record<string, string> {
+  if (token === null) return {};
+  return {
+    [ACCESS_CLIENT_ID_HEADER]: token.clientId,
+    [ACCESS_CLIENT_SECRET_HEADER]: token.clientSecret,
+  };
 }
 
 /** The Worker answered 429 with its daily-write-budget code: an answered refusal, never retried. */
@@ -293,6 +322,11 @@ export async function requestWithRetry<T>(
         };
         response = await fetchFn(url, attemptInit);
 
+        if (options.accessProtected && response.status === 403) {
+          await cancelResponseBody(response);
+          throw new AccessRefusedError(safeUrl);
+        }
+
         if (response.status === 429 && options.dailyBudgetCode !== undefined) {
           let code: unknown;
           try {
@@ -335,7 +369,9 @@ export async function requestWithRetry<T>(
 
         const classified: Error = timedOut
           ? new HttpTimeoutError(safeUrl, timeoutMs)
-          : makeSafeError(err, url, safeUrl);
+          : options.accessProtected && isRedirectPolicyError(err)
+            ? new AccessRefusedError(safeUrl)
+            : makeSafeError(err, url, safeUrl);
 
         if (nonRetriable || attempt >= retryDelaysMs.length) {
           throw classified;

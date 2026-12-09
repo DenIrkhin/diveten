@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import {
+  AccessRefusedError,
   DEFAULT_RETRY_DELAYS_MS,
   HttpStatusError,
   HttpTimeoutError,
@@ -349,6 +350,91 @@ describe("requestWithRetry HTTP helper", () => {
       ),
     ).rejects.toThrow();
     expect(redirectAttempts).toBe(1);
+  });
+
+  test("Access service token: a 403 from an Access-protected host is explained, once, without the option it stays HTTP 403", async () => {
+    let accessHits = 0;
+    const refused = await requestWithRetry(
+      "https://api.example.test/api/health",
+      { method: "GET", redirect: "error" },
+      async (res) => res.text(),
+      {
+        retryDelaysMs: [1, 1],
+        accessProtected: true,
+        fetch: async () => {
+          accessHits++;
+          return new Response("Forbidden", { status: 403 });
+        },
+      },
+    ).catch((err: unknown) => err);
+    expect(refused).toBeInstanceOf(AccessRefusedError);
+    expect((refused as Error).message).toContain("Cloudflare Access refused");
+    expect((refused as Error).message).toContain("service token is missing, wrong or expired");
+    expect(accessHits).toBe(1);
+
+    let plainHits = 0;
+    const plain = await requestWithRetry(
+      "https://api.example.test/api/health",
+      { method: "GET", redirect: "error" },
+      async (res) => res.text(),
+      {
+        retryDelaysMs: [1, 1],
+        fetch: async () => {
+          plainHits++;
+          return new Response("Forbidden", { status: 403 });
+        },
+      },
+    ).catch((err: unknown) => err);
+    expect(plain).toBeInstanceOf(HttpStatusError);
+    expect(plain).not.toBeInstanceOf(AccessRefusedError);
+    expect((plain as HttpStatusError).status).toBe(403);
+    expect(plainHits).toBe(1);
+    process.stdout.write(
+      `CHECK A5 http 403 accessProtected=${(refused as Error).name} attempts=${accessHits} message="${(refused as Error).message}" plain=${(plain as Error).name} status=${(plain as HttpStatusError).status} attempts=${plainHits}\n`,
+    );
+  });
+
+  test("Access service token: a redirect to the Access login is explained, once, without the option it stays the redirect-policy error", async () => {
+    server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch() {
+        return new Response(null, {
+          status: 302,
+          headers: { location: "/cdn-cgi/access/login/x" },
+        });
+      },
+    });
+    const url = `http://127.0.0.1:${server.port}/api/health`;
+    let accessAttempts = 0;
+    const refused = await requestWithRetry(url, { redirect: "error" }, async (res) => res.text(), {
+      retryDelaysMs: [1, 1],
+      accessProtected: true,
+      fetch: async (input, init) => {
+        accessAttempts++;
+        return fetch(input, init);
+      },
+    }).catch((err: unknown) => err);
+    expect(refused).toBeInstanceOf(AccessRefusedError);
+    expect((refused as Error).message).toContain("Cloudflare Access refused");
+    expect((refused as Error).message).toContain("service token is missing, wrong or expired");
+    expect(accessAttempts).toBe(1);
+
+    let plainAttempts = 0;
+    const plain = await requestWithRetry(url, { redirect: "error" }, async (res) => res.text(), {
+      retryDelaysMs: [1, 1],
+      fetch: async (input, init) => {
+        plainAttempts++;
+        return fetch(input, init);
+      },
+    }).catch((err: unknown) => err);
+    expect(plain).toBeInstanceOf(TypeError);
+    expect(plain).not.toBeInstanceOf(AccessRefusedError);
+    expect((plain as Error).message).not.toContain("Cloudflare Access");
+    expect(plainAttempts).toBe(1);
+    process.stdout.write(
+      `CHECK A5 http redirect accessProtected=${(refused as Error).name} attempts=${accessAttempts} message="${(refused as Error).message}" plain=${(plain as Error).name} attempts=${plainAttempts}\n`,
+    );
   });
 
   test("redacts secret URLs via safeUrl when fetch fails", async () => {
