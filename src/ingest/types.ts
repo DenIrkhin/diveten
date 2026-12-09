@@ -75,6 +75,19 @@ export interface DiverObservation {
   clubId: string | null;
 }
 
+/** First and last meet date (YYYY-MM-DD) of one diver's entries; null when the meets carry no date. */
+export interface DiverDates {
+  diverId: string;
+  firstDate: string | null;
+  lastDate: string | null;
+}
+
+/** Two aliases, `aliasA` sorting before `aliasB`. */
+export interface AliasPair {
+  aliasA: string;
+  aliasB: string;
+}
+
 export interface IngestStateResponse {
   files: Array<{ sha256: string; url: string; parser_version: string }>;
   observations: DiverObservation[];
