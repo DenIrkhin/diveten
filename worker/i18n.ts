@@ -73,6 +73,7 @@ export type AdminKey =
   | "noCandidates"
   | "similarity"
   | "aliasLine"
+  | "latestMeetLine"
   | "none"
   | "merge"
   | "merged"
@@ -340,6 +341,7 @@ export const ADMIN_TEXT: Record<Lang, Record<AdminKey, string>> = {
     noCandidates: "Aucun candidat en attente de révision.",
     similarity: "Score de similarité\u00A0: {score}",
     aliasLine: "{name} ({sex}, clubs\u00A0: {clubs})",
+    latestMeetLine: "Dernière compétition\u00A0: {meet}, {dates}",
     none: "Aucun",
     merge: "Fusionner",
     merged: "Candidat fusionné avec succès.",
@@ -624,6 +626,7 @@ export const ADMIN_TEXT: Record<Lang, Record<AdminKey, string>> = {
     noCandidates: "No candidates waiting for review.",
     similarity: "Similarity score: {score}",
     aliasLine: "{name} ({sex}, clubs: {clubs})",
+    latestMeetLine: "Latest meet: {meet}, {dates}",
     none: "None",
     merge: "Merge",
     merged: "Candidate merged.",

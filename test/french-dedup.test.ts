@@ -11,6 +11,8 @@ import {
   FRENCH_DEDUP_SEED,
   plantedCase,
   rejectedK3Statement,
+  SEED_CLUBS,
+  SEED_MEETS,
   type SeedDiver,
   seedStatements,
 } from "./helpers/french-dedup-seed.ts";
@@ -281,5 +283,84 @@ describe("French-name pass", () => {
     expect(second).toMatchObject({ merged: 0, candidates: 0, skipped: 3 });
     expect(await dump()).toBe(before);
     console.log("CHECK a4 second pass merged=0 candidates=0 skipped=3, no row changed");
+  });
+
+  test("the /admin candidate view shows both spellings, each diver's clubs and latest meet with dates", async () => {
+    const [josephine, josephin] = plantedCase("N3").divers as [SeedDiver, SeedDiver];
+    await seed(
+      seedStatements([
+        { ...josephine, entries: [...josephine.entries, { meet: "M2023", club: "A" }] },
+        josephin,
+      ]),
+    );
+    expect(await runPass()).toMatchObject({ merged: 0, candidates: 1, skipped: 0 });
+
+    const adminState = (await (
+      await worker.fetch("/admin/api/state", {
+        headers: { "cf-access-jwt-assertion": await jwtIssuer.signToken() },
+      })
+    ).json()) as {
+      candidates: Array<{
+        score: number;
+        aliasA: SideView;
+        aliasB: SideView;
+      }>;
+    };
+    interface SideView {
+      name: string;
+      clubs: string[];
+      latestMeet: { name: string; startDate: string; endDate: string } | null;
+    }
+    expect(adminState.candidates).toHaveLength(1);
+    const sides = [
+      adminState.candidates[0]?.aliasA,
+      adminState.candidates[0]?.aliasB,
+    ] as SideView[];
+    const long = sides.find((s) => s.name === "PELLERIN, JOSÉPHINE");
+    const short = sides.find((s) => s.name === "PELLERIN, JOSEPHIN");
+    expect(long?.clubs).toEqual([SEED_CLUBS.C.name, SEED_CLUBS.A.name].sort());
+    expect(short?.clubs).toEqual([SEED_CLUBS.C.name]);
+    expect(long?.latestMeet).toEqual({
+      name: SEED_MEETS.M2023.name,
+      startDate: SEED_MEETS.M2023.start,
+      endDate: SEED_MEETS.M2023.end,
+    });
+    expect(short?.latestMeet).toEqual({
+      name: SEED_MEETS.M2026.name,
+      startDate: SEED_MEETS.M2026.start,
+      endDate: SEED_MEETS.M2026.end,
+    });
+    console.log(
+      `CHECK test5 JOSEPHINE clubs=${long?.clubs.join(" | ")} latest=${long?.latestMeet?.name} ${long?.latestMeet?.startDate}..${long?.latestMeet?.endDate}`,
+    );
+    console.log(
+      `CHECK test5 JOSEPHIN clubs=${short?.clubs.join(" | ")} latest=${short?.latestMeet?.name} ${short?.latestMeet?.startDate}..${short?.latestMeet?.endDate}`,
+    );
+
+    const page = await worker.fetch("/admin/matches?lang=en", {
+      headers: { "cf-access-jwt-assertion": await jwtIssuer.signToken() },
+    });
+    expect(page.status).toBe(200);
+    expect(await page.text()).toContain("Latest meet: {meet}, {dates}");
+    console.log("CHECK test5 /admin/matches?lang=en contains the Latest meet template");
+  });
+
+  test("/admin lists every merge beyond the first 20", async () => {
+    for (let i = 1; i <= 21; i++) {
+      await worker.db
+        .prepare(
+          `INSERT INTO diver_merge_undo (candidate_id, resolution_key, merged_at, kept_id, discarded_id,
+             discarded_name, discarded_sex, discarded_hidden, kept_sex, kept_hidden, alias_ids, redirected_ids)
+           VALUES (NULL, ?1, '2026-12-01T00:00:00.000Z', ?2, ?3, ?4, 'F', 0, 'F', 0, '[]', '[]')`,
+        )
+        .bind(`res-${i}`, `kept-${i}`, `discarded-${i}`, `DISCARDED, NUMBER ${i}`)
+        .run();
+    }
+    const res = await worker.fetch("/admin/api/state", {
+      headers: { "cf-access-jwt-assertion": await jwtIssuer.signToken() },
+    });
+    const state = (await res.json()) as { merges: unknown[] };
+    expect(state.merges).toHaveLength(21);
+    console.log(`CHECK test6 merges listed=${state.merges.length}`);
   });
 });

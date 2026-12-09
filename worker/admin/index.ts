@@ -215,22 +215,53 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
       .orderBy("c.id", "asc")
       .execute();
 
-    // Clubs for aliases
+    // Clubs and latest meet of the open candidates' divers
+    const diverIds = [
+      ...new Set(openCandidates.flatMap((row) => [row.aliasA_diverId, row.aliasB_diverId])),
+    ];
     const clubMap = new Map<string, string[]>();
-    const aliasClubs = await db
-      .selectFrom("entry_diver as ed")
-      .innerJoin("entry as e", "e.id", "ed.entry_id")
-      .innerJoin("club as c", "c.id", "e.club_id")
-      .where("c.name", "is not", null)
-      .select(["ed.alias_id", "c.name as club_name"])
-      .distinct()
-      .execute();
-
-    for (const row of aliasClubs) {
-      if (row.club_name) {
-        const list = clubMap.get(row.alias_id) ?? [];
-        list.push(row.club_name);
-        clubMap.set(row.alias_id, list);
+    const latestMeetMap = new Map<
+      string,
+      { name: string; startDate: string | null; endDate: string | null }
+    >();
+    if (diverIds.length > 0) {
+      const ids = JSON.stringify(diverIds);
+      const clubRows = await env.DB.prepare(
+        `SELECT DISTINCT ed.diver_id, c.name FROM entry_diver ed
+         JOIN entry e ON e.id = ed.entry_id JOIN club c ON c.id = e.club_id
+         WHERE ed.diver_id IN (SELECT value FROM json_each(?1)) ORDER BY c.name`,
+      )
+        .bind(ids)
+        .all<{ diver_id: string; name: string }>();
+      for (const row of clubRows.results) {
+        const list = clubMap.get(row.diver_id) ?? [];
+        list.push(row.name);
+        clubMap.set(row.diver_id, list);
+      }
+      const meetRows = await env.DB.prepare(
+        `SELECT diver_id, name, start_date, end_date FROM (
+           SELECT ed.diver_id, m.name, m.start_date, m.end_date,
+             ROW_NUMBER() OVER (PARTITION BY ed.diver_id
+               ORDER BY COALESCE(m.end_date, m.start_date) IS NULL,
+                        COALESCE(m.end_date, m.start_date) DESC, m.name) AS rn
+           FROM entry_diver ed JOIN entry e ON e.id = ed.entry_id
+             JOIN event ev ON ev.id = e.event_id JOIN meet m ON m.id = ev.meet_id
+           WHERE ed.diver_id IN (SELECT value FROM json_each(?1))
+         ) WHERE rn = 1`,
+      )
+        .bind(ids)
+        .all<{
+          diver_id: string;
+          name: string;
+          start_date: string | null;
+          end_date: string | null;
+        }>();
+      for (const row of meetRows.results) {
+        latestMeetMap.set(row.diver_id, {
+          name: row.name,
+          startDate: row.start_date,
+          endDate: row.end_date,
+        });
       }
     }
 
@@ -242,14 +273,16 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
         name: row.aliasA_name,
         diverId: row.aliasA_diverId,
         sex: row.diverA_sex,
-        clubs: clubMap.get(row.aliasA_id) ?? [],
+        clubs: clubMap.get(row.aliasA_diverId) ?? [],
+        latestMeet: latestMeetMap.get(row.aliasA_diverId) ?? null,
       },
       aliasB: {
         id: row.aliasB_id,
         name: row.aliasB_name,
         diverId: row.aliasB_diverId,
         sex: row.diverB_sex,
-        clubs: clubMap.get(row.aliasB_id) ?? [],
+        clubs: clubMap.get(row.aliasB_diverId) ?? [],
+        latestMeet: latestMeetMap.get(row.aliasB_diverId) ?? null,
       },
     }));
 
@@ -280,12 +313,11 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
       aliases: aliasesByClub.get(c.id) ?? [],
     }));
 
-    // Recent diver merges that can be undone, newest first
+    // Diver merges that can be undone, newest first
     const mergeRows = await env.DB.prepare(
       `SELECT u.id, u.merged_at, u.kept_id, k.display_name AS kept_name, u.discarded_name
        FROM diver_merge_undo u LEFT JOIN diver k ON k.id = u.kept_id
-       ORDER BY u.id DESC
-       LIMIT 20`,
+       ORDER BY u.id DESC`,
     ).all<{
       id: number;
       merged_at: string;
