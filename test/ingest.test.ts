@@ -1676,7 +1676,7 @@ describe("ingest resilience, raw PUT upload, and failure isolation", () => {
       if (rawObj) {
         expect(new Uint8Array(await rawObj.arrayBuffer())).toEqual(pdfBytes);
       }
-      expect(logged).toHaveLength(3);
+      expect(logged).toHaveLength(4);
       expect(JSON.parse(logged[0])).toMatchObject({
         kind: "booklet",
         sha256: pdfSha,
@@ -1684,8 +1684,9 @@ describe("ingest resilience, raw PUT upload, and failure isolation", () => {
         operation: "inserted",
       });
       expect(JSON.parse(logged[0]).rowsWritten).toBeGreaterThan(0);
-      expect(JSON.parse(logged[1])).toMatchObject({ kind: "candidates", inserted: 1 });
-      expect(logged[2]).toBe(JSON.stringify(summary));
+      expect(JSON.parse(logged[1])).toMatchObject({ kind: "french-names", merged: 0 });
+      expect(JSON.parse(logged[2])).toMatchObject({ kind: "candidates", inserted: 1 });
+      expect(logged[3]).toBe(JSON.stringify(summary));
     } finally {
       logSpy.mockRestore();
       if (origEnv !== undefined) process.env.INGEST_TOKEN = origEnv;
@@ -1759,7 +1760,7 @@ describe("ingest resilience, raw PUT upload, and failure isolation", () => {
     expect(brokenHits).toBe(1); // 404 attempted once
     expect(stderrText).toContain("broken-404.pdf");
     const lines = stdoutText.trim().split("\n");
-    expect(lines).toHaveLength(3);
+    expect(lines).toHaveLength(4);
     const bookletLine = JSON.parse(lines[0]) as {
       kind: string;
       problems: number;
@@ -1770,10 +1771,11 @@ describe("ingest resilience, raw PUT upload, and failure isolation", () => {
     expect(bookletLine.problems).toBe(0);
     expect(bookletLine.operation).toBe("inserted");
     expect(bookletLine.rowsWritten).toBeGreaterThan(0);
-    const candidateLine = JSON.parse(lines[1]) as { kind: string; inserted: number };
+    expect(JSON.parse(lines[1])).toMatchObject({ kind: "french-names", merged: 0 });
+    const candidateLine = JSON.parse(lines[2]) as { kind: string; inserted: number };
     expect(candidateLine.kind).toBe("candidates");
     expect(candidateLine.inserted).toBe(1);
-    const summaryLine = JSON.parse(lines[2]) as {
+    const summaryLine = JSON.parse(lines[3]) as {
       ingested: number;
       failed: number;
       candidatesInserted: number;
@@ -2507,7 +2509,8 @@ describe("ingest --reread of stored booklets", () => {
       candidatesInserted: 1,
       rowsWritten: BOOKLET_ROW_CEILING,
     });
-    expect(candidatePosts).toBe(1);
+    // The French pass sends the one-event pair (the Worker refuses it), then the old step inserts it.
+    expect(candidatePosts).toBe(2);
     expect(bookletLines()).toEqual([
       expect.objectContaining({
         sha256: a.sha256,
@@ -2544,7 +2547,7 @@ describe("ingest --reread of stored booklets", () => {
       workerBudgetRefused: false,
       workerDeferredBooklets: 0,
     });
-    expect(candidatePosts).toBe(1);
+    expect(candidatePosts).toBe(2); // unchanged: this run sent nothing
     expect(bookletLines()).toEqual([]);
     expect(await snapshot()).toBe(before);
   });

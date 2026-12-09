@@ -1,14 +1,8 @@
-import { type CompiledQuery, type Kysely, type RawBuilder, sql } from "kysely";
+import { type CompiledQuery, type Kysely, sql } from "kysely";
 import { normalizeName } from "../../src/match/names.ts";
 import { isMeetLevel } from "../app/level.ts";
-import {
-  buildSexRefreshQuery,
-  bumpDataVersion,
-  createDb,
-  type Database,
-  executeBatch,
-  resultsChanged,
-} from "../db.ts";
+import { bumpDataVersion, createDb, type Database, executeBatch, resultsChanged } from "../db.ts";
+import { buildDiverMergeStatements } from "../diver-merge.ts";
 import { resolveLang } from "../i18n.ts";
 import type { Bindings } from "../index.ts";
 import { redirectOldHostPage } from "../old-host-redirect.ts";
@@ -149,92 +143,6 @@ async function diversShareEntry(db: Kysely<Database>, a: string, b: string): Pro
   return sharedEntry !== undefined;
 }
 
-/** One diver merge, from a candidate or picked by hand on the Divers page. */
-interface DiverMerge {
-  resolutionKey: string;
-  /** NULL in the undo snapshot when the merge was picked by hand. */
-  candidateId: string | null;
-  mergedAt: string;
-  keepDiverId: string;
-  discardDiverId: string;
-  /** Gates the snapshot insert; null when its join on both divers is the whole claim. */
-  claim: RawBuilder<unknown> | null;
-}
-
-/**
- * Statements 1b-10 of a diver merge, shared by the candidate and the hand merge. The snapshot
- * insert runs only when `claim` holds and both divers exist; every later write runs only while
- * the snapshot row with this resolution key exists, so a merge that lost a race writes nothing.
- */
-function buildDiverMergeStatements(db: Kysely<Database>, merge: DiverMerge): CompiledQuery[] {
-  const { resolutionKey: resKey, candidateId, mergedAt, keepDiverId, discardDiverId } = merge;
-  const held = sql`EXISTS (SELECT 1 FROM diver_merge_undo WHERE resolution_key = ${resKey})`;
-  const claim = merge.claim ?? sql`1`;
-  return [
-    // 1b. Keep what this merge removes, so /admin can undo it (written before anything moves)
-    sql`INSERT INTO diver_merge_undo (candidate_id, resolution_key, merged_at, kept_id, discarded_id,
-         discarded_name, discarded_sex, discarded_hidden, kept_sex, kept_hidden, alias_ids, redirected_ids)
-       SELECT ${candidateId}, ${resKey}, ${mergedAt}, k.id, d.id, d.display_name, d.sex, d.hidden,
-              k.sex, k.hidden,
-              (SELECT json_group_array(id) FROM diver_alias WHERE diver_id = d.id),
-              (SELECT json_group_array(discarded_id) FROM diver_merge WHERE kept_id = d.id)
-       FROM diver k JOIN diver d ON d.id = ${discardDiverId}
-       WHERE k.id = ${keepDiverId}
-         AND ${claim}`.compile(db),
-
-    // 2. Auto-close other open candidates that point between aliases of keepDiverId and discardDiverId
-    sql`UPDATE merge_candidate
-       SET status = 'merged', resolution_key = ${resKey}
-       WHERE status = 'open'
-         AND ${held}
-         AND (
-           ((SELECT diver_id FROM diver_alias WHERE id = alias_a) = ${keepDiverId} AND (SELECT diver_id FROM diver_alias WHERE id = alias_b) = ${discardDiverId})
-           OR ((SELECT diver_id FROM diver_alias WHERE id = alias_a) = ${discardDiverId} AND (SELECT diver_id FROM diver_alias WHERE id = alias_b) = ${keepDiverId})
-         )`.compile(db),
-
-    // 3. Move aliases from discard to keep
-    sql`UPDATE diver_alias
-       SET diver_id = ${keepDiverId}
-       WHERE diver_id = ${discardDiverId}
-         AND ${held}`.compile(db),
-
-    // 4. Move entry_diver links from discard to keep
-    sql`UPDATE entry_diver
-       SET diver_id = ${keepDiverId}
-       WHERE diver_id = ${discardDiverId}
-         AND ${held}`.compile(db),
-
-    // 5. Update keep diver: OR hidden flags
-    sql`UPDATE diver
-       SET hidden = CASE WHEN (SELECT count(*) FROM diver WHERE id IN (${keepDiverId}, ${discardDiverId}) AND hidden = 1) > 0 THEN 1 ELSE 0 END
-       WHERE id = ${keepDiverId}
-         AND ${held}`.compile(db),
-
-    // 6. Refresh sex of keep diver from preserved evidence
-    buildSexRefreshQuery(db, sql`SELECT id FROM diver WHERE id = ${keepDiverId} AND ${held}`),
-
-    // 7. Earlier merges into the discarded diver now point at the kept one
-    sql`UPDATE diver_merge
-       SET kept_id = ${keepDiverId}
-       WHERE kept_id = ${discardDiverId}
-         AND ${held}`.compile(db),
-
-    // 8. Record the discarded id, so follows and old links reach the kept diver
-    sql`INSERT INTO diver_merge (discarded_id, kept_id)
-       SELECT ${discardDiverId}, ${keepDiverId}
-       WHERE ${held}
-       ON CONFLICT (discarded_id) DO UPDATE SET kept_id = excluded.kept_id`.compile(db),
-
-    // 9. Delete discard diver identity
-    sql`DELETE FROM diver
-       WHERE id = ${discardDiverId}
-         AND ${held}`.compile(db),
-
-    // 10. The diver index and the Meets list's result checks are stale; the log names both divers
-    ...resultsChanged(db, { divers: [keepDiverId, discardDiverId] }, { alsoVersion: true }),
-  ];
-}
-
 export async function handleAdmin(request: Request, env: Bindings): Promise<Response> {
   const auth = await verifyAdminAuth(request, env);
   if (!auth.ok) return auth.response;
@@ -307,22 +215,53 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
       .orderBy("c.id", "asc")
       .execute();
 
-    // Clubs for aliases
+    // Clubs and latest meet of the open candidates' divers
+    const diverIds = [
+      ...new Set(openCandidates.flatMap((row) => [row.aliasA_diverId, row.aliasB_diverId])),
+    ];
     const clubMap = new Map<string, string[]>();
-    const aliasClubs = await db
-      .selectFrom("entry_diver as ed")
-      .innerJoin("entry as e", "e.id", "ed.entry_id")
-      .innerJoin("club as c", "c.id", "e.club_id")
-      .where("c.name", "is not", null)
-      .select(["ed.alias_id", "c.name as club_name"])
-      .distinct()
-      .execute();
-
-    for (const row of aliasClubs) {
-      if (row.club_name) {
-        const list = clubMap.get(row.alias_id) ?? [];
-        list.push(row.club_name);
-        clubMap.set(row.alias_id, list);
+    const latestMeetMap = new Map<
+      string,
+      { name: string; startDate: string | null; endDate: string | null }
+    >();
+    if (diverIds.length > 0) {
+      const ids = JSON.stringify(diverIds);
+      const clubRows = await env.DB.prepare(
+        `SELECT DISTINCT ed.diver_id, c.name FROM entry_diver ed
+         JOIN entry e ON e.id = ed.entry_id JOIN club c ON c.id = e.club_id
+         WHERE ed.diver_id IN (SELECT value FROM json_each(?1)) ORDER BY c.name`,
+      )
+        .bind(ids)
+        .all<{ diver_id: string; name: string }>();
+      for (const row of clubRows.results) {
+        const list = clubMap.get(row.diver_id) ?? [];
+        list.push(row.name);
+        clubMap.set(row.diver_id, list);
+      }
+      const meetRows = await env.DB.prepare(
+        `SELECT diver_id, name, start_date, end_date FROM (
+           SELECT ed.diver_id, m.name, m.start_date, m.end_date,
+             ROW_NUMBER() OVER (PARTITION BY ed.diver_id
+               ORDER BY COALESCE(m.end_date, m.start_date) IS NULL,
+                        COALESCE(m.end_date, m.start_date) DESC, m.name) AS rn
+           FROM entry_diver ed JOIN entry e ON e.id = ed.entry_id
+             JOIN event ev ON ev.id = e.event_id JOIN meet m ON m.id = ev.meet_id
+           WHERE ed.diver_id IN (SELECT value FROM json_each(?1))
+         ) WHERE rn = 1`,
+      )
+        .bind(ids)
+        .all<{
+          diver_id: string;
+          name: string;
+          start_date: string | null;
+          end_date: string | null;
+        }>();
+      for (const row of meetRows.results) {
+        latestMeetMap.set(row.diver_id, {
+          name: row.name,
+          startDate: row.start_date,
+          endDate: row.end_date,
+        });
       }
     }
 
@@ -334,14 +273,16 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
         name: row.aliasA_name,
         diverId: row.aliasA_diverId,
         sex: row.diverA_sex,
-        clubs: clubMap.get(row.aliasA_id) ?? [],
+        clubs: clubMap.get(row.aliasA_diverId) ?? [],
+        latestMeet: latestMeetMap.get(row.aliasA_diverId) ?? null,
       },
       aliasB: {
         id: row.aliasB_id,
         name: row.aliasB_name,
         diverId: row.aliasB_diverId,
         sex: row.diverB_sex,
-        clubs: clubMap.get(row.aliasB_id) ?? [],
+        clubs: clubMap.get(row.aliasB_diverId) ?? [],
+        latestMeet: latestMeetMap.get(row.aliasB_diverId) ?? null,
       },
     }));
 
@@ -372,12 +313,11 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
       aliases: aliasesByClub.get(c.id) ?? [],
     }));
 
-    // Recent diver merges that can be undone, newest first
+    // Diver merges that can be undone, newest first
     const mergeRows = await env.DB.prepare(
       `SELECT u.id, u.merged_at, u.kept_id, k.display_name AS kept_name, u.discarded_name
        FROM diver_merge_undo u LEFT JOIN diver k ON k.id = u.kept_id
-       ORDER BY u.id DESC
-       LIMIT 20`,
+       ORDER BY u.id DESC`,
     ).all<{
       id: number;
       merged_at: string;

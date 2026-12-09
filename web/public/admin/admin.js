@@ -752,6 +752,18 @@ function aliasLabel(alias) {
     clubs: alias.clubs.join(", ") || T.none,
   });
 }
+
+/** Adds "Latest meet: <name>, <dates>" under a candidate side when the diver has a meet. */
+function appendLatestMeet(labelEl, alias) {
+  if (!alias.latestMeet) return;
+  const line = document.createElement("span");
+  line.className = "choice-meet";
+  line.textContent = fmt(T.latestMeetLine, {
+    meet: alias.latestMeet.name,
+    dates: formatMeetDates(alias.latestMeet.startDate, alias.latestMeet.endDate),
+  });
+  labelEl.append(document.createElement("br"), line);
+}
 const CLOCK_FORMATTER = new Intl.DateTimeFormat(PAGE_LOCALE, { timeStyle: "short" });
 const STATUS_DAY_FORMATTER = new Intl.DateTimeFormat(PAGE_LOCALE, {
   weekday: "short",
@@ -1251,6 +1263,7 @@ async function loadState() {
           const labelA = document.createElement("span");
           labelA.className = "choice-label";
           labelA.textContent = aliasLabel(c.aliasA);
+          appendLatestMeet(labelA, c.aliasA);
           optA.appendChild(radioA);
           optA.appendChild(labelA);
 
@@ -1263,6 +1276,7 @@ async function loadState() {
           const labelB = document.createElement("span");
           labelB.className = "choice-label";
           labelB.textContent = aliasLabel(c.aliasB);
+          appendLatestMeet(labelB, c.aliasB);
           optB.appendChild(radioB);
           optB.appendChild(labelB);
 
