@@ -30,7 +30,10 @@ private struct EntryDives: View {
     var body: some View {
         let apparatus = reply.event.apparatus
         let team = apparatus == "team"
-        let dropped = reply.dives.map { Scores.dropped($0.scores, apparatus: apparatus) }
+        // A dive not performed shows no scores, so it strikes none.
+        let dropped = reply.dives.map {
+            $0.performed ? Scores.dropped($0.scores, apparatus: apparatus) : Set<Int>()
+        }
         let names = reply.entry.divers.map(\.name).joined(separator: " / ")
         List {
             Section {
@@ -99,8 +102,9 @@ private struct EntryDives: View {
 }
 
 /// One dive, read by VoiceOver as one sentence that says which scores do not count. A dive not
-/// performed is dimmed. At the accessibility text sizes the penalty, points, running total and rank
-/// each take a line.
+/// performed is dimmed and shows "Non exécuté" where the judges' scores go, with 0.00 points;
+/// VoiceOver says "Non exécuté" once. At the accessibility text sizes the penalty, points, running
+/// total and rank each take a line.
 private struct DiveRow: View {
     let t: AppText
     let dive: Dive
@@ -128,13 +132,19 @@ private struct DiveRow: View {
                     .font(Theme.TypeScale.meta)
                     .foregroundStyle(Theme.Palette.textSecondary)
             }
-            LazyVGrid(
-                columns: [GridItem(.adaptive(minimum: chipWidth), spacing: Theme.Space.xs)],
-                alignment: .leading, spacing: Theme.Space.xs
-            ) {
-                ForEach(Array(dive.scores.enumerated()), id: \.offset) { index, score in
-                    ScoreText(t: t, score: score, dropped: dropped.contains(index))
+            if dive.performed {
+                LazyVGrid(
+                    columns: [GridItem(.adaptive(minimum: chipWidth), spacing: Theme.Space.xs)],
+                    alignment: .leading, spacing: Theme.Space.xs
+                ) {
+                    ForEach(Array(dive.scores.enumerated()), id: \.offset) { index, score in
+                        ScoreText(t: t, score: score, dropped: dropped.contains(index))
+                    }
                 }
+            } else {
+                Text(t(.notPerformed))
+                    .font(Theme.TypeScale.meta)
+                    .fontWeight(.semibold)
             }
             if typeSize.isAccessibilitySize {
                 VStack(alignment: .leading, spacing: Theme.Space.xxs) {
@@ -151,10 +161,7 @@ private struct DiveRow: View {
         .foregroundStyle(dive.performed ? Theme.Palette.textPrimary : Theme.Palette.textSecondary)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(
-            ([roundText, code, ddText, who]
-                + dive.scores.enumerated().map {
-                    ScoreText.label(t: t, score: $1, dropped: dropped.contains($0))
-                }
+            ([roundText, code, ddText, who] + scoreLabels
                 + [penaltyText, pointsText, totalText, rankText].compactMap { $0 })
                 .filter { !$0.isEmpty }
                 .joined(separator: ", "))
@@ -181,12 +188,20 @@ private struct DiveRow: View {
     // pieces it shows, in the order it shows them.
     private var roundText: String { "\(t(.scoreRound)) \(dive.round)" }
     private var ddText: String { "\(t(.scoreDd)) \(String(format: "%.1f", dive.dd))" }
+    /// What VoiceOver reads where the scores show: each judge's score, or "Non exécuté" once for a
+    /// dive not performed.
+    private var scoreLabels: [String] {
+        guard dive.performed else { return [t(.notPerformed)] }
+        return dive.scores.enumerated().map { index, score in
+            ScoreText.label(t: t, score: score, dropped: dropped.contains(index))
+        }
+    }
     private var penaltyText: String? {
         guard let penalty = dive.penalty, penalty != 0 else { return nil }
         return "\(t(.scorePenalty)) -\(String(format: "%g", abs(penalty)))"
     }
     private var pointsText: String {
-        "\(t(.scorePoints)) \(dive.performed ? t.points(dive.points) : t(.notPerformed))"
+        "\(t(.scorePoints)) \(t.points(dive.performed ? dive.points : 0))"
     }
     private var totalText: String { "\(t(.scoreTotal)) \(t.points(dive.runningTotal))" }
     private var rankText: String? {
