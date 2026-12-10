@@ -1,8 +1,9 @@
 import XCTest
 
-/// Large text and VoiceOver on fixture data (Helpers.swift): the rows at AX3, the month grid at AX5,
-/// the rank and calendar-link labels, the V and HC legend, and the sex filter. Every test starts the
-/// app in French unless it says otherwise. Each CHECK line names the brief's acceptance item.
+/// Large text and VoiceOver on fixture data (Helpers.swift): the rows at AX3, the month grid and a
+/// diver page's bar at AX5, the rank and calendar-link labels, the V and HC legend, and the sex
+/// filter. Every test starts the app in French unless it says otherwise. Each CHECK line names the
+/// brief's acceptance item.
 final class AccessibilityTypeTests: XCTestCase {
     private static let omnium = "Omnium de Sainte-Ondine 2026"
     private static let girls1m = "Filles 13-14 1\u{00A0}m Finale"
@@ -190,6 +191,42 @@ final class AccessibilityTypeTests: XCTestCase {
         let firstDay = try XCTUnwrap(first)
         reveal(app, firstDay)
         shot(app, "fr", "A3-month-ax5")
+    }
+
+    /// A3. At AX5, the largest text size, a diver page's bar keeps the back button and the star side
+    /// by side, both on screen, the star 44 pt or more each way; the star still follows.
+    @MainActor
+    func testFollowStarAtAX5() throws {
+        let app = launch(Self.ax5)
+        openTab(app, "tab.clubs")
+        let club = row(app, "clubs.row", "Club aquatique de Val-des-Hérons")
+        reveal(app, club)
+        club.tap()
+        let alice = row(app, "club.athlete", "COURVILLE, Alice")
+        reveal(app, alice)
+        alice.tap()
+        let star = app.buttons["athlete.follow"]
+        XCTAssertTrue(star.waitForExistence(timeout: 10), "athlete.follow")
+        let backButton = app.navigationBars.buttons.element(boundBy: 0)
+        let window = app.windows.firstMatch.frame
+        logCheck(
+            "A3",
+            "\(device) AX5 bar: back=\"\(backButton.label)\" x=\(Int(backButton.frame.minX))-\(Int(backButton.frame.maxX)) "
+                + "star=\"\(star.label)\" x=\(Int(star.frame.minX))-\(Int(star.frame.maxX)) "
+                + "size=\(Int(star.frame.width))x\(Int(star.frame.height)) window=\(Int(window.width)) "
+                + "hittable back=\(backButton.isHittable) star=\(star.isHittable)")
+        XCTAssertNotEqual(backButton.identifier, "athlete.follow", "the back button stays first in the bar")
+        XCTAssertTrue(backButton.isHittable, "back button")
+        XCTAssertTrue(star.isHittable, "star")
+        XCTAssertLessThanOrEqual(backButton.frame.maxX, star.frame.minX, "back button and star do not overlap")
+        XCTAssertLessThanOrEqual(star.frame.maxX, window.maxX, "star inside the screen")
+        XCTAssertGreaterThanOrEqual(star.frame.width, 44, "touch target width")
+        XCTAssertGreaterThanOrEqual(star.frame.height, 44, "touch target height")
+        XCTAssertEqual(star.label, "Suivre")
+        star.tap()
+        XCTAssertTrue(eventually { star.label == "Ne plus suivre" }, star.label)
+        logCheck("A3", "\(device) AX5 after the tap: label=\"\(star.label)\"")
+        shot(app, "fr", "a3-largest-type")
     }
 
     /// A4. At the default size a row's label starts with the rank: "Rang 1" for Alice, "Rang 2" with

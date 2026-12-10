@@ -979,6 +979,84 @@ final class DiveTenUITests: XCTestCase {
         XCTAssertTrue(eventually { follow.label.contains("Suivre") }, follow.label)
     }
 
+    /// The star at the top right of a diver's page, in English then in French. Outlined, it reads
+    /// Follow; a tap makes it read Unfollow and puts the diver in Athlètes' followed list; on her page
+    /// opened from that list, a second tap makes it read Follow again and takes her off the list. The
+    /// page has one follow control, at the right above the By meet / By board switch, 44 pt or more
+    /// each way. The English run saves the outlined and filled star in light mode and the filled star
+    /// in dark mode.
+    @MainActor
+    func testFollowStar() throws {
+        XCUIDevice.shared.appearance = .light
+        for (language, follow, unfollow) in [("en", "Follow", "Unfollow"), ("fr", "Suivre", "Ne plus suivre")] {
+            let app = launch(language: language)
+            openTab(app, "tab.clubs")
+            let club = row(app, "clubs.row", "Club aquatique de Val-des-Hérons")
+            XCTAssertTrue(club.waitForExistence(timeout: 10), "clubs.row")
+            club.tap()
+            let alice = row(app, "club.athlete", "COURVILLE, Alice")
+            XCTAssertTrue(alice.waitForExistence(timeout: 10), "club.athlete")
+            alice.tap()
+            let star = app.buttons["athlete.follow"]
+            XCTAssertTrue(star.waitForExistence(timeout: 10), "athlete.follow")
+            let layout = element(app, "athlete.view")
+            XCTAssertTrue(layout.waitForExistence(timeout: 10), "athlete.view")
+            let window = app.windows.firstMatch.frame
+            let controls = app.buttons.matching(identifier: "athlete.follow").count
+            let first = app.navigationBars.buttons.element(boundBy: 0)
+            logCheck(
+                "A3",
+                "\(language) star: label=\"\(star.label)\" size=\(Int(star.frame.width))x\(Int(star.frame.height)) "
+                    + "midX=\(Int(star.frame.midX)) window=\(Int(window.width)) maxY=\(Int(star.frame.maxY)) "
+                    + "switchMinY=\(Int(layout.frame.minY)) inBar=\(app.navigationBars.buttons["athlete.follow"].exists) "
+                    + "controls=\(controls) firstBarButton=\"\(first.identifier)\" \"\(first.label)\"")
+            XCTAssertEqual(star.label, follow)
+            XCTAssertEqual(controls, 1, "one follow control on the page")
+            XCTAssertGreaterThanOrEqual(star.frame.width, 44, "touch target width")
+            XCTAssertGreaterThanOrEqual(star.frame.height, 44, "touch target height")
+            XCTAssertGreaterThan(star.frame.midX, window.midX, "at the right")
+            XCTAssertLessThan(star.frame.maxY, layout.frame.minY, "above the By meet / By board switch")
+            XCTAssertNotEqual(first.identifier, "athlete.follow", "the back button stays first in the bar")
+            if language == "en" { shot(app, "en", "a1-not-followed-light") }
+
+            star.tap()
+            XCTAssertTrue(eventually { star.label == unfollow }, star.label)
+            logCheck("A2", "\(language) after the first tap: label=\"\(star.label)\"")
+            if language == "en" {
+                shot(app, "en", "a1-followed-light")
+                let lightSwitch = layout.screenshot().pngRepresentation
+                let start = Date()
+                XCUIDevice.shared.appearance = .dark
+                let dark = eventually(timeout: 30) { layout.screenshot().pngRepresentation != lightSwitch }
+                logCheck("A1", "en dark mode on screen=\(dark) after \(Int(Date().timeIntervalSince(start).rounded()))s")
+                XCTAssertTrue(dark, "the page turns dark before the dark screenshot")
+                Thread.sleep(forTimeInterval: 1)
+                shot(app, "en", "a1-followed-dark")
+                XCUIDevice.shared.appearance = .light
+                let light = eventually(timeout: 30) { layout.screenshot().pngRepresentation == lightSwitch }
+                logCheck("A1", "en light mode again=\(light)")
+            }
+
+            back(app)
+            back(app)
+            openTab(app, "tab.athletes")
+            let followed = row(app, "athletes.followed", "COURVILLE, Alice")
+            XCTAssertTrue(followed.waitForExistence(timeout: 10), "Alice in the followed list")
+            logCheck("A2", "\(language) followed list: Alice=\(followed.exists) label=\"\(followed.label)\"")
+            followed.tap()
+            XCTAssertTrue(star.waitForExistence(timeout: 10), "athlete.follow from the followed list")
+            XCTAssertTrue(eventually { star.label == unfollow }, star.label)
+            star.tap()
+            XCTAssertTrue(eventually { star.label == follow }, star.label)
+            logCheck("A2", "\(language) after the second tap: label=\"\(star.label)\"")
+            back(app)
+            let empty = element(app, "athletes.noFollowed")
+            XCTAssertTrue(empty.waitForExistence(timeout: 10), "athletes.noFollowed")
+            logCheck("A2", "\(language) followed list after the second tap: Alice=\(followed.exists) noFollowed=\(empty.exists)")
+            XCTAssertFalse(followed.exists, "Alice off the followed list")
+        }
+    }
+
     /// Offline: Compétitions shows the reply the run before kept, under the offline line; a meet
     /// never opened shows the offline error with Réessayer right under the sentence.
     @MainActor

@@ -1,11 +1,12 @@
 import DiveTenKit
 import SwiftUI
 
-/// A diver's page (`worker/app/render.ts:958-1075`): the clubs, the meet count, Follow / Unfollow,
-/// and every result, by meet (newest meet first, so the first result is the newest) or by board
-/// (best totals, then each board's results, `render.ts:1196-1309`). A result printed only in the
-/// final standings opens its event instead of its dives. A merged id answers with the kept diver;
-/// when the device follows the merged id, it follows the kept one instead.
+/// A diver's page (`worker/app/render.ts:1107-1241`): the clubs, the meet count, and every result, by
+/// meet (newest meet first, so the first result is the newest) or by board (best totals, then each
+/// board's results, `render.ts:1289-1376`). The star at the top right follows or unfollows the diver
+/// on this device. A result printed only in the final standings opens its event instead of its dives.
+/// A merged id answers with the kept diver; when the device follows the merged id, it follows the
+/// kept one instead.
 struct AthleteView: View {
     @Environment(AppModel.self) private var model
     private let t: AppText
@@ -72,8 +73,6 @@ private struct AthleteResults: View {
                     ClubLink(name: club.name, id: club.id)
                 }
                 .surfaceRow()
-                FollowButton(t: t, id: athlete.id)
-                    .surfaceRow()
                 Picker(t(.resultsView), selection: $layout) {
                     Text(t(.viewByMeet)).tag(ResultsView.byMeet)
                     Text(t(.viewByBoard)).tag(ResultsView.byBoard)
@@ -147,6 +146,11 @@ private struct AthleteResults: View {
         .accessibilityIdentifier("athlete.list")
         .navigationTitle(athlete.name)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                FollowButton(t: t, id: athlete.id, name: athlete.name)
+            }
+        }
     }
 
     /// A result with dives opens them; one printed only in the final standings opens its event.
@@ -182,29 +186,50 @@ private struct AthleteResults: View {
     }
 }
 
-/// Follow / Unfollow for one diver, kept on this device.
+/// The star at the top right of a diver's page, as a Favourite button: outlined while this device
+/// does not follow the diver, filled once it does. A tap follows or unfollows at once, with a light
+/// haptic and the star filling or emptying. VoiceOver reads Follow or Unfollow, then the diver's
+/// name as the hint. The plain style keeps the bar from redrawing it as a system bar button, so its
+/// 44 pt frame holds. The star stays at the bar's default text size; at the accessibility sizes a
+/// long press shows it in the large content viewer, as for the bar's own buttons.
 private struct FollowButton: View {
     @Environment(AppModel.self) private var model
     private let t: AppText
     private let id: String
+    private let name: String
 
-    init(t: AppText, id: String) {
+    init(t: AppText, id: String, name: String) {
         self.t = t
         self.id = id
+        self.name = name
     }
 
     var body: some View {
         let following = model.follows.contains(id)
+        let word = following ? t(.unfollow) : t(.follow)
+        let symbol = following ? "star.fill" : "star"
         Button {
-            if following { model.unfollow(id) } else { model.follow(id) }
+            withAnimation {
+                if following { model.unfollow(id) } else { model.follow(id) }
+            }
         } label: {
-            Label(following ? t(.unfollow) : t(.follow), systemImage: following ? "star.fill" : "star")
-                .foregroundStyle(Theme.Palette.onFill)
-                .frame(maxWidth: .infinity, minHeight: 44)
+            Image(systemName: symbol)
+                .font(.body)
+                .imageScale(.large)
+                .dynamicTypeSize(...DynamicTypeSize.large)
+                .foregroundStyle(Theme.Palette.brand)
+                .contentTransition(.symbolEffect(.replace))
+                .frame(width: 44, height: 44)
+                .contentShape(.rect)
         }
-        .buttonStyle(.borderedProminent)
-        .tint(following ? Theme.Palette.success : Theme.Palette.brand)
+        .buttonStyle(.plain)
+        .accessibilityLabel(word)
+        .accessibilityHint(Text(verbatim: name))
         .accessibilityIdentifier("athlete.follow")
+        .accessibilityShowsLargeContentViewer {
+            Label(word, systemImage: symbol)
+        }
+        .sensoryFeedback(.impact(weight: .light), trigger: following)
     }
 }
 
