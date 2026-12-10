@@ -1746,7 +1746,7 @@ export function renderSettingsPage(ctx: AppPageContext, followed: FollowedResult
   const body = `<h1>${escapeHtml(t.navSettings)}</h1>
 <section class="content-section">
   <h2>${escapeHtml(t.language)}</h2>
-  <div class="settings-lang"><div class="lang-switch">${langOptions(ctx.lang, ctx.url)}</div></div>
+  <p>${escapeHtml(t.languageHint)}</p>
 </section>
 <section class="content-section">
   <h2>${escapeHtml(t.followedDivers)}</h2>

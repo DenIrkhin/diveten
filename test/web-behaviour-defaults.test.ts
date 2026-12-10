@@ -161,4 +161,20 @@ describe("Web behaviour defaults", () => {
     const meet = await page(`/meets/${meetE}?lang=fr`);
     expect(meet.status).toBe(200);
   });
+
+  test("Réglages points to the one language switch", async () => {
+    const fr = await page("/settings?lang=fr");
+    expect(fr.body.split('class="lang-switch"')).toHaveLength(3);
+    expect(fr.body).not.toContain("settings-lang");
+    expect(fr.body).toContain(
+      `<p>Changez de langue avec FR ou EN, dans la barre du haut ou en bas du menu latéral.</p>`,
+    );
+
+    const en = await page("/settings?lang=en");
+    expect(en.body.split('class="lang-switch"')).toHaveLength(3);
+    expect(en.body).not.toContain("settings-lang");
+    expect(en.body).toContain(
+      `<p>Change the language with FR or EN, in the top bar or at the bottom of the side menu.</p>`,
+    );
+  });
 });

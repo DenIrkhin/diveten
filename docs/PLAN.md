@@ -181,7 +181,7 @@ French by default, English toggle.
 | Athletes | Followed divers, each with the first result of their newest meet (the diver page's first row), then name search with each diver's club, which also works offline | `/athletes` |
 | Athlete | Club, meets, results, by meet or by board (`?view=board`: the best total per board and age group, then each board's results); Follow / Unfollow | `/athletes/:athlete` |
 | Clubs | Clubs and their athletes and meets | `/clubs`, `/clubs/:club` |
-| Settings | Language, followed divers (kept on the device), offline note, data sources, privacy notice | `/settings` |
+| Settings | Where the language switch is, followed divers (kept on the device), offline note, data sources, privacy notice | `/settings` |
 
 Offline viewing: a service worker keeps the pages you open on the device (network first, newest 200
 pages) and shows an offline page for pages never opened. Diver search works offline too: Athlètes keeps the diver index on the device, downloaded the first time it opens online and then at most once a day.

@@ -498,8 +498,7 @@ main {
 }
 
 .app-sidebar .lang-switch a,
-.mobile-header .lang-switch a,
-.settings-lang .lang-switch a {
+.mobile-header .lang-switch a {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -514,16 +513,14 @@ main {
 }
 
 .app-sidebar .lang-switch a:hover,
-.mobile-header .lang-switch a:hover,
-.settings-lang .lang-switch a:hover {
+.mobile-header .lang-switch a:hover {
   background: rgba(255, 255, 255, 0.1);
   color: var(--rail-text);
   text-decoration: none;
 }
 
 .app-sidebar .lang-switch a[aria-current="true"],
-.mobile-header .lang-switch a[aria-current="true"],
-.settings-lang .lang-switch a[aria-current="true"] {
+.mobile-header .lang-switch a[aria-current="true"] {
   background: var(--rail-text);
   color: var(--rail-bg);
 }
@@ -536,13 +533,6 @@ main {
 
 .lang-switch a:focus-visible {
   outline-offset: 1px;
-}
-
-/* Settings page: the same switch as the header and the rail, in the rail colours */
-.settings-lang .lang-switch {
-  max-width: 200px;
-  background: var(--rail-bg);
-  border-color: var(--rail-border);
 }
 
 .settings-list {
