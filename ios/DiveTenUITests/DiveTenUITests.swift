@@ -1024,10 +1024,17 @@ final class DiveTenUITests: XCTestCase {
             logCheck("A2", "\(language) after the first tap: label=\"\(star.label)\"")
             if language == "en" {
                 shot(app, "en", "a1-followed-light")
+                let lightSwitch = layout.screenshot().pngRepresentation
+                let start = Date()
                 XCUIDevice.shared.appearance = .dark
-                Thread.sleep(forTimeInterval: 5)
+                let dark = eventually(timeout: 30) { layout.screenshot().pngRepresentation != lightSwitch }
+                logCheck("A1", "en dark mode on screen=\(dark) after \(Int(Date().timeIntervalSince(start).rounded()))s")
+                XCTAssertTrue(dark, "the page turns dark before the dark screenshot")
+                Thread.sleep(forTimeInterval: 1)
                 shot(app, "en", "a1-followed-dark")
                 XCUIDevice.shared.appearance = .light
+                let light = eventually(timeout: 30) { layout.screenshot().pngRepresentation == lightSwitch }
+                logCheck("A1", "en light mode again=\(light)")
             }
 
             back(app)
