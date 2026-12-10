@@ -74,15 +74,22 @@ enum Theme {
     enum Radius {
         static var chip: CGFloat { 8 }
     }
+
+    enum Width {
+        /// The widest a list's content runs in a regular-width window (iPad), centred in it.
+        static var readableList: CGFloat { 720 }
+    }
 }
 
 extension View {
     /// A list or form on the app's background, its text in the primary colour. Its first section
     /// starts `Space.s` under the navigation bar, and sections sit `Space.l` apart, so content starts
-    /// near the top of the screen.
+    /// near the top of the screen. In a regular-width window (iPad) its content runs at most
+    /// `Width.readableList` wide, centred; in a compact one (iPhone) it keeps the system's margins.
     func themedList() -> some View {
         scrollContentBackground(.hidden)
             .contentMargins(.top, Theme.Space.s, for: .scrollContent)
+            .modifier(ReadableWidth())
             .listSectionSpacing(Theme.Space.l)
             .background(Theme.Palette.background)
             .foregroundStyle(Theme.Palette.textPrimary)
@@ -97,6 +104,31 @@ extension View {
     func heroRow() -> some View {
         listRowBackground(Theme.Palette.hero)
             .foregroundStyle(Theme.Palette.onHero)
+    }
+}
+
+/// Centres a list's content in a column `Theme.Width.readableList` wide when the window is regular
+/// width and wide enough; otherwise the list keeps the system's horizontal margins.
+private struct ReadableWidth: ViewModifier {
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @State private var width: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        content
+            .contentMargins(.horizontal, margin, for: .scrollContent)
+            .onGeometryChange(for: CGFloat.self) { proxy in
+                proxy.size.width
+            } action: { newWidth in
+                width = newWidth
+            }
+    }
+
+    /// Each side's margin, or `nil` for the system's: in a compact window, or when centring would
+    /// leave `Theme.Space.l` or less on each side.
+    private var margin: CGFloat? {
+        guard sizeClass == .regular else { return nil }
+        let side = (width - Theme.Width.readableList) / 2
+        return side > Theme.Space.l ? side : nil
     }
 }
 
