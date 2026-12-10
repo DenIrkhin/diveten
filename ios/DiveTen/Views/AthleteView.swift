@@ -161,7 +161,7 @@ private struct AthleteResults: View {
         return .entry(slug: result.meet.slug, event: result.event.ordinal, entry: result.entry.ordinal)
     }
 
-    /// Results grouped by meet in the reply's order, newest meet first (`render.ts:986-1009`).
+    /// Results grouped by meet in the reply's order, newest meet first (`render.ts:1222-1245`).
     private static func byMeet(_ results: [AthleteResult]) -> [MeetResults] {
         var groups: [MeetResults] = []
         for result in results {
@@ -174,7 +174,7 @@ private struct AthleteResults: View {
         return groups
     }
 
-    /// The distinct clubs of the results; a team's name is not a club (`render.ts:965-979`).
+    /// The distinct clubs of the results; a team's name is not a club (`render.ts:1201-1215`).
     private static func clubs(_ results: [AthleteResult]) -> [ClubRef] {
         var seen = Set<String>()
         var clubs: [ClubRef] = []
