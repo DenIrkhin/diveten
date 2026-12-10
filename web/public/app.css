@@ -1710,6 +1710,15 @@ table.board-table .num {
   align-items: start;
 }
 
+/* Diver card: why a follow was refused, under the name and the star */
+.follow-notice {
+  margin: 12px 0 4px;
+  padding: 10px 14px;
+  border: 1px solid var(--star);
+  border-radius: 8px;
+  background: var(--star-bg);
+}
+
 .followed-mark {
   color: var(--star);
 }

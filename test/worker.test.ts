@@ -6498,7 +6498,7 @@ describe("Worker results pages behind Cloudflare Access", () => {
     expect(unfollowCookie).toContain("Max-Age=0");
   });
 
-  test("followed divers keep 30 visible ids, newest first, and drop bad ids on the next write", async () => {
+  test("followed divers stop at 30 visible ids, newest first, and drop bad ids on the next write", async () => {
     const shaA = "a".repeat(64);
     await ingest(meetFixtureText, shaA);
     await publish(shaA, true);
@@ -6523,16 +6523,15 @@ describe("Worker results pages behind Cloudflare Access", () => {
       .run();
     const unknownId = diverId(98);
 
-    // Cap: 30 followed, a new follow goes first and the oldest drops off.
+    // Cap: with 30 followed, a new follow is refused and the cookie is not written.
     const all = Array.from({ length: 30 }, (_, i) => diverId(i + 1));
     const capRes = await worker.fetch(`/athletes?follow=${aliceId}`, {
       headers: await viewerHeaders({ cookie: `diveten-follow=${all.join(".")}` }),
       redirect: "manual",
     });
     expect(capRes.status).toBe(302);
-    expect(capRes.headers.get("set-cookie") ?? "").toContain(
-      `diveten-follow=${[aliceId, ...all.slice(0, 29)].join(".")}; Path=/;`,
-    );
+    expect(new URL(capRes.headers.get("location") ?? "").search).toBe("?notice=follow-limit");
+    expect(capRes.headers.get("set-cookie") ?? "").not.toContain("diveten-follow");
 
     // Bad ids: skipped when drawing, dropped on the next write.
     const dirty = await viewerHeaders({

@@ -965,6 +965,8 @@ export type AppKey =
   | "navSettings"
   | "followedDivers"
   | "noFollowed"
+  | "followLimitReached"
+  | "followLimitLink"
   | "offline"
   | "offlineNote"
   | "dataSources"
@@ -1114,6 +1116,9 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     followedDivers: "Plongeurs suivis",
     noFollowed:
       "Aucun plongeur suivi pour l'instant. Cherchez un athlète et touchez Suivre sur sa fiche.",
+    followLimitReached:
+      "Vous suivez déjà {count} plongeurs. Cessez d'en suivre un pour en ajouter un autre.",
+    followLimitLink: "Voir les plongeurs suivis",
     offline: "Hors ligne",
     offlineNote:
       "Les pages que vous ouvrez sont gardées sur cet appareil pour les consulter hors ligne. La recherche d'athlètes marche aussi hors ligne une fois Athlètes ouvert en ligne.",
@@ -1262,6 +1267,8 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     navSettings: "Settings",
     followedDivers: "Followed divers",
     noFollowed: "You don't follow any divers yet. Find an athlete and tap Follow on their page.",
+    followLimitReached: "You already follow {count} divers. Unfollow one to add another.",
+    followLimitLink: "See followed divers",
     offline: "Offline",
     offlineNote:
       "Pages you open are kept on this device so you can read them offline. Athlete search also works offline once you have opened Athletes online.",

@@ -46,6 +46,7 @@ import type {
   PublishedMeetDetail,
   PublishedMeetRow,
 } from "./data.ts";
+import { FOLLOW_LIMIT } from "./follow.ts";
 import { MEET_LEVELS, type MeetLevel, meetLevel } from "./level.ts";
 
 export interface AppPageContext {
@@ -1299,6 +1300,14 @@ export function renderAthletePage(
     following,
   );
 
+  // After a refused follow (worker/app/index.ts) and only while 30 divers are still followed.
+  const noticeHtml =
+    !following &&
+    ctx.followedIds.length >= FOLLOW_LIMIT &&
+    ctx.url.searchParams.get("notice") === "follow-limit"
+      ? `<p class="follow-notice">${escapeHtml(fmt(t.followLimitReached, { count: FOLLOW_LIMIT }))} <a href="/athletes#followed-title">${escapeHtml(t.followLimitLink)}</a></p>`
+      : "";
+
   const viewChip = (value: AthleteView, label: string) =>
     `<a href="${escapeHtml(buildQueryHref(ctx.url, { view: value === "board" ? "board" : null }))}" class="chip"${view === value ? ' aria-current="true"' : ""}>${escapeHtml(label)}</a>`;
 
@@ -1307,6 +1316,7 @@ export function renderAthletePage(
     <h1>${escapeHtml(athlete.display_name)}</h1>
     ${followHtml}
   </div>
+  ${noticeHtml}
   <div class="meta meta-counts">
     ${clubsHtml ? `${clubsHtml} · ` : ""}
     <span class="meet-count">${escapeHtml(meetCountLabel)}</span>

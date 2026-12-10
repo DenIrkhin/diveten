@@ -246,10 +246,17 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
     );
     const wanted = mappedFollow ? [mappedFollow, ...kept] : kept;
     const visible = await listUnhiddenDiverIds(env.DB, wanted);
-    const next = wanted.filter((id) => visible.has(id)).slice(0, FOLLOW_LIMIT);
+    // A new follow while 30 divers are followed is refused: the follow cookie stays as it is
+    // and the diver page says why (`notice=follow-limit`, renderAthletePage). Nobody is dropped.
+    if (mappedFollow !== null && kept.filter((id) => visible.has(id)).length >= FOLLOW_LIMIT) {
+      const refused = new URL(url.href);
+      refused.searchParams.set("notice", "follow-limit");
+      return paramRedirect(refused, ["follow", "unfollow"], [setCookie]);
+    }
+    const next = wanted.filter((id) => visible.has(id));
     return paramRedirect(
       url,
-      ["follow", "unfollow"],
+      ["follow", "unfollow", "notice"],
       [followCookie(next, url.protocol === "https:"), setCookie],
     );
   }
