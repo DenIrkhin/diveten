@@ -3,8 +3,10 @@
 ## What is here
 
 - `DiveTen.xcodeproj`: the iPhone and iPad app. It signs in through Cloudflare Access and shows the
-  web app's screens, in French and English: four tabs (Compétitions, Calendrier, Athlètes, Clubs),
-  Rechercher at the right end of the tab bar, and Réglages behind the gear at the top right of each tab.
+  web app's screens, in French and English: four tabs (Compétitions, Calendrier, Athlètes, Clubs) and
+  Rechercher, in the tab bar at the bottom on iPhone and in a sidebar at the left on iPad (iPadOS's
+  sidebar button folds it into a bar at the top), and Réglages behind the gear at the top right of
+  each tab.
 - `DiveTen/`: the app's Swift files, and `Localizable.xcstrings`, its words in French and English.
   `DiveTenUITests/`: the UI tests and the screenshot tour.
 - `Config/`: the build settings. `Base.xcconfig` is the app's, with the version and build number;
@@ -53,9 +55,9 @@ Each screen shows what its web page shows, in the same order and with the same r
   Athlètes, a followed diver, then the first result: three taps to a diver's newest result.
 - **Clubs:** the clubs, with a sort menu (code, name, athletes, meets). A club shows
   its athletes with their latest meet, and its meets.
-- **Rechercher:** the round magnifier at the right end of the tab bar. On iPhone one tap opens the field
-  at the bottom of the screen, right above the keyboard; on iPad it is the strip's last tab, and the
-  magnifier at the top right of its page opens the field. Typing shows the athletes (the name search: 2
+- **Rechercher:** on iPhone the round magnifier at the right end of the tab bar; one tap opens the
+  field at the bottom of the screen, right above the keyboard. On iPad it is a row of the sidebar,
+  and the magnifier at the top right of its page opens the field. Typing shows the athletes (the name search: 2
   letters or more, 50 names at most; each name with its club, as on the web), then the meets (name or
   pool), clubs (code or name) and calendar meets (title, place, Sportity code) that match, each section
   with its first 5 and "Tout voir (n)" for all. Offline, the name search reads the diver list kept on the
@@ -194,8 +196,10 @@ Debug builds read these launch arguments and environment variables:
   DiveTen's `opened_url=<url>` once tapped (a `-ui-testing` run opens nothing).
 
 The UI tests launch the app with `-AppleLanguages (fr)`, or `(en)` for the English test, so it starts
-in that language. On iPad they find the tabs by their accessibility identifiers (`tab.meets` and so
-on). On iPhone, iOS 26 and later leave the tab bar's buttons without identifiers, so the tests find the tabs
+in that language. On iPad they find each tab in the sidebar by its accessibility identifier
+(`tab.meets` and so on), or by its French or English name where the sidebar row has none;
+`SidebarTests` checks the sidebar in landscape and saves its screenshots. On iPhone, iOS 26 and
+later leave the tab bar's buttons without identifiers, so the tests find the tabs
 by position and Rechercher by its label, and check the labels in order. SwiftUI's search field has no
 identifier either; the tests use the app's only search field. Lists, rows, filters, the gear, the follow
 button and the error view carry identifiers: `meets.row`, `meet.filter`, `settings.open`,
