@@ -233,7 +233,7 @@ describe("Public page text", () => {
     expect(same.status).toBe(200);
     expect(same.body).toContain("<h1>CPSO</h1>");
     expect(same.body).not.toContain('class="club-code-badge"');
-    expect(same.body).toMatch(/<div class="meta meta-counts">\s*<span>\d+ athlètes<\/span> · /);
+    expect(same.body).toMatch(/<div class="meta meta-counts">\s*<span>\d+ athlètes?<\/span> · /);
     const different = await page(`/clubs/${API_V1_IDS.clubX}`);
     expect(different.body).toContain('<span class="club-code-badge">CAVH</span> · <span>');
   });

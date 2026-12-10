@@ -895,12 +895,7 @@ export type AppKey =
   | "colAthletes"
   | "colMeets"
   | "colName"
-  | "colCode"
   | "sortBy"
-  | "sortDirection"
-  | "sortAsc"
-  | "sortDesc"
-  | "applySort"
   | "clearSearch"
   | "searchPlaceholder"
   | "filterAll"
@@ -909,7 +904,6 @@ export type AppKey =
   | "filterMixed"
   | "filterEvents"
   | "noEventsMatching"
-  | "entryCountLabel"
   | "exhibition"
   | "exhibitionTitle"
   | "visitor"
@@ -942,6 +936,16 @@ export type AppKey =
   | "latestMeet"
   | "meetCountSingle"
   | "meetCountPlural"
+  | "eventCountSingle"
+  | "eventCountPlural"
+  | "athleteCountSingle"
+  | "athleteCountPlural"
+  | "diverCountSingle"
+  | "diverCountPlural"
+  | "pairCountSingle"
+  | "pairCountPlural"
+  | "teamCountSingle"
+  | "teamCountPlural"
   | "scoreRound"
   | "scoreDd"
   | "scorePenalty"
@@ -957,7 +961,6 @@ export type AppKey =
   | "metaDescription"
   | "following"
   | "follow"
-  | "unfollow"
   | "followingStatus"
   | "navSettings"
   | "followedDivers"
@@ -1038,12 +1041,7 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     colAthletes: "Athlètes",
     colMeets: "Compétitions",
     colName: "Nom",
-    colCode: "Code",
     sortBy: "Trier par",
-    sortDirection: "Ordre",
-    sortAsc: "Croissant",
-    sortDesc: "Décroissant",
-    applySort: "Appliquer",
     clearSearch: "Effacer la recherche",
     searchPlaceholder: "Rechercher…",
     filterAll: "Toutes",
@@ -1052,7 +1050,6 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     filterMixed: "Mixte",
     filterEvents: "Filtrer les épreuves",
     noEventsMatching: "Aucune épreuve ne correspond à ce filtre.",
-    entryCountLabel: "Participants\u00A0:",
     exhibition: "HC",
     exhibitionTitle: "Hors concours",
     visitor: "V",
@@ -1085,6 +1082,16 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     latestMeet: "Dernière compétition",
     meetCountSingle: "1 compétition",
     meetCountPlural: "{count} compétitions",
+    eventCountSingle: "1 épreuve",
+    eventCountPlural: "{count} épreuves",
+    athleteCountSingle: "1 athlète",
+    athleteCountPlural: "{count} athlètes",
+    diverCountSingle: "1 plongeur",
+    diverCountPlural: "{count} plongeurs",
+    pairCountSingle: "1 duo",
+    pairCountPlural: "{count} duos",
+    teamCountSingle: "1 équipe",
+    teamCountPlural: "{count} équipes",
     scoreRound: "Tour",
     scoreDd: "DD",
     scorePenalty: "Pén.",
@@ -1102,7 +1109,6 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     metaDescription: "Résultats de plongeon\u00A0: compétitions, épreuves, plongeons et athlètes.",
     following: "Suivis",
     follow: "Suivre",
-    unfollow: "Ne plus suivre",
     followingStatus: "Suivi",
     navSettings: "Réglages",
     followedDivers: "Plongeurs suivis",
@@ -1185,12 +1191,7 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     colAthletes: "Athletes",
     colMeets: "Meets",
     colName: "Name",
-    colCode: "Code",
     sortBy: "Sort by",
-    sortDirection: "Direction",
-    sortAsc: "Ascending",
-    sortDesc: "Descending",
-    applySort: "Apply",
     clearSearch: "Clear search",
     searchPlaceholder: "Search…",
     filterAll: "All",
@@ -1199,7 +1200,6 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     filterMixed: "Mixed",
     filterEvents: "Filter events",
     noEventsMatching: "No events match this filter.",
-    entryCountLabel: "Entries:",
     exhibition: "EX",
     exhibitionTitle: "Exhibition",
     visitor: "V",
@@ -1232,6 +1232,16 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     latestMeet: "Latest meet",
     meetCountSingle: "1 meet",
     meetCountPlural: "{count} meets",
+    eventCountSingle: "1 event",
+    eventCountPlural: "{count} events",
+    athleteCountSingle: "1 athlete",
+    athleteCountPlural: "{count} athletes",
+    diverCountSingle: "1 diver",
+    diverCountPlural: "{count} divers",
+    pairCountSingle: "1 pair",
+    pairCountPlural: "{count} pairs",
+    teamCountSingle: "1 team",
+    teamCountPlural: "{count} teams",
     scoreRound: "Round",
     scoreDd: "DD",
     scorePenalty: "Pen.",
@@ -1248,7 +1258,6 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     metaDescription: "Diving results: meets, events, dives and athletes.",
     following: "Following",
     follow: "Follow",
-    unfollow: "Unfollow",
     followingStatus: "Following",
     navSettings: "Settings",
     followedDivers: "Followed divers",
