@@ -362,4 +362,18 @@ describe("Find and follow on the results pages", () => {
       await worker.db.prepare(bump).run();
     }
   });
+
+  test("each dive row shows the dive's name after its code, in the page's language", async () => {
+    const name = '<span class="dive-name"><span class="dive-name-sep"> · </span>';
+    const fr = await page(`/meets/${meetA}/1/1?lang=fr`);
+    expect(fr.body).toContain(`103B${name}Avant 1½ saut périlleux, carpé</span></td>`);
+    expect(fr.body).toContain(
+      `5132D${name}Avant 1½ saut périlleux avec 1 vrille, libre</span></td>`,
+    );
+    expect(fr.body).toContain(`201C${name}Plongeon arrière, groupé</span></td>`);
+    const en = await page(`/meets/${meetA}/1/1?lang=en`);
+    expect(en.body).toContain(`103B${name}Forward 1½ somersaults, pike</span></td>`);
+    expect(en.body).toContain(`5132D${name}Forward 1½ somersaults 1 twist, free</span></td>`);
+    expect(en.body).toContain(`201C${name}Back dive, tuck</span></td>`);
+  });
 });

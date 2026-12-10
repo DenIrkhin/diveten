@@ -2,6 +2,7 @@ import { droppedScoreIndexes, droppedSynchroScoreIndexes } from "../../src/domai
 import { DEFAULT_SOURCE_PAGES } from "../../src/ingest/source-pages.ts";
 import { normalizeName } from "../../src/match/names.ts";
 import type { EventTable } from "../db.ts";
+import { diveName } from "../dive-names.ts";
 import {
   APP_TEXT,
   boardLabel,
@@ -1007,6 +1008,7 @@ export function renderDivesPage(
   const rowsHtml = dives
     .map((dv) => {
       const codeText = dv.height ? `${dv.height.replace(/m$/i, " m")} ${dv.code}` : dv.code;
+      const nameText = diveName(dv.code, ctx.lang);
       let parsedScores: number[] = [];
       try {
         const raw = JSON.parse(dv.scores);
@@ -1047,7 +1049,10 @@ export function renderDivesPage(
       const cells: Record<string, string> = {
         "dive-col-round": `<span class="dive-cell-label">${escapeHtml(t.scoreRound)} </span>${dv.round_no}`,
         "dive-col-diver": whoHtml,
-        "dive-col-code": escapeHtml(codeText),
+        "dive-col-code":
+          nameText === null
+            ? escapeHtml(codeText)
+            : `${escapeHtml(codeText)}<span class="dive-name"><span class="dive-name-sep"> · </span>${escapeHtml(nameText)}</span>`,
         "dive-col-dd num": `<span class="dive-cell-label">${escapeHtml(t.scoreDd)} </span>${dv.dd.toFixed(1)}`,
         "dive-col-scores": `<span class="dive-cell-label">${escapeHtml(t.colScores)} </span><div class="scores-wrap">${scoresHtml}</div>`,
         "dive-col-penalty num": penaltyText
