@@ -35,7 +35,7 @@ enum Theme {
                 endPoint: .bottomTrailing)
         }
 
-        /// The medal of rank 1, 2 or 3: the badge's fill, and its ring and symbol.
+        /// The medal of rank 1, 2 or 3: the badge's fill and its ring.
         static func medal(_ rank: Int) -> (fill: Color, ring: Color) {
             switch rank {
             case 1: (Color(.dtMedalGold), Color(.dtMedalGoldRing))
