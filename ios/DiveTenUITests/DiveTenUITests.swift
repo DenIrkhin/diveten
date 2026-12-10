@@ -987,9 +987,14 @@ final class DiveTenUITests: XCTestCase {
     /// diver in Athlètes' followed list; on her page opened from that list, a second tap clears it and
     /// takes her off the list. The page has one follow control, at the right above the By meet / By
     /// board switch, 44 pt or more each way. The English run saves the outlined and filled star in
-    /// light mode and the filled star in dark mode.
+    /// light mode and the filled star in dark mode. A teardown block sets light mode again, so a
+    /// failure while dark never leaves the simulator dark.
     @MainActor
     func testFollowStar() throws {
+        addTeardownBlock {
+            XCUIDevice.shared.appearance = .light
+            print("CHECK A3 teardown: appearance=\(XCUIDevice.shared.appearance == .light ? "light" : "dark")")
+        }
         XCUIDevice.shared.appearance = .light
         for (language, word) in [("en", "Follow"), ("fr", "Suivre")] {
             let expected = "\(word) COURVILLE, Alice"
