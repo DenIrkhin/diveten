@@ -124,7 +124,7 @@ final class RowsLayoutTests: XCTestCase {
             XCTAssertGreaterThan(listFrame.width, 900, "\(screen): a landscape iPad list")
             XCTAssertLessThanOrEqual(rowFrame.width, Self.readableLimit, "\(screen): row width")
             XCTAssertLessThanOrEqual(abs(offset), 1, "\(screen): row centred")
-            shot(app, "fr", "a4-\(screen)-landscape")
+            shot(app, "fr", "a4-\(screen)-landscape", screen: true)
         }
     }
 
