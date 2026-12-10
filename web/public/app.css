@@ -919,15 +919,16 @@ h2 {
   font-size: 0.85rem;
 }
 
-/* Meets list: the link to the seasons before this one, a full touch target */
+/* Meets list: the link to the seasons before this one. It sits in a <p>, so it needs #main to
+   beat the running-text rule above and keep the 44 px target of `#main a` */
 .earlier-seasons {
   margin: 16px 0 0;
 }
 
-.earlier-seasons a {
+#main .earlier-seasons a {
   display: inline-flex;
   align-items: center;
-  min-height: 44px;
+  min-block-size: 44px;
   font-weight: 600;
 }
 
