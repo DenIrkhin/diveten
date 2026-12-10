@@ -93,11 +93,11 @@ final class DiveTenUITests: XCTestCase {
                 eventually { tabBarLabels(app) == Self.frenchLabels + ["Rechercher"] },
                 "tab labels: \(tabBarLabels(app))")
         } else {
-            let anyTab = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'tab.'")).firstMatch
-            XCTAssertTrue(anyTab.waitForExistence(timeout: 10))
-            let shown = UITestData.tabs.map { app.buttons[$0].firstMatch }.filter { $0.exists }
-            let xs = shown.map { $0.frame.minX }
-            XCTAssertEqual(xs, xs.sorted(), "tab order")
+            // The sidebar: the four tabs from the top in the web app's order (SidebarTests checks the rest).
+            let rows = UITestData.tabs.prefix(4).map { tab(app, $0) }
+            XCTAssertTrue(rows.allSatisfy { $0.exists }, "the four tabs")
+            let ys = rows.map { $0.frame.minY }
+            XCTAssertEqual(ys, ys.sorted(), "tab order")
         }
 
         let lists = [
@@ -1210,8 +1210,8 @@ final class DiveTenUITests: XCTestCase {
 
     /// Rechercher sits apart at the right end of the tab bar, after the four tabs, labelled "Rechercher"
     /// ("Search" in English). iPhone: one tap opens it with the field at the bottom of the screen, the
-    /// keyboard right under it and the cursor in it. iPad: Rechercher is the strip's last tab, its page
-    /// has the Réglages gear, and the magnifier at its top right opens the field with the keyboard.
+    /// keyboard right under it and the cursor in it. iPad: Rechercher is a row of the sidebar, its
+    /// page has the Réglages gear, and the row, else the magnifier at its top right, opens the field.
     @MainActor
     func testSearchTabOpensWithTheKeyboard() throws {
         let device = isPhone ? "diveten-iPhone" : "diveten-iPad"
@@ -1261,14 +1261,17 @@ final class DiveTenUITests: XCTestCase {
                 let gear = app.buttons["settings.open"].firstMatch
                 XCTAssertTrue(gear.waitForExistence(timeout: 10), "Rechercher's gear")
                 logCheck("A5", "\(device) Rechercher gear=yes label=\(gear.label)")
-                let corner = app.buttons
-                    .matching(NSPredicate(format: "label == %@ AND identifier == ''", label)).firstMatch
-                XCTAssertTrue(corner.waitForExistence(timeout: 10), "the magnifier at the top right")
-                corner.tap()
+                // The sidebar's row can open the field itself; else the magnifier at the top right does.
+                let direct = field.waitForExistence(timeout: 3)
+                if !direct {
+                    let corner = cornerMagnifier(app, label: label)
+                    XCTAssertTrue(corner.waitForExistence(timeout: 10), "the magnifier at the top right")
+                    corner.tap()
+                }
                 XCTAssertTrue(field.waitForExistence(timeout: 10), "iPad search field")
                 XCTAssertTrue(keyboard.waitForExistence(timeout: 10), "iPad keyboard")
                 let focused = field.value(forKey: "hasKeyboardFocus") as? Bool ?? false
-                logCheck("A6", "\(device) field=\(field.frame) keyboard=\(keyboard.frame) focus=\(focused)")
+                logCheck("A6", "\(device) field=\(field.frame) keyboard=\(keyboard.frame) focus=\(focused) direct=\(direct)")
                 XCTAssertTrue(focused, "the cursor is in the field")
             }
             app.terminate()
@@ -1278,7 +1281,7 @@ final class DiveTenUITests: XCTestCase {
     /// Sample data, "le": Athlètes (Alice, then Chloé), Compétitions (the Val-des-Hérons invitation, by
     /// its pool), then Calendrier (the spring regional), top to bottom. No club matches, so no Clubs
     /// section; no section has more than 5, so no "Tout voir". A name opens the diver, a meet the meet.
-    /// On iPad the screenshot puts the strip with Rechercher beside the results.
+    /// On iPad the screenshot puts the sidebar with Rechercher beside the results.
     @MainActor
     func testSearchGroupsResults() throws {
         let device = isPhone ? "diveten-iPhone" : "diveten-iPad"

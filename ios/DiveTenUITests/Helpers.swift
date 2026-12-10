@@ -19,6 +19,20 @@ enum UITestData {
     static let mergedAlice = "00000000-0000-4000-8000-000000000009"
     /// The tabs in the tab bar's order: the four list tabs, then Rechercher.
     static let tabs = ["tab.meets", "tab.calendar", "tab.athletes", "tab.clubs", "tab.search"]
+    /// Each tab's names, French then English: what VoiceOver reads on its tab button or sidebar row.
+    static let tabNames: [String: [String]] = [
+        "tab.meets": ["Compétitions", "Meets"],
+        "tab.calendar": ["Calendrier", "Calendar"],
+        "tab.athletes": ["Athlètes", "Athletes"],
+        "tab.clubs": ["Clubs"],
+        "tab.search": ["Rechercher", "Search"],
+    ]
+}
+
+/// A tab's element on iPad and how `sidebarTab(_:_:)` found it: `id`, `any-id` or `label`.
+struct TabElement {
+    let element: XCUIElement
+    let via: String
 }
 
 extension XCTestCase {
@@ -79,10 +93,28 @@ extension XCTestCase {
         return app
     }
 
-    /// The navigation bar's back button.
+    /// The navigation bar's back button. On iPad the sidebar may bring a bar of its own, so there it
+    /// is the system's `BackButton`, else the leftmost hittable bar button that is not the sidebar's
+    /// show/hide button.
     @MainActor
     func back(_ app: XCUIApplication) {
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        guard !isPhone else {
+            app.navigationBars.buttons.element(boundBy: 0).tap()
+            return
+        }
+        let system = app.navigationBars.buttons["BackButton"].firstMatch
+        if system.exists && system.isHittable {
+            system.tap()
+            return
+        }
+        let button = app.navigationBars.buttons.allElementsBoundByIndex
+            .filter { candidate in
+                let label = candidate.label.lowercased()
+                return candidate.isHittable && !label.contains("sidebar") && !label.contains("barre latérale")
+            }
+            .min { $0.frame.minX < $1.frame.minX }
+        XCTAssertNotNil(button, "a back button")
+        button?.tap()
     }
 
     /// From the meets list, opens a meet and one of its events.
@@ -113,20 +145,46 @@ extension XCTestCase {
         return condition()
     }
 
+    /// The iPad element of the tab with this identifier, without waiting: the first hittable button,
+    /// then cell, carrying the identifier (`id`); another hittable element carrying it (`any-id`);
+    /// else the leftmost hittable cell or button named as the tab in `UITestData.tabNames`
+    /// (`label`): the sidebar sits at the leading edge, Rechercher's magnifier at the top right.
+    /// Nil while none shows.
+    @MainActor
+    func sidebarTab(_ app: XCUIApplication, _ id: String) -> TabElement? {
+        for query in [app.buttons, app.cells] {
+            let element = query.matching(identifier: id).firstMatch
+            if element.exists && element.isHittable { return TabElement(element: element, via: "id") }
+        }
+        let any = app.descendants(matching: .any).matching(identifier: id).firstMatch
+        if any.exists && any.isHittable { return TabElement(element: any, via: "any-id") }
+        let named = NSPredicate(format: "label IN %@", UITestData.tabNames[id] ?? [])
+        let candidates = (app.cells.matching(named).allElementsBoundByIndex
+            + app.buttons.matching(named).allElementsBoundByIndex).filter { $0.exists && $0.isHittable }
+        guard let leftmost = candidates.min(by: { $0.frame.minX < $1.frame.minX }) else { return nil }
+        return TabElement(element: leftmost, via: "label")
+    }
+
     /// The button of the tab with this identifier.
     /// - iPhone: iOS 26 and later leave the bottom tab bar's buttons without their accessibility
     ///   identifiers, so this is the button at the tab's position in the tab bar: the four tabs, then
     ///   Rechercher's magnifier. `testTabsOpenTheirLists` checks the labels in order.
-    /// - iPad: the strip at the top keeps the identifiers but shows only the tabs that fit, with
-    ///   "Page précédente" and "Page suivante" buttons for the others, so this pages back, then
-    ///   forward, until the tab shows.
+    /// - iPad: the sidebar's row (`sidebarTab(_:_:)`). With the sidebar folded into the strip at the
+    ///   top, the strip keeps the identifiers but shows only the tabs that fit, with "Page
+    ///   précédente" and "Page suivante" buttons for the others, so this pages back, then forward,
+    ///   until the tab shows.
     @MainActor
     func tab(_ app: XCUIApplication, _ id: String) -> XCUIElement {
         if isPhone {
             return app.tabBars.buttons.element(boundBy: UITestData.tabs.firstIndex(of: id) ?? 0)
         }
+        var found: TabElement?
+        _ = eventually(timeout: 5) {
+            found = sidebarTab(app, id)
+            return found != nil
+        }
+        if let found { return found.element }
         let button = app.buttons[id].firstMatch
-        if button.waitForExistence(timeout: 5) { return button }
         let pagers = [
             NSPredicate(format: "label BEGINSWITH[c] 'Page préc' OR label BEGINSWITH[c] 'Previous'"),
             NSPredicate(format: "label BEGINSWITH[c] 'Page suiv' OR label BEGINSWITH[c] 'Next'"),
@@ -142,7 +200,7 @@ extension XCTestCase {
         return button
     }
 
-    /// Taps a tab, after paging to it when the iPad strip hides it.
+    /// Taps a tab: on iPad the sidebar's row, or the strip's button after paging to it.
     @MainActor
     func openTab(_ app: XCUIApplication, _ id: String) {
         let button = tab(app, id)
@@ -151,11 +209,27 @@ extension XCTestCase {
     }
 
     /// Rechercher's button: on iPhone the round magnifier at the right end of the tab bar, found by its
-    /// label ("Rechercher", or "Search" in English); on iPad the strip's search tab.
+    /// label ("Rechercher", or "Search" in English); on iPad the sidebar's Rechercher (`tab(_:_:)`).
     @MainActor
     func searchButton(_ app: XCUIApplication, label: String = "Rechercher") -> XCUIElement {
         guard isPhone else { return tab(app, "tab.search") }
         return app.tabBars.buttons.matching(NSPredicate(format: "label == %@", label)).firstMatch
+    }
+
+    /// Rechercher's magnifier at the top right of its iPad page, which has no identifier. The
+    /// sidebar's Rechercher row can carry the same label, so this is the rightmost hittable match,
+    /// waited for in the window's right half.
+    @MainActor
+    func cornerMagnifier(_ app: XCUIApplication, label: String = "Rechercher") -> XCUIElement {
+        let matches = app.buttons.matching(NSPredicate(format: "label == %@ AND identifier == ''", label))
+        let middle = app.windows.firstMatch.frame.midX
+        var corner: XCUIElement?
+        _ = eventually {
+            corner = matches.allElementsBoundByIndex.filter { $0.isHittable }
+                .max { $0.frame.minX < $1.frame.minX }
+            return (corner?.frame.minX ?? 0) > middle
+        }
+        return corner ?? matches.firstMatch
     }
 
     /// Types `text` and the return key into Rechercher's field, after clearing it. The first time it
@@ -170,8 +244,7 @@ extension XCTestCase {
             XCTAssertTrue(button.waitForExistence(timeout: 10), "search button \(label)")
             button.tap()
             if !isPhone && !field.waitForExistence(timeout: 3) {
-                let corner = app.buttons
-                    .matching(NSPredicate(format: "label == %@ AND identifier == ''", label)).firstMatch
+                let corner = cornerMagnifier(app, label: label)
                 XCTAssertTrue(corner.waitForExistence(timeout: 10), "iPad magnifier \(label)")
                 corner.tap()
             }
