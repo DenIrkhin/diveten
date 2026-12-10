@@ -1,10 +1,16 @@
+import DiveTenKit
+import StoreKit
 import SwiftUI
 
 /// The welcome page while there is no token (sample-data mode keeps one in memory), else the four
 /// tabs in the web app's order and Rechercher, the tab bar's search tab. Réglages opens from the gear
 /// at the top right of each tab's first screen (`SettingsButton`).
+/// Each return to the foreground tells the model (days of use); when the model asks for a rating,
+/// Apple's prompt shows `ReviewPrompt.delay` later.
 struct RootView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.requestReview) private var requestReview
     @AppStorage("language") private var language: LanguageChoice = .system
 
     var body: some View {
@@ -19,6 +25,32 @@ struct RootView: View {
         .task(id: model.token) {
             await model.refreshInfo()
         }
+        .onChange(of: scenePhase, initial: true) { _, phase in
+            if phase == .active { model.appOpened() }
+        }
+        .task(id: model.reviewAsks) {
+            await showReviewPrompt()
+        }
+        .reviewProofBackground(model)
+    }
+
+    /// Apple's rating prompt, `ReviewPrompt.delay` after the model asked, so it never covers the tap
+    /// that caused it; not once the welcome page or the sample data shows.
+    private func showReviewPrompt() async {
+        guard model.reviewAsks > 0 else { return }
+        do {
+            try await Task.sleep(for: ReviewPrompt.delay)
+        } catch {
+            return
+        }
+        guard model.token != nil, !model.isSampleMode else { return }
+        #if DEBUG
+        if model.isUITesting {
+            model.uiTestReviewPrompts += 1
+            guard model.uiTestShowsReviewPrompt else { return }
+        }
+        #endif
+        requestReview()
     }
 }
 
@@ -104,6 +136,7 @@ struct SettingsButton: View {
             Label(t(.settings), systemImage: "gearshape")
         }
         .accessibilityIdentifier("settings.open")
+        .reviewProofValue(model)
         .sheet(isPresented: $isShown) {
             SettingsView(t: t)
                 .modifier(SampleLabel(t: t))
@@ -120,5 +153,35 @@ extension View {
                 SettingsButton(t: t)
             }
         }
+    }
+}
+
+private extension View {
+    /// UI tests read the rating prompt's counts (Debug only). A toolbar button's accessibility
+    /// value does not surface to UI tests (proven by GEAR logs), so the counts also ride on an
+    /// invisible 1pt text in the root background (`settings.reviewProof`), read by `RatingTests`.
+    @ViewBuilder
+    func reviewProofValue(_ model: AppModel) -> some View {
+        #if DEBUG
+        accessibilityValue(model.uiTestReviewProof)
+        #else
+        self
+        #endif
+    }
+
+    @ViewBuilder
+    func reviewProofBackground(_ model: AppModel) -> some View {
+        #if DEBUG
+        background {
+            Text(model.uiTestReviewProof)
+                .font(.system(size: 1))
+                .foregroundStyle(.clear)
+                .frame(width: 1, height: 1)
+                .accessibilityIdentifier("settings.reviewProof")
+                .accessibilityValue(model.uiTestReviewProof)
+        }
+        #else
+        self
+        #endif
     }
 }
