@@ -1,4 +1,3 @@
-import { meetSeason } from "../../src/ingest/source-pages.ts";
 import { normalizeName } from "../../src/match/names.ts";
 import { ADMIN_HEADERS, fromOtherSite, verifyAccessAssertion } from "../admin/auth.ts";
 import { type Lang, resolveLang } from "../i18n.ts";
@@ -132,6 +131,15 @@ function compareMeetDates(
   const bTime = new Date(`${bStart}T00:00:00Z`).getTime();
   const diff = aTime - bTime;
   return dir === "desc" ? -diff : diff;
+}
+
+/** The season `YYYY-YYYY` of a meet starting on `startDate` (September opens one); null without a valid date. */
+function meetSeason(startDate: string | null): string | null {
+  const match =
+    startDate === null ? null : /^(\d{4})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])/.exec(startDate);
+  if (match === null) return null;
+  const year = Number(match[1]);
+  return Number(match[2]) >= 9 ? `${year}-${year + 1}` : `${year - 1}-${year}`;
 }
 
 export async function handleApp(request: Request, env: Bindings): Promise<Response> {
