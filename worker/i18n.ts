@@ -110,6 +110,8 @@ export type AdminKey =
   | "conflictDiversShareEntry"
   | "conflictUndoLaterMerge"
   | "conflictUndoKeptGone"
+  | "conflictClubUndoLaterMerge"
+  | "conflictClubUndoRowsChanged"
   | "conflictChanged"
   | "conflictNotSaved"
   | "close"
@@ -237,6 +239,15 @@ export type AdminKey =
   | "undo"
   | "yesUndo"
   | "mergeUndone"
+  | "clubMergesTitle"
+  | "clubMergesDesc"
+  | "noClubMerges"
+  | "clubMergeLine"
+  | "clubMergeResultsSingle"
+  | "clubMergeResultsPlural"
+  | "clubUndoFrom"
+  | "clubUndoTo"
+  | "clubMergeUndone"
   | "diverMergeInto"
   | "diverMergeKeepLabel"
   | "diverMergeConfirm"
@@ -384,6 +395,10 @@ export const ADMIN_TEXT: Record<Lang, Record<AdminKey, string>> = {
       "Une fusion plus récente touche l’un de ces plongeurs. Annulez-la d’abord, puis celle-ci.",
     conflictUndoKeptGone:
       "Le plongeur conservé par cette fusion n’existe plus, donc la fusion ne peut pas être annulée.",
+    conflictClubUndoLaterMerge:
+      "Une fusion de clubs plus récente touche l’un de ces clubs. Annulez-la d’abord, puis celle-ci.",
+    conflictClubUndoRowsChanged:
+      "Des résultats de ces clubs ont changé depuis la fusion (un livret a été relu ou ajouté), donc la fusion ne peut plus être annulée.",
     conflictChanged:
       "Ces données ont changé depuis l’ouverture de la page, peut-être dans un autre onglet. La liste a été rechargée\u00A0: vérifiez-la et réessayez.",
     conflictNotSaved: "Rien n’a été enregistré. La liste a été rechargée\u00A0: réessayez.",
@@ -517,6 +532,16 @@ export const ADMIN_TEXT: Record<Lang, Record<AdminKey, string>> = {
     undo: "Annuler la fusion",
     yesUndo: "Oui, annuler",
     mergeUndone: "Fusion annulée.",
+    clubMergesTitle: "Fusions de clubs récentes",
+    clubMergesDesc:
+      "Les 20 dernières fusions de clubs, de la plus récente à la plus ancienne. Annuler une fusion recrée le club source avec ses codes et ses résultats, tant qu’aucun livret relu ou ajouté n’a changé ces résultats. Les fusions faites avant cette version n’y figurent pas.",
+    noClubMerges: "Aucune fusion de clubs récente.",
+    clubMergeLine: "{from} fusionné dans {to}",
+    clubMergeResultsSingle: "{count} résultat",
+    clubMergeResultsPlural: "{count} résultats",
+    clubUndoFrom: "Club source rétabli\u00A0:",
+    clubUndoTo: "Club cible conservé\u00A0:",
+    clubMergeUndone: "Fusion de clubs annulée.",
     diverMergeInto: "Fusionner dans…",
     diverMergeKeepLabel: "Plongeur à garder",
     diverMergeConfirm:
@@ -668,6 +693,10 @@ export const ADMIN_TEXT: Record<Lang, Record<AdminKey, string>> = {
       "A later merge involves one of these divers. Undo that merge first, then this one.",
     conflictUndoKeptGone:
       "The diver this merge kept no longer exists, so the merge cannot be undone.",
+    conflictClubUndoLaterMerge:
+      "A later club merge involves one of these clubs. Undo that merge first, then this one.",
+    conflictClubUndoRowsChanged:
+      "Results of these clubs changed since the merge (a booklet was read again or added), so the merge can no longer be undone.",
     conflictChanged:
       "This changed after the page opened, maybe in another tab. The list has been reloaded: check it and try again.",
     conflictNotSaved: "Nothing was saved. The list has been reloaded: try again.",
@@ -798,6 +827,16 @@ export const ADMIN_TEXT: Record<Lang, Record<AdminKey, string>> = {
     undo: "Undo merge",
     yesUndo: "Yes, undo",
     mergeUndone: "Merge undone.",
+    clubMergesTitle: "Recent club merges",
+    clubMergesDesc:
+      "The last 20 club merges, newest first. Undoing one brings the source club back with its codes and results, as long as no booklet read again or added has changed those results. Merges made before this version are not listed.",
+    noClubMerges: "No recent club merges.",
+    clubMergeLine: "{from} merged into {to}",
+    clubMergeResultsSingle: "{count} result",
+    clubMergeResultsPlural: "{count} results",
+    clubUndoFrom: "Source club restored:",
+    clubUndoTo: "Target club kept:",
+    clubMergeUndone: "Club merge undone.",
     diverMergeInto: "Merge into…",
     diverMergeKeepLabel: "Diver to keep",
     diverMergeConfirm:

@@ -321,7 +321,7 @@ Migrations live in `db/migrations/*.sql` and are applied before running code:
 - **Order**: `0001_booklet_store`, `0002_meet_published`, `0003_results_fingerprint`,
   `0004_visitor_team_handstand`, `0005_reload_results`, `0006_calendar_diver_merge`,
   `0007_admin_edits`, `0008_ingest_log`, `0009_data_version`, `0010_hand_merge_undo`, `0011_results_version`, `0012_dates_from_print`, `0013_results_change`, then
-  `0014_hidden_by_reread`, `0015_app_signin_code`, `0016_ingest_write_budget`. `0003` adds
+  `0014_hidden_by_reread`, `0015_app_signin_code`, `0016_ingest_write_budget`, `0017_club_merge_undo`. `0003` adds
   `meet.results_fingerprint` (NULL until a real parse supplies it) and the `meet_source` table, and
   links every existing meet to its file. `0004` rebuilds `event`, `entry`, `entry_diver` and `dive` to
   allow the `handstand` event kind, the `visitor` entry status and team members past position 1, and
@@ -332,7 +332,7 @@ Migrations live in `db/migrations/*.sql` and are applied before running code:
   Meets list's stored result checks are checked against. `0012` only adds `meet.dates_from_print` (0); the next re-read of each
   booklet dated by print stamps sets it. `0013` only adds the empty `results_change` table, the change log the admin
   Meets list reads to recompute only the meets a results write touched. `0014` adds `diver.hidden_by_reread`: a re-read that creates a diver in a meet that held a hidden athlete inserts it hidden with the flag set, and /admin/status lists it until the owner keeps it hidden or unhides it. Applying the migrations twice leaves the second run with nothing to apply.
-  `0016` adds `ingest_write_budget` (one row per UTC date with the rows the Worker charged that day, seeded for the migration day from the successful booklet, calendar and candidate rows of `ingest_log`) and the always-empty `ingest_row_ceiling_guard` table that a re-read batch uses to abort itself over 50,000 planned rows; no existing row is rewritten or deleted.
+  `0016` adds `ingest_write_budget` (one row per UTC date with the rows the Worker charged that day, seeded for the migration day from the successful booklet, calendar and candidate rows of `ingest_log`) and the always-empty `ingest_row_ceiling_guard` table that a re-read batch uses to abort itself over 50,000 planned rows; no existing row is rewritten or deleted. `0017` only adds the empty `club_merge_undo` table: each later /admin club merge writes one row to it so the merge can be undone; no existing row is rewritten.
 - **`0005` empties the results and the nightly reloads them.** `0005` creates `event`, `entry`,
   `entry_diver` and `dive` again with no value list on `event.apparatus` and `event.round` (for
   `high_diving`, `rip` and `repechage`); from then on the Worker checks both, and a new kind needs no
