@@ -4423,12 +4423,24 @@ describe("Worker admin API and security", () => {
     );
 
     const clubX = await clubOf("CLUBX");
+    const espClub = await clubOf("ESPCLUBX");
     await step(
       "club merge",
-      async () =>
-        route("/admin/api/clubs/merge", { fromClubId: await clubOf("ESPCLUBX"), toClubId: clubX }),
+      async () => route("/admin/api/clubs/merge", { fromClubId: espClub, toClubId: clubX }),
       [1, 1],
       async () => ({ clubs: [clubX] }),
+    );
+    await step(
+      "club merge undo",
+      async () => {
+        const record = await worker.db
+          .prepare("SELECT id FROM club_merge_undo WHERE from_club_id = ?")
+          .bind(espClub)
+          .first<{ id: number }>();
+        await route(`/admin/api/club-merges/${record?.id}/undo`, {});
+      },
+      [1, 1],
+      async () => ({ clubs: [clubX, espClub] }),
     );
     await step(
       "diver rename",
@@ -4865,6 +4877,236 @@ describe("Worker admin API and security", () => {
     expect(await count()).toBe(diversBefore - 1);
   });
 
+  test("a club merge is recorded and undone: every club, code and result row is as before", async () => {
+    await ingestFixture("c4".repeat(32));
+    const headers = await ownerHeaders();
+    const read = { "cf-access-jwt-assertion": headers["cf-access-jwt-assertion"] };
+    const post = (path: string, body: unknown) =>
+      worker.fetch(path, { method: "POST", headers, body: JSON.stringify(body) });
+    await worker.db
+      .prepare(
+        "INSERT INTO club (id, code, name) VALUES ('club-fictif-z', 'CLUBZ', 'Club Fictif Z')",
+      )
+      .run();
+    await worker.db
+      .prepare(
+        "INSERT INTO club_alias (club_id, raw_code, normalized) VALUES ('club-fictif-z', 'CLUBZ', 'CLUBZ')",
+      )
+      .run();
+    const snapshot = async () =>
+      JSON.stringify({
+        clubs: (await worker.db.prepare("SELECT id, code, name FROM club ORDER BY id").all())
+          .results,
+        aliases: (
+          await worker.db
+            .prepare("SELECT club_id, raw_code, normalized FROM club_alias ORDER BY normalized")
+            .all()
+        ).results,
+        entries: (await worker.db.prepare("SELECT id, club_id FROM entry ORDER BY id").all())
+          .results,
+      });
+    const budget = async () =>
+      JSON.stringify(
+        (
+          await worker.db
+            .prepare("SELECT utc_date, rows_written FROM ingest_write_budget ORDER BY utc_date")
+            .all()
+        ).results,
+      );
+    type ClubMergeListItem = {
+      id: number;
+      mergedAt: string;
+      fromCode: string;
+      fromName: string;
+      toClubId: string;
+      toCode: string;
+      toName: string;
+      entries: number;
+    };
+    const clubMerges = async (): Promise<ClubMergeListItem[]> => {
+      const state = (await (await worker.fetch("/admin/api/state", { headers: read })).json()) as {
+        clubMerges: ClubMergeListItem[];
+      };
+      return state.clubMerges;
+    };
+    const clubIdOf = async (code: string) =>
+      (
+        await worker.db
+          .prepare("SELECT id FROM club WHERE code = ?")
+          .bind(code)
+          .first<{ id: string }>()
+      )?.id;
+    const clubX = await clubIdOf("CLUBX");
+    const esp = await clubIdOf("ESPCLUBX");
+    const espEntries = (
+      await worker.db
+        .prepare("SELECT id FROM entry WHERE club_id = ? ORDER BY id")
+        .bind(esp ?? "")
+        .all<{ id: string }>()
+    ).results.map((r) => r.id);
+    expect(espEntries).toHaveLength(1);
+    const before = await snapshot();
+    const budgetBefore = await budget();
+
+    const merged = await post("/admin/api/clubs/merge", { fromClubId: esp, toClubId: clubX });
+    expect(merged.status).toBe(200);
+    const recordRow = await worker.db
+      .prepare("SELECT * FROM club_merge_undo")
+      .first<Record<string, unknown>>();
+    expect(recordRow).toMatchObject({
+      merged_by: "owner@example.com",
+      from_club_id: esp,
+      from_code: "ESPCLUBX",
+      from_name: "ESPCLUBX",
+      to_club_id: clubX,
+      to_code: "CLUBX",
+      to_name: "CLUBX",
+    });
+    expect(JSON.parse(recordRow?.alias_keys as string)).toEqual(["ESPCLUBX"]);
+    expect((JSON.parse(recordRow?.entry_ids as string) as string[]).sort()).toEqual(espEntries);
+    expect(Number.isNaN(Date.parse(recordRow?.merged_at as string))).toBe(false);
+
+    const mergedZ = await post("/admin/api/clubs/merge", {
+      fromClubId: "club-fictif-z",
+      toClubId: clubX,
+    });
+    expect(mergedZ.status).toBe(200);
+    const listed = await clubMerges();
+    expect(listed).toHaveLength(2);
+    expect(listed[0]).toMatchObject({
+      fromCode: "CLUBZ",
+      fromName: "Club Fictif Z",
+      toClubId: clubX,
+      toCode: "CLUBX",
+      toName: "CLUBX",
+      entries: 0,
+    });
+    expect(listed[1]).toMatchObject({
+      fromCode: "ESPCLUBX",
+      fromName: "ESPCLUBX",
+      toClubId: clubX,
+      entries: 1,
+    });
+    expect(listed[0].id).toBeGreaterThan(listed[1].id);
+
+    const blockedRes = await post(`/admin/api/club-merges/${listed[1].id}/undo`, {});
+    expect(blockedRes.status).toBe(409);
+    const blockedBody = (await blockedRes.json()) as { code: string };
+    expect(blockedBody).toMatchObject({ code: "club_undo_later_merge" });
+    expect((await post("/admin/api/club-merges/999999/undo", {})).status).toBe(404);
+
+    const undoZ = await post(`/admin/api/club-merges/${listed[0].id}/undo`, {});
+    expect(undoZ.status).toBe(200);
+    expect(await undoZ.json()).toEqual({
+      status: "undone",
+      id: listed[0].id,
+      fromClubId: "club-fictif-z",
+      toClubId: clubX,
+    });
+    const undoEsp = await post(`/admin/api/club-merges/${listed[1].id}/undo`, {});
+    expect(undoEsp.status).toBe(200);
+
+    const after = await snapshot();
+    expect(after).toBe(before);
+    expect(await clubMerges()).toEqual([]);
+    expect((await post(`/admin/api/club-merges/${listed[1].id}/undo`, {})).status).toBe(404);
+    const budgetAfter = await budget();
+    expect(budgetAfter).toBe(budgetBefore);
+    console.log(
+      `CHECK A1 rows-as-before=${after === before} later-merge=${blockedBody.code} budget-unchanged=${budgetAfter === budgetBefore}`,
+    );
+  });
+
+  test("the Clubs page lists the last 20 club merges, newest first", async () => {
+    await ingestFixture("c5".repeat(32));
+    const headers = await ownerHeaders();
+    const read = { "cf-access-jwt-assertion": headers["cf-access-jwt-assertion"] };
+    const post = (path: string, body: unknown) =>
+      worker.fetch(path, { method: "POST", headers, body: JSON.stringify(body) });
+    for (let n = 0; n <= 21; n++) {
+      const code = `CF${String(n).padStart(2, "0")}`;
+      await worker.db
+        .prepare("INSERT INTO club (id, code, name) VALUES (?, ?, ?)")
+        .bind(`club-fictif-${String(n).padStart(2, "0")}`, code, `Club Fictif ${n}`)
+        .run();
+      await worker.db
+        .prepare("INSERT INTO club_alias (club_id, raw_code, normalized) VALUES (?, ?, ?)")
+        .bind(`club-fictif-${String(n).padStart(2, "0")}`, code, code)
+        .run();
+    }
+    for (let n = 1; n <= 21; n++) {
+      const res = await post("/admin/api/clubs/merge", {
+        fromClubId: `club-fictif-${String(n).padStart(2, "0")}`,
+        toClubId: "club-fictif-00",
+      });
+      expect(res.status).toBe(200);
+    }
+    const state = (await (await worker.fetch("/admin/api/state", { headers: read })).json()) as {
+      clubMerges: Array<{ fromCode: string; toCode: string }>;
+    };
+    const expected: string[] = [];
+    for (let n = 21; n >= 2; n--) expected.push(`CF${String(n).padStart(2, "0")}`);
+    expect(state.clubMerges.map((m) => m.fromCode)).toEqual(expected);
+    expect(state.clubMerges.every((m) => m.toCode === "CF00")).toBe(true);
+
+    const pageRes = await worker.fetch("/admin/clubs", { headers: read });
+    expect(pageRes.status).toBe(200);
+    const html = await pageRes.text();
+    expect(html).toContain('id="club-merges-list"');
+    expect(html).toContain('id="club-undo-dialog"');
+    expect(html).toContain(ADMIN_TEXT.fr.clubMergesTitle);
+  });
+
+  test("migration 0017 adds an empty club_merge_undo table and keeps every club row", async () => {
+    const old = await createTestWorker({
+      ingestToken: "m17-token",
+      migrationsThrough: "0016_ingest_write_budget.sql",
+    });
+    try {
+      await old.db
+        .prepare(
+          "INSERT INTO club (id, code, name) VALUES ('club-fictif-a', 'CFA', 'Club Fictif A')",
+        )
+        .run();
+      await old.db
+        .prepare(
+          "INSERT INTO club_alias (club_id, raw_code, normalized) VALUES ('club-fictif-a', 'CFA', 'CFA')",
+        )
+        .run();
+      const clubsBefore = JSON.stringify(
+        (await old.db.prepare("SELECT * FROM club ORDER BY id").all()).results,
+      );
+      const aliasesBefore = JSON.stringify(
+        (await old.db.prepare("SELECT * FROM club_alias ORDER BY normalized").all()).results,
+      );
+      await applyMigration(old.db, "0017_club_merge_undo.sql");
+      const count =
+        (await old.db.prepare("SELECT count(*) AS c FROM club_merge_undo").first<{ c: number }>())
+          ?.c ?? -1;
+      expect(count).toBe(0);
+      expect(
+        JSON.stringify((await old.db.prepare("SELECT * FROM club ORDER BY id").all()).results),
+      ).toBe(clubsBefore);
+      expect(
+        JSON.stringify(
+          (await old.db.prepare("SELECT * FROM club_alias ORDER BY normalized").all()).results,
+        ),
+      ).toBe(aliasesBefore);
+      await expect(
+        old.db
+          .prepare(
+            `INSERT INTO club_merge_undo (merged_at, merged_by, from_club_id, from_code, from_name,
+             to_club_id, to_code, to_name, alias_keys, entry_ids)
+             VALUES ('2026-12-10T00:00:00.000Z', 'owner@example.com', 'club-fictif-a', 'CFA',
+             'Club Fictif A', 'club-fictif-b', 'CFB', 'Club Fictif B', '["CFA"]', 'not json')`,
+          )
+          .run(),
+      ).rejects.toThrow();
+    } finally {
+      await old.dispose();
+    }
+  });
+
   test("the edit routes accept only the owner's same-origin JSON POST", async () => {
     const owner = await jwtIssuer.signToken({ email: "owner@example.com" });
     const viewer = await jwtIssuer.signToken({ email: "viewer@example.com" });
@@ -4875,6 +5117,7 @@ describe("Worker admin API and security", () => {
       "/admin/api/divers/some-diver/unhide",
       "/admin/api/clubs/some-club/rename",
       "/admin/api/merges/1/undo",
+      "/admin/api/club-merges/1/undo",
     ]) {
       const get = await worker.fetch(path, { headers: { "cf-access-jwt-assertion": owner } });
       expect(get.status).toBe(405);
@@ -8879,6 +9122,76 @@ describe("Worker re-read of stored booklets and one meet per set of results", ()
     expect(await rereadStatus()).toEqual([]);
   });
 
+  test("a club merge undo survives a re-read of the same booklet and is refused once a re-read adds a result under the source club's code", async () => {
+    expect((await post(SHA_A, fresh(), { version: "1.0.0" })).status).toBe(201);
+    const clubIdOf = async (code: string) =>
+      (
+        await worker.db
+          .prepare("SELECT id FROM club WHERE code = ?")
+          .bind(code)
+          .first<{ id: string }>()
+      )?.id;
+    const clubX = await clubIdOf("CLUBX");
+    const esp = await clubIdOf("ESPCLUBX");
+    const recordId = async () =>
+      (
+        await worker.db
+          .prepare("SELECT id FROM club_merge_undo WHERE from_club_id = ?")
+          .bind(esp ?? "")
+          .first<{ id: number }>()
+      )?.id;
+    const espClubs = async () =>
+      (
+        await worker.db
+          .prepare("SELECT club_id FROM entry WHERE raw_club = 'ESPCLUBX' ORDER BY id")
+          .all<{ club_id: string }>()
+      ).results.map((r) => r.club_id);
+
+    expect(
+      (await adminPost("/admin/api/clubs/merge", { fromClubId: esp, toClubId: clubX })).status,
+    ).toBe(200);
+    expect((await post(SHA_A, fresh(), { version: "1.1.0", reread: true })).status).toBe(201);
+    expect((await adminPost(`/admin/api/club-merges/${await recordId()}/undo`, {})).status).toBe(
+      200,
+    );
+    expect(await espClubs()).toEqual([esp]);
+
+    expect(
+      (await adminPost("/admin/api/clubs/merge", { fromClubId: esp, toClubId: clubX })).status,
+    ).toBe(200);
+    const second = await recordId();
+    const added = fresh();
+    const event = added.events.find((e) => e.entries.some((entry) => entry.club === "ESPCLUBX"));
+    if (!event) throw new Error("fixture has no ESPCLUBX entry");
+    const sourceEntry = event.entries.find((entry) => entry.club === "ESPCLUBX");
+    if (!sourceEntry) throw new Error("fixture has no ESPCLUBX entry");
+    const extra = structuredClone(sourceEntry);
+    extra.divers = ["NOUVEAU, Alex"];
+    extra.rank = event.entries.length + 1;
+    event.entries.push(extra);
+    expect((await post(SHA_A, added, { version: "1.2.0", reread: true })).status).toBe(201);
+
+    const undoRes = await adminPost(`/admin/api/club-merges/${second}/undo`, {});
+    const status = undoRes.status;
+    const body = (await undoRes.json()) as { error: string; code: string };
+    expect(status).toBe(409);
+    expect(body).toEqual({
+      error: "Results of these clubs changed since the merge; it can no longer be undone",
+      code: "club_undo_rows_changed",
+    });
+    expect(
+      await worker.db
+        .prepare("SELECT id FROM club WHERE id = ?")
+        .bind(esp ?? "")
+        .first(),
+    ).toBeNull();
+    expect(await recordId()).toBe(second);
+    expect(await espClubs()).toEqual([clubX, clubX]);
+    console.log(
+      `CHECK A2 status=${status} code=${body.code} error=${body.error} | page fr=${ADMIN_TEXT.fr.conflictClubUndoRowsChanged} | page en=${ADMIN_TEXT.en.conflictClubUndoRowsChanged}`,
+    );
+  });
+
   test("migration 0005 empties the results, keeps every decision, and a re-read restores the meet", async () => {
     // A database at schema 0004, the shape production has before 0005.
     await worker.dispose();
@@ -8893,7 +9206,8 @@ describe("Worker re-read of stored booklets and one meet per set of results", ()
     // read diver_merge, the merge writes diver_merge_undo, the re-read reads meet.edited, and
     // every ingest request writes ingest_log. 0011 only adds `data_version.results_version` and 0012
     // `meet.dates_from_print`, which every ingest and merge writes. 0013 only adds the
-    // `results_change` table, which every ingest and merge fills.
+    // `results_change` table, which every ingest and merge fills. 0017 only adds
+    // `club_merge_undo`, which the club merge below writes.
     await applyMigration(worker.db, "0006_calendar_diver_merge.sql");
     await applyMigration(worker.db, "0007_admin_edits.sql");
     await applyMigration(worker.db, "0008_ingest_log.sql");
@@ -8903,6 +9217,7 @@ describe("Worker re-read of stored booklets and one meet per set of results", ()
     await applyMigration(worker.db, "0013_results_change.sql");
     await applyMigration(worker.db, "0014_hidden_by_reread.sql");
     await applyMigration(worker.db, "0016_ingest_write_budget.sql");
+    await applyMigration(worker.db, "0017_club_merge_undo.sql");
     const eventSql = async () =>
       (
         await worker.db
@@ -9051,12 +9366,14 @@ describe("Worker re-read of stored booklets and one meet per set of results", ()
       migrationsThrough: "0009_data_version.sql",
     });
     // 0011 only adds a column to data_version, 0012 one to meet and 0013 the `results_change` table;
-    // the ingest and merge below write all three.
+    // the ingest and merge below write all three. 0017 only adds `club_merge_undo`, which the
+    // state list below reads.
     await applyMigration(worker.db, "0011_results_version.sql");
     await applyMigration(worker.db, "0012_dates_from_print.sql");
     await applyMigration(worker.db, "0013_results_change.sql");
     await applyMigration(worker.db, "0014_hidden_by_reread.sql");
     await applyMigration(worker.db, "0016_ingest_write_budget.sql");
+    await applyMigration(worker.db, "0017_club_merge_undo.sql");
     expect((await post(SHA_A, fresh(), { version: "1.2.0" })).status).toBe(201);
     const zoe = await aliasOf("CALQUE, ZOE");
     const zo = await aliasOf("CALQUE, ZO");
