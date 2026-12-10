@@ -929,6 +929,18 @@ h2 {
   font-size: 0.85rem;
 }
 
+/* Meets list: the link to the seasons before this one, a full touch target */
+.earlier-seasons {
+  margin: 16px 0 0;
+}
+
+.earlier-seasons a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-weight: 600;
+}
+
 
 .sr-only {
   position: absolute;

@@ -173,7 +173,7 @@ French by default, English toggle.
 
 | Screen | Shows | Route |
 |---|---|---|
-| Meets | Season list, sortable and searchable; sorted by date it is grouped by month. A level filter (Régional, Provincial, National, International) uses the level set in /admin or read from the meet name | `/meets` |
+| Meets | This season's meets, earlier seasons behind a link; sortable and searchable (a search covers every season); sorted by date it is grouped by month. A level filter (Régional, Provincial, National, International) uses the level set in /admin or read from the meet name | `/meets` |
 | Meet | Events by board | `/meets/:meet` |
 | Event | Ranking: rank, diver, club, total. Tap a row for the dives. | `/meets/:meet/:event` |
 | Dives | One entry: each dive's code, DD, judges' scores (dropped ones greyed), points, rank after the round | `/meets/:meet/:event/:entry` |

@@ -881,6 +881,7 @@ export type AppKey =
   | "breadcrumbs"
   | "noMeets"
   | "noMeetsFound"
+  | "showEarlierSeasons"
   | "noClubs"
   | "noAthletes"
   | "noDate"
@@ -1029,6 +1030,7 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     breadcrumbs: "Fil d'Ariane",
     noMeets: "Aucune compétition publiée.",
     noMeetsFound: "Aucune compétition trouvée.",
+    showEarlierSeasons: "Afficher les saisons précédentes",
     noClubs: "Aucun club trouvé.",
     noAthletes: "Aucun athlète trouvé.",
     noDate: "Date inconnue",
@@ -1182,6 +1184,7 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     breadcrumbs: "Breadcrumbs",
     noMeets: "No published meets.",
     noMeetsFound: "No meets found.",
+    showEarlierSeasons: "Show earlier seasons",
     noClubs: "No clubs found.",
     noAthletes: "No athlete found.",
     noDate: "Date unknown",

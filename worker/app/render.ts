@@ -61,6 +61,8 @@ export interface MeetsListState {
   sort: "name" | "dates" | "events" | "athletes";
   dir: "asc" | "desc";
   level: MeetLevel | null;
+  /** True when the list shows this season only and older or undated meets are left out. */
+  earlierSeasons: boolean;
 }
 
 export interface ClubsListState {
@@ -556,6 +558,11 @@ export function renderMeetsPage(
   </table>
 </div>`;
 
+  // Older seasons and undated meets sit one plain link away, so it works without script.
+  const earlierHtml = state.earlierSeasons
+    ? `<p class="earlier-seasons"><a href="${escapeHtml(buildQueryHref(ctx.url, { seasons: "all" }))}">${escapeHtml(t.showEarlierSeasons)}</a></p>`
+    : "";
+
   // Level chips: links only, so they work without script and offline for each URL opened before.
   const levelInput = state.level
     ? `<input type="hidden" name="level" value="${escapeHtml(state.level)}">`
@@ -596,7 +603,8 @@ export function renderMeetsPage(
 </form>
 ${sortChips}
 ${levelNav}
-${tableOrEmpty}`;
+${tableOrEmpty}
+${earlierHtml}`;
 
   return layout(ctx, {
     title: t.navMeets,

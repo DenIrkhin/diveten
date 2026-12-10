@@ -1,3 +1,4 @@
+import { meetSeason } from "../../src/ingest/source-pages.ts";
 import { normalizeName } from "../../src/match/names.ts";
 import { ADMIN_HEADERS, fromOtherSite, verifyAccessAssertion } from "../admin/auth.ts";
 import { type Lang, resolveLang } from "../i18n.ts";
@@ -314,8 +315,15 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
       dirParam === "asc" || dirParam === "desc" ? dirParam : sort === "dates" ? "desc" : "asc";
     const levelParam = url.searchParams.get("level");
     const level = isMeetLevel(levelParam) ? levelParam : null;
+    const allSeasons = url.searchParams.get("seasons") === "all";
 
     let meets = await listPublishedMeets(env.DB, env.RAW);
+
+    // This season: the season of the newest published meet with a start date.
+    const season = meets.reduce<string | null>((newest, m) => {
+      const s = meetSeason(m.start_date);
+      return s !== null && (newest === null || s > newest) ? s : newest;
+    }, null);
 
     if (query) {
       const norm = normalizeName(query);
@@ -328,6 +336,15 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
 
     if (level) {
       meets = meets.filter((m) => meetLevel(m.level, m.name) === level);
+    }
+
+    // Without a search the list opens on this season; `?seasons=all` lists every season,
+    // undated meets included.
+    let earlierSeasons = false;
+    if (!query && !allSeasons && season !== null) {
+      const current = meets.filter((m) => meetSeason(m.start_date) === season);
+      earlierSeasons = current.length < meets.length;
+      meets = current;
     }
 
     const collator = new Intl.Collator(lang, { sensitivity: "base", numeric: true });
@@ -352,7 +369,7 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
       return collator.compare(a.name, b.name) || a.slug.localeCompare(b.slug);
     });
 
-    const state: MeetsListState = { query, sort, dir, level };
+    const state: MeetsListState = { query, sort, dir, level, earlierSeasons };
     return htmlResponse(renderMeetsPage(ctx, meets, state), 200, request.method, setCookie, lang);
   }
 

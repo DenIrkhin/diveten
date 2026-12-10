@@ -1,6 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { API_V1_IDS, API_V1_SEED } from "./helpers/api-v1-seed.ts";
-import { FOLLOWED_30, WEB_DEFAULTS_SEED } from "./helpers/web-behaviour-defaults-seed.ts";
+import {
+  FOLLOWED_30,
+  WEB_DEFAULTS_IDS,
+  WEB_DEFAULTS_SEED,
+} from "./helpers/web-behaviour-defaults-seed.ts";
 import {
   createTestJwtIssuer,
   createTestWorker,
@@ -9,7 +13,8 @@ import {
   type TestWorker,
 } from "./helpers/worker.ts";
 
-const { alice } = API_V1_IDS;
+const { meetA, meetB, meetC, alice } = API_V1_IDS;
+const { meetE } = WEB_DEFAULTS_IDS;
 
 describe("Web behaviour defaults", () => {
   let jwtIssuer: TestJwtIssuer;
@@ -112,5 +117,48 @@ describe("Web behaviour defaults", () => {
       expect(res.status).toBe(200);
       expect(res.body).not.toContain(`class="follow-notice"`);
     }
+  });
+
+  test("/meets opens on this season and links to the earlier ones", async () => {
+    const link = (slug: string) => `href="/meets/${slug}" class="meet-link"`;
+    const fr = await page("/meets?lang=fr");
+    expect(fr.body).toContain(link(meetA));
+    expect(fr.body).toContain(link(meetB));
+    expect(fr.body).not.toContain(link(meetC));
+    expect(fr.body).not.toContain(link(meetE));
+    expect(fr.body).toContain(
+      `<p class="earlier-seasons"><a href="/meets?lang=fr&amp;seasons=all">Afficher les saisons précédentes</a></p>`,
+    );
+
+    const en = await page("/meets?lang=en");
+    expect(en.body).toContain(link(meetA));
+    expect(en.body).toContain(link(meetB));
+    expect(en.body).not.toContain(link(meetC));
+    expect(en.body).not.toContain(link(meetE));
+    expect(en.body).toContain(
+      `<p class="earlier-seasons"><a href="/meets?lang=en&amp;seasons=all">Show earlier seasons</a></p>`,
+    );
+
+    for (const lang of ["fr", "en"] as const) {
+      const all = await page(`/meets?lang=${lang}&seasons=all`);
+      expect(all.body).toContain(link(meetA));
+      expect(all.body).toContain(link(meetB));
+      expect(all.body).toContain(link(meetC));
+      expect(all.body).toContain(link(meetE));
+      expect(all.body).not.toContain("earlier-seasons");
+    }
+  });
+
+  test("a search, a level and a meet link still reach every season", async () => {
+    const search = await page("/meets?lang=fr&q=printani");
+    expect(search.body).toContain(`href="/meets/${meetE}" class="meet-link"`);
+    expect(search.body).not.toContain("earlier-seasons");
+
+    const level = await page("/meets?lang=fr&level=regional");
+    expect(level.body).toContain("Aucune compétition trouvée.");
+    expect(level.body).toContain(`<a href="/meets?lang=fr&amp;level=regional&amp;seasons=all">`);
+
+    const meet = await page(`/meets/${meetE}?lang=fr`);
+    expect(meet.status).toBe(200);
   });
 });
