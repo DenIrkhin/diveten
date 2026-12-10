@@ -59,9 +59,9 @@ enum RootTab: Hashable {
     case meets, calendar, athletes, clubs, search
 }
 
-/// The four tabs and Rechercher. Signing out drops this view, so the next sign-in starts on
-/// Compétitions as before. Athlètes' "Rechercher" button selects Rechercher and asks it to open its
-/// field (`searchRequest`).
+/// The four tabs and Rechercher: a sidebar on iPad, the bottom tab bar on iPhone. Signing out drops
+/// this view, so the next sign-in starts on Compétitions as before. Athlètes' "Rechercher" button
+/// selects Rechercher and asks it to open its field (`searchRequest`).
 private struct MainTabs: View {
     let t: AppText
     @State private var selection: RootTab = .meets
@@ -94,6 +94,10 @@ private struct MainTabs: View {
             }
             .accessibilityIdentifier("tab.search")
         }
+        // iPad: the tabs in a sidebar at the leading edge from launch; iPadOS's sidebar button folds
+        // it into a bar at the top. iPhone, and an iPad window too narrow for it: the bottom tab bar.
+        .tabViewStyle(.sidebarAdaptable)
+        .defaultAdaptableTabBarPlacement(.sidebar)
         // One tap on Rechercher opens its field at the bottom, with the keyboard.
         .tabViewSearchActivation(.searchTabSelection)
     }
