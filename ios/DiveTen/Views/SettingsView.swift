@@ -6,7 +6,8 @@ import SwiftUI
 /// Settings page's order with the account after the language (`worker/app/render.ts:1584-1628`):
 /// language, the signed-in email with Sign out (in sample-data mode, Quitter les données d'exemple
 /// instead), the followed divers with Unfollow, the offline note, the data sources, the privacy note
-/// with the privacy policy link, and the support link. Close returns to the tab. Sign out asks first,
+/// with the privacy policy link, the support link, and Rate DiveTen, which opens the App Store's
+/// page to write a review. Close returns to the tab. Sign out asks first,
 /// in a dialog that says what the device forgets.
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
@@ -132,6 +133,7 @@ struct SettingsView: View {
                     Link(t(.support), destination: AppModel.siteURL.appending(path: "support"))
                         .foregroundStyle(Theme.Palette.brand)
                         .accessibilityIdentifier("settings.support")
+                    RateRow(t: t)
                 }
                 .surfaceRow()
             }
@@ -180,5 +182,45 @@ private struct FollowedDiverRow: View {
                 .foregroundStyle(Theme.Palette.brand)
                 .accessibilityIdentifier("settings.unfollow")
         }
+    }
+}
+
+/// "Rate DiveTen": opens the App Store's page to write a review of the app. It never shows Apple's
+/// rating prompt (`RootView`).
+private struct RateRow: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.openURL) private var openURL
+    private let t: AppText
+
+    init(t: AppText) {
+        self.t = t
+    }
+
+    var body: some View {
+        Button(t(.rateApp)) {
+            #if DEBUG
+            // UI tests check the URL the row would open; they never open the App Store.
+            if model.isUITesting {
+                model.uiTestOpenedURL = AppModel.reviewPageURL.absoluteString
+                return
+            }
+            #endif
+            openURL(AppModel.reviewPageURL)
+        }
+        .foregroundStyle(Theme.Palette.brand)
+        .accessibilityIdentifier("settings.rate")
+        .openedURLProofValue(model)
+    }
+}
+
+private extension View {
+    /// UI tests read the URL "Rate DiveTen" would open through its accessibility value (Debug only).
+    @ViewBuilder
+    func openedURLProofValue(_ model: AppModel) -> some View {
+        #if DEBUG
+        accessibilityValue(model.uiTestOpenedURLProof)
+        #else
+        self
+        #endif
     }
 }

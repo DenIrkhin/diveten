@@ -1480,6 +1480,23 @@
         }
       }
     },
+    "rateApp" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rate DiveTen"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Évaluer DiveTen"
+          }
+        }
+      }
+    },
     "resultsView" : {
       "extractionState" : "manual",
       "localizations" : {

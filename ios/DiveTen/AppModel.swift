@@ -21,12 +21,17 @@ enum UITestSignInOutcome {
 #endif
 
 /// What the whole app shares: the Access token, the API client built on it with the offline store,
-/// the followed divers, the signed-in reply, the sign-in state, and sample-data mode.
+/// the followed divers, the signed-in reply, the sign-in state, sample-data mode, and when to ask for a rating.
 @Observable
 final class AppModel {
     static let siteHost = "diveten.com"
     static let siteURL = URL(string: "https://\(siteHost)")!
+    /// The App Store's page to write a review of DiveTen, for Réglages' "Rate DiveTen".
+    static let reviewPageURL = URL(string: "https://apps.apple.com/app/id6835265959?action=write-review")!
     private static let followsKey = "follows"
+    private static let reviewPromptKey = "reviewPrompt"
+    /// This build's version (`MARKETING_VERSION`): the rating prompt asks at most once per version.
+    private static let appVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
     /// Sample-data mode's token: it stays in memory, and the sample transport never reads it.
     private static let sampleToken = "sample-data"
     /// Sample-data mode's network: from the copies bundled in the app (`ios/DiveTen/SampleData/`),
@@ -63,6 +68,21 @@ final class AppModel {
         let current = token == nil ? "none" : "present"
         return "initial_token=\(initial) current_token=\(current) apple_languages=\(uiTestAppleLanguages) \(uiTestRequestLog.summary)"
     }
+    /// `-ui-testing-review-prompt`: this run shows Apple's rating prompt; other `-ui-testing` runs only
+    /// count that `RootView` reached it.
+    private(set) var uiTestShowsReviewPrompt = false
+    /// How many times `RootView` reached Apple's rating prompt in this run.
+    var uiTestReviewPrompts = 0
+    /// The URL Réglages' "Rate DiveTen" would open; a `-ui-testing` run opens nothing.
+    var uiTestOpenedURL: String? = nil
+    /// The rating prompt's counts, read by the UI tests on the gear.
+    var uiTestReviewProof: String {
+        "review_asks=\(reviewAsks) review_prompts=\(uiTestReviewPrompts)"
+    }
+    /// The URL "Rate DiveTen" would open, read by the UI tests on that row.
+    var uiTestOpenedURLProof: String {
+        "opened_url=\(uiTestOpenedURL ?? "none")"
+    }
     #endif
     private let transport: any HTTPTransport
     /// The last good replies, in the app's caches: device backups leave them out.
@@ -75,6 +95,13 @@ final class AppModel {
     private(set) var info: Info? = nil
     /// The divers followed on this device, kept in `UserDefaults`.
     private(set) var follows: FollowList
+    /// When to ask for an App Store rating (`ReviewPrompt`): the days of use and the version it last
+    /// asked in, kept in `UserDefaults`.
+    private var reviewPrompt: ReviewPrompt
+    /// One more each time the app asks for a rating; `RootView` then shows Apple's prompt.
+    private(set) var reviewAsks = 0
+    /// When this run's last sign-in finished: no rating prompt within `ReviewPrompt.quietAfterSignIn`.
+    private var signedInAt: Date? = nil
     /// The newest result of each followed diver, for Athlètes, Rechercher and Réglages.
     private(set) var followed: Fetch<LatestResultsReply> = .loading
     /// True while `signIn(with:)` runs: every "Sign in" button is disabled.
@@ -96,6 +123,7 @@ final class AppModel {
         let indexFile = URL.cachesDirectory.appending(path: "diver-index.json")
         diverIndex = DiverIndexStore(file: indexFile)
         follows = Self.savedFollows()
+        reviewPrompt = Self.savedReviewPrompt()
         #if DEBUG
         if arguments.contains("-ui-testing") {
             assert(AppText.missingWords().isEmpty, "Localizable.xcstrings lacks \(AppText.missingWords())")
@@ -121,6 +149,10 @@ final class AppModel {
             if let ids = environment["DIVETEN_FOLLOWS"] {
                 follows = FollowList(ids: ids.split(separator: ",").map(String.init))
             }
+            if let days = environment["DIVETEN_REVIEW_DAYS"] {
+                reviewPrompt = ReviewPrompt(days: days.split(separator: ",").map(String.init))
+            }
+            uiTestShowsReviewPrompt = arguments.contains("-ui-testing-review-prompt")
             // The seam stands in for the browser session only: the callback parser, the exchange
             // request and the token flow are the production code.
             if arguments.contains("-ui-testing-signin-callback") {
@@ -230,14 +262,36 @@ final class AppModel {
         return shownFollowed(reply).isEmpty
     }
 
+    /// Follows the diver; from the 2nd day of use the follow may ask for a rating (`ReviewPrompt`).
     func follow(_ id: String) {
         follows.follow(id)
         saveFollows()
+        if reviewPrompt.asksOnFollow(at: Date(), version: Self.appVersion, signedInAt: signedInAt) {
+            askForReview()
+        }
     }
 
     func unfollow(_ id: String) {
         follows.unfollow(id)
         saveFollows()
+    }
+
+    /// The app came to the foreground (`RootView`): keeps the day of use and, at the first open of the
+    /// 3rd day of use, asks for a rating (`ReviewPrompt`).
+    func appOpened(at now: Date = Date()) {
+        let before = reviewPrompt
+        let asks = reviewPrompt.opened(at: now, in: .current, version: Self.appVersion, signedInAt: signedInAt)
+        if reviewPrompt != before { saveReviewPrompt() }
+        if asks { askForReview() }
+    }
+
+    /// Keeps that the app asked in this version and counts the ask; `RootView` then shows Apple's
+    /// prompt. Never on the welcome page, while a sign-in runs, or with the sample data.
+    private func askForReview() {
+        guard token != nil, !isSigningIn, !isSampleMode else { return }
+        reviewPrompt.asked(in: Self.appVersion)
+        saveReviewPrompt()
+        reviewAsks += 1
     }
 
     /// Replaces merged diver ids with the kept ones; changes nothing when none is followed.
@@ -253,6 +307,7 @@ final class AppModel {
     private func signedIn(token: String) {
         if !isUITesting { Keychain.save(token: token) }
         self.token = token
+        signedInAt = Date()
     }
 
     /// Trades the one-time code from the HTTPS callback and the PKCE verifier for the Access token,
@@ -368,6 +423,19 @@ final class AppModel {
         guard let data = UserDefaults.standard.data(forKey: followsKey),
             let saved = try? JSONDecoder().decode(FollowList.self, from: data)
         else { return FollowList() }
+        return saved
+    }
+
+    /// Saves when to ask for a rating on the device, beside the follows.
+    private func saveReviewPrompt() {
+        guard let data = try? JSONEncoder().encode(reviewPrompt) else { return }
+        UserDefaults.standard.set(data, forKey: Self.reviewPromptKey)
+    }
+
+    private static func savedReviewPrompt() -> ReviewPrompt {
+        guard let data = UserDefaults.standard.data(forKey: reviewPromptKey),
+            let saved = try? JSONDecoder().decode(ReviewPrompt.self, from: data)
+        else { return ReviewPrompt() }
         return saved
     }
 }
