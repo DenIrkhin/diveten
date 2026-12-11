@@ -272,7 +272,7 @@ describe("Find and follow on the results pages", () => {
       }
     };
 
-    const meets = (await page("/meets?lang=fr")).body;
+    const meets = (await page("/meets?lang=fr&seasons=all")).body;
     expect(meets).toContain(table(4));
     expect(meets).toContain(thead);
     expect(meets).toContain('<tr class="card-row" role="row">');

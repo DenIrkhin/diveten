@@ -321,6 +321,14 @@ describe("Refused admin actions", () => {
       fr: "Le plongeur conservé par cette fusion n’existe plus, donc la fusion ne peut pas être annulée.",
       en: "The diver this merge kept no longer exists, so the merge cannot be undone.",
     },
+    club_undo_later_merge: {
+      fr: "Une fusion de clubs plus récente touche l’un de ces clubs. Annulez-la d’abord, puis celle-ci.",
+      en: "A later club merge involves one of these clubs. Undo that merge first, then this one.",
+    },
+    club_undo_rows_changed: {
+      fr: "Des résultats de ces clubs ont changé depuis la fusion (un livret a été relu ou ajouté), donc la fusion ne peut plus être annulée.",
+      en: "Results of these clubs changed since the merge (a booklet was read again or added), so the merge can no longer be undone.",
+    },
     changed: {
       fr: "Ces données ont changé depuis l’ouverture de la page, peut-être dans un autre onglet. La liste a été rechargée\u00A0: vérifiez-la et réessayez.",
       en: "This changed after the page opened, maybe in another tab. The list has been reloaded: check it and try again.",
