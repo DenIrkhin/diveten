@@ -81,27 +81,46 @@ struct AthletesTab: View {
 }
 
 /// A followed diver and the first result of their newest meet: the meet, the event (and the team
-/// for a team event), the rank badge and the total.
+/// for a team event), the rank badge and the total. At the accessibility text sizes the rank and
+/// total go on the line under the name and the meet, as in the other rows, so a long name wraps
+/// instead of being cut.
 struct FollowedRow: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     let t: AppText
     let item: FollowedResult
 
     var body: some View {
-        let result = item.result
-        HStack(alignment: .center, spacing: Theme.Space.m) {
-            VStack(alignment: .leading, spacing: Theme.Space.xxs) {
-                Text(item.athlete.name)
-                    .font(Theme.TypeScale.rowTitle)
-                Text(summary)
-                    .font(Theme.TypeScale.meta)
-                    .foregroundStyle(Theme.Palette.textSecondary)
+        layout
+            .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private var layout: some View {
+        let entry = item.result.entry
+        if typeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: Theme.Space.xs) {
+                names
+                RankAndTotal(t: t, rank: entry.rank, status: entry.status, total: entry.total)
             }
-            Spacer()
-            RankText(t: t, rank: result.entry.rank, status: result.entry.status)
-            Text(t.points(result.entry.total))
-                .font(Theme.TypeScale.points)
+        } else {
+            HStack(alignment: .center, spacing: Theme.Space.m) {
+                names
+                Spacer()
+                RankText(t: t, rank: entry.rank, status: entry.status)
+                Text(t.points(entry.total))
+                    .font(Theme.TypeScale.points)
+            }
         }
-        .accessibilityElement(children: .combine)
+    }
+
+    /// The diver's name, then the meet and the event.
+    private var names: some View {
+        VStack(alignment: .leading, spacing: Theme.Space.xxs) {
+            Text(item.athlete.name)
+                .font(Theme.TypeScale.rowTitle)
+            Text(summary)
+                .font(Theme.TypeScale.meta)
+                .foregroundStyle(Theme.Palette.textSecondary)
+        }
     }
 
     private var summary: String {

@@ -342,4 +342,25 @@ final class AccessibilityTypeTests: XCTestCase {
         logCheck("A7", "\(device) coupe=\"\(coupe.label)\"")
         XCTAssertEqual(coupe.label, "Résultats, Coupe d'automne de Val-des-Hérons")
     }
+
+    /// A1. At AX5, the largest text size, Alice's row in Athlètes' followed list leads with her name
+    /// and her newest meet and event, with the rank and total on the line under them, as the other
+    /// rows do; the row stays inside the screen.
+    @MainActor
+    func testFollowedRowStacksAtAX5() throws {
+        let app = launch(Self.ax5, follows: [UITestData.alice])
+        openTab(app, "tab.athletes")
+        let alice = row(app, "athletes.followed", "COURVILLE, Alice")
+        reveal(app, alice)
+        let screen = app.frame
+        logCheck(
+            "A1",
+            "\(device) AX5 athletes.followed=\"\(alice.label)\" frame=\(alice.frame) screen=\(screen.minX)...\(screen.maxX)")
+        XCTAssertTrue(alice.label.hasPrefix("COURVILLE, Alice"), alice.label)
+        XCTAssertTrue(alice.label.contains("Rang 1"), alice.label)
+        XCTAssertTrue(alice.label.contains("78.20"), alice.label)
+        XCTAssertGreaterThanOrEqual(alice.frame.minX, screen.minX, "the row runs past the left edge")
+        XCTAssertLessThanOrEqual(alice.frame.maxX, screen.maxX, "the row runs past the right edge")
+        shot(app, "fr", "a1-followed-row-ax5")
+    }
 }
