@@ -66,9 +66,9 @@ final class RowsLayoutTests: XCTestCase {
         XCUIDevice.shared.orientation = .portrait
         let cases = [
             (language: "fr", event: Self.girls1m,
-             label: "Tour 3, 201C, DD 1.5, Non exécuté, Points 0.00, Cumul 78.20, Rang 1"),
+             label: "Tour 3, 201C, Plongeon arrière, groupé, DD 1.5, Non exécuté, Points 0.00, Cumul 78.20, Rang 1"),
             (language: "en", event: Self.girls1mEn,
-             label: "Round 3, 201C, DD 1.5, Not performed, Points 0.00, Total 78.20, Rank 1"),
+             label: "Round 3, 201C, Back dive, tuck, DD 1.5, Not performed, Points 0.00, Total 78.20, Rank 1"),
         ]
         for item in cases {
             let app = launch(language: item.language)
