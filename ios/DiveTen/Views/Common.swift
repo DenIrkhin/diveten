@@ -85,7 +85,8 @@ struct RankText: View {
 }
 
 /// The rank badge, then the total: the line under a row's name or event label at the
-/// accessibility text sizes, where they no longer fit beside it.
+/// accessibility text sizes, where they no longer fit beside it. The total keeps one line and
+/// shrinks to fit, so it never breaks inside the number.
 struct RankAndTotal: View {
     let t: AppText
     let rank: Int?
@@ -97,6 +98,8 @@ struct RankAndTotal: View {
             RankText(t: t, rank: rank, status: status)
             Text(t.points(total))
                 .font(Theme.TypeScale.points)
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
         }
     }
 }
