@@ -27,7 +27,9 @@
 ## Screens
 
 Each screen shows what its web page shows, in the same order and with the same rules
-(`worker/app/render.ts`):
+(`worker/app/render.ts`). The one exception is a dive not performed: the app shows "Non exécuté"
+in place of the judges' scores and 0.00 points, where the web page shows the judges' 0.0 scores
+and "Non exécuté" as the points.
 
 - **Compétitions:** the meets, with level chips (Toutes, Régional, Provincial, National,
   International; a meet with no level shows only under Toutes) and a sort menu (dates, name, events,
