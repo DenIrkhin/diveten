@@ -194,7 +194,8 @@ final class AccessibilityTypeTests: XCTestCase {
     }
 
     /// A3. At AX5, the largest text size, a diver page's bar keeps the back button and the star side
-    /// by side, both on screen, the star 44 pt or more each way; the star still follows.
+    /// by side, both on screen, the star 44 pt or more each way; a tap still follows and selects the
+    /// star, whose name stays Suivre and the diver's name.
     @MainActor
     func testFollowStarAtAX5() throws {
         let app = launch(Self.ax5)
@@ -210,7 +211,7 @@ final class AccessibilityTypeTests: XCTestCase {
         let backButton = app.navigationBars.buttons.element(boundBy: 0)
         let window = app.windows.firstMatch.frame
         logCheck(
-            "A3",
+            "A4",
             "\(device) AX5 bar: back=\"\(backButton.label)\" x=\(Int(backButton.frame.minX))-\(Int(backButton.frame.maxX)) "
                 + "star=\"\(star.label)\" x=\(Int(star.frame.minX))-\(Int(star.frame.maxX)) "
                 + "size=\(Int(star.frame.width))x\(Int(star.frame.height)) window=\(Int(window.width)) "
@@ -222,10 +223,13 @@ final class AccessibilityTypeTests: XCTestCase {
         XCTAssertLessThanOrEqual(star.frame.maxX, window.maxX, "star inside the screen")
         XCTAssertGreaterThanOrEqual(star.frame.width, 44, "touch target width")
         XCTAssertGreaterThanOrEqual(star.frame.height, 44, "touch target height")
-        XCTAssertEqual(star.label, "Suivre")
+        XCTAssertEqual(star.label, "Suivre COURVILLE, Alice")
+        XCTAssertFalse(star.isSelected, "not selected before the tap")
         star.tap()
-        XCTAssertTrue(eventually { star.label == "Ne plus suivre" }, star.label)
-        logCheck("A3", "\(device) AX5 after the tap: label=\"\(star.label)\"")
+        let selected = eventually { star.isSelected }
+        logCheck("A1", "\(device) AX5 after the tap: label=\"\(star.label)\" selected=\(star.isSelected)")
+        XCTAssertTrue(selected, "selected after the tap")
+        XCTAssertEqual(star.label, "Suivre COURVILLE, Alice", "the same name once followed")
         shot(app, "fr", "a3-largest-type")
     }
 
