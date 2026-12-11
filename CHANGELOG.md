@@ -21,3 +21,6 @@
 - iOS app: pull down to refresh a list, and lists reload when you come back to the app. Athlètes
   with no followed diver offers a Rechercher button, Sign out asks before it removes the offline
   results, and Rechercher no longer says "Aucun résultat" while its lists load or fail.
+- iOS app: Réglages ends with Rate DiveTen (Évaluer DiveTen), which opens the App Store's page to
+  write a review. The app asks for a rating with Apple's prompt after a follow from the second day
+  of use, or on the third day, at most once per version and never right after signing in.

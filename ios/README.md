@@ -64,11 +64,19 @@ Each screen shows what its web page shows, in the same order and with the same r
   once while online. An empty field shows the followed divers and the 2-letter hint; when nothing
   matches, "Aucun résultat".
 - **Réglages:** in a sheet from the gear at the top right of each tab: the language, the signed-in
-  email with Sign out, the followed divers with Unfollow, the offline note, the data sources and the
-  privacy note.
+  email with Sign out, the followed divers with Unfollow, the offline note, the data sources, the
+  privacy note, the support link and Rate DiveTen (Évaluer DiveTen), which opens the App Store's page
+  to write a review.
 
 Follows stay on the device (`UserDefaults`, 30 at most, newest first). When the server says a
 followed diver was merged into another, the app follows the kept diver instead.
+
+The app asks for an App Store rating with Apple's prompt, 2 seconds after the moment that asks: a
+follow once the app has been opened on 2 different days, or the first open on the 3rd day of use
+(`ReviewPrompt`; the days and the version it asked in stay in `UserDefaults`). It never asks on the
+first day, within 5 minutes of a sign-in, on the welcome page or with the sample data, and asks at
+most once per app version. Apple shows the prompt at most 3 times a year, and never in TestFlight
+builds. Rate DiveTen in Réglages never shows the prompt.
 
 The app keeps the newest 200 replies it reads (`OfflineStore`, in the app's caches). With no network,
 a screen shows its kept reply under the line "Affiché hors ligne, mis à jour le …"; a screen never
@@ -179,7 +187,12 @@ Debug builds read these launch arguments and environment variables:
 - `-ui-testing-offline`: every request fails as with no network, so the screens show the replies the
   run before kept, and name search reads the diver list it saved;
 - `DIVETEN_TODAY` (`YYYY-MM-DD`): the calendar's today, so its order does not change with the date;
-- `DIVETEN_FOLLOWS`: diver ids, comma-separated, that the app follows at launch.
+- `DIVETEN_FOLLOWS`: diver ids, comma-separated, that the app follows at launch;
+- `DIVETEN_REVIEW_DAYS`: days of use before this launch (`YYYY-MM-DD`, comma-separated), for the
+  rating prompt;
+- `-ui-testing-review-prompt`: the run shows Apple's rating prompt; other `-ui-testing` runs only
+  count it. The gear's accessibility value reads `review_asks=<n> review_prompts=<n>`, and Rate
+  DiveTen's `opened_url=<url>` once tapped (a `-ui-testing` run opens nothing).
 
 The UI tests launch the app with `-AppleLanguages (fr)`, or `(en)` for the English test, so it starts
 in that language. On iPad they find the tabs by their accessibility identifiers (`tab.meets` and so
@@ -195,6 +208,13 @@ It runs only when asked, on one simulator at a time; then export the screenshots
 ```sh
 TEST_RUNNER_DIVETEN_SCREENSHOTS=1 xcodebuild test -project ios/DiveTen.xcodeproj -scheme DiveTen -destination 'platform=iOS Simulator,name=diveten-iPhone' -only-testing:DiveTenUITests/ScreenshotTour -resultBundlePath /tmp/diveten-tour.xcresult
 xcrun xcresulttool export attachments --path /tmp/diveten-tour.xcresult --output-path /tmp/diveten-tour
+```
+
+`RatingTests.testPromptScreenshot` follows a diver on a second day of use with Apple's prompt on and
+saves the whole screen. It runs only when asked, on one simulator at a time:
+
+```sh
+TEST_RUNNER_DIVETEN_REVIEW_PROMPT=1 xcodebuild test -project ios/DiveTen.xcodeproj -scheme DiveTen -destination 'platform=iOS Simulator,name=diveten-iPhone' -only-testing:DiveTenUITests/RatingTests/testPromptScreenshot -resultBundlePath /tmp/diveten-review-prompt.xcresult
 ```
 
 `LiveLoginProof` opens the real Cloudflare Access login once: one tap on "Sign in" on the welcome

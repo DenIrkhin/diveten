@@ -173,7 +173,7 @@ French by default, English toggle.
 
 | Screen | Shows | Route |
 |---|---|---|
-| Meets | Season list, sortable and searchable; sorted by date it is grouped by month. A level filter (Régional, Provincial, National, International) uses the level set in /admin or read from the meet name | `/meets` |
+| Meets | This season's meets, earlier seasons behind a link; sortable and searchable (a search covers every season); sorted by date it is grouped by month. A level filter (Régional, Provincial, National, International) uses the level set in /admin or read from the meet name | `/meets` |
 | Meet | Events by board | `/meets/:meet` |
 | Event | Ranking: rank, diver, club, total. Tap a row for the dives. | `/meets/:meet/:event` |
 | Dives | One entry: each dive's code, DD, judges' scores (dropped ones greyed), points, rank after the round | `/meets/:meet/:event/:entry` |
@@ -181,7 +181,7 @@ French by default, English toggle.
 | Athletes | Followed divers, each with the first result of their newest meet (the diver page's first row), then name search with each diver's club, which also works offline | `/athletes` |
 | Athlete | Club, meets, results, by meet or by board (`?view=board`: the best total per board and age group, then each board's results); Follow / Unfollow | `/athletes/:athlete` |
 | Clubs | Clubs and their athletes and meets | `/clubs`, `/clubs/:club` |
-| Settings | Language, followed divers (kept on the device), offline note, data sources, privacy notice | `/settings` |
+| Settings | Where the language switch is, followed divers (kept on the device), offline note, data sources, privacy notice | `/settings` |
 
 Offline viewing: a service worker keeps the pages you open on the device (network first, newest 200
 pages) and shows an offline page for pages never opened. Diver search works offline too: Athlètes keeps the diver index on the device, downloaded the first time it opens online and then at most once a day.

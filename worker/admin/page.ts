@@ -330,6 +330,20 @@ function renderClubMergeDialog(t: (typeof ADMIN_TEXT)[Lang]): string {
         </dialog>`;
 }
 
+function renderClubUndoDialog(t: (typeof ADMIN_TEXT)[Lang]): string {
+  return `<dialog id="club-undo-dialog" class="edit-dialog" aria-labelledby="club-undo-title" aria-describedby="club-undo-from club-undo-to">
+          <div class="edit-form">
+            <h2 id="club-undo-title"></h2>
+            <p id="club-undo-from"></p>
+            <p id="club-undo-to"></p>
+            <div class="dialog-actions">
+              <button type="button" id="club-undo-cancel" class="btn btn-secondary" commandfor="club-undo-dialog" command="close" autofocus>${escapeHtml(t.cancel)}</button>
+              <button type="button" id="club-undo-confirm" class="btn btn-danger">${escapeHtml(t.yesUndo)}</button>
+            </div>
+          </div>
+        </dialog>`;
+}
+
 function renderMeetUnpublishDialog(t: (typeof ADMIN_TEXT)[Lang]): string {
   return `<dialog id="meet-unpublish-dialog" class="edit-dialog" aria-labelledby="meet-unpublish-title" aria-describedby="meet-unpublish-name">
           <div class="edit-form">
@@ -449,6 +463,12 @@ function renderSection(t: (typeof ADMIN_TEXT)[Lang], page: AdminPage): string {
             <button type="button" id="merge-clubs-button" class="btn btn-primary" commandfor="merge-clubs-dialog" command="show-modal">${escapeHtml(t.mergeClubs)}</button>
           </form>
           ${renderClubMergeDialog(t)}
+        </section>
+        <section class="admin-card" id="club-merges-section">
+          <h2>${escapeHtml(t.clubMergesTitle)}</h2>
+          <p class="section-desc">${escapeHtml(t.clubMergesDesc)}</p>
+          <div id="club-merges-list"><p class="loading-state">${escapeHtml(t.loading)}</p></div>
+          ${renderClubUndoDialog(t)}
         </section>
         <section class="admin-card" id="club-names-section">
           <h2>${escapeHtml(t.clubsListTitle)}</h2>

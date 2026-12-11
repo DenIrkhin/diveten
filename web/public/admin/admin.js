@@ -16,6 +16,8 @@ const CONFLICT_TEXT_KEYS = {
   divers_share_entry: "conflictDiversShareEntry",
   undo_later_merge: "conflictUndoLaterMerge",
   undo_kept_gone: "conflictUndoKeptGone",
+  club_undo_later_merge: "conflictClubUndoLaterMerge",
+  club_undo_rows_changed: "conflictClubUndoRowsChanged",
   changed: "conflictChanged",
   not_saved: "conflictNotSaved",
 };
@@ -804,6 +806,108 @@ function renderMerges(merges) {
   listEl.appendChild(list);
 }
 
+/** "Pointe Bleue (PBL)": a club as the merge form's list names it. */
+function clubMergeLabel(name, code) {
+  return `${name} (${code})`;
+}
+
+function renderClubMerges(clubMerges) {
+  const listEl = document.getElementById("club-merges-list");
+  if (!listEl) return;
+  listEl.textContent = "";
+  if (clubMerges.length === 0) {
+    const emptyMsg = document.createElement("p");
+    emptyMsg.className = "empty-state";
+    emptyMsg.textContent = T.noClubMerges;
+    listEl.appendChild(emptyMsg);
+    return;
+  }
+  const list = document.createElement("ul");
+  list.className = "item-list";
+  for (const merge of clubMerges) {
+    const fromLabel = clubMergeLabel(merge.fromName, merge.fromCode);
+    const toLabel = clubMergeLabel(merge.toName, merge.toCode);
+    const item = document.createElement("li");
+    item.className = "item-row";
+    item.setAttribute("data-club-merge-id", String(merge.id));
+
+    const text = document.createElement("div");
+    text.className = "item-text";
+    const line = document.createElement("div");
+    line.className = "item-name";
+    line.textContent = fmt(T.clubMergeLine, { from: fromLabel, to: toLabel });
+    const meta = document.createElement("div");
+    meta.className = "item-meta";
+    const mergedAt = new Date(merge.mergedAt);
+    const when = Number.isNaN(mergedAt.getTime())
+      ? String(merge.mergedAt)
+      : MERGE_TIME_FORMATTER.format(mergedAt);
+    meta.textContent = `${when} · ${countText("clubMergeResults", merge.entries)}`;
+    text.appendChild(line);
+    text.appendChild(meta);
+
+    const actions = document.createElement("div");
+    actions.className = "row-actions";
+    const undoBtn = document.createElement("button");
+    undoBtn.type = "button";
+    undoBtn.className = "btn btn-secondary btn-sm";
+    undoBtn.textContent = T.undo;
+    undoBtn.addEventListener("click", () =>
+      openClubUndoDialog({ id: merge.id, fromLabel, toLabel }, undoBtn),
+    );
+    actions.appendChild(undoBtn);
+
+    item.appendChild(text);
+    item.appendChild(actions);
+    list.appendChild(item);
+  }
+  listEl.appendChild(list);
+}
+
+let clubUndoTarget = null;
+let clubUndoOpener = null;
+
+function openClubUndoDialog(target, opener) {
+  const dialog = document.getElementById("club-undo-dialog");
+  const titleEl = document.getElementById("club-undo-title");
+  const fromEl = document.getElementById("club-undo-from");
+  const toEl = document.getElementById("club-undo-to");
+  if (!dialog || !titleEl || !fromEl || !toEl) return;
+  clubUndoTarget = target;
+  clubUndoOpener = opener;
+  titleEl.textContent = `${T.undo}${PAGE_LANG === "fr" ? "\u00A0: " : ": "}${target.fromLabel} → ${target.toLabel}`;
+  fromEl.textContent = `${T.clubUndoFrom} ${target.fromLabel}`;
+  toEl.textContent = `${T.clubUndoTo} ${target.toLabel}`;
+  dialog.showModal();
+}
+
+function initClubUndoDialog() {
+  const dialog = document.getElementById("club-undo-dialog");
+  const confirmBtn = document.getElementById("club-undo-confirm");
+  if (!dialog || !confirmBtn) return;
+  confirmBtn.addEventListener("click", async () => {
+    const target = clubUndoTarget;
+    if (!target) return;
+    confirmBtn.disabled = true;
+    try {
+      await postJson(`/admin/api/club-merges/${target.id}/undo`, {});
+      dialog.close();
+      showNotice(T.clubMergeUndone);
+      await loadState();
+    } catch (err) {
+      dialog.close();
+      await actionFailed(err, loadState);
+    } finally {
+      confirmBtn.disabled = false;
+    }
+  });
+  dialog.addEventListener("close", () => {
+    if (clubUndoOpener?.isConnected) clubUndoOpener.focus();
+    clubUndoTarget = null;
+    clubUndoOpener = null;
+  });
+}
+
 const NUMBER_FORMATTER = new Intl.NumberFormat(PAGE_LOCALE);
 const TOTAL_FORMATTER = new Intl.NumberFormat(PAGE_LOCALE, {
   minimumFractionDigits: 2,
@@ -1416,9 +1520,10 @@ async function loadState() {
     // 2. Render club options
     fillClubOptions(Array.isArray(state.clubs) ? state.clubs : []);
 
-    // 3. Clubs to rename and recent merges to undo
+    // 3. Clubs to rename and recent diver and club merges to undo
     renderClubsList(Array.isArray(state.clubs) ? state.clubs : []);
     renderMerges(Array.isArray(state.merges) ? state.merges : []);
+    renderClubMerges(Array.isArray(state.clubMerges) ? state.clubMerges : []);
   } catch (err) {
     showNotice(err instanceof Error ? err.message : String(err), true);
     return false;
@@ -2864,6 +2969,7 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   initClubMerge();
+  initClubUndoDialog();
 
   if (document.getElementById("divers-results")) {
     diversState.syncMobile = initMobileSortControls(
