@@ -1449,6 +1449,11 @@ table.board-table .num {
   display: none;
 }
 
+.dive-name {
+  color: var(--muted);
+  font-weight: 400;
+}
+
 .score {
   display: inline-block;
   padding: 0 4px;
@@ -1531,6 +1536,15 @@ table.board-table .num {
     grid-row: 1;
     font-weight: 600;
     font-size: 1rem;
+  }
+
+  .dive-name {
+    display: block;
+    font-size: 0.85rem;
+  }
+
+  .dive-name-sep {
+    display: none;
   }
 
   .dive-col-dd {
