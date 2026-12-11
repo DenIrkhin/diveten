@@ -2,7 +2,7 @@ import DiveTenKit
 import SwiftUI
 
 /// An event's ranking: rank, divers, club and total, in the reply's order (ranked and visitor by
-/// rank, then exhibition; `api/v1/README.md:55`). A team row shows the team's name with its members
+/// rank, then exhibition; `api/v1/README.md:117`). A team row shows the team's name with its members
 /// under it (`worker/app/render.ts:648-727`). A row opens the entry's dives, or, for an entry
 /// printed only in the final standings, the diver's page (none for a team); such an event shows the
 /// booklet note. When the ranking shows V or HC, a legend row under it spells them out.
