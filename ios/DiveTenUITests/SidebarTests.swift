@@ -3,7 +3,8 @@ import XCTest
 /// The tabs' layout. iPad: launched in landscape, the tabs stand in a sidebar at the leading edge, the
 /// four list tabs from the top in the web app's order and Rechercher, under their French names; each
 /// row opens its screen to the right of the sidebar, with Réglages' gear. Portrait is recorded, not
-/// checked: iPadOS decides how the sidebar shows there. iPhone: the same bottom tab bar as before.
+/// checked: iPadOS decides how the sidebar shows there; launched in portrait, once the sidebar over
+/// the list is closed, the gear opens Réglages. iPhone: the same bottom tab bar as before.
 final class SidebarTests: XCTestCase {
     /// What VoiceOver reads for each tab in French, in the order of `UITestData.tabs`.
     private static let names = ["Compétitions", "Calendrier", "Athlètes", "Clubs", "Rechercher"]
@@ -25,7 +26,8 @@ final class SidebarTests: XCTestCase {
         }
     }
 
-    /// iPad, launched in landscape: the sidebar's column, then each row in turn; then portrait.
+    /// iPad, launched in landscape: the sidebar's column, then each row in turn; then portrait, and a
+    /// launch in portrait.
     @MainActor
     private func checkSidebar() throws {
         XCUIDevice.shared.orientation = .landscapeLeft
@@ -64,6 +66,24 @@ final class SidebarTests: XCTestCase {
             "ipad portrait rows=\(rows.count) names=\(rows.map { $0.element.label }) via=\(rows.map { $0.via }) "
                 + "x=\(rows.map { Int($0.element.frame.minX) }) y=\(rows.map { Int($0.element.frame.minY) })")
         shot(app, "fr", "a1-sidebar-portrait")
+        app.terminate()
+        let portrait = launch(closesSidebar: false)
+        XCTAssertTrue(opened(portrait, "tab.meets").waitForExistence(timeout: 10), "the meets list in portrait")
+        var over: [XCUIElement] = []
+        _ = eventually(timeout: 5) {
+            over = sidebarRows(portrait)
+            return !over.isEmpty
+        }
+        let window = portrait.windows.firstMatch.frame
+        logCheck(
+            "A1",
+            "ipad portrait launch sidebar over the list=\(!over.isEmpty) rows=\(over.count) "
+                + "names=\(over.map { $0.label }) window=\(Int(window.width))x\(Int(window.height))")
+        shot(portrait, "fr", "a1-sidebar-portrait-launch")
+        closeSidebarOverlay(portrait, wait: 5)
+        XCTAssertTrue(sidebarRows(portrait).isEmpty, "the sidebar over the list closed")
+        let gear = try visibleGear(portrait)
+        checkGearOpensSettings(gear, portrait, "ipad portrait launch, sidebar closed,")
     }
 
     /// The sidebar at launch: five rows found and hittable, under their French names; the four list

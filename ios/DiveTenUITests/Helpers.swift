@@ -38,11 +38,14 @@ struct TabElement {
 extension XCTestCase {
     /// Starts the app on fixture data in `language`. `-AppleLanguages` comes first, so that its
     /// value directly follows it; the app's "System" language is then `language`. `environment` adds
-    /// launch environment variables, such as `DIVETEN_REVIEW_DAYS`.
+    /// launch environment variables, such as `DIVETEN_REVIEW_DAYS`. On iPad in portrait it then
+    /// closes the sidebar iPadOS shows over the list (`closeSidebarOverlay`), unless the launch starts
+    /// signed out or in a sign-in flow, or `closesSidebar` is false.
     @MainActor
     func launch(
         _ arguments: [String] = [], language: String = "fr", follows: [String] = [],
-        fixtures: String = UITestData.fixtures, environment: [String: String] = [:]
+        fixtures: String = UITestData.fixtures, environment: [String: String] = [:],
+        closesSidebar: Bool = true
     ) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(\(language))", "-ui-testing"] + arguments
@@ -55,6 +58,10 @@ extension XCTestCase {
             app.launchEnvironment[key] = value
         }
         app.launch()
+        let signIn = arguments.contains {
+            $0 == "-ui-testing-signed-out" || $0 == "-ui-testing-token-expired" || $0.hasPrefix("-ui-testing-signin")
+        }
+        if closesSidebar && !signIn { closeSidebarOverlay(app, wait: 10) }
         return app
     }
 
@@ -81,7 +88,8 @@ extension XCTestCase {
     }
 
     /// Starts the app signed out in `language` and opens the sample data, as
-    /// `testSampleDataWithoutSignIn` does, then waits for the meets list.
+    /// `testSampleDataWithoutSignIn` does, then waits for the meets list and, on iPad in portrait,
+    /// closes the sidebar over it.
     @MainActor
     func launchSample(language: String = "fr") -> XCUIApplication {
         let app = launch(["-ui-testing-signed-out"], language: language)
@@ -90,6 +98,7 @@ extension XCTestCase {
         sample.tap()
         XCTAssertTrue(
             row(app, "meets.row", "Omnium de Sainte-Ondine 2026").waitForExistence(timeout: 10), "sample meets")
+        closeSidebarOverlay(app, wait: 5)
         return app
     }
 
@@ -270,9 +279,56 @@ extension XCTestCase {
         XCTAssertTrue(eventually(timeout: 5) { app.keyboards.count == 0 }, "keyboard hidden")
     }
 
-    /// Opens Réglages with the gear at the top right of the tab's first screen.
+    /// The tab sidebar's rows on screen: hittable cells carrying a `tab.` identifier, or named as a
+    /// tab and in the window's leading half (a list's own cells span the window).
+    @MainActor
+    func sidebarRows(_ app: XCUIApplication) -> [XCUIElement] {
+        let half = app.windows.firstMatch.frame.width / 2
+        let names = UITestData.tabNames.values.flatMap { $0 }
+        return app.cells.matching(NSPredicate(format: "identifier BEGINSWITH 'tab.' OR label IN %@", names))
+            .allElementsBoundByIndex
+            .filter { $0.isHittable && ($0.identifier.hasPrefix("tab.") || $0.frame.maxX <= half) }
+    }
+
+    /// iPad in portrait: when the tabs first show, iPadOS opens the tab sidebar over the list, and a
+    /// tap beside it only closes it. This closes it as a person does, with the sidebar's own hide
+    /// button, else a tap on the dimmed list beside it, so the test's next tap reaches the screen;
+    /// the tabs then show in the bar at the top. Waits up to `wait` seconds for the sidebar. Does
+    /// nothing on iPhone, in landscape (the sidebar stands beside the list) or with no sidebar rows
+    /// on screen.
+    @MainActor
+    func closeSidebarOverlay(_ app: XCUIApplication, wait: TimeInterval = 0) {
+        guard !isPhone else { return }
+        let window = app.windows.firstMatch.frame
+        guard window.height > window.width else { return }
+        var rows: [XCUIElement] = []
+        _ = eventually(timeout: wait) {
+            rows = sidebarRows(app)
+            return !rows.isEmpty
+        }
+        guard !rows.isEmpty else { return }
+        let edge = rows.map { $0.frame.maxX }.max() ?? 0
+        let toggle = app.buttons.matching(NSPredicate(format: "identifier ==[c] 'ToggleSidebar'"))
+            .allElementsBoundByIndex.first { $0.isHittable && $0.frame.minX < edge }
+        if let toggle {
+            toggle.tap()
+        } else {
+            app.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: (edge + window.maxX) / 2, dy: window.height * 0.6))
+                .tap()
+        }
+        let closed = eventually(timeout: 5) { sidebarRows(app).isEmpty }
+        logCheck(
+            "SIDEBAR",
+            "ipad portrait sidebar over the list rows=\(rows.count) edge=\(Int(edge)) "
+                + "via=\(toggle == nil ? "dim" : "toggle") closed=\(closed)")
+    }
+
+    /// Opens Réglages with the gear at the top right of the tab's first screen, after closing the
+    /// sidebar iPadOS may show over the list in portrait.
     @MainActor
     func openSettings(_ app: XCUIApplication) {
+        closeSidebarOverlay(app, wait: 2)
         let gear = app.buttons["settings.open"].firstMatch
         XCTAssertTrue(gear.waitForExistence(timeout: 10), "settings.open")
         gear.tap()
