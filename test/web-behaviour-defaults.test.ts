@@ -14,7 +14,7 @@ import {
 } from "./helpers/worker.ts";
 
 const { meetA, meetB, meetC, alice } = API_V1_IDS;
-const { meetE } = WEB_DEFAULTS_IDS;
+const { meetE, meetF } = WEB_DEFAULTS_IDS;
 
 describe("Web behaviour defaults", () => {
   let jwtIssuer: TestJwtIssuer;
@@ -122,19 +122,23 @@ describe("Web behaviour defaults", () => {
   test("/meets opens on this season and links to the earlier ones", async () => {
     const link = (slug: string) => `href="/meets/${slug}" class="meet-link"`;
     const fr = await page("/meets?lang=fr");
-    expect(fr.body).toContain(link(meetA));
-    expect(fr.body).toContain(link(meetB));
+    expect(fr.body).toContain(link(meetF));
+    expect(fr.body).not.toContain(link(meetA));
+    expect(fr.body).not.toContain(link(meetB));
     expect(fr.body).not.toContain(link(meetC));
     expect(fr.body).not.toContain(link(meetE));
+    expect(fr.body).toContain('aria-colspan="4">Octobre 2026</th>');
     expect(fr.body).toContain(
       `<p class="earlier-seasons"><a href="/meets?lang=fr&amp;seasons=all">Afficher les saisons précédentes</a></p>`,
     );
 
     const en = await page("/meets?lang=en");
-    expect(en.body).toContain(link(meetA));
-    expect(en.body).toContain(link(meetB));
+    expect(en.body).toContain(link(meetF));
+    expect(en.body).not.toContain(link(meetA));
+    expect(en.body).not.toContain(link(meetB));
     expect(en.body).not.toContain(link(meetC));
     expect(en.body).not.toContain(link(meetE));
+    expect(en.body).toContain('aria-colspan="4">October 2026</th>');
     expect(en.body).toContain(
       `<p class="earlier-seasons"><a href="/meets?lang=en&amp;seasons=all">Show earlier seasons</a></p>`,
     );
@@ -145,6 +149,7 @@ describe("Web behaviour defaults", () => {
       expect(all.body).toContain(link(meetB));
       expect(all.body).toContain(link(meetC));
       expect(all.body).toContain(link(meetE));
+      expect(all.body).toContain(link(meetF));
       expect(all.body).not.toContain("earlier-seasons");
     }
   });
