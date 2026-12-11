@@ -1,0 +1,604 @@
+{
+  "source": "World Aquatics Competition Regulations, version November 2026 (updated 26.11.2026), Part Four Diving Rules: Appendix 9, Table of Degrees of Difficulty for Springboard Dives, and Appendix 11, Table of Degrees of Difficulty for Platform Dives",
+  "url": "https://resources.fina.org/fina/document/2026/11/26/a63658dd-6078-4ef8-ab2a-2da081347f6b/_2026-11-26_World-Aquatics_CR.pdf",
+  "date": "2026-11-26",
+  "note": "Every dive number of both tables, with the positions that have a degree of difficulty at any height. Names spell out the number's digits (Part Four, Article 2). French words as in the French edition of the FINA Diving Rules 2017-2021.",
+  "positions": {
+    "A": { "en": "straight", "fr": "droit" },
+    "B": { "en": "pike", "fr": "carpé" },
+    "C": { "en": "tuck", "fr": "groupé" },
+    "D": { "en": "free", "fr": "libre" }
+  },
+  "dives": {
+    "101": { "en": "Forward dive", "fr": "Plongeon avant", "positions": "ABC" },
+    "102": { "en": "Forward 1 somersault", "fr": "Avant 1 saut périlleux", "positions": "ABC" },
+    "103": { "en": "Forward 1½ somersaults", "fr": "Avant 1½ saut périlleux", "positions": "ABC" },
+    "104": { "en": "Forward 2 somersaults", "fr": "Avant 2 sauts périlleux", "positions": "ABC" },
+    "105": { "en": "Forward 2½ somersaults", "fr": "Avant 2½ sauts périlleux", "positions": "ABC" },
+    "106": { "en": "Forward 3 somersaults", "fr": "Avant 3 sauts périlleux", "positions": "BC" },
+    "107": { "en": "Forward 3½ somersaults", "fr": "Avant 3½ sauts périlleux", "positions": "BC" },
+    "108": { "en": "Forward 4 somersaults", "fr": "Avant 4 sauts périlleux", "positions": "BC" },
+    "109": { "en": "Forward 4½ somersaults", "fr": "Avant 4½ sauts périlleux", "positions": "BC" },
+    "112": {
+      "en": "Forward flying 1 somersault",
+      "fr": "Avant 1 saut périlleux pris au vol",
+      "positions": "BC"
+    },
+    "113": {
+      "en": "Forward flying 1½ somersaults",
+      "fr": "Avant 1½ saut périlleux pris au vol",
+      "positions": "BC"
+    },
+    "114": {
+      "en": "Forward flying 2 somersaults",
+      "fr": "Avant 2 sauts périlleux pris au vol",
+      "positions": "BC"
+    },
+    "115": {
+      "en": "Forward flying 2½ somersaults",
+      "fr": "Avant 2½ sauts périlleux pris au vol",
+      "positions": "BC"
+    },
+    "1011": { "en": "Forward 5½ somersaults", "fr": "Avant 5½ sauts périlleux", "positions": "C" },
+    "201": { "en": "Back dive", "fr": "Plongeon arrière", "positions": "ABC" },
+    "202": { "en": "Back 1 somersault", "fr": "Arrière 1 saut périlleux", "positions": "ABC" },
+    "203": { "en": "Back 1½ somersaults", "fr": "Arrière 1½ saut périlleux", "positions": "ABC" },
+    "204": { "en": "Back 2 somersaults", "fr": "Arrière 2 sauts périlleux", "positions": "ABC" },
+    "205": { "en": "Back 2½ somersaults", "fr": "Arrière 2½ sauts périlleux", "positions": "ABC" },
+    "206": { "en": "Back 3 somersaults", "fr": "Arrière 3 sauts périlleux", "positions": "BC" },
+    "207": { "en": "Back 3½ somersaults", "fr": "Arrière 3½ sauts périlleux", "positions": "BC" },
+    "208": { "en": "Back 4 somersaults", "fr": "Arrière 4 sauts périlleux", "positions": "BC" },
+    "209": { "en": "Back 4½ somersaults", "fr": "Arrière 4½ sauts périlleux", "positions": "BC" },
+    "212": {
+      "en": "Back flying 1 somersault",
+      "fr": "Arrière 1 saut périlleux pris au vol",
+      "positions": "BC"
+    },
+    "213": {
+      "en": "Back flying 1½ somersaults",
+      "fr": "Arrière 1½ saut périlleux pris au vol",
+      "positions": "BC"
+    },
+    "215": {
+      "en": "Back flying 2½ somersaults",
+      "fr": "Arrière 2½ sauts périlleux pris au vol",
+      "positions": "BC"
+    },
+    "301": { "en": "Reverse dive", "fr": "Plongeon renversé", "positions": "ABC" },
+    "302": { "en": "Reverse 1 somersault", "fr": "Renversé 1 saut périlleux", "positions": "ABC" },
+    "303": {
+      "en": "Reverse 1½ somersaults",
+      "fr": "Renversé 1½ saut périlleux",
+      "positions": "ABC"
+    },
+    "304": {
+      "en": "Reverse 2 somersaults",
+      "fr": "Renversé 2 sauts périlleux",
+      "positions": "ABC"
+    },
+    "305": {
+      "en": "Reverse 2½ somersaults",
+      "fr": "Renversé 2½ sauts périlleux",
+      "positions": "ABC"
+    },
+    "306": { "en": "Reverse 3 somersaults", "fr": "Renversé 3 sauts périlleux", "positions": "BC" },
+    "307": {
+      "en": "Reverse 3½ somersaults",
+      "fr": "Renversé 3½ sauts périlleux",
+      "positions": "BC"
+    },
+    "308": { "en": "Reverse 4 somersaults", "fr": "Renversé 4 sauts périlleux", "positions": "BC" },
+    "309": {
+      "en": "Reverse 4½ somersaults",
+      "fr": "Renversé 4½ sauts périlleux",
+      "positions": "BC"
+    },
+    "312": {
+      "en": "Reverse flying 1 somersault",
+      "fr": "Renversé 1 saut périlleux pris au vol",
+      "positions": "BC"
+    },
+    "313": {
+      "en": "Reverse flying 1½ somersaults",
+      "fr": "Renversé 1½ saut périlleux pris au vol",
+      "positions": "BC"
+    },
+    "401": { "en": "Inward dive", "fr": "Plongeon retourné", "positions": "ABC" },
+    "402": { "en": "Inward 1 somersault", "fr": "Retourné 1 saut périlleux", "positions": "ABC" },
+    "403": { "en": "Inward 1½ somersaults", "fr": "Retourné 1½ saut périlleux", "positions": "BC" },
+    "404": { "en": "Inward 2 somersaults", "fr": "Retourné 2 sauts périlleux", "positions": "BC" },
+    "405": {
+      "en": "Inward 2½ somersaults",
+      "fr": "Retourné 2½ sauts périlleux",
+      "positions": "BC"
+    },
+    "406": { "en": "Inward 3 somersaults", "fr": "Retourné 3 sauts périlleux", "positions": "BC" },
+    "407": {
+      "en": "Inward 3½ somersaults",
+      "fr": "Retourné 3½ sauts périlleux",
+      "positions": "BC"
+    },
+    "408": { "en": "Inward 4 somersaults", "fr": "Retourné 4 sauts périlleux", "positions": "BC" },
+    "409": {
+      "en": "Inward 4½ somersaults",
+      "fr": "Retourné 4½ sauts périlleux",
+      "positions": "BC"
+    },
+    "412": {
+      "en": "Inward flying 1 somersault",
+      "fr": "Retourné 1 saut périlleux pris au vol",
+      "positions": "BC"
+    },
+    "413": {
+      "en": "Inward flying 1½ somersaults",
+      "fr": "Retourné 1½ saut périlleux pris au vol",
+      "positions": "BC"
+    },
+    "5111": {
+      "en": "Forward dive ½ twist",
+      "fr": "Plongeon avant avec ½ vrille",
+      "positions": "ABC"
+    },
+    "5112": {
+      "en": "Forward dive 1 twist",
+      "fr": "Plongeon avant avec 1 vrille",
+      "positions": "AB"
+    },
+    "5121": {
+      "en": "Forward 1 somersault ½ twist",
+      "fr": "Avant 1 saut périlleux avec ½ vrille",
+      "positions": "D"
+    },
+    "5122": {
+      "en": "Forward 1 somersault 1 twist",
+      "fr": "Avant 1 saut périlleux avec 1 vrille",
+      "positions": "D"
+    },
+    "5124": {
+      "en": "Forward 1 somersault 2 twists",
+      "fr": "Avant 1 saut périlleux avec 2 vrilles",
+      "positions": "D"
+    },
+    "5126": {
+      "en": "Forward 1 somersault 3 twists",
+      "fr": "Avant 1 saut périlleux avec 3 vrilles",
+      "positions": "D"
+    },
+    "5131": {
+      "en": "Forward 1½ somersaults ½ twist",
+      "fr": "Avant 1½ saut périlleux avec ½ vrille",
+      "positions": "D"
+    },
+    "5132": {
+      "en": "Forward 1½ somersaults 1 twist",
+      "fr": "Avant 1½ saut périlleux avec 1 vrille",
+      "positions": "D"
+    },
+    "5134": {
+      "en": "Forward 1½ somersaults 2 twists",
+      "fr": "Avant 1½ saut périlleux avec 2 vrilles",
+      "positions": "D"
+    },
+    "5136": {
+      "en": "Forward 1½ somersaults 3 twists",
+      "fr": "Avant 1½ saut périlleux avec 3 vrilles",
+      "positions": "D"
+    },
+    "5138": {
+      "en": "Forward 1½ somersaults 4 twists",
+      "fr": "Avant 1½ saut périlleux avec 4 vrilles",
+      "positions": "D"
+    },
+    "5151": {
+      "en": "Forward 2½ somersaults ½ twist",
+      "fr": "Avant 2½ sauts périlleux avec ½ vrille",
+      "positions": "BC"
+    },
+    "5152": {
+      "en": "Forward 2½ somersaults 1 twist",
+      "fr": "Avant 2½ sauts périlleux avec 1 vrille",
+      "positions": "BC"
+    },
+    "5154": {
+      "en": "Forward 2½ somersaults 2 twists",
+      "fr": "Avant 2½ sauts périlleux avec 2 vrilles",
+      "positions": "BC"
+    },
+    "5156": {
+      "en": "Forward 2½ somersaults 3 twists",
+      "fr": "Avant 2½ sauts périlleux avec 3 vrilles",
+      "positions": "BC"
+    },
+    "5172": {
+      "en": "Forward 3½ somersaults 1 twist",
+      "fr": "Avant 3½ sauts périlleux avec 1 vrille",
+      "positions": "BC"
+    },
+    "5211": {
+      "en": "Back dive ½ twist",
+      "fr": "Plongeon arrière avec ½ vrille",
+      "positions": "ABC"
+    },
+    "5212": { "en": "Back dive 1 twist", "fr": "Plongeon arrière avec 1 vrille", "positions": "A" },
+    "5221": {
+      "en": "Back 1 somersault ½ twist",
+      "fr": "Arrière 1 saut périlleux avec ½ vrille",
+      "positions": "D"
+    },
+    "5222": {
+      "en": "Back 1 somersault 1 twist",
+      "fr": "Arrière 1 saut périlleux avec 1 vrille",
+      "positions": "D"
+    },
+    "5223": {
+      "en": "Back 1 somersault 1½ twists",
+      "fr": "Arrière 1 saut périlleux avec 1½ vrille",
+      "positions": "D"
+    },
+    "5225": {
+      "en": "Back 1 somersault 2½ twists",
+      "fr": "Arrière 1 saut périlleux avec 2½ vrilles",
+      "positions": "D"
+    },
+    "5227": {
+      "en": "Back 1 somersault 3½ twists",
+      "fr": "Arrière 1 saut périlleux avec 3½ vrilles",
+      "positions": "D"
+    },
+    "5231": {
+      "en": "Back 1½ somersaults ½ twist",
+      "fr": "Arrière 1½ saut périlleux avec ½ vrille",
+      "positions": "D"
+    },
+    "5233": {
+      "en": "Back 1½ somersaults 1½ twists",
+      "fr": "Arrière 1½ saut périlleux avec 1½ vrille",
+      "positions": "D"
+    },
+    "5235": {
+      "en": "Back 1½ somersaults 2½ twists",
+      "fr": "Arrière 1½ saut périlleux avec 2½ vrilles",
+      "positions": "D"
+    },
+    "5237": {
+      "en": "Back 1½ somersaults 3½ twists",
+      "fr": "Arrière 1½ saut périlleux avec 3½ vrilles",
+      "positions": "D"
+    },
+    "5239": {
+      "en": "Back 1½ somersaults 4½ twists",
+      "fr": "Arrière 1½ saut périlleux avec 4½ vrilles",
+      "positions": "D"
+    },
+    "5251": {
+      "en": "Back 2½ somersaults ½ twist",
+      "fr": "Arrière 2½ sauts périlleux avec ½ vrille",
+      "positions": "BC"
+    },
+    "5253": {
+      "en": "Back 2½ somersaults 1½ twists",
+      "fr": "Arrière 2½ sauts périlleux avec 1½ vrille",
+      "positions": "BC"
+    },
+    "5255": {
+      "en": "Back 2½ somersaults 2½ twists",
+      "fr": "Arrière 2½ sauts périlleux avec 2½ vrilles",
+      "positions": "BC"
+    },
+    "5257": {
+      "en": "Back 2½ somersaults 3½ twists",
+      "fr": "Arrière 2½ sauts périlleux avec 3½ vrilles",
+      "positions": "BC"
+    },
+    "5271": {
+      "en": "Back 3½ somersaults ½ twist",
+      "fr": "Arrière 3½ sauts périlleux avec ½ vrille",
+      "positions": "BC"
+    },
+    "5273": {
+      "en": "Back 3½ somersaults 1½ twists",
+      "fr": "Arrière 3½ sauts périlleux avec 1½ vrille",
+      "positions": "BC"
+    },
+    "5275": {
+      "en": "Back 3½ somersaults 2½ twists",
+      "fr": "Arrière 3½ sauts périlleux avec 2½ vrilles",
+      "positions": "BC"
+    },
+    "5311": {
+      "en": "Reverse dive ½ twist",
+      "fr": "Plongeon renversé avec ½ vrille",
+      "positions": "ABC"
+    },
+    "5312": {
+      "en": "Reverse dive 1 twist",
+      "fr": "Plongeon renversé avec 1 vrille",
+      "positions": "A"
+    },
+    "5321": {
+      "en": "Reverse 1 somersault ½ twist",
+      "fr": "Renversé 1 saut périlleux avec ½ vrille",
+      "positions": "D"
+    },
+    "5322": {
+      "en": "Reverse 1 somersault 1 twist",
+      "fr": "Renversé 1 saut périlleux avec 1 vrille",
+      "positions": "D"
+    },
+    "5323": {
+      "en": "Reverse 1 somersault 1½ twists",
+      "fr": "Renversé 1 saut périlleux avec 1½ vrille",
+      "positions": "D"
+    },
+    "5325": {
+      "en": "Reverse 1 somersault 2½ twists",
+      "fr": "Renversé 1 saut périlleux avec 2½ vrilles",
+      "positions": "D"
+    },
+    "5331": {
+      "en": "Reverse 1½ somersaults ½ twist",
+      "fr": "Renversé 1½ saut périlleux avec ½ vrille",
+      "positions": "D"
+    },
+    "5333": {
+      "en": "Reverse 1½ somersaults 1½ twists",
+      "fr": "Renversé 1½ saut périlleux avec 1½ vrille",
+      "positions": "D"
+    },
+    "5335": {
+      "en": "Reverse 1½ somersaults 2½ twists",
+      "fr": "Renversé 1½ saut périlleux avec 2½ vrilles",
+      "positions": "D"
+    },
+    "5337": {
+      "en": "Reverse 1½ somersaults 3½ twists",
+      "fr": "Renversé 1½ saut périlleux avec 3½ vrilles",
+      "positions": "D"
+    },
+    "5339": {
+      "en": "Reverse 1½ somersaults 4½ twists",
+      "fr": "Renversé 1½ saut périlleux avec 4½ vrilles",
+      "positions": "D"
+    },
+    "5351": {
+      "en": "Reverse 2½ somersaults ½ twist",
+      "fr": "Renversé 2½ sauts périlleux avec ½ vrille",
+      "positions": "BC"
+    },
+    "5353": {
+      "en": "Reverse 2½ somersaults 1½ twists",
+      "fr": "Renversé 2½ sauts périlleux avec 1½ vrille",
+      "positions": "BC"
+    },
+    "5355": {
+      "en": "Reverse 2½ somersaults 2½ twists",
+      "fr": "Renversé 2½ sauts périlleux avec 2½ vrilles",
+      "positions": "BC"
+    },
+    "5371": {
+      "en": "Reverse 3½ somersaults ½ twist",
+      "fr": "Renversé 3½ sauts périlleux avec ½ vrille",
+      "positions": "BC"
+    },
+    "5373": {
+      "en": "Reverse 3½ somersaults 1½ twists",
+      "fr": "Renversé 3½ sauts périlleux avec 1½ vrille",
+      "positions": "C"
+    },
+    "5375": {
+      "en": "Reverse 3½ somersaults 2½ twists",
+      "fr": "Renversé 3½ sauts périlleux avec 2½ vrilles",
+      "positions": "C"
+    },
+    "5411": {
+      "en": "Inward dive ½ twist",
+      "fr": "Plongeon retourné avec ½ vrille",
+      "positions": "ABC"
+    },
+    "5412": {
+      "en": "Inward dive 1 twist",
+      "fr": "Plongeon retourné avec 1 vrille",
+      "positions": "ABC"
+    },
+    "5421": {
+      "en": "Inward 1 somersault ½ twist",
+      "fr": "Retourné 1 saut périlleux avec ½ vrille",
+      "positions": "D"
+    },
+    "5422": {
+      "en": "Inward 1 somersault 1 twist",
+      "fr": "Retourné 1 saut périlleux avec 1 vrille",
+      "positions": "D"
+    },
+    "5432": {
+      "en": "Inward 1½ somersaults 1 twist",
+      "fr": "Retourné 1½ saut périlleux avec 1 vrille",
+      "positions": "D"
+    },
+    "5434": {
+      "en": "Inward 1½ somersaults 2 twists",
+      "fr": "Retourné 1½ saut périlleux avec 2 vrilles",
+      "positions": "D"
+    },
+    "5436": {
+      "en": "Inward 1½ somersaults 3 twists",
+      "fr": "Retourné 1½ saut périlleux avec 3 vrilles",
+      "positions": "D"
+    },
+    "610": {
+      "en": "Armstand dive, back to the water",
+      "fr": "Plongeon en équilibre, dos à l’eau",
+      "positions": "A"
+    },
+    "611": {
+      "en": "Armstand forward ½ somersault",
+      "fr": "Équilibre avant ½ saut périlleux",
+      "positions": "ABC"
+    },
+    "612": {
+      "en": "Armstand forward 1 somersault",
+      "fr": "Équilibre avant 1 saut périlleux",
+      "positions": "ABC"
+    },
+    "614": {
+      "en": "Armstand forward 2 somersaults",
+      "fr": "Équilibre avant 2 sauts périlleux",
+      "positions": "BC"
+    },
+    "616": {
+      "en": "Armstand forward 3 somersaults",
+      "fr": "Équilibre avant 3 sauts périlleux",
+      "positions": "BC"
+    },
+    "621": {
+      "en": "Armstand back ½ somersault",
+      "fr": "Équilibre arrière ½ saut périlleux",
+      "positions": "ABC"
+    },
+    "622": {
+      "en": "Armstand back 1 somersault",
+      "fr": "Équilibre arrière 1 saut périlleux",
+      "positions": "ABC"
+    },
+    "623": {
+      "en": "Armstand back 1½ somersaults",
+      "fr": "Équilibre arrière 1½ saut périlleux",
+      "positions": "BC"
+    },
+    "624": {
+      "en": "Armstand back 2 somersaults",
+      "fr": "Équilibre arrière 2 sauts périlleux",
+      "positions": "ABC"
+    },
+    "626": {
+      "en": "Armstand back 3 somersaults",
+      "fr": "Équilibre arrière 3 sauts périlleux",
+      "positions": "BC"
+    },
+    "628": {
+      "en": "Armstand back 4 somersaults",
+      "fr": "Équilibre arrière 4 sauts périlleux",
+      "positions": "BC"
+    },
+    "631": {
+      "en": "Armstand reverse ½ somersault",
+      "fr": "Équilibre renversé ½ saut périlleux",
+      "positions": "ABC"
+    },
+    "632": {
+      "en": "Armstand reverse 1 somersault",
+      "fr": "Équilibre renversé 1 saut périlleux",
+      "positions": "BC"
+    },
+    "633": {
+      "en": "Armstand reverse 1½ somersaults",
+      "fr": "Équilibre renversé 1½ saut périlleux",
+      "positions": "BC"
+    },
+    "634": {
+      "en": "Armstand reverse 2 somersaults",
+      "fr": "Équilibre renversé 2 sauts périlleux",
+      "positions": "BC"
+    },
+    "636": {
+      "en": "Armstand reverse 3 somersaults",
+      "fr": "Équilibre renversé 3 sauts périlleux",
+      "positions": "BC"
+    },
+    "638": {
+      "en": "Armstand reverse 4 somersaults",
+      "fr": "Équilibre renversé 4 sauts périlleux",
+      "positions": "BC"
+    },
+    "640": {
+      "en": "Armstand dive, facing the water",
+      "fr": "Plongeon en équilibre, face à l’eau",
+      "positions": "A"
+    },
+    "641": {
+      "en": "Armstand inward ½ somersault",
+      "fr": "Équilibre retourné ½ saut périlleux",
+      "positions": "BC"
+    },
+    "642": {
+      "en": "Armstand inward 1 somersault",
+      "fr": "Équilibre retourné 1 saut périlleux",
+      "positions": "BC"
+    },
+    "644": {
+      "en": "Armstand inward 2 somersaults",
+      "fr": "Équilibre retourné 2 sauts périlleux",
+      "positions": "BC"
+    },
+    "646": {
+      "en": "Armstand inward 3 somersaults",
+      "fr": "Équilibre retourné 3 sauts périlleux",
+      "positions": "BC"
+    },
+    "6122": {
+      "en": "Armstand forward 1 somersault 1 twist",
+      "fr": "Équilibre avant 1 saut périlleux avec 1 vrille",
+      "positions": "D"
+    },
+    "6124": {
+      "en": "Armstand forward 1 somersault 2 twists",
+      "fr": "Équilibre avant 1 saut périlleux avec 2 vrilles",
+      "positions": "D"
+    },
+    "6142": {
+      "en": "Armstand forward 2 somersaults 1 twist",
+      "fr": "Équilibre avant 2 sauts périlleux avec 1 vrille",
+      "positions": "D"
+    },
+    "6144": {
+      "en": "Armstand forward 2 somersaults 2 twists",
+      "fr": "Équilibre avant 2 sauts périlleux avec 2 vrilles",
+      "positions": "D"
+    },
+    "6162": {
+      "en": "Armstand forward 3 somersaults 1 twist",
+      "fr": "Équilibre avant 3 sauts périlleux avec 1 vrille",
+      "positions": "C"
+    },
+    "6221": {
+      "en": "Armstand back 1 somersault ½ twist",
+      "fr": "Équilibre arrière 1 saut périlleux avec ½ vrille",
+      "positions": "D"
+    },
+    "6241": {
+      "en": "Armstand back 2 somersaults ½ twist",
+      "fr": "Équilibre arrière 2 sauts périlleux avec ½ vrille",
+      "positions": "BC"
+    },
+    "6243": {
+      "en": "Armstand back 2 somersaults 1½ twists",
+      "fr": "Équilibre arrière 2 sauts périlleux avec 1½ vrille",
+      "positions": "D"
+    },
+    "6245": {
+      "en": "Armstand back 2 somersaults 2½ twists",
+      "fr": "Équilibre arrière 2 sauts périlleux avec 2½ vrilles",
+      "positions": "D"
+    },
+    "6247": {
+      "en": "Armstand back 2 somersaults 3½ twists",
+      "fr": "Équilibre arrière 2 sauts périlleux avec 3½ vrilles",
+      "positions": "D"
+    },
+    "6261": {
+      "en": "Armstand back 3 somersaults ½ twist",
+      "fr": "Équilibre arrière 3 sauts périlleux avec ½ vrille",
+      "positions": "BC"
+    },
+    "6263": {
+      "en": "Armstand back 3 somersaults 1½ twists",
+      "fr": "Équilibre arrière 3 sauts périlleux avec 1½ vrille",
+      "positions": "BC"
+    },
+    "6265": {
+      "en": "Armstand back 3 somersaults 2½ twists",
+      "fr": "Équilibre arrière 3 sauts périlleux avec 2½ vrilles",
+      "positions": "BC"
+    }
+  }
+}

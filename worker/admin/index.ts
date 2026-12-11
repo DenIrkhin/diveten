@@ -1,4 +1,5 @@
 import { type CompiledQuery, type Kysely, sql } from "kysely";
+import { normalizeClub } from "../../src/match/clubs.ts";
 import { normalizeName } from "../../src/match/names.ts";
 import { isMeetLevel } from "../app/level.ts";
 import { bumpDataVersion, createDb, type Database, executeBatch, resultsChanged } from "../db.ts";
@@ -42,6 +43,8 @@ type ConflictCode =
   | "divers_share_entry"
   | "undo_later_merge"
   | "undo_kept_gone"
+  | "club_undo_later_merge"
+  | "club_undo_rows_changed"
   | "changed"
   | "not_saved";
 
@@ -332,9 +335,37 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
       keptName: row.kept_name,
       discardedName: row.discarded_name,
     }));
+    // Club merges that can be undone: the last 20, newest first
+    const clubMergeRows = await env.DB.prepare(
+      `SELECT u.id, u.merged_at, u.from_code, u.from_name, u.to_club_id,
+              COALESCE(t.code, u.to_code) AS to_code, COALESCE(t.name, u.to_name) AS to_name,
+              json_array_length(u.entry_ids) AS entries
+       FROM club_merge_undo u LEFT JOIN club t ON t.id = u.to_club_id
+       ORDER BY u.id DESC
+       LIMIT 20`,
+    ).all<{
+      id: number;
+      merged_at: string;
+      from_code: string;
+      from_name: string;
+      to_club_id: string;
+      to_code: string;
+      to_name: string;
+      entries: number;
+    }>();
+    const clubMerges = clubMergeRows.results.map((row) => ({
+      id: row.id,
+      mergedAt: row.merged_at,
+      fromCode: row.from_code,
+      fromName: row.from_name,
+      toClubId: row.to_club_id,
+      toCode: row.to_code,
+      toName: row.to_name,
+      entries: row.entries,
+    }));
 
     return Response.json(
-      { candidates, counts, clubs, merges },
+      { candidates, counts, clubs, merges, clubMerges },
       { status: 200, headers: ADMIN_HEADERS },
     );
   }
@@ -677,27 +708,33 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
       );
     }
 
+    const mergedAt = new Date().toISOString();
+    const mergedBy = auth.email as string;
+    // The record and every move run only while both clubs exist, so a merge that lost a race
+    // writes nothing.
+    const bothExist = sql`EXISTS (SELECT 1 FROM club WHERE id = ${fromClubId})
+      AND EXISTS (SELECT 1 FROM club WHERE id = ${toClubId})`;
     const statements: CompiledQuery[] = [
-      db
-        .updateTable("club_alias")
-        .set({ club_id: toClubId })
-        .where("club_id", "=", fromClubId)
-        .compile(),
-      db
-        .updateTable("entry")
-        .set({ club_id: toClubId })
-        .where("club_id", "=", fromClubId)
-        .compile(),
-      db.deleteFrom("club").where("id", "=", fromClubId).compile(),
+      // 1. Record what this merge re-points, so /admin can undo it (written before anything moves)
+      sql`INSERT INTO club_merge_undo (merged_at, merged_by, from_club_id, from_code, from_name,
+           to_club_id, to_code, to_name, alias_keys, entry_ids)
+         SELECT ${mergedAt}, ${mergedBy}, f.id, f.code, f.name, t.id, t.code, t.name,
+                (SELECT json_group_array(normalized) FROM club_alias WHERE club_id = f.id),
+                (SELECT json_group_array(id) FROM entry WHERE club_id = f.id)
+         FROM club f JOIN club t ON t.id = ${toClubId}
+         WHERE f.id = ${fromClubId}`.compile(db),
+      // 2. The source club's codes, 3. its results, 4. the source club itself
+      sql`UPDATE club_alias SET club_id = ${toClubId}
+         WHERE club_id = ${fromClubId} AND ${bothExist}`.compile(db),
+      sql`UPDATE entry SET club_id = ${toClubId}
+         WHERE club_id = ${fromClubId} AND ${bothExist}`.compile(db),
+      sql`DELETE FROM club WHERE id = ${fromClubId} AND ${bothExist}`.compile(db),
       ...resultsChanged(db, { clubs: [toClubId] }, { alsoVersion: true }),
     ];
 
+    let results: D1Result[];
     try {
-      await executeBatch(env.DB, statements);
-      return Response.json(
-        { status: "merged", fromClubId, toClubId },
-        { status: 200, headers: ADMIN_HEADERS },
-      );
+      results = await executeBatch(env.DB, statements);
     } catch {
       console.error("Failed to merge clubs");
       return Response.json(
@@ -705,6 +742,13 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
         { status: 500, headers: ADMIN_HEADERS },
       );
     }
+    if ((results[0]?.meta.changes ?? 0) === 0) {
+      return conflict("changed", "Stale or conflicting merge action");
+    }
+    return Response.json(
+      { status: "merged", fromClubId, toClubId },
+      { status: 200, headers: ADMIN_HEADERS },
+    );
   }
 
   // 6. POST /admin/api/divers/<id>/hide
@@ -1098,6 +1142,122 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
       );
     }
     return conflict("changed", "Stale or conflicting undo");
+  }
+
+  // 13b. POST /admin/api/club-merges/<id>/undo
+  const clubUndoMatch = pathname.match(/^\/admin\/api\/club-merges\/([1-9]\d{0,14})\/undo$/);
+  if (clubUndoMatch) {
+    const originErr = verifyMutationOrigin(request);
+    if (originErr) return originErr;
+
+    const undoId = Number(clubUndoMatch[1]);
+    const record = await env.DB.prepare(
+      `SELECT u.from_club_id, u.to_club_id, u.alias_keys, u.entry_ids,
+              EXISTS (
+                SELECT 1 FROM club_merge_undo later
+                WHERE later.id > u.id
+                  AND (later.from_club_id IN (u.from_club_id, u.to_club_id)
+                       OR later.to_club_id IN (u.from_club_id, u.to_club_id))
+              ) AS later_merge,
+              (SELECT count(*) FROM club_alias
+               WHERE club_id = u.to_club_id
+                 AND normalized IN (SELECT value FROM json_each(u.alias_keys))) AS aliases_on_target,
+              (SELECT results_version FROM data_version WHERE id = 1) AS results_version
+       FROM club_merge_undo u
+       WHERE u.id = ?1`,
+    )
+      .bind(undoId)
+      .first<{
+        from_club_id: string;
+        to_club_id: string;
+        alias_keys: string;
+        entry_ids: string;
+        later_merge: number;
+        aliases_on_target: number;
+        results_version: number;
+      }>();
+    if (!record) {
+      return Response.json({ error: "Merge not found" }, { status: 404, headers: ADMIN_HEADERS });
+    }
+    if (record.later_merge === 1) {
+      return conflict(
+        "club_undo_later_merge",
+        "A later club merge involves one of these clubs; undo that merge first",
+      );
+    }
+
+    // Unchanged since the merge: the target club still holds every recorded code, and its results
+    // under those codes are exactly the recorded ones. A booklet read again or added since can
+    // change them; the undo then refuses instead of guessing which rows to move.
+    const aliasKeys = new Set(JSON.parse(record.alias_keys) as string[]);
+    const recorded = new Set(JSON.parse(record.entry_ids) as string[]);
+    const onTarget = await env.DB.prepare("SELECT id, raw_club FROM entry WHERE club_id = ?1")
+      .bind(record.to_club_id)
+      .all<{ id: string; raw_club: string | null }>();
+    const underSourceCodes = onTarget.results.filter(
+      (row) => row.raw_club !== null && aliasKeys.has(normalizeClub(row.raw_club)),
+    );
+    if (
+      record.aliases_on_target !== aliasKeys.size ||
+      underSourceCodes.length !== recorded.size ||
+      underSourceCodes.some((row) => !recorded.has(row.id))
+    ) {
+      return conflict(
+        "club_undo_rows_changed",
+        "Results of these clubs changed since the merge; it can no longer be undone",
+      );
+    }
+
+    const fromId = record.from_club_id;
+    const toId = record.to_club_id;
+    // True only after statement 1 re-created the source club and while the record is still there.
+    const restored = sql`EXISTS (SELECT 1 FROM club WHERE id = ${fromId})
+      AND EXISTS (SELECT 1 FROM club_merge_undo WHERE id = ${undoId})`;
+    const statements: CompiledQuery[] = [
+      // 1. Re-create the source club, only while no results write happened since the checks above
+      sql`INSERT INTO club (id, code, name)
+         SELECT u.from_club_id, u.from_code, u.from_name
+         FROM club_merge_undo u
+         WHERE u.id = ${undoId}
+           AND EXISTS (SELECT 1 FROM club WHERE id = u.to_club_id)
+           AND NOT EXISTS (SELECT 1 FROM club WHERE id = u.from_club_id)
+           AND (SELECT results_version FROM data_version WHERE id = 1) = ${record.results_version}`.compile(
+        db,
+      ),
+      // 2. Its codes come back
+      sql`UPDATE club_alias SET club_id = ${fromId}
+         WHERE club_id = ${toId}
+           AND normalized IN (
+             SELECT value FROM json_each((SELECT alias_keys FROM club_merge_undo WHERE id = ${undoId}))
+           )
+           AND ${restored}`.compile(db),
+      // 3. Exactly the recorded results come back
+      sql`UPDATE entry SET club_id = ${fromId}
+         WHERE club_id = ${toId}
+           AND id IN (
+             SELECT value FROM json_each((SELECT entry_ids FROM club_merge_undo WHERE id = ${undoId}))
+           )
+           AND ${restored}`.compile(db),
+      // 4. The record goes last
+      sql`DELETE FROM club_merge_undo WHERE id = ${undoId} AND ${restored}`.compile(db),
+      // 5. Both clubs hold rows again; the log names both
+      ...resultsChanged(db, { clubs: [toId, fromId] }, { alsoVersion: true }),
+    ];
+
+    let results: D1Result[];
+    try {
+      results = await executeBatch(env.DB, statements);
+    } catch {
+      console.error("Batch club undo failed");
+      return conflict("not_saved", "Conflict undoing club merge");
+    }
+    if ((results[0]?.meta.changes ?? 0) === 0) {
+      return conflict("changed", "Stale or conflicting undo");
+    }
+    return Response.json(
+      { status: "undone", id: undoId, fromClubId: fromId, toClubId: toId },
+      { status: 200, headers: ADMIN_HEADERS },
+    );
   }
 
   // 14. GET /admin/api/status

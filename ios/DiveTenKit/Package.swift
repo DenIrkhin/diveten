@@ -6,7 +6,7 @@ let package = Package(
     platforms: [.iOS("26.0"), .macOS("26.0")],
     products: [.library(name: "DiveTenKit", targets: ["DiveTenKit"])],
     targets: [
-        .target(name: "DiveTenKit"),
+        .target(name: "DiveTenKit", resources: [.copy("dive-names.json")]),
         .testTarget(name: "DiveTenKitTests", dependencies: ["DiveTenKit"]),
     ],
     swiftLanguageModes: [.v6]

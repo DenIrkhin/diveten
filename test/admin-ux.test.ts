@@ -144,7 +144,8 @@ interface FetchCall {
 interface AdminApi {
   fillClubOptions: (clubs: Array<{ id: string; code: string; name: string }>) => void;
   initClubMerge: () => void;
-  initMeetUnpublishDialog: () => void;
+  renderClubMerges: (merges: Array<Record<string, unknown>>) => void;
+  initClubUndoDialog: () => void;
   buildMeetRow: (m: Record<string, unknown>, dates: string) => FakeElement;
   buildCandidateCard: (c: Record<string, unknown>) => FakeElement;
   openMeetChecksDialog: (m: Record<string, unknown>, opener: FakeElement) => Promise<void>;
@@ -172,7 +173,7 @@ function makeEnv(lang: "fr" | "en") {
     };
   };
   const api = runInNewContext(
-    `${adminScript}\n;({ fillClubOptions, initClubMerge, initMeetUnpublishDialog, buildMeetRow, buildCandidateCard, openMeetChecksDialog });`,
+    `${adminScript}\n;({ fillClubOptions, initClubMerge, renderClubMerges, initClubUndoDialog, initMeetUnpublishDialog, buildMeetRow, buildCandidateCard, openMeetChecksDialog });`,
     { document, fetch: fetchStub, console, setTimeout, clearTimeout },
   ) as AdminApi;
   const el = (tag: string, id: string): FakeElement => {
@@ -185,7 +186,11 @@ function makeEnv(lang: "fr" | "en") {
     calls.filter((c) => c.url === "/admin/api/clubs/merge" && c.init?.method === "POST");
   const publishCalls = () =>
     calls.filter((c) => /\/publish$/.test(c.url) && c.init?.method === "POST");
-  return { api, el, calls, mergeCalls, publishCalls };
+  const undoCalls = () =>
+    calls.filter(
+      (c) => /^\/admin\/api\/club-merges\/\d+\/undo$/.test(c.url) && c.init?.method === "POST",
+    );
+  return { api, el, calls, mergeCalls, publishCalls, undoCalls };
 }
 
 function findAll(root: FakeElement, pred: (node: FakeElement) => boolean): FakeElement[] {
@@ -349,6 +354,107 @@ describe("Club merge asks first", () => {
     await env.dialog.dispatch("command", commandEvent("show-modal"));
     console.log(`case4 heading=${env.title.textContent}`);
     expect(env.title.textContent).toBe(`Merge clubs: ${LSL_LABEL} → ${PBL_LABEL}`);
+  });
+});
+
+describe("Club merge undo asks first", () => {
+  test("case 10: row opens the dialog naming both clubs; confirm posts the undo", async () => {
+    const env = makeEnv("fr");
+    const list = env.el("div", "club-merges-list");
+    const dialog = env.el("dialog", "club-undo-dialog");
+    const title = env.el("h2", "club-undo-title");
+    const fromLine = env.el("p", "club-undo-from");
+    const toLine = env.el("p", "club-undo-to");
+    const confirm = env.el("button", "club-undo-confirm");
+    env.api.initClubUndoDialog();
+    env.api.renderClubMerges([
+      {
+        id: 7,
+        mergedAt: "2026-12-10T15:04:00.000Z",
+        fromCode: "PBL",
+        fromName: "Pointe Bleue",
+        toClubId: "club-lsl",
+        toCode: "LSL",
+        toName: "Les Sauteurs du Lac",
+        entries: 12,
+      },
+      {
+        id: 5,
+        mergedAt: "2026-12-09T10:00:00.000Z",
+        fromCode: "NOR",
+        fromName: "Nordiques",
+        toClubId: "club-lsl",
+        toCode: "LSL",
+        toName: "Les Sauteurs du Lac",
+        entries: 1,
+      },
+    ]);
+    const ul = list.children[0];
+    const rows = ul?.children ?? [];
+    console.log(
+      `case10 rows=${rows.length} row1=${rows[0]?.textContent} row2=${rows[1]?.textContent}`,
+    );
+    expect(rows).toHaveLength(2);
+    expect(rows[0]?.textContent).toContain(`${PBL_LABEL} fusionné dans ${LSL_LABEL}`);
+    expect(rows[0]?.textContent).toContain("12 résultats");
+    expect(rows[1]?.textContent).toContain(`Nordiques (NOR) fusionné dans ${LSL_LABEL}`);
+    expect(rows[1]?.textContent).toContain("1 résultat");
+
+    const undoBtn = findAll(
+      rows[0] as FakeElement,
+      (n) => n.tagName === "BUTTON" && n.textContent === ADMIN_TEXT.fr.undo,
+    )[0];
+    expect(undoBtn).toBeDefined();
+    await undoBtn?.click();
+    console.log(
+      `case10 dialogOpen=${dialog.open} title=${title.textContent} from=${fromLine.textContent} to=${toLine.textContent} undoCalls=${env.undoCalls().length}`,
+    );
+    expect(dialog.open).toBe(true);
+    expect(title.textContent).toBe(`Annuler la fusion\u00A0: ${PBL_LABEL} → ${LSL_LABEL}`);
+    expect(fromLine.textContent).toBe(`${ADMIN_TEXT.fr.clubUndoFrom} ${PBL_LABEL}`);
+    expect(toLine.textContent).toBe(`${ADMIN_TEXT.fr.clubUndoTo} ${LSL_LABEL}`);
+    expect(env.undoCalls()).toHaveLength(0);
+
+    await confirm.click();
+    const posts = env.undoCalls().map((c) => `${c.url} ${c.init?.body}`);
+    console.log(`case10 after confirm posts=${JSON.stringify(posts)}`);
+    expect(posts).toEqual(["/admin/api/club-merges/7/undo {}"]);
+  });
+
+  test("case 11: empty list text in English and the undo dialog title", async () => {
+    const env = makeEnv("en");
+    const list = env.el("div", "club-merges-list");
+    const dialog = env.el("dialog", "club-undo-dialog");
+    const title = env.el("h2", "club-undo-title");
+    env.el("p", "club-undo-from");
+    env.el("p", "club-undo-to");
+    env.el("button", "club-undo-confirm");
+    env.api.initClubUndoDialog();
+    env.api.renderClubMerges([]);
+    console.log(`case11 empty=${list.textContent}`);
+    expect(list.textContent).toBe(ADMIN_TEXT.en.noClubMerges);
+
+    env.api.renderClubMerges([
+      {
+        id: 3,
+        mergedAt: "2026-12-10T15:04:00.000Z",
+        fromCode: "PBL",
+        fromName: "Pointe Bleue",
+        toClubId: "club-lsl",
+        toCode: "LSL",
+        toName: "Les Sauteurs du Lac",
+        entries: 2,
+      },
+    ]);
+    const row = list.children[0]?.children[0];
+    const undoBtn = row
+      ? findAll(row, (n) => n.tagName === "BUTTON" && n.textContent === ADMIN_TEXT.en.undo)[0]
+      : undefined;
+    expect(undoBtn).toBeDefined();
+    await undoBtn?.click();
+    console.log(`case11 dialogOpen=${dialog.open} title=${title.textContent}`);
+    expect(dialog.open).toBe(true);
+    expect(title.textContent).toBe(`Undo merge: ${PBL_LABEL} → ${LSL_LABEL}`);
   });
 });
 
@@ -562,5 +668,41 @@ describe("Page markup", () => {
     );
     expect(uCancel).toBeGreaterThanOrEqual(0);
     expect(uCancel).toBeLessThan(uYes);
+  });
+
+  test("case 12: club merges section sits between merge form and rename; undo dialog order", async () => {
+    const clubsHtml = await renderAdminPage(
+      "fr",
+      new URL("https://diveten.test/admin/clubs"),
+      "clubs",
+      "owner@example.test",
+      false,
+    ).text();
+    const clubsIdx = clubsHtml.indexOf('id="clubs-section"');
+    const mergesIdx = clubsHtml.indexOf('id="club-merges-section"');
+    const namesIdx = clubsHtml.indexOf('id="club-names-section"');
+    console.log(
+      `case12 order clubs=${clubsIdx} merges=${mergesIdx} names=${namesIdx} between=${clubsIdx < mergesIdx && mergesIdx < namesIdx}`,
+    );
+    expect(clubsIdx).toBeGreaterThanOrEqual(0);
+    expect(mergesIdx).toBeGreaterThan(clubsIdx);
+    expect(mergesIdx).toBeLessThan(namesIdx);
+
+    const dialogHtml = clubsHtml.slice(clubsHtml.indexOf('id="club-undo-dialog"'));
+    const cancelIdx = dialogHtml.indexOf('id="club-undo-cancel"');
+    const confirmIdx = dialogHtml.indexOf('id="club-undo-confirm"');
+    const cancelTag = dialogHtml.slice(cancelIdx, dialogHtml.indexOf(">", cancelIdx));
+    const confirmTag = dialogHtml.slice(confirmIdx, dialogHtml.indexOf(">", confirmIdx));
+    const confirmEnd = dialogHtml.indexOf("</button>", confirmIdx);
+    const confirmText = dialogHtml.slice(dialogHtml.indexOf(">", confirmIdx) + 1, confirmEnd);
+    console.log(
+      `case12 cancelBeforeConfirm=${cancelIdx < confirmIdx} cancelTag=${cancelTag} confirmText=${confirmText}`,
+    );
+    expect(cancelIdx).toBeGreaterThanOrEqual(0);
+    expect(cancelIdx).toBeLessThan(confirmIdx);
+    expect(cancelTag).toContain("autofocus");
+    expect(cancelTag).toContain('command="close"');
+    expect(confirmText).toBe(ADMIN_TEXT.fr.yesUndo);
+    expect(confirmTag).toContain('id="club-undo-confirm"');
   });
 });

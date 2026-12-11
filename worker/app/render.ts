@@ -2,6 +2,7 @@ import { droppedScoreIndexes, droppedSynchroScoreIndexes } from "../../src/domai
 import { DEFAULT_SOURCE_PAGES } from "../../src/ingest/source-pages.ts";
 import { normalizeName } from "../../src/match/names.ts";
 import type { EventTable } from "../db.ts";
+import { diveName } from "../dive-names.ts";
 import {
   APP_TEXT,
   boardLabel,
@@ -46,6 +47,7 @@ import type {
   PublishedMeetDetail,
   PublishedMeetRow,
 } from "./data.ts";
+import { FOLLOW_LIMIT } from "./follow.ts";
 import { MEET_LEVELS, type MeetLevel, meetLevel } from "./level.ts";
 
 export interface AppPageContext {
@@ -60,6 +62,8 @@ export interface MeetsListState {
   sort: "name" | "dates" | "events" | "athletes";
   dir: "asc" | "desc";
   level: MeetLevel | null;
+  /** True when the list shows this season only and older or undated meets are left out. */
+  earlierSeasons: boolean;
 }
 
 export interface ClubsListState {
@@ -555,6 +559,11 @@ export function renderMeetsPage(
   </table>
 </div>`;
 
+  // Older seasons and undated meets sit one plain link away, so it works without script.
+  const earlierHtml = state.earlierSeasons
+    ? `<p class="earlier-seasons"><a href="${escapeHtml(buildQueryHref(ctx.url, { seasons: "all" }))}">${escapeHtml(t.showEarlierSeasons)}</a></p>`
+    : "";
+
   // Level chips: links only, so they work without script and offline for each URL opened before.
   const levelInput = state.level
     ? `<input type="hidden" name="level" value="${escapeHtml(state.level)}">`
@@ -595,7 +604,8 @@ export function renderMeetsPage(
 </form>
 ${sortChips}
 ${levelNav}
-${tableOrEmpty}`;
+${tableOrEmpty}
+${earlierHtml}`;
 
   return layout(ctx, {
     title: t.navMeets,
@@ -1007,6 +1017,7 @@ export function renderDivesPage(
   const rowsHtml = dives
     .map((dv) => {
       const codeText = dv.height ? `${dv.height.replace(/m$/i, " m")} ${dv.code}` : dv.code;
+      const nameText = diveName(dv.code, ctx.lang);
       let parsedScores: number[] = [];
       try {
         const raw = JSON.parse(dv.scores);
@@ -1047,7 +1058,10 @@ export function renderDivesPage(
       const cells: Record<string, string> = {
         "dive-col-round": `<span class="dive-cell-label">${escapeHtml(t.scoreRound)} </span>${dv.round_no}`,
         "dive-col-diver": whoHtml,
-        "dive-col-code": escapeHtml(codeText),
+        "dive-col-code":
+          nameText === null
+            ? escapeHtml(codeText)
+            : `${escapeHtml(codeText)}<span class="dive-name"><span class="dive-name-sep"> · </span>${escapeHtml(nameText)}</span>`,
         "dive-col-dd num": `<span class="dive-cell-label">${escapeHtml(t.scoreDd)} </span>${dv.dd.toFixed(1)}`,
         "dive-col-scores": `<span class="dive-cell-label">${escapeHtml(t.colScores)} </span><div class="scores-wrap">${scoresHtml}</div>`,
         "dive-col-penalty num": penaltyText
@@ -1299,6 +1313,14 @@ export function renderAthletePage(
     following,
   );
 
+  // After a refused follow (worker/app/index.ts) and only while 30 divers are still followed.
+  const noticeHtml =
+    !following &&
+    ctx.followedIds.length >= FOLLOW_LIMIT &&
+    ctx.url.searchParams.get("notice") === "follow-limit"
+      ? `<p class="follow-notice">${escapeHtml(fmt(t.followLimitReached, { count: FOLLOW_LIMIT }))} <a href="/athletes#followed-title">${escapeHtml(t.followLimitLink)}</a></p>`
+      : "";
+
   const viewChip = (value: AthleteView, label: string) =>
     `<a href="${escapeHtml(buildQueryHref(ctx.url, { view: value === "board" ? "board" : null }))}" class="chip"${view === value ? ' aria-current="true"' : ""}>${escapeHtml(label)}</a>`;
 
@@ -1307,6 +1329,7 @@ export function renderAthletePage(
     <h1>${escapeHtml(athlete.display_name)}</h1>
     ${followHtml}
   </div>
+  ${noticeHtml}
   <div class="meta meta-counts">
     ${clubsHtml ? `${clubsHtml} · ` : ""}
     <span class="meet-count">${escapeHtml(meetCountLabel)}</span>
@@ -1728,7 +1751,7 @@ export function renderSettingsPage(ctx: AppPageContext, followed: FollowedResult
   const body = `<h1>${escapeHtml(t.navSettings)}</h1>
 <section class="content-section">
   <h2>${escapeHtml(t.language)}</h2>
-  <div class="settings-lang"><div class="lang-switch">${langOptions(ctx.lang, ctx.url)}</div></div>
+  <p>${escapeHtml(t.languageHint)}</p>
 </section>
 <section class="content-section">
   <h2>${escapeHtml(t.followedDivers)}</h2>

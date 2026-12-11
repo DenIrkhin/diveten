@@ -127,6 +127,11 @@ private struct DiveRow: View {
                     .monospacedDigit()
                     .foregroundStyle(Theme.Palette.textSecondary)
             }
+            if let diveName {
+                Text(verbatim: diveName)
+                    .font(Theme.TypeScale.meta)
+                    .foregroundStyle(Theme.Palette.textSecondary)
+            }
             if team, !who.isEmpty {
                 Text(who)
                     .font(Theme.TypeScale.meta)
@@ -161,7 +166,7 @@ private struct DiveRow: View {
         .foregroundStyle(dive.performed ? Theme.Palette.textPrimary : Theme.Palette.textSecondary)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(
-            ([roundText, code, ddText, who] + scoreLabels
+            ([roundText, code, diveName ?? "", ddText, who] + scoreLabels
                 + [penaltyText, pointsText, totalText, rankText].compactMap { $0 })
                 .filter { !$0.isEmpty }
                 .joined(separator: ", "))
@@ -215,6 +220,10 @@ private struct DiveRow: View {
         let shown = height.lowercased().hasSuffix("m") ? "\(height.dropLast()) m" : height
         return "\(shown) \(dive.code)"
     }
+
+    /// The dive's plain name in the app's language, such as "Avant 1½ saut périlleux, carpé" for
+    /// `103B`; nil for a code World Aquatics' table lacks, which then shows alone.
+    private var diveName: String? { DiveNames.name(dive.code, lang: t.lang) }
 
     /// For a team dive, who did it: `diverPositions` are places in the entry's divers, from 1.
     private var who: String {

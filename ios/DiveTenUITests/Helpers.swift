@@ -23,11 +23,12 @@ enum UITestData {
 
 extension XCTestCase {
     /// Starts the app on fixture data in `language`. `-AppleLanguages` comes first, so that its
-    /// value directly follows it; the app's "System" language is then `language`.
+    /// value directly follows it; the app's "System" language is then `language`. `environment` adds
+    /// launch environment variables, such as `DIVETEN_REVIEW_DAYS`.
     @MainActor
     func launch(
         _ arguments: [String] = [], language: String = "fr", follows: [String] = [],
-        fixtures: String = UITestData.fixtures
+        fixtures: String = UITestData.fixtures, environment: [String: String] = [:]
     ) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(\(language))", "-ui-testing"] + arguments
@@ -35,6 +36,9 @@ extension XCTestCase {
         app.launchEnvironment["DIVETEN_TODAY"] = UITestData.today
         if !follows.isEmpty {
             app.launchEnvironment["DIVETEN_FOLLOWS"] = follows.joined(separator: ",")
+        }
+        for (key, value) in environment {
+            app.launchEnvironment[key] = value
         }
         app.launch()
         return app
