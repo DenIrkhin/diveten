@@ -281,4 +281,26 @@ extension XCTestCase {
         print(line)
         XCTContext.runActivity(named: line) { _ in }
     }
+
+    /// A temporary copy of the fixtures for a test that changes a reply; a teardown block removes it
+    /// after the test.
+    @MainActor
+    func fixtureCopy(_ name: String) throws -> URL {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "\(name)-\(UUID().uuidString)")
+        addTeardownBlock { _ = try? FileManager.default.removeItem(at: folder) }
+        try FileManager.default.copyItem(at: URL(filePath: UITestData.fixtures), to: folder)
+        return folder
+    }
+
+    /// Scrolls until `target` is on screen: up first, then down, as a long list only builds the rows
+    /// near the screen.
+    @MainActor
+    func reveal(_ app: XCUIApplication, _ target: XCUIElement) {
+        func ready() -> Bool { target.exists && target.isHittable }
+        _ = target.waitForExistence(timeout: 5)
+        if ready() { return }
+        for _ in 0..<8 where !ready() { app.swipeDown() }
+        for _ in 0..<8 where !ready() { app.swipeUp() }
+        XCTAssertTrue(ready(), "\(target) is not on screen")
+    }
 }

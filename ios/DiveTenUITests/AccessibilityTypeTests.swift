@@ -15,30 +15,13 @@ final class AccessibilityTypeTests: XCTestCase {
     private static let sexesFr = ["Toutes", "Filles", "Garçons", "Mixte"]
     private static let sexesEn = ["All", "Girls", "Boys", "Mixed"]
 
-    /// The temporary fixture folder of a test that changes a reply, removed after the test.
-    private var fixtureFolder: URL?
-
     override func setUpWithError() throws {
         continueAfterFailure = false
-    }
-
-    override func tearDownWithError() throws {
-        if let fixtureFolder { try? FileManager.default.removeItem(at: fixtureFolder) }
-        fixtureFolder = nil
     }
 
     @MainActor
     private var device: String {
         isPhone ? "iphone" : "ipad"
-    }
-
-    /// A temporary copy of the fixtures, removed after the test, for a test that changes a reply.
-    @MainActor
-    private func fixtureCopy(_ name: String) throws -> URL {
-        let folder = FileManager.default.temporaryDirectory.appending(path: "\(name)-\(UUID().uuidString)")
-        fixtureFolder = folder
-        try FileManager.default.copyItem(at: URL(filePath: UITestData.fixtures), to: folder)
-        return folder
     }
 
     /// A fixture copy whose meet has its second event, the mixed synchro, set to `sex`; its path.
@@ -69,18 +52,6 @@ final class AccessibilityTypeTests: XCTestCase {
         try JSONSerialization.data(withJSONObject: entry).write(to: file)
         logCheck("A1", "\(device) fixture copy \(folder.lastPathComponent)/entry.json dives[0] code=103B penalty=2")
         return folder.path(percentEncoded: false)
-    }
-
-    /// Scrolls until `target` is on screen: up first, then down, as a long list only builds the rows
-    /// near the screen.
-    @MainActor
-    private func reveal(_ app: XCUIApplication, _ target: XCUIElement) {
-        func ready() -> Bool { target.exists && target.isHittable }
-        _ = target.waitForExistence(timeout: 5)
-        if ready() { return }
-        for _ in 0..<8 where !ready() { app.swipeDown() }
-        for _ in 0..<8 where !ready() { app.swipeUp() }
-        XCTAssertTrue(ready(), "\(target) is not on screen")
     }
 
     /// From the meets list: the Omnium's page.
