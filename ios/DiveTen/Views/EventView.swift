@@ -41,10 +41,8 @@ struct EventView: View {
                     }
                 }
                 .surfaceRow()
-                if let legend = Self.legend(reply.entries, t: t) {
-                    Text(verbatim: legend)
-                        .font(Theme.TypeScale.note)
-                        .foregroundStyle(Theme.Palette.textSecondary)
+                if let legend = RankLegend.line(reply.entries.map { (rank: $0.rank, status: $0.status) }, t: t) {
+                    RankLegend(text: legend)
                         .surfaceRow()
                         .accessibilityIdentifier("event.legend")
                 }
@@ -54,20 +52,6 @@ struct EventView: View {
             .navigationTitle(t.event(reply.event))
             .navigationBarTitleDisplayMode(.inline)
         }
-    }
-
-    /// The ranking's tags spelled out, visitors first, then exhibition entries (the reply's order,
-    /// `api/v1/README.md:117`): "V — Visiteur · HC — Hors concours". A visitor's V shows only with a
-    /// rank (`RankText`). `nil` when the ranking shows neither tag.
-    private static func legend(_ entries: [EntryItem], t: AppText) -> String? {
-        var parts: [String] = []
-        if entries.contains(where: { $0.status == .visitor && $0.rank != nil }) {
-            parts.append("\(t(.visitor)) — \(t(.visitorTitle))")
-        }
-        if entries.contains(where: { $0.status == .exhibition }) {
-            parts.append("\(t(.exhibition)) — \(t(.exhibitionTitle))")
-        }
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 }
 

@@ -101,6 +101,31 @@ struct RankAndTotal: View {
     }
 }
 
+/// The line under a ranking or a diver's results that spells out the tags its rows show, as the
+/// website's `rankLegend` in `worker/app/render.ts`: exhibition entries first, then visitors, whose
+/// V shows only with a rank (`RankText`). In French: "HC — Hors concours · V — Visiteur".
+struct RankLegend: View {
+    let text: String
+
+    var body: some View {
+        Text(verbatim: text)
+            .font(Theme.TypeScale.note)
+            .foregroundStyle(Theme.Palette.textSecondary)
+    }
+
+    /// The legend for rows with these ranks and statuses; `nil` when no row shows HC or V.
+    static func line(_ rows: [(rank: Int?, status: EntryStatus)], t: AppText) -> String? {
+        var parts: [String] = []
+        if rows.contains(where: { $0.status == .exhibition }) {
+            parts.append("\(t(.exhibition)) — \(t(.exhibitionTitle))")
+        }
+        if rows.contains(where: { $0.status == .visitor && $0.rank != nil }) {
+            parts.append("\(t(.visitor)) — \(t(.visitorTitle))")
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+}
+
 /// A club's name; it opens the club's page when the club is known.
 struct ClubLink: View {
     let name: String
