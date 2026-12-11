@@ -5,8 +5,9 @@
 - `DiveTen.xcodeproj`: the iPhone and iPad app. It signs in through Cloudflare Access and shows the
   web app's screens, in French and English: four tabs (Compétitions, Calendrier, Athlètes, Clubs) and
   Rechercher, in the tab bar at the bottom on iPhone and in a sidebar at the left on iPad (iPadOS's
-  sidebar button folds it into a bar at the top), and Réglages behind the gear at the top right of
-  each tab.
+  sidebar button folds it into a bar at the top; in portrait the sidebar opens over the list at
+  launch, and a tap beside it closes it into that bar), and Réglages behind the gear at the top
+  right of each tab.
 - `DiveTen/`: the app's Swift files, and `Localizable.xcstrings`, its words in French and English.
   `DiveTenUITests/`: the UI tests and the screenshot tour.
 - `Config/`: the build settings. `Base.xcconfig` is the app's, with the version and build number;
@@ -198,7 +199,8 @@ Debug builds read these launch arguments and environment variables:
 The UI tests launch the app with `-AppleLanguages (fr)`, or `(en)` for the English test, so it starts
 in that language. On iPad they find each tab in the sidebar by its accessibility identifier
 (`tab.meets` and so on), or by its French or English name where the sidebar row has none;
-`SidebarTests` checks the sidebar in landscape and saves its screenshots. On iPhone, iOS 26 and
+`SidebarTests` checks the sidebar in landscape and saves its screenshots. In portrait the tests close
+the sidebar iPadOS shows over the list before their first tap. On iPhone, iOS 26 and
 later leave the tab bar's buttons without identifiers, so the tests find the tabs
 by position and Rechercher by its label, and check the labels in order. SwiftUI's search field has no
 identifier either; the tests use the app's only search field. Lists, rows, filters, the gear, the follow
