@@ -5789,7 +5789,7 @@ describe("Worker results pages behind Cloudflare Access", () => {
         )
         .join(" ");
     const synchroDivesHtml = await (await worker.fetch(`/meets/${sha}/0/0`, { headers })).text();
-    expect(synchroDivesHtml).toContain("401C/201B");
+    expect(synchroDivesHtml).toContain("401C/201B</td>");
     // 9 judges: execution 1-4 and synchronization 5-9 each drop their highest and lowest.
     expect(synchroDivesHtml).toContain(scoreSpans(synchroNine, [2, 3, 7, 8]));
     const synchroSevenHtml = await (await worker.fetch(`/meets/${sha}/1/0`, { headers })).text();
@@ -5798,7 +5798,7 @@ describe("Worker results pages behind Cloudflare Access", () => {
 
     const highDivingHtml = await (await worker.fetch(`/meets/${sha}/2/0`, { headers })).text();
     expect(highDivingHtml).toContain("<title>MODÈLE, Chloé — Filles Haut vol");
-    expect(highDivingHtml).toContain("20 m H100A");
+    expect(highDivingHtml).toContain("20 m H100A</td>");
     expect(highDivingHtml).toContain(scoreSpans([7.0, 7.5, 7.0, 8.0, 6.5, 7.0, 7.5], [0, 3, 4, 6]));
     // The note about struck-through scores shows only on a page that strikes one.
     expect(highDivingHtml).toContain("Les notes barrées ne comptent pas.");
