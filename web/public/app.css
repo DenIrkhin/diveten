@@ -498,8 +498,7 @@ main {
 }
 
 .app-sidebar .lang-switch a,
-.mobile-header .lang-switch a,
-.settings-lang .lang-switch a {
+.mobile-header .lang-switch a {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -514,16 +513,14 @@ main {
 }
 
 .app-sidebar .lang-switch a:hover,
-.mobile-header .lang-switch a:hover,
-.settings-lang .lang-switch a:hover {
+.mobile-header .lang-switch a:hover {
   background: rgba(255, 255, 255, 0.1);
   color: var(--rail-text);
   text-decoration: none;
 }
 
 .app-sidebar .lang-switch a[aria-current="true"],
-.mobile-header .lang-switch a[aria-current="true"],
-.settings-lang .lang-switch a[aria-current="true"] {
+.mobile-header .lang-switch a[aria-current="true"] {
   background: var(--rail-text);
   color: var(--rail-bg);
 }
@@ -536,13 +533,6 @@ main {
 
 .lang-switch a:focus-visible {
   outline-offset: 1px;
-}
-
-/* Settings page: the same switch as the header and the rail, in the rail colours */
-.settings-lang .lang-switch {
-  max-width: 200px;
-  background: var(--rail-bg);
-  border-color: var(--rail-border);
 }
 
 .settings-list {
@@ -927,6 +917,19 @@ h2 {
   display: inline-block;
   margin-top: 8px;
   font-size: 0.85rem;
+}
+
+/* Meets list: the link to the seasons before this one. It sits in a <p>, so it needs #main to
+   beat the running-text rule above and keep the 44 px target of `#main a` */
+.earlier-seasons {
+  margin: 16px 0 0;
+}
+
+#main .earlier-seasons a {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 44px;
+  font-weight: 600;
 }
 
 
@@ -1708,6 +1711,15 @@ table.board-table .num {
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 12px;
   align-items: start;
+}
+
+/* Diver card: why a follow was refused, under the name and the star */
+.follow-notice {
+  margin: 12px 0 4px;
+  padding: 10px 14px;
+  border: 1px solid var(--star);
+  border-radius: 8px;
+  background: var(--star-bg);
 }
 
 .followed-mark {

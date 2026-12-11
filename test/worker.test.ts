@@ -6236,8 +6236,9 @@ describe("Worker results pages behind Cloudflare Access", () => {
 
     const headers = await viewerHeaders();
 
-    // Default newest-first: m-two (September 2026) comes before m-ten (May 2026)
-    const defaultMeetsHtml = await (await worker.fetch("/meets", { headers })).text();
+    // Default newest-first across every season (`seasons=all`): m-two (September 2026)
+    // comes before m-ten (May 2026), which sit in two different seasons.
+    const defaultMeetsHtml = await (await worker.fetch("/meets?seasons=all", { headers })).text();
     const posTwo = defaultMeetsHtml.indexOf("Meet Two Events");
     const posTen = defaultMeetsHtml.indexOf("Meet Ten Events");
     expect(posTwo).toBeLessThan(posTen);
@@ -6254,7 +6255,7 @@ describe("Worker results pages behind Cloudflare Access", () => {
 
     // Numerical sort: events asc (2 before 10)
     const sortEventsAscHtml = await (
-      await worker.fetch("/meets?sort=events&dir=asc", { headers })
+      await worker.fetch("/meets?sort=events&dir=asc&seasons=all", { headers })
     ).text();
     expect(sortEventsAscHtml.indexOf("Meet Two Events")).toBeLessThan(
       sortEventsAscHtml.indexOf("Meet Ten Events"),
@@ -6262,7 +6263,7 @@ describe("Worker results pages behind Cloudflare Access", () => {
 
     // Numerical sort: events desc (10 before 2)
     const sortEventsDescHtml = await (
-      await worker.fetch("/meets?sort=events&dir=desc", { headers })
+      await worker.fetch("/meets?sort=events&dir=desc&seasons=all", { headers })
     ).text();
     expect(sortEventsDescHtml.indexOf("Meet Ten Events")).toBeLessThan(
       sortEventsDescHtml.indexOf("Meet Two Events"),
@@ -6741,7 +6742,7 @@ describe("Worker results pages behind Cloudflare Access", () => {
     expect(unfollowCookie).toContain("Max-Age=0");
   });
 
-  test("followed divers keep 30 visible ids, newest first, and drop bad ids on the next write", async () => {
+  test("followed divers stop at 30 visible ids, newest first, and drop bad ids on the next write", async () => {
     const shaA = "a".repeat(64);
     await ingest(meetFixtureText, shaA);
     await publish(shaA, true);
@@ -6766,16 +6767,15 @@ describe("Worker results pages behind Cloudflare Access", () => {
       .run();
     const unknownId = diverId(98);
 
-    // Cap: 30 followed, a new follow goes first and the oldest drops off.
+    // Cap: with 30 followed, a new follow is refused and the cookie is not written.
     const all = Array.from({ length: 30 }, (_, i) => diverId(i + 1));
     const capRes = await worker.fetch(`/athletes?follow=${aliceId}`, {
       headers: await viewerHeaders({ cookie: `diveten-follow=${all.join(".")}` }),
       redirect: "manual",
     });
     expect(capRes.status).toBe(302);
-    expect(capRes.headers.get("set-cookie") ?? "").toContain(
-      `diveten-follow=${[aliceId, ...all.slice(0, 29)].join(".")}; Path=/;`,
-    );
+    expect(new URL(capRes.headers.get("location") ?? "").search).toBe("?notice=follow-limit");
+    expect(capRes.headers.get("set-cookie") ?? "").not.toContain("diveten-follow");
 
     // Bad ids: skipped when drawing, dropped on the next write.
     const dirty = await viewerHeaders({
@@ -7528,7 +7528,7 @@ describe("Worker results pages behind Cloudflare Access", () => {
     };
 
     // Newest month first, undated meets last, one <tbody> per group.
-    const fr = await page("?lang=fr");
+    const fr = await page("?lang=fr&seasons=all");
     inOrder(fr, [
       month("Avril 2026"),
       "Championnat provincial Démo",
@@ -7538,14 +7538,18 @@ describe("Worker results pages behind Cloudflare Access", () => {
       "Rencontre Sans Date",
     ]);
     expect(fr.split('<tbody role="rowgroup">').length - 1).toBe(3);
-    expect(fr).toContain('<a href="/meets?lang=fr" class="chip" aria-current="true">Toutes</a>');
-    expect(fr).toContain('<a href="/meets?lang=fr&amp;level=national" class="chip">National</a>');
+    expect(fr).toContain(
+      '<a href="/meets?lang=fr&amp;seasons=all" class="chip" aria-current="true">Toutes</a>',
+    );
+    expect(fr).toContain(
+      '<a href="/meets?lang=fr&amp;seasons=all&amp;level=national" class="chip">National</a>',
+    );
     expect(fr).toContain('>Rencontre Exemple 2026</a> <span class="level-tag">National</span>');
     expect(fr).toContain(
       '>Championnat provincial Démo</a> <span class="level-tag">Provincial</span>',
     );
     expect(fr).not.toContain('>Rencontre Sans Date</a> <span class="level-tag">');
-    const asc = await page("?lang=en&sort=dates&dir=asc");
+    const asc = await page("?lang=en&sort=dates&dir=asc&seasons=all");
     inOrder(asc, [month("February 2026"), month("April 2026"), month("Date unknown")]);
     expect(await page("?lang=fr&sort=name")).not.toContain("month-row");
 
@@ -7562,7 +7566,7 @@ describe("Worker results pages behind Cloudflare Access", () => {
     expect(byName).toContain('href="/meets?lang=fr&amp;level=national&amp;sort=name"');
     expect(await page("?lang=fr&level=regional")).toContain("Aucune compétition trouvée.");
     // Any other value is ignored.
-    const ignored = await page("?lang=fr&level=county");
+    const ignored = await page("?lang=fr&level=county&seasons=all");
     for (const name of [
       "Rencontre Exemple 2026",
       "Championnat provincial Démo",

@@ -133,6 +133,15 @@ function compareMeetDates(
   return dir === "desc" ? -diff : diff;
 }
 
+/** The season `YYYY-YYYY` of a meet starting on `startDate` (September opens one); null without a valid date. */
+function meetSeason(startDate: string | null): string | null {
+  const match =
+    startDate === null ? null : /^(\d{4})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])/.exec(startDate);
+  if (match === null) return null;
+  const year = Number(match[1]);
+  return Number(match[2]) >= 9 ? `${year}-${year + 1}` : `${year - 1}-${year}`;
+}
+
 export async function handleApp(request: Request, env: Bindings): Promise<Response> {
   const auth = await verifyAccessAssertion(request, env);
   if (!auth.ok) return auth.response;
@@ -246,10 +255,17 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
     );
     const wanted = mappedFollow ? [mappedFollow, ...kept] : kept;
     const visible = await listUnhiddenDiverIds(env.DB, wanted);
-    const next = wanted.filter((id) => visible.has(id)).slice(0, FOLLOW_LIMIT);
+    // A new follow while 30 divers are followed is refused: the follow cookie stays as it is
+    // and the diver page says why (`notice=follow-limit`, renderAthletePage). Nobody is dropped.
+    if (mappedFollow !== null && kept.filter((id) => visible.has(id)).length >= FOLLOW_LIMIT) {
+      const refused = new URL(url.href);
+      refused.searchParams.set("notice", "follow-limit");
+      return paramRedirect(refused, ["follow", "unfollow"], [setCookie]);
+    }
+    const next = wanted.filter((id) => visible.has(id));
     return paramRedirect(
       url,
-      ["follow", "unfollow"],
+      ["follow", "unfollow", "notice"],
       [followCookie(next, url.protocol === "https:"), setCookie],
     );
   }
@@ -307,8 +323,15 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
       dirParam === "asc" || dirParam === "desc" ? dirParam : sort === "dates" ? "desc" : "asc";
     const levelParam = url.searchParams.get("level");
     const level = isMeetLevel(levelParam) ? levelParam : null;
+    const allSeasons = url.searchParams.get("seasons") === "all";
 
     let meets = await listPublishedMeets(env.DB, env.RAW);
+
+    // This season: the season of the newest published meet with a start date.
+    const season = meets.reduce<string | null>((newest, m) => {
+      const s = meetSeason(m.start_date);
+      return s !== null && (newest === null || s > newest) ? s : newest;
+    }, null);
 
     if (query) {
       const norm = normalizeName(query);
@@ -321,6 +344,15 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
 
     if (level) {
       meets = meets.filter((m) => meetLevel(m.level, m.name) === level);
+    }
+
+    // Without a search the list opens on this season; `?seasons=all` lists every season,
+    // undated meets included.
+    let earlierSeasons = false;
+    if (!query && !allSeasons && season !== null) {
+      const current = meets.filter((m) => meetSeason(m.start_date) === season);
+      earlierSeasons = current.length < meets.length;
+      meets = current;
     }
 
     const collator = new Intl.Collator(lang, { sensitivity: "base", numeric: true });
@@ -345,7 +377,7 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
       return collator.compare(a.name, b.name) || a.slug.localeCompare(b.slug);
     });
 
-    const state: MeetsListState = { query, sort, dir, level };
+    const state: MeetsListState = { query, sort, dir, level, earlierSeasons };
     return htmlResponse(renderMeetsPage(ctx, meets, state), 200, request.method, setCookie, lang);
   }
 
