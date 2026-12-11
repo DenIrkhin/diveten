@@ -1,9 +1,10 @@
 import DiveTenKit
 import SwiftUI
 
-/// One entry's dives (`worker/app/render.ts:729-890`). The header shows the divers (or the team),
-/// the event, the final rank and total, the carried points and the struck-score note. Below it:
-/// links to the divers and the club, then each dive with its code, DD, judges' scores (struck
+/// One entry's dives (`worker/app/render.ts:958-1131`). The header shows the divers (or the
+/// team), the event, the final rank and total, the carried points and the struck-score note.
+/// Below it: links to the divers and the club, then each dive with its code, its plain name under
+/// it (`DiveNames`; none for a code World Aquatics' tables lack), DD, judges' scores (struck
 /// through when they do not count), penalty, points, running total and rank after it.
 struct EntryView: View {
     let t: AppText

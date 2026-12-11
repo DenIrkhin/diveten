@@ -17,6 +17,10 @@
   - the web's list rules (search, sorts, meets level filter, sex filter, calendar order);
   - the web's page rules (event names, boards, the judges' scores that do not count, dates, calendar
     links);
+  - `DiveNames`, the plain name of each dive code in French and English ("Avant 1½ saut
+    périlleux, carpé" for `103B`), from `dive-names.json`, World Aquatics' tables of degrees of
+    difficulty; the website reads the same file (`worker/dive-names.ts`), so a change to it changes
+    both;
   - `FollowList`, the divers a family follows;
   - `OfflineStore`, the last good replies on disk.
 - `scripts/`: `make-app-icon.swift` draws the app icon, and `check-archive.sh` checks an archived
@@ -37,9 +41,10 @@ Each screen shows what its web page shows, in the same order and with the same r
   filter and the original booklet. An event shows the ranking: rank, divers, club and total, with
   `V` for a visitor and `HC` for an exhibition entry. An event whose entries the booklet prints only
   in the final standings shows the booklet's note, and such a row opens the diver's page instead of
-  the dives. An entry shows each dive's code, DD, judges' scores (the ones that do not count struck
-  through), penalty, points, running total and rank after it; an entry with no dives shows the same
-  note.
+  the dives. An entry shows each dive's code with its plain name under it ("Avant 1½ saut
+  périlleux, carpé" for `103B`; a code World Aquatics' tables lack, such as a high dive, shows
+  alone), DD, judges' scores (the ones that do not count struck through), penalty, points, running
+  total and rank after it; an entry with no dives shows the same note.
 - **Calendrier:** the season's meets from Plongeon Québec, as a list or a month grid (Liste / Mois;
   the choice stays on the device), with a sort menu
   (dates, name, level). The list shows upcoming meets first with undated ones after them, then past
