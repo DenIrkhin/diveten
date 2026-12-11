@@ -72,10 +72,13 @@ struct EventView: View {
 }
 
 /// One ranking row, read by VoiceOver as one sentence in the order shown; an exhibition entry is
-/// dimmed. At the accessibility text sizes the names lead and the rank and total go on the line
-/// under them, so a long name wraps instead of being cut.
+/// dimmed. The rank sits in a column of fixed width, scaled with the text size, so the names of
+/// every row start at the same x. At the accessibility text sizes the names lead and the rank and
+/// total go on the line under them, so a long name wraps instead of being cut.
 private struct EntryRow: View {
     @Environment(\.dynamicTypeSize) private var typeSize
+    /// The rank column: wide enough for a two-digit rank with V, the widest badge.
+    @ScaledMetric(relativeTo: .subheadline) private var rankWidth: CGFloat = 56
     let t: AppText
     let entry: EntryItem
     let team: Bool
@@ -95,7 +98,7 @@ private struct EntryRow: View {
         } else {
             HStack(alignment: .center, spacing: Theme.Space.m) {
                 RankText(t: t, rank: entry.rank, status: entry.status)
-                    .frame(minWidth: 44, alignment: .leading)
+                    .frame(width: rankWidth, alignment: .leading)
                 names
                 Spacer()
                 Text(t.points(entry.total))
