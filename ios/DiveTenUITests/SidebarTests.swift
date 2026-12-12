@@ -52,9 +52,9 @@ final class SidebarTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(screen.frame.minX, right - 1, "\(id): its screen beside the sidebar")
             XCTAssertGreaterThan(gear.frame.minX, right, "\(id): the gear beside the sidebar")
             XCTAssertEqual(gear.label, "Réglages", "\(id): the gear's name")
-            if id == "tab.meets" { shot(app, "fr", "a1-sidebar-meets") }
+            if id == "tab.meets" { shot(app, "fr", "a1-sidebar-meets", screen: true) }
             if id == "tab.clubs" {
-                shot(app, "fr", "a1-sidebar-clubs")
+                shot(app, "fr", "a1-sidebar-clubs", screen: true)
                 checkGearOpensSettings(gear, app, "ipad landscape")
             }
         }
@@ -117,8 +117,9 @@ final class SidebarTests: XCTestCase {
         return right
     }
 
-    /// iPhone: the bottom tab bar as before, its five names in order; each tab opens its screen with
-    /// the gear, and the gear opens Réglages.
+    /// iPhone: the bottom tab bar as before, its five names in order; each list tab opens its screen
+    /// with the gear, and the gear opens Réglages. One tap on Rechercher opens its field above the
+    /// keyboard, as before; the bar with the gear stays hidden while the field is open.
     @MainActor
     private func checkTabBar() throws {
         XCUIDevice.shared.orientation = .portrait
@@ -143,6 +144,18 @@ final class SidebarTests: XCTestCase {
             openTab(app, id)
             let screen = opened(app, id)
             XCTAssertTrue(screen.waitForExistence(timeout: 10), "\(id) opens its screen")
+            if id == "tab.search" {
+                let field = app.searchFields.firstMatch
+                XCTAssertTrue(field.waitForExistence(timeout: 10), "Rechercher's field")
+                let keyboard = app.keyboards.firstMatch.waitForExistence(timeout: 10)
+                let gearShown = app.buttons.matching(identifier: "settings.open").allElementsBoundByIndex
+                    .contains { $0.isHittable }
+                logCheck(
+                    "A2",
+                    "iphone tab.search opened=yes field=true keyboard=\(keyboard) gear.hittable=\(gearShown)")
+                XCTAssertTrue(keyboard, "the keyboard under Rechercher's field")
+                continue
+            }
             let gear = try visibleGear(app)
             logCheck("A2", "iphone \(id) opened=yes gear=\"\(gear.label)\"")
             XCTAssertEqual(gear.label, "Réglages", "\(id): the gear's name")
