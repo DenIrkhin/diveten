@@ -21,9 +21,8 @@ enum Theme {
         static var onHero: Color { Color(.dtOnHero) }
         static var onHeroSecondary: Color { Color(.dtOnHeroSecondary) }
         static var onMedal: Color { Color(.dtOnMedal) }
-        /// A label on a filled brand or success button.
+        /// A label on a filled brand button.
         static var onFill: Color { Color(.dtOnFill) }
-        static var success: Color { Color(.dtSuccess) }
         static var warning: Color { Color(.dtWarning) }
         static var warningSurface: Color { Color(.dtWarningSurface) }
         static var danger: Color { Color(.dtDanger) }
