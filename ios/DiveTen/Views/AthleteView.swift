@@ -161,7 +161,7 @@ private struct AthleteResults: View {
         return .entry(slug: result.meet.slug, event: result.event.ordinal, entry: result.entry.ordinal)
     }
 
-    /// Results grouped by meet in the reply's order, newest meet first (`render.ts:986-1009`).
+    /// Results grouped by meet in the reply's order, newest meet first (`render.ts:1231-1254`).
     private static func byMeet(_ results: [AthleteResult]) -> [MeetResults] {
         var groups: [MeetResults] = []
         for result in results {
@@ -174,7 +174,7 @@ private struct AthleteResults: View {
         return groups
     }
 
-    /// The distinct clubs of the results; a team's name is not a club (`render.ts:965-979`).
+    /// The distinct clubs of the results; a team's name is not a club (`render.ts:1210-1224`).
     private static func clubs(_ results: [AthleteResult]) -> [ClubRef] {
         var seen = Set<String>()
         var clubs: [ClubRef] = []
@@ -188,10 +188,12 @@ private struct AthleteResults: View {
 
 /// The star at the top right of a diver's page, as a Favourite button: outlined while this device
 /// does not follow the diver, filled once it does. A tap follows or unfollows at once, with a light
-/// haptic and the star filling or emptying. VoiceOver reads Follow or Unfollow, then the diver's
-/// name as the hint. The plain style keeps the bar from redrawing it as a system bar button, so its
-/// 44 pt frame holds. The star stays at the bar's default text size; at the accessibility sizes a
-/// long press shows it in the large content viewer, as for the bar's own buttons.
+/// haptic and the star filling or emptying. VoiceOver reads Follow and the diver's name in both
+/// states, as the website's follow toggle does (`worker/app/render.ts:194-216`), and adds Selected
+/// once the device follows. The plain style keeps the bar from redrawing it as a system bar button,
+/// so its 44 pt frame holds. The star stays at the bar's default text size; at the accessibility
+/// sizes a long press shows it, with the same words, in the large content viewer, as for the bar's
+/// own buttons.
 private struct FollowButton: View {
     @Environment(AppModel.self) private var model
     private let t: AppText
@@ -206,7 +208,7 @@ private struct FollowButton: View {
 
     var body: some View {
         let following = model.follows.contains(id)
-        let word = following ? t(.unfollow) : t(.follow)
+        let title = "\(t(.follow)) \(name)"
         let symbol = following ? "star.fill" : "star"
         Button {
             withAnimation {
@@ -223,11 +225,11 @@ private struct FollowButton: View {
                 .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(word)
-        .accessibilityHint(Text(verbatim: name))
+        .accessibilityLabel(Text(verbatim: title))
+        .accessibilityAddTraits(following ? [.isSelected] : [])
         .accessibilityIdentifier("athlete.follow")
         .accessibilityShowsLargeContentViewer {
-            Label(word, systemImage: symbol)
+            Label(title, systemImage: symbol)
         }
         .sensoryFeedback(.impact(weight: .light), trigger: following)
     }
