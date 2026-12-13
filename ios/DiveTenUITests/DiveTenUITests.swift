@@ -93,11 +93,17 @@ final class DiveTenUITests: XCTestCase {
                 eventually { tabBarLabels(app) == Self.frenchLabels + ["Rechercher"] },
                 "tab labels: \(tabBarLabels(app))")
         } else {
-            // The sidebar: the four tabs from the top in the web app's order (SidebarTests checks the rest).
-            let rows = UITestData.tabs.prefix(4).map { tab(app, $0) }
-            XCTAssertTrue(rows.allSatisfy { $0.exists }, "the four tabs")
-            let ys = rows.map { $0.frame.minY }
-            XCTAssertEqual(ys, ys.sorted(), "tab order")
+            // iPad: the five tabs in the web app's order, Rechercher last: top to bottom in the sidebar
+            // (landscape), left to right in the bar at the top once the sidebar over the list is closed
+            // (portrait). Tabs on one line share their top edge, so the order is (top, left).
+            let tabs = UITestData.tabs.map { tab(app, $0) }
+            XCTAssertTrue(tabs.allSatisfy { $0.exists }, "the five tabs")
+            let places = tabs.map { (top: Int($0.frame.minY.rounded()), left: $0.frame.minX) }
+            let ordered = zip(places, places.dropFirst()).allSatisfy { a, b in
+                a.top < b.top || (a.top == b.top && a.left < b.left)
+            }
+            logCheck("A2", "ipad tab order ids=\(UITestData.tabs) places=\(places.map { "(\($0.top),\(Int($0.left)))" })")
+            XCTAssertTrue(ordered, "tab order: \(places)")
         }
 
         let lists = [
