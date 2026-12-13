@@ -31,10 +31,10 @@ extension View {
     }
 }
 
-/// An entry's place as the web's rank badge (`worker/app/render.ts:197-214`): a medal and the rank
-/// for 1 to 3, the printed rank with V for a visitor, HC for an exhibition entry. The medal is
-/// colour and symbol; VoiceOver hears "Rang 1", "Rang 2, Visiteur" for a visitor, and "Hors concours"
-/// for an exhibition entry.
+/// An entry's place as the web's rank badge (`worker/app/render.ts:197-214`): for 1 to 3 the rank on
+/// a disc in the medal's colour and ring, the printed rank with V for a visitor, HC for an exhibition
+/// entry. VoiceOver hears "Rang 1", "Rang 2, Visiteur" for a visitor, and "Hors concours" for an
+/// exhibition entry.
 struct RankText: View {
     let t: AppText
     let rank: Int?
@@ -51,8 +51,6 @@ struct RankText: View {
             HStack(spacing: Theme.Space.xs) {
                 if status != .visitor, (1...3).contains(rank) {
                     let medal = Theme.Palette.medal(rank)
-                    Image(systemName: "medal.fill")
-                        .foregroundStyle(medal.ring)
                     Text(verbatim: "\(rank)")
                         .font(Theme.TypeScale.badge)
                         .foregroundStyle(Theme.Palette.onMedal)
