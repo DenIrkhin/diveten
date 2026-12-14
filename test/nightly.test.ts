@@ -1171,6 +1171,52 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
     );
   });
 
+  test("the report names booklets that are not a PDF and fails a pass only above 10% of its booklets", () => {
+    const counts = (over: Partial<IngestSummary>): IngestSummary => ({
+      ingested: 0,
+      skipped: 0,
+      unsupported: 0,
+      deferred: 0,
+      failed: 0,
+      candidatesInserted: 0,
+      rowsWritten: 0,
+      ...over,
+    });
+    const atBound = formatReportOutcomeAndSummary({
+      summary: counts({ skipped: 9, notPdf: 1 }),
+      booklets: [],
+    });
+    expect(atBound).toEqual({
+      outcome: "ok",
+      summaryText:
+        "0 stored; 9 skipped; 0 unsupported; 1 not a PDF; 0 deferred; 0 failed; 0 candidate pairs added.",
+    });
+    const over = formatReportOutcomeAndSummary({
+      summary: counts({ skipped: 8, notPdf: 1 }),
+      booklets: [],
+    });
+    expect(over).toEqual({
+      outcome: "failed",
+      summaryText:
+        "Nightly failed: 0 stored; 8 skipped; 0 unsupported; 1 not a PDF; 0 deferred; 0 failed; 0 candidate pairs added.",
+    });
+    expect(
+      formatReportOutcomeAndSummary({
+        summary: counts({ skipped: 300, notPdf: 1 }),
+        booklets: [],
+      }).outcome,
+    ).toBe("ok");
+    expect(
+      formatReportOutcomeAndSummary({ summary: counts({ skipped: 9 }), booklets: [] }).summaryText,
+    ).toBe("0 stored; 9 skipped; 0 unsupported; 0 deferred; 0 failed; 0 candidate pairs added.");
+    expect(parseIngestStdout(ingestSummaryLine({ skipped: 9, notPdf: 1 })).summary?.notPdf).toBe(1);
+    expect(parseIngestStdout(ingestSummaryLine({ skipped: 9 })).summary?.notPdf).toBe(0);
+    expect(parseIngestStdout(ingestSummaryLine({ notPdf: -1 })).summary).toBeNull();
+    console.log(
+      `CHECK NOTPDF-REPORT tenPercent=${atBound.outcome} overTenPercent=${over.outcome} words=${atBound.summaryText}`,
+    );
+  });
+
   test("dirty checkout is refused without fetch, checkout, install, or ingest", async () => {
     await writeLocalConfig(homeDir);
     const reports: string[][] = [];
@@ -1803,6 +1849,52 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
       expect(run1.state?.rowsWrittenToday).toBe(61_000);
       expect(run1.logText).toContain(
         "Ingest pass started: up to 460000 rows, 40000 of 500000 used on UTC date 2026-11-11",
+      );
+    });
+
+    test("one booklet that is not a PDF among many pings success; over 10% fails the run and pings /fail", async () => {
+      const now = new Date(2026, 10, 11, 10, 0, 0);
+      const run1 = await runWithFakeIngest({
+        homeDir,
+        now,
+        newPass: { exitCode: 0, stdout: ingestSummaryLine({ skipped: 26, notPdf: 1 }) },
+      });
+      expect(run1.code).toBe(0);
+      expect(run1.outcome).toBe("ok");
+      expect(run1.summary).toContain(
+        "26 skipped; 0 unsupported; 1 not a PDF; 0 deferred; 0 failed",
+      );
+      expect(run1.summary).not.toContain("Nightly failed");
+      expect(run1.logText).toContain("Healthchecks success pinged");
+      expect(pings).toEqual(["/hc/budget/start", "/hc/budget"]);
+
+      const run2 = await runWithFakeIngest({
+        homeDir,
+        now,
+        manual: true,
+        newPass: {
+          exitCode: 1,
+          stdout: ingestSummaryLine({ skipped: 8, notPdf: 1 }),
+          stderr: "Booklets not a PDF: 1 of 9, over 10%",
+        },
+      });
+      expect(run2.code).toBe(1);
+      expect(run2.outcome).toBe("failed");
+      expect(
+        run2.summary.startsWith(
+          "Nightly failed: 0 stored; 8 skipped; 0 unsupported; 1 not a PDF; 0 deferred; 0 failed;",
+        ),
+      ).toBe(true);
+      expect(run2.summary).not.toContain("See run log");
+      expect(run2.logText).toContain("Healthchecks /fail pinged");
+      expect(pings).toEqual([
+        "/hc/budget/start",
+        "/hc/budget",
+        "/hc/budget/start",
+        "/hc/budget/fail",
+      ]);
+      console.log(
+        `CHECK NOTPDF-RUN oneOf27=${run1.outcome} ping1=${pings[1]} oneOf9=${run2.outcome} ping2=${pings[3]} summary2=${run2.summary}`,
       );
     });
 
@@ -3145,14 +3237,18 @@ process.exit(code);
     }
 
     // Controlled ingest child in the temp repo that waits on the test server gate before returning summary
+    // nightly.ts imports `notPdfOverBound` from it, so the stub exports one and runs only as main.
     const controlledIngest = `
-const args = process.argv.slice(2);
-const apiIdx = args.indexOf("--api-url");
-const apiUrl = args[apiIdx + 1];
-const res = await fetch(new URL("/controlled-ingest", apiUrl));
-const text = await res.text();
-process.stdout.write(text);
-process.exit(res.ok ? 0 : 1);
+export const notPdfOverBound = () => false;
+if (import.meta.main) {
+  const args = process.argv.slice(2);
+  const apiIdx = args.indexOf("--api-url");
+  const apiUrl = args[apiIdx + 1];
+  const res = await fetch(new URL("/controlled-ingest", apiUrl));
+  const text = await res.text();
+  process.stdout.write(text);
+  process.exit(res.ok ? 0 : 1);
+}
 `;
     await writeFile(join(repoDir, "ingest", "index.ts"), controlledIngest, "utf8");
 

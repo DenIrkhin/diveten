@@ -11,7 +11,7 @@ import {
   requestWithRetry,
   sleepWithSignal,
 } from "../ingest/http.ts";
-import type { IngestSummary } from "../ingest/index.ts";
+import { type IngestSummary, notPdfOverBound } from "../ingest/index.ts";
 import { DAILY_INGEST_ROW_BUDGET } from "../src/ingest/budget.ts";
 
 export const PRODUCTION_API_URL = "https://diveten.com";
@@ -641,7 +641,12 @@ export function parseIngestStdout(stdout: string): {
     }
     const workerBudgetRefused = parsed.workerBudgetRefused ?? false;
     const workerDeferredBooklets = parsed.workerDeferredBooklets ?? 0;
-    if (typeof workerBudgetRefused !== "boolean" || !isCount(workerDeferredBooklets)) {
+    const notPdf = parsed.notPdf ?? 0;
+    if (
+      typeof workerBudgetRefused !== "boolean" ||
+      !isCount(workerDeferredBooklets) ||
+      !isCount(notPdf)
+    ) {
       return { summary: null, booklets };
     }
     return {
@@ -651,6 +656,7 @@ export function parseIngestStdout(stdout: string): {
         unsupported: parsed.unsupported as number,
         deferred: parsed.deferred as number,
         failed: parsed.failed as number,
+        notPdf,
         candidatesInserted: parsed.candidatesInserted as number,
         rowsWritten: parsed.rowsWritten as number,
         workerBudgetRefused,
@@ -711,6 +717,7 @@ function validSummary(summary: IngestSummary | null | undefined): IngestSummary 
     summary.unsupported,
     summary.deferred,
     summary.failed,
+    summary.notPdf ?? 0,
     summary.candidatesInserted,
     summary.rowsWritten,
     summary.workerDeferredBooklets ?? 0,
@@ -718,8 +725,15 @@ function validSummary(summary: IngestSummary | null | undefined): IngestSummary 
   return counts.every(isCount) ? summary : null;
 }
 
+/** A pass fails the run when a booklet failed or more than 10% of its booklets were not a PDF. */
+function passFailed(summary: IngestSummary): boolean {
+  return summary.failed > 0 || notPdfOverBound(summary);
+}
+
 export function formatSummaryCounts(summary: IngestSummary): string {
-  return `${summary.ingested} stored; ${summary.skipped} skipped; ${summary.unsupported} unsupported; ${summary.deferred} deferred; ${summary.failed} failed; ${summary.candidatesInserted} candidate pairs added`;
+  const notPdf = summary.notPdf ?? 0;
+  const notPdfPart = notPdf > 0 ? ` ${notPdf} not a PDF;` : "";
+  return `${summary.ingested} stored; ${summary.skipped} skipped; ${summary.unsupported} unsupported;${notPdfPart} ${summary.deferred} deferred; ${summary.failed} failed; ${summary.candidatesInserted} candidate pairs added`;
 }
 
 /**
@@ -792,7 +806,7 @@ export function formatReportOutcomeAndSummary(input: {
     };
   }
 
-  if (summary.failed > 0 || (reread !== null && reread.failed > 0)) {
+  if (passFailed(summary) || (reread !== null && passFailed(reread))) {
     return {
       outcome: "failed",
       summaryText: `Nightly failed: ${counts}.${bookletsSuffix}`,
@@ -1514,7 +1528,7 @@ async function executeOwnedRun(params: {
           stage,
           res.exitCode !== 0 ? exitMessage : "missing or malformed final summary JSON",
         );
-      } else if (res.exitCode !== 0 && parsed.summary.failed === 0) {
+      } else if (res.exitCode !== 0 && !passFailed(parsed.summary)) {
         failure = new StageError(stage, exitMessage);
       }
       return { parsed, failure };
@@ -1759,8 +1773,8 @@ async function executeOwnedRun(params: {
           const ingestSucceeded =
             !stageError &&
             ingestSummary !== null &&
-            ingestSummary.failed === 0 &&
-            (rereadSummary === null || rereadSummary.failed === 0);
+            !passFailed(ingestSummary) &&
+            (rereadSummary === null || !passFailed(rereadSummary));
 
           if (hcUrl) {
             const pingController = new AbortController();
