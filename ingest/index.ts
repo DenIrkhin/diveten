@@ -95,16 +95,43 @@ export interface IngestSummary {
   workerBudgetRefused?: boolean;
   /** Booklets counted `deferred` only because the Worker was full. */
   workerDeferredBooklets?: number;
+  /**
+   * New booklets whose download was not a PDF (no `%PDF-` at the start, such as a bot-check page):
+   * neither read nor uploaded. Absent from summary lines that predate the count.
+   */
+  notPdf?: number;
 }
 
 /**
  * What `runIngest` returns and prints as its last stdout line: the seven counts the nightly reads
- * plus the two Worker-budget keys (`parseIngestStdout` in scripts/nightly.ts, which ignores other
- * keys), plus `outOfSeason`.
+ * plus `notPdf` and the two Worker-budget keys (`parseIngestStdout` in scripts/nightly.ts, which
+ * ignores other keys), plus `outOfSeason`.
  */
 export interface IngestRunSummary extends IngestSummary {
+  /** Always set by `runIngest`. */
+  notPdf: number;
   /** New booklets whose meet starts before `FIRST_SEASON_START_DATE`: read, never uploaded or stored. */
   outOfSeason: number;
+}
+
+/** A pass fails when more than this percent of its counted booklets were not a PDF. */
+const NOT_PDF_MAX_PERCENT = 10;
+
+/** Booklets a pass counted: stored, skipped, unsupported, deferred, failed and not a PDF. */
+function bookletsCounted(summary: IngestSummary): number {
+  return (
+    summary.ingested +
+    summary.skipped +
+    summary.unsupported +
+    summary.deferred +
+    summary.failed +
+    (summary.notPdf ?? 0)
+  );
+}
+
+/** More than `NOT_PDF_MAX_PERCENT` of the pass's counted booklets were not a PDF. */
+export function notPdfOverBound(summary: IngestSummary): boolean {
+  return (summary.notPdf ?? 0) * 100 > NOT_PDF_MAX_PERCENT * bookletsCounted(summary);
 }
 
 export function parseCliArgs(
@@ -450,6 +477,40 @@ async function saveWithHash(bytes: Uint8Array, destPath: string): Promise<{ sha2
   return { sha256 };
 }
 
+/** The five bytes every PDF starts with. */
+const PDF_SIGNATURE = new TextEncoder().encode("%PDF-");
+/** Bytes of a refused body that its log line shows. */
+const NOT_PDF_HEAD_BYTES = 64;
+
+function startsWithPdfSignature(bytes: Uint8Array): boolean {
+  return (
+    bytes.length >= PDF_SIGNATURE.length && PDF_SIGNATURE.every((byte, i) => bytes[i] === byte)
+  );
+}
+
+/** The first bytes as text: printable ASCII kept, every other byte shown as `.`. */
+function printableHead(bytes: Uint8Array): string {
+  let text = "";
+  for (const byte of bytes.subarray(0, NOT_PDF_HEAD_BYTES)) {
+    text += byte >= 0x20 && byte <= 0x7e ? String.fromCharCode(byte) : ".";
+  }
+  return text;
+}
+
+/**
+ * A booklet link answered with a body that is not a PDF (no `%PDF-` at the start), such as a
+ * bot-check page. The message carries no URL, so the retry layer keeps this class.
+ */
+class NotPdfError extends NonRetriableError {
+  constructor(status: number, contentType: string | null, bytes: Uint8Array) {
+    super(
+      `HTTP ${status}, content type ${contentType ?? "none"}, first bytes ${JSON.stringify(printableHead(bytes))}`,
+    );
+    this.name = "NotPdfError";
+  }
+}
+
+/** Downloads a booklet; a body that is not a PDF throws `NotPdfError` before any write. */
 export async function downloadPdf(
   url: string,
   destPath: string,
@@ -464,7 +525,7 @@ export async function downloadPdf(
         throw new NonRetriableError(`Failed to download PDF from ${host}: HTTP ${res.status}`);
       }
       const finalHost = new URL(finalUrl).hostname;
-      return readCappedBytes(
+      const bytes = await readCappedBytes(
         res,
         MAX_PDF_BYTES,
         () =>
@@ -473,6 +534,10 @@ export async function downloadPdf(
             `PDF response exceeds ${MAX_PDF_BYTES} bytes from ${finalHost}`,
           ),
       );
+      if (!startsWithPdfSignature(bytes)) {
+        throw new NotPdfError(res.status, res.headers.get("content-type"), bytes);
+      }
+      return bytes;
     },
     allowLoopback,
     { allowFileHostRedirects: true, http },
@@ -766,6 +831,7 @@ export async function runIngest(
     let ingestedCount = 0;
     let skippedCount = 0;
     let unsupportedCount = 0;
+    let notPdfCount = 0;
     let deferredCount = 0;
     let failedCount = 0;
     let outOfSeasonCount = 0;
@@ -783,6 +849,7 @@ export async function runIngest(
         ingested: ingestedCount,
         skipped: skippedCount,
         unsupported: unsupportedCount,
+        notPdf: notPdfCount,
         outOfSeason: outOfSeasonCount,
         deferred: deferredCount,
         failed: failedCount,
@@ -1178,6 +1245,11 @@ export async function runIngest(
             if (http?.signal?.aborted) {
               throw err;
             }
+            if (err instanceof NotPdfError) {
+              console.error(`Booklet not a PDF (${pdfUrl}): ${err.message}`);
+              notPdfCount++;
+              continue;
+            }
             if (err instanceof IntakeLimitError && err.limit === "pdf-bytes") {
               console.error(`Booklet refused (${pdfUrl}): ${err.message}`);
               unsupportedCount++;
@@ -1202,12 +1274,13 @@ export async function runIngest(
         }
       }
 
-      // Guard: zero readable/previously ingested/failed booklets
+      // Guard: zero readable/previously ingested/failed/not-a-PDF booklets
       if (
         ingestedCount === 0 &&
         skippedCount === 0 &&
         deferredCount === 0 &&
         failedCount === 0 &&
+        notPdfCount === 0 &&
         outOfSeasonCount === 0
       ) {
         throw new Error("no supported booklets: zero readable or previously ingested booklets");
@@ -1349,7 +1422,13 @@ export async function runIngest(
 if (import.meta.main) {
   runIngest(process.argv.slice(2))
     .then((summary) => {
-      if (summary.failed > 0) {
+      const notPdfOver = notPdfOverBound(summary);
+      if (notPdfOver) {
+        console.error(
+          `Booklets not a PDF: ${summary.notPdf} of ${bookletsCounted(summary)}, over ${NOT_PDF_MAX_PERCENT}%`,
+        );
+      }
+      if (summary.failed > 0 || notPdfOver) {
         process.exit(1);
       }
     })
