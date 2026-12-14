@@ -23,8 +23,9 @@ name: PR Claude Reviewer
 #
 # Authentication is the Claude subscription token (secret CLAUDE_CODE_OAUTH_TOKEN). When that login
 # is out of usage, the review retries once on a metered Anthropic API key (the last steps of the
-# review job). Every cycle spends the plan's quota, or the key's credit on a retry, plus Actions
-# minutes; the rate guard bounds them.
+# review job): on the key alone, from a clean Claude Code state, with its result logged. Every
+# cycle spends the plan's quota, or the key's credit on a retry, plus Actions minutes; the rate
+# guard bounds them.
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
@@ -564,13 +565,42 @@ jobs:
             echo "key_set=$KEY_SET"
           } >> "$GITHUB_OUTPUT"
 
+      # Before the API-key try only. Both tries run in this job's one runner pod and share its home
+      # and runner temp, and the first try leaves two things there that can decide the second.
+      # Claude Code's state (`~/.claude.json`, `~/.claude/`) holds the model access list the first
+      # try fetched with the subscription login; Claude Code checks that list before it sends a
+      # request, whatever the credential, and can refuse a model marked not entitled there without
+      # calling the API. The action writes its execution file to one fixed path in runner temp; when a try
+      # fails before its run writes a new one, the action still names that file as the try's
+      # `execution_file`, so the first try's result would pass for the second's. This step logs
+      # the first try's model access rows (model name and entitled flag only), then removes both,
+      # so the API-key try starts as a fresh job does.
+      - name: Clear first-try state
+        if: steps.detect.outputs.out_of_usage == 'true' && steps.detect.outputs.key_set == 'true'
+        run: |
+          set -euo pipefail
+          CONFIG="${HOME:?}/.claude.json"
+          if [ -r "$CONFIG" ]; then
+            ROWS=$(jq -c '[(.modelAccessCache // [])[] | objects | {apiName, entitled}]' "$CONFIG" 2> /dev/null) || ROWS="unreadable"
+            echo "First-try model access rows: ${ROWS}"
+          else
+            echo "First try left no ${CONFIG}."
+          fi
+          rm -rf -- "${HOME:?}/.claude" "$CONFIG" "${HOME:?}"/.claude.json.backup*
+          rm -f -- "${RUNNER_TEMP:?}/claude-execution-output.json"
+          echo "Cleared Claude Code state in ${HOME} and the first-try execution file."
+
       # The first try's pin and inputs, except `anthropic_api_key` in place of
       # `claude_code_oauth_token`. Runs at most once, only on the out-of-usage signature with the
-      # key set.
+      # key set, after "Clear first-try state". The action falls back to
+      # `env.CLAUDE_CODE_OAUTH_TOKEN` when its `claude_code_oauth_token` input is empty, so the
+      # step env clears it: a token set for the job or the workflow never reaches this try.
       - name: PR Reviewer on API key (Claude opus-5-5, ${{ steps.scope.outputs.effort }} effort)
         id: review_api_key
         if: steps.detect.outputs.out_of_usage == 'true' && steps.detect.outputs.key_set == 'true'
         continue-on-error: true
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ""
         uses: anthropics/claude-code-action@61a9c274fa7110a66dfafc1bbbced03833eb25fe # v1.0.269
         with:
           anthropic_api_key: ${{ secrets.REVIEWER_ANTHROPIC_API_KEY }}
@@ -587,6 +617,30 @@ jobs:
           use_sticky_comment: "false"
           use_commit_signing: "false"
           display_report: "false"
+
+      # Logs how the API-key try ended, as "Detect out-of-usage" does for the first try: its result
+      # line and the first 1000 characters of its result text, from that try's own
+      # `execution_file` output. "Clear first-try state" removed the first try's file, so the
+      # output can only name this try's; nothing is read from the default path. The key never
+      # reaches the script. Logging only: it never decides the job's outcome.
+      - name: Log API-key try result
+        if: steps.review_api_key.outcome == 'success' || steps.review_api_key.outcome == 'failure'
+        continue-on-error: true
+        env:
+          EXECUTION_FILE: ${{ steps.review_api_key.outputs.execution_file }}
+        run: |
+          set -euo pipefail
+          FILE="${EXECUTION_FILE:-}"
+          RESULT=""
+          if [ -n "$FILE" ] && [ -r "$FILE" ]; then
+            RESULT=$(jq -sc '[.[] | if type == "array" then .[] else . end | objects | select(.type == "result")] | last // empty' "$FILE" 2> /dev/null) || RESULT=""
+          fi
+          if [ -z "$RESULT" ]; then
+            echo "Second try left no readable result message${FILE:+ in ${FILE}}."
+            exit 0
+          fi
+          echo "Second try result: $(jq -c '{subtype, is_error, num_turns, duration_ms, total_cost_usd}' <<< "$RESULT")"
+          echo "Second try result text: $(jq -c '(.result // "") | tostring | .[0:1000]' <<< "$RESULT")"
 
       # The job's outcome: pass when either try reviewed, else fail with the reason. A review on
       # the key says so in the job summary.

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The nightly ingest no longer fails when a booklet link answers with a web page instead of the
+  PDF. Such a booklet counts as "not a PDF", is neither read nor stored, and the report shows
+  "<n> not a PDF". The run still fails when more than 10% of a pass's booklets are not a PDF.
 - Browser pages on `diveten.i-den.click` redirect to the same address on `diveten.com`,
   preserving the path and query. Protected pages still require sign-in.
 - Installed apps 1.0.0–1.0.2 keep using the old host for data and sign-in.
