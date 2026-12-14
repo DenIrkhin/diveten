@@ -21,11 +21,14 @@ name: PR Claude Reviewer
 # The review covers the whole repository: `paths` below and REVIEW_PATHS in the "Resolve review
 # scope" step must stay in step.
 #
-# Authentication is the Claude subscription token (secret CLAUDE_CODE_OAUTH_TOKEN). When that login
-# is out of usage, the review retries once on a metered Anthropic API key (the last steps of the
-# review job): on the key alone, from a clean Claude Code state, with its result logged. Every
-# cycle spends the plan's quota, or the key's credit on a retry, plus Actions minutes; the rate
-# guard bounds them.
+# Authentication is a list of credential rungs, all repository secrets: up to three Claude
+# subscription tokens (CLAUDE_CODE_OAUTH_TOKEN, CLAUDE_CODE_OAUTH_TOKEN_2, CLAUDE_CODE_OAUTH_TOKEN_3)
+# and then one metered Anthropic API key (REVIEWER_ANTHROPIC_API_KEY). The repository variable
+# REVIEWER_RUNG_ORDER sets the order (default `token1,token2,token3,key`); a rung whose secret is
+# empty is skipped. A rung that is out of usage or answers 401 hands the review to the next rung,
+# each on its own empty HOME; any other failure fails the run. REVIEWER_FORCE_FALLBACK set to
+# `true` skips the token rungs. The run logs which rung served. Every cycle spends a plan's quota,
+# or the key's credit, plus Actions minutes; the rate guard bounds them.
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
@@ -185,9 +188,10 @@ jobs:
     if: needs.rate_guard.outputs.review == 'true'
     runs-on: formik-diveten
     # Opus at `xhigh` takes 7-11 minutes on a typical diff (Sepay's runs). 25 sits above the worst
-    # observed run and is the job's only time and spend ceiling (`--max-turns` is unset). Both
-    # review tries share it, and a review on the API key is also bounded by that key's spend
-    # limit. A cycle that approaches it calls for a smaller PR, not a bigger number.
+    # observed run and is the job's only time and spend ceiling (`--max-turns` is unset). All
+    # rungs share it (a rung that is out of usage gives up within seconds), and a review on the API
+    # key is also bounded by that key's spend limit. A cycle that approaches it calls for a smaller
+    # PR, not a bigger number.
     timeout-minutes: 25
     concurrency:
       group: claude-review-${{ github.repository }}-${{ github.event.pull_request.number || github.event.issue.number }}
@@ -473,30 +477,114 @@ jobs:
             echo "${DELIM}"
           } >> "$GITHUB_ENV"
 
+      # Credential rungs, tried in order inside this one job. Every rung is a repository secret:
+      # `token1` CLAUDE_CODE_OAUTH_TOKEN, `token2` CLAUDE_CODE_OAUTH_TOKEN_2, `token3`
+      # CLAUDE_CODE_OAUTH_TOKEN_3 (long-lived tokens from `claude setup-token`) and `key`
+      # REVIEWER_ANTHROPIC_API_KEY (a metered Anthropic API key). The repository variable
+      # REVIEWER_RUNG_ORDER sets the order, a comma list such as `token1,token2,token3,key` (that
+      # is also the default when it is unset or empty). A rung whose secret is empty is skipped; an
+      # unknown name is ignored. The repository variable REVIEWER_FORCE_FALLBACK set to `true`
+      # skips the token rungs and uses only the key rung, for drills. "Resolve rung order" turns
+      # all of this into up to four slots and outputs only fixed rung names, never a secret.
+      #
+      # Each slot is three steps: prepare (an empty HOME of its own, the previous try's execution
+      # file removed), the review action, and a classifier. The action runs with that HOME, so one
+      # rung's Claude Code state and credentials never reach the next rung, and with
+      # `show_full_output` off, so tool results and transcripts stay out of the log. The classifier
+      # sends the run to the next slot only when the rung failed with the out-of-usage signature or
+      # an HTTP 401 / sign-in rejection. Any other failure fails the job and never spends a further
+      # rung. The failed try leaves its error comment on the PR; the next rung posts the review as
+      # a new comment. "Review result" sets the job's outcome and logs which rung served.
+      #
       # Pinned by commit SHA with the release in a comment. v1.0.269 locks
       # @anthropic-ai/claude-agent-sdk 0.3.319, which bundles Claude Code 2.1.319; 2.1.280 is the
-      # first CLI that knows `claude-opus-5-5`. `claude_code_oauth_token` is the long-lived token
-      # from `claude setup-token`. `github_token` makes the action use the runner token and skip
-      # the Anthropic GitHub App OIDC exchange, which refuses to mint unless this file matches
-      # `main`'s byte for byte (that would leave every PR touching this workflow unreviewable);
-      # comments post as `github-actions[bot]`. `track_progress` forces tag mode, the one that
-      # publishes the review as the tracking comment, for pull_request and issue_comment events
-      # alike. `--model claude-opus-5-5`, not `opus`: the alias moves. `display_report` off keeps
-      # the review in the PR thread only.
+      # first CLI that knows `claude-opus-5-5`. `github_token` makes the action use the runner
+      # token and skip the Anthropic GitHub App OIDC exchange, which refuses to mint unless this
+      # file matches `main`'s byte for byte (that would leave every PR touching this workflow
+      # unreviewable); comments post as `github-actions[bot]`. `track_progress` forces tag mode, the
+      # one that publishes the review as the tracking comment, for pull_request and issue_comment
+      # events alike. `--model claude-opus-5-5`, not `opus`: the alias moves. `display_report` off
+      # keeps the review in the PR thread only. The action falls back to the job's
+      # `CLAUDE_CODE_OAUTH_TOKEN` and `ANTHROPIC_API_KEY` env when its input is empty, so each
+      # review step clears both and passes only its own rung's secret as an input.
       #
-      # Two tries, never more. This first try runs on the subscription login. When that login is
-      # out of usage, the action gives up within about a second and the job would stay red until
-      # the login resets. `continue-on-error` lets "Detect out-of-usage" read why it failed: only
-      # on the out-of-usage signature does the second try repeat this review on a metered
-      # Anthropic API key. Any other failure fails the job as before and never spends the key. The
-      # failed first try leaves its error comment on the PR; the second try posts the review as a
-      # new comment. "Review result" sets the job's outcome.
-      - name: PR Reviewer (Claude opus-5-5, ${{ steps.scope.outputs.effort }} effort)
-        id: review
+      # `if:` cannot read secrets, so the step below gets only whether each one is set.
+      - name: Resolve rung order
+        id: plan
+        env:
+          ORDER: ${{ vars.REVIEWER_RUNG_ORDER }}
+          FORCE: ${{ vars.REVIEWER_FORCE_FALLBACK }}
+          HAS_TOKEN1: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
+          HAS_TOKEN2: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN_2 != '' }}
+          HAS_TOKEN3: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN_3 != '' }}
+          HAS_KEY: ${{ secrets.REVIEWER_ANTHROPIC_API_KEY != '' }}
+        run: |
+          set -euo pipefail
+          has() {
+            case "$1" in
+              token1) echo "$HAS_TOKEN1" ;;
+              token2) echo "$HAS_TOKEN2" ;;
+              token3) echo "$HAS_TOKEN3" ;;
+              key) echo "$HAS_KEY" ;;
+              *) echo false ;;
+            esac
+          }
+          order=$(printf '%s' "${ORDER:-}" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')
+          if [ -z "$order" ]; then
+            order="token1,token2,token3,key"
+          fi
+          force=$(printf '%s' "${FORCE:-}" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')
+          if [ "$force" = "true" ]; then
+            order="key"
+            echo "::notice::REVIEWER_FORCE_FALLBACK is true: the token rungs are skipped."
+          fi
+          slots=()
+          seen=" "
+          IFS=',' read -r -a items <<< "$order"
+          for item in "${items[@]}"; do
+            case "$item" in
+              token1|token2|token3|key) ;;
+              "") continue ;;
+              *) echo "::warning::REVIEWER_RUNG_ORDER has an unknown rung name; it is ignored."; continue ;;
+            esac
+            case "$seen" in *" $item "*) continue ;; esac
+            seen="${seen}${item} "
+            if [ "$(has "$item")" != "true" ]; then
+              echo "Rung ${item} skipped: its secret is empty."
+              continue
+            fi
+            slots+=("$item")
+          done
+          for i in 1 2 3 4; do
+            echo "slot${i}=${slots[$((i - 1))]:-}" >> "$GITHUB_OUTPUT"
+          done
+          echo "Rung order for this run: ${slots[*]:-none}"
+
+      - name: Prepare rung 1
+        id: prep1
+        if: steps.plan.outputs.slot1 != ''
+        env:
+          RUNG: ${{ steps.plan.outputs.slot1 }}
+        run: |
+          set -euo pipefail
+          HOME_DIR=$(mktemp -d "${RUNNER_TEMP:?}/rung-home.XXXXXX")
+          chmod 700 "$HOME_DIR"
+          rm -f -- "${RUNNER_TEMP:?}/claude-execution-output.json"
+          echo "home=${HOME_DIR}" >> "$GITHUB_OUTPUT"
+          echo "Trying rung 1: ${RUNG}"
+
+      - name: PR Reviewer rung 1 (Claude opus-5-5, ${{ steps.scope.outputs.effort }} effort)
+        id: review1
+        if: steps.prep1.outcome == 'success'
         continue-on-error: true
+        env:
+          HOME: ${{ steps.prep1.outputs.home }}
+          CLAUDE_CODE_OAUTH_TOKEN: ""
+          ANTHROPIC_API_KEY: ""
         uses: anthropics/claude-code-action@61a9c274fa7110a66dfafc1bbbced03833eb25fe # v1.0.269
         with:
-          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          claude_code_oauth_token: ${{ steps.plan.outputs.slot1 == 'token1' && secrets.CLAUDE_CODE_OAUTH_TOKEN || steps.plan.outputs.slot1 == 'token2' && secrets.CLAUDE_CODE_OAUTH_TOKEN_2 || steps.plan.outputs.slot1 == 'token3' && secrets.CLAUDE_CODE_OAUTH_TOKEN_3 || '' }}
+          anthropic_api_key: ${{ steps.plan.outputs.slot1 == 'key' && secrets.REVIEWER_ANTHROPIC_API_KEY || '' }}
           github_token: ${{ secrets.GITHUB_TOKEN }}
           trigger_phrase: "/claude-review"
           prompt: ${{ env.CLAUDE_REVIEW_PROMPT }}
@@ -510,22 +598,20 @@ jobs:
           use_sticky_comment: "false"
           use_commit_signing: "false"
           display_report: "false"
+          show_full_output: "false"
 
-      # Reads the first try's last result message (the action's `execution_file` output, else its
-      # default path in runner temp) and logs why it failed. The out-of-usage signature: the run
-      # failed (`is_error`) and gave up at once (0 or 1 turns, no cost, under 2 s), or it failed
-      # and its result text names a usage limit. A result text that names a sign-in failure (401,
-      # authentication, an invalid or expired key or token, `/login`) is never the signature: a
-      # revoked or expired login fails at once too. Anything else, an unreadable file included, is
-      # not the signature. `if:` cannot read secrets, so the step gets only whether the key is set;
-      # the key itself never reaches the script. Every input arrives through `env`, so the script
-      # holds no expression.
-      - name: Detect out-of-usage
-        id: detect
-        if: steps.review.outcome == 'failure'
+      # Reads the rung's last result message (the action's `execution_file` output) and logs why it
+      # failed. `next=true` only for the out-of-usage signature (the run failed and gave up at once:
+      # 0 or 1 turns, no cost, under 2 s; or its result text names a usage limit) or a 401 /
+      # sign-in rejection (its result text names 401, unauthorized, authentication, an invalid or
+      # expired key or token, or `/login`). Anything else, an unreadable file included, is `other`
+      # and fails the job. Every input arrives through `env`; no secret reaches the script.
+      - name: Classify rung 1 result
+        id: classify1
+        if: steps.review1.outcome == 'failure'
         env:
-          EXECUTION_FILE: ${{ steps.review.outputs.execution_file }}
-          HAS_FALLBACK_KEY: ${{ secrets.REVIEWER_ANTHROPIC_API_KEY != '' }}
+          EXECUTION_FILE: ${{ steps.review1.outputs.execution_file }}
+          RUNG: ${{ steps.plan.outputs.slot1 }}
         run: |
           set -euo pipefail
           FILE="${EXECUTION_FILE:-}"
@@ -536,74 +622,59 @@ jobs:
           if [ -r "$FILE" ]; then
             RESULT=$(jq -sc '[.[] | if type == "array" then .[] else . end | objects | select(.type == "result")] | last // empty' "$FILE" 2> /dev/null) || RESULT=""
           fi
-          OUT_OF_USAGE=false
+          REASON=other
           if [ -z "$RESULT" ]; then
-            echo "First try left no readable result message in ${FILE}."
+            echo "Rung ${RUNG} left no readable result message in ${FILE}."
           else
-            echo "First try result: $(jq -c '{subtype, is_error, num_turns, duration_ms, total_cost_usd}' <<< "$RESULT")"
-            echo "First try result text: $(jq -c '(.result // "") | tostring | .[0:1000]' <<< "$RESULT")"
-            OUT_OF_USAGE=$(jq -r '
+            echo "Rung ${RUNG} result: $(jq -c '{subtype, is_error, num_turns, duration_ms, total_cost_usd}' <<< "$RESULT")"
+            echo "Rung ${RUNG} result text: $(jq -c '(.result // "") | tostring | .[0:1000]' <<< "$RESULT")"
+            REASON=$(jq -r '
               (.is_error == true) as $failed
               | (.num_turns // -1) as $turns
               | (.total_cost_usd // -1) as $cost
               | (.duration_ms // -1) as $ms
               | ((.result // "") | tostring) as $text
               | ($text | test("\\b401\\b|unauthori[sz]ed|authenticat|invalid[^.]*(key|token)|expired|/login"; "i")) as $signin
-              | if $failed and ($signin | not)
+              | if $failed and $signin then "401"
+                elif $failed
                   and ((($turns == 0 or $turns == 1) and $cost == 0 and $ms >= 0 and $ms < 2000)
-                    or ($text | test("usage limit|limit reached|out of usage|weekly limit"; "i")))
-                then "true" else "false" end
+                    or ($text | test("usage limit|limit reached|out of usage|weekly limit|hit your limit"; "i")))
+                  then "usage"
+                else "other" end
             ' <<< "$RESULT")
           fi
-          KEY_SET=false
-          if [ "${HAS_FALLBACK_KEY:-}" = "true" ]; then
-            KEY_SET=true
+          NEXT=false
+          if [ "$REASON" = "usage" ] || [ "$REASON" = "401" ]; then
+            NEXT=true
           fi
-          echo "Out-of-usage signature: ${OUT_OF_USAGE}. API-key fallback set: ${KEY_SET}."
-          {
-            echo "out_of_usage=$OUT_OF_USAGE"
-            echo "key_set=$KEY_SET"
-          } >> "$GITHUB_OUTPUT"
+          echo "Rung ${RUNG} failure class: ${REASON}. Next rung: ${NEXT}."
+          echo "next=${NEXT}" >> "$GITHUB_OUTPUT"
 
-      # Before the API-key try only. Both tries run in this job's one runner pod and share its home
-      # and runner temp, and the first try leaves two things there that can decide the second.
-      # Claude Code's state (`~/.claude.json`, `~/.claude/`) holds the model access list the first
-      # try fetched with the subscription login; Claude Code checks that list before it sends a
-      # request, whatever the credential, and can refuse a model marked not entitled there without
-      # calling the API. The action writes its execution file to one fixed path in runner temp; when a try
-      # fails before its run writes a new one, the action still names that file as the try's
-      # `execution_file`, so the first try's result would pass for the second's. This step logs
-      # the first try's model access rows (model name and entitled flag only), then removes both,
-      # so the API-key try starts as a fresh job does.
-      - name: Clear first-try state
-        if: steps.detect.outputs.out_of_usage == 'true' && steps.detect.outputs.key_set == 'true'
+      - name: Prepare rung 2
+        id: prep2
+        if: steps.classify1.outputs.next == 'true' && steps.plan.outputs.slot2 != ''
+        env:
+          RUNG: ${{ steps.plan.outputs.slot2 }}
         run: |
           set -euo pipefail
-          CONFIG="${HOME:?}/.claude.json"
-          if [ -r "$CONFIG" ]; then
-            ROWS=$(jq -c '[(.modelAccessCache // [])[] | objects | {apiName, entitled}]' "$CONFIG" 2> /dev/null) || ROWS="unreadable"
-            echo "First-try model access rows: ${ROWS}"
-          else
-            echo "First try left no ${CONFIG}."
-          fi
-          rm -rf -- "${HOME:?}/.claude" "$CONFIG" "${HOME:?}"/.claude.json.backup*
+          HOME_DIR=$(mktemp -d "${RUNNER_TEMP:?}/rung-home.XXXXXX")
+          chmod 700 "$HOME_DIR"
           rm -f -- "${RUNNER_TEMP:?}/claude-execution-output.json"
-          echo "Cleared Claude Code state in ${HOME} and the first-try execution file."
+          echo "home=${HOME_DIR}" >> "$GITHUB_OUTPUT"
+          echo "Trying rung 2: ${RUNG}"
 
-      # The first try's pin and inputs, except `anthropic_api_key` in place of
-      # `claude_code_oauth_token`. Runs at most once, only on the out-of-usage signature with the
-      # key set, after "Clear first-try state". The action falls back to
-      # `env.CLAUDE_CODE_OAUTH_TOKEN` when its `claude_code_oauth_token` input is empty, so the
-      # step env clears it: a token set for the job or the workflow never reaches this try.
-      - name: PR Reviewer on API key (Claude opus-5-5, ${{ steps.scope.outputs.effort }} effort)
-        id: review_api_key
-        if: steps.detect.outputs.out_of_usage == 'true' && steps.detect.outputs.key_set == 'true'
+      - name: PR Reviewer rung 2 (Claude opus-5-5, ${{ steps.scope.outputs.effort }} effort)
+        id: review2
+        if: steps.prep2.outcome == 'success'
         continue-on-error: true
         env:
+          HOME: ${{ steps.prep2.outputs.home }}
           CLAUDE_CODE_OAUTH_TOKEN: ""
+          ANTHROPIC_API_KEY: ""
         uses: anthropics/claude-code-action@61a9c274fa7110a66dfafc1bbbced03833eb25fe # v1.0.269
         with:
-          anthropic_api_key: ${{ secrets.REVIEWER_ANTHROPIC_API_KEY }}
+          claude_code_oauth_token: ${{ steps.plan.outputs.slot2 == 'token1' && secrets.CLAUDE_CODE_OAUTH_TOKEN || steps.plan.outputs.slot2 == 'token2' && secrets.CLAUDE_CODE_OAUTH_TOKEN_2 || steps.plan.outputs.slot2 == 'token3' && secrets.CLAUDE_CODE_OAUTH_TOKEN_3 || '' }}
+          anthropic_api_key: ${{ steps.plan.outputs.slot2 == 'key' && secrets.REVIEWER_ANTHROPIC_API_KEY || '' }}
           github_token: ${{ secrets.GITHUB_TOKEN }}
           trigger_phrase: "/claude-review"
           prompt: ${{ env.CLAUDE_REVIEW_PROMPT }}
@@ -617,60 +688,285 @@ jobs:
           use_sticky_comment: "false"
           use_commit_signing: "false"
           display_report: "false"
+          show_full_output: "false"
 
-      # Logs how the API-key try ended, as "Detect out-of-usage" does for the first try: its result
-      # line and the first 1000 characters of its result text, from that try's own
-      # `execution_file` output. "Clear first-try state" removed the first try's file, so the
-      # output can only name this try's; nothing is read from the default path. The key never
-      # reaches the script. Logging only: it never decides the job's outcome.
-      - name: Log API-key try result
-        if: steps.review_api_key.outcome == 'success' || steps.review_api_key.outcome == 'failure'
-        continue-on-error: true
+      # Reads the rung's last result message (the action's `execution_file` output) and logs why it
+      # failed. `next=true` only for the out-of-usage signature (the run failed and gave up at once:
+      # 0 or 1 turns, no cost, under 2 s; or its result text names a usage limit) or a 401 /
+      # sign-in rejection (its result text names 401, unauthorized, authentication, an invalid or
+      # expired key or token, or `/login`). Anything else, an unreadable file included, is `other`
+      # and fails the job. Every input arrives through `env`; no secret reaches the script.
+      - name: Classify rung 2 result
+        id: classify2
+        if: steps.review2.outcome == 'failure'
         env:
-          EXECUTION_FILE: ${{ steps.review_api_key.outputs.execution_file }}
+          EXECUTION_FILE: ${{ steps.review2.outputs.execution_file }}
+          RUNG: ${{ steps.plan.outputs.slot2 }}
         run: |
           set -euo pipefail
           FILE="${EXECUTION_FILE:-}"
+          if [ -z "$FILE" ] || [ ! -f "$FILE" ]; then
+            FILE="${RUNNER_TEMP:?}/claude-execution-output.json"
+          fi
           RESULT=""
-          if [ -n "$FILE" ] && [ -r "$FILE" ]; then
+          if [ -r "$FILE" ]; then
             RESULT=$(jq -sc '[.[] | if type == "array" then .[] else . end | objects | select(.type == "result")] | last // empty' "$FILE" 2> /dev/null) || RESULT=""
           fi
+          REASON=other
           if [ -z "$RESULT" ]; then
-            echo "Second try left no readable result message${FILE:+ in ${FILE}}."
-            exit 0
+            echo "Rung ${RUNG} left no readable result message in ${FILE}."
+          else
+            echo "Rung ${RUNG} result: $(jq -c '{subtype, is_error, num_turns, duration_ms, total_cost_usd}' <<< "$RESULT")"
+            echo "Rung ${RUNG} result text: $(jq -c '(.result // "") | tostring | .[0:1000]' <<< "$RESULT")"
+            REASON=$(jq -r '
+              (.is_error == true) as $failed
+              | (.num_turns // -1) as $turns
+              | (.total_cost_usd // -1) as $cost
+              | (.duration_ms // -1) as $ms
+              | ((.result // "") | tostring) as $text
+              | ($text | test("\\b401\\b|unauthori[sz]ed|authenticat|invalid[^.]*(key|token)|expired|/login"; "i")) as $signin
+              | if $failed and $signin then "401"
+                elif $failed
+                  and ((($turns == 0 or $turns == 1) and $cost == 0 and $ms >= 0 and $ms < 2000)
+                    or ($text | test("usage limit|limit reached|out of usage|weekly limit|hit your limit"; "i")))
+                  then "usage"
+                else "other" end
+            ' <<< "$RESULT")
           fi
-          echo "Second try result: $(jq -c '{subtype, is_error, num_turns, duration_ms, total_cost_usd}' <<< "$RESULT")"
-          echo "Second try result text: $(jq -c '(.result // "") | tostring | .[0:1000]' <<< "$RESULT")"
+          NEXT=false
+          if [ "$REASON" = "usage" ] || [ "$REASON" = "401" ]; then
+            NEXT=true
+          fi
+          echo "Rung ${RUNG} failure class: ${REASON}. Next rung: ${NEXT}."
+          echo "next=${NEXT}" >> "$GITHUB_OUTPUT"
 
-      # The job's outcome: pass when either try reviewed, else fail with the reason. A review on
-      # the key says so in the job summary.
-      - name: Review result
-        id: result
-        if: ${{ !cancelled() && steps.review.outcome != 'skipped' }}
+      - name: Prepare rung 3
+        id: prep3
+        if: steps.classify2.outputs.next == 'true' && steps.plan.outputs.slot3 != ''
         env:
-          FIRST_OUTCOME: ${{ steps.review.outcome }}
-          SECOND_OUTCOME: ${{ steps.review_api_key.outcome }}
-          OUT_OF_USAGE: ${{ steps.detect.outputs.out_of_usage }}
-          KEY_SET: ${{ steps.detect.outputs.key_set }}
+          RUNG: ${{ steps.plan.outputs.slot3 }}
         run: |
           set -euo pipefail
-          if [ "$FIRST_OUTCOME" = "success" ]; then
-            echo "Reviewed on the subscription login."
-            exit 0
+          HOME_DIR=$(mktemp -d "${RUNNER_TEMP:?}/rung-home.XXXXXX")
+          chmod 700 "$HOME_DIR"
+          rm -f -- "${RUNNER_TEMP:?}/claude-execution-output.json"
+          echo "home=${HOME_DIR}" >> "$GITHUB_OUTPUT"
+          echo "Trying rung 3: ${RUNG}"
+
+      - name: PR Reviewer rung 3 (Claude opus-5-5, ${{ steps.scope.outputs.effort }} effort)
+        id: review3
+        if: steps.prep3.outcome == 'success'
+        continue-on-error: true
+        env:
+          HOME: ${{ steps.prep3.outputs.home }}
+          CLAUDE_CODE_OAUTH_TOKEN: ""
+          ANTHROPIC_API_KEY: ""
+        uses: anthropics/claude-code-action@61a9c274fa7110a66dfafc1bbbced03833eb25fe # v1.0.269
+        with:
+          claude_code_oauth_token: ${{ steps.plan.outputs.slot3 == 'token1' && secrets.CLAUDE_CODE_OAUTH_TOKEN || steps.plan.outputs.slot3 == 'token2' && secrets.CLAUDE_CODE_OAUTH_TOKEN_2 || steps.plan.outputs.slot3 == 'token3' && secrets.CLAUDE_CODE_OAUTH_TOKEN_3 || '' }}
+          anthropic_api_key: ${{ steps.plan.outputs.slot3 == 'key' && secrets.REVIEWER_ANTHROPIC_API_KEY || '' }}
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          trigger_phrase: "/claude-review"
+          prompt: ${{ env.CLAUDE_REVIEW_PROMPT }}
+          claude_args: |
+            --model claude-opus-5-5
+            --effort ${{ steps.scope.outputs.effort }}
+            --disallowedTools "Edit,MultiEdit,Write,NotebookEdit,Bash"
+            --settings '{"permissions":{"blockReadsOutsideWorkingDirectories":true,"blockWritesOutsideWorkingDirectories":true}}'
+            --add-dir ${{ runner.temp }}/claude-review
+          track_progress: "true"
+          use_sticky_comment: "false"
+          use_commit_signing: "false"
+          display_report: "false"
+          show_full_output: "false"
+
+      # Reads the rung's last result message (the action's `execution_file` output) and logs why it
+      # failed. `next=true` only for the out-of-usage signature (the run failed and gave up at once:
+      # 0 or 1 turns, no cost, under 2 s; or its result text names a usage limit) or a 401 /
+      # sign-in rejection (its result text names 401, unauthorized, authentication, an invalid or
+      # expired key or token, or `/login`). Anything else, an unreadable file included, is `other`
+      # and fails the job. Every input arrives through `env`; no secret reaches the script.
+      - name: Classify rung 3 result
+        id: classify3
+        if: steps.review3.outcome == 'failure'
+        env:
+          EXECUTION_FILE: ${{ steps.review3.outputs.execution_file }}
+          RUNG: ${{ steps.plan.outputs.slot3 }}
+        run: |
+          set -euo pipefail
+          FILE="${EXECUTION_FILE:-}"
+          if [ -z "$FILE" ] || [ ! -f "$FILE" ]; then
+            FILE="${RUNNER_TEMP:?}/claude-execution-output.json"
           fi
-          if [ "$SECOND_OUTCOME" = "success" ]; then
-            echo "::notice::Reviewed on API key (fallback)"
-            echo "Reviewed on API key (fallback)" >> "$GITHUB_STEP_SUMMARY"
-            exit 0
+          RESULT=""
+          if [ -r "$FILE" ]; then
+            RESULT=$(jq -sc '[.[] | if type == "array" then .[] else . end | objects | select(.type == "result")] | last // empty' "$FILE" 2> /dev/null) || RESULT=""
           fi
-          if [ "$SECOND_OUTCOME" = "failure" ]; then
-            echo "::error::The review failed on the subscription login and again on the API key (fallback)."
+          REASON=other
+          if [ -z "$RESULT" ]; then
+            echo "Rung ${RUNG} left no readable result message in ${FILE}."
+          else
+            echo "Rung ${RUNG} result: $(jq -c '{subtype, is_error, num_turns, duration_ms, total_cost_usd}' <<< "$RESULT")"
+            echo "Rung ${RUNG} result text: $(jq -c '(.result // "") | tostring | .[0:1000]' <<< "$RESULT")"
+            REASON=$(jq -r '
+              (.is_error == true) as $failed
+              | (.num_turns // -1) as $turns
+              | (.total_cost_usd // -1) as $cost
+              | (.duration_ms // -1) as $ms
+              | ((.result // "") | tostring) as $text
+              | ($text | test("\\b401\\b|unauthori[sz]ed|authenticat|invalid[^.]*(key|token)|expired|/login"; "i")) as $signin
+              | if $failed and $signin then "401"
+                elif $failed
+                  and ((($turns == 0 or $turns == 1) and $cost == 0 and $ms >= 0 and $ms < 2000)
+                    or ($text | test("usage limit|limit reached|out of usage|weekly limit|hit your limit"; "i")))
+                  then "usage"
+                else "other" end
+            ' <<< "$RESULT")
+          fi
+          NEXT=false
+          if [ "$REASON" = "usage" ] || [ "$REASON" = "401" ]; then
+            NEXT=true
+          fi
+          echo "Rung ${RUNG} failure class: ${REASON}. Next rung: ${NEXT}."
+          echo "next=${NEXT}" >> "$GITHUB_OUTPUT"
+
+      - name: Prepare rung 4
+        id: prep4
+        if: steps.classify3.outputs.next == 'true' && steps.plan.outputs.slot4 != ''
+        env:
+          RUNG: ${{ steps.plan.outputs.slot4 }}
+        run: |
+          set -euo pipefail
+          HOME_DIR=$(mktemp -d "${RUNNER_TEMP:?}/rung-home.XXXXXX")
+          chmod 700 "$HOME_DIR"
+          rm -f -- "${RUNNER_TEMP:?}/claude-execution-output.json"
+          echo "home=${HOME_DIR}" >> "$GITHUB_OUTPUT"
+          echo "Trying rung 4: ${RUNG}"
+
+      - name: PR Reviewer rung 4 (Claude opus-5-5, ${{ steps.scope.outputs.effort }} effort)
+        id: review4
+        if: steps.prep4.outcome == 'success'
+        continue-on-error: true
+        env:
+          HOME: ${{ steps.prep4.outputs.home }}
+          CLAUDE_CODE_OAUTH_TOKEN: ""
+          ANTHROPIC_API_KEY: ""
+        uses: anthropics/claude-code-action@61a9c274fa7110a66dfafc1bbbced03833eb25fe # v1.0.269
+        with:
+          claude_code_oauth_token: ${{ steps.plan.outputs.slot4 == 'token1' && secrets.CLAUDE_CODE_OAUTH_TOKEN || steps.plan.outputs.slot4 == 'token2' && secrets.CLAUDE_CODE_OAUTH_TOKEN_2 || steps.plan.outputs.slot4 == 'token3' && secrets.CLAUDE_CODE_OAUTH_TOKEN_3 || '' }}
+          anthropic_api_key: ${{ steps.plan.outputs.slot4 == 'key' && secrets.REVIEWER_ANTHROPIC_API_KEY || '' }}
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          trigger_phrase: "/claude-review"
+          prompt: ${{ env.CLAUDE_REVIEW_PROMPT }}
+          claude_args: |
+            --model claude-opus-5-5
+            --effort ${{ steps.scope.outputs.effort }}
+            --disallowedTools "Edit,MultiEdit,Write,NotebookEdit,Bash"
+            --settings '{"permissions":{"blockReadsOutsideWorkingDirectories":true,"blockWritesOutsideWorkingDirectories":true}}'
+            --add-dir ${{ runner.temp }}/claude-review
+          track_progress: "true"
+          use_sticky_comment: "false"
+          use_commit_signing: "false"
+          display_report: "false"
+          show_full_output: "false"
+
+      # Reads the rung's last result message (the action's `execution_file` output) and logs why it
+      # failed. `next=true` only for the out-of-usage signature (the run failed and gave up at once:
+      # 0 or 1 turns, no cost, under 2 s; or its result text names a usage limit) or a 401 /
+      # sign-in rejection (its result text names 401, unauthorized, authentication, an invalid or
+      # expired key or token, or `/login`). Anything else, an unreadable file included, is `other`
+      # and fails the job. Every input arrives through `env`; no secret reaches the script.
+      - name: Classify rung 4 result
+        id: classify4
+        if: steps.review4.outcome == 'failure'
+        env:
+          EXECUTION_FILE: ${{ steps.review4.outputs.execution_file }}
+          RUNG: ${{ steps.plan.outputs.slot4 }}
+        run: |
+          set -euo pipefail
+          FILE="${EXECUTION_FILE:-}"
+          if [ -z "$FILE" ] || [ ! -f "$FILE" ]; then
+            FILE="${RUNNER_TEMP:?}/claude-execution-output.json"
+          fi
+          RESULT=""
+          if [ -r "$FILE" ]; then
+            RESULT=$(jq -sc '[.[] | if type == "array" then .[] else . end | objects | select(.type == "result")] | last // empty' "$FILE" 2> /dev/null) || RESULT=""
+          fi
+          REASON=other
+          if [ -z "$RESULT" ]; then
+            echo "Rung ${RUNG} left no readable result message in ${FILE}."
+          else
+            echo "Rung ${RUNG} result: $(jq -c '{subtype, is_error, num_turns, duration_ms, total_cost_usd}' <<< "$RESULT")"
+            echo "Rung ${RUNG} result text: $(jq -c '(.result // "") | tostring | .[0:1000]' <<< "$RESULT")"
+            REASON=$(jq -r '
+              (.is_error == true) as $failed
+              | (.num_turns // -1) as $turns
+              | (.total_cost_usd // -1) as $cost
+              | (.duration_ms // -1) as $ms
+              | ((.result // "") | tostring) as $text
+              | ($text | test("\\b401\\b|unauthori[sz]ed|authenticat|invalid[^.]*(key|token)|expired|/login"; "i")) as $signin
+              | if $failed and $signin then "401"
+                elif $failed
+                  and ((($turns == 0 or $turns == 1) and $cost == 0 and $ms >= 0 and $ms < 2000)
+                    or ($text | test("usage limit|limit reached|out of usage|weekly limit|hit your limit"; "i")))
+                  then "usage"
+                else "other" end
+            ' <<< "$RESULT")
+          fi
+          NEXT=false
+          if [ "$REASON" = "usage" ] || [ "$REASON" = "401" ]; then
+            NEXT=true
+          fi
+          echo "Rung ${RUNG} failure class: ${REASON}. Next rung: ${NEXT}."
+          echo "next=${NEXT}" >> "$GITHUB_OUTPUT"
+
+      # The rung homes hold Claude Code state and the rung's credentials; remove them whatever
+      # happened. (The runner pod is gone after the job anyway.)
+      - name: Remove rung homes
+        if: ${{ always() }}
+        run: rm -rf -- "${RUNNER_TEMP:?}"/rung-home.*
+
+      # The job's outcome: pass when a rung reviewed, else fail with the reason. Logs the serving
+      # rung's name, never a credential.
+      - name: Review result
+        id: result
+        if: ${{ !cancelled() && steps.plan.outcome == 'success' }}
+        env:
+          RUNG1: ${{ steps.plan.outputs.slot1 }}
+          RUNG2: ${{ steps.plan.outputs.slot2 }}
+          RUNG3: ${{ steps.plan.outputs.slot3 }}
+          RUNG4: ${{ steps.plan.outputs.slot4 }}
+          OUTCOME1: ${{ steps.review1.outcome }}
+          OUTCOME2: ${{ steps.review2.outcome }}
+          OUTCOME3: ${{ steps.review3.outcome }}
+          OUTCOME4: ${{ steps.review4.outcome }}
+          NEXT1: ${{ steps.classify1.outputs.next }}
+          NEXT2: ${{ steps.classify2.outputs.next }}
+          NEXT3: ${{ steps.classify3.outputs.next }}
+          NEXT4: ${{ steps.classify4.outputs.next }}
+        run: |
+          set -euo pipefail
+          RUNGS=("$RUNG1" "$RUNG2" "$RUNG3" "$RUNG4")
+          OUTCOMES=("$OUTCOME1" "$OUTCOME2" "$OUTCOME3" "$OUTCOME4")
+          NEXTS=("$NEXT1" "$NEXT2" "$NEXT3" "$NEXT4")
+          LAST=-1
+          for i in 0 1 2 3; do
+            if [ "${OUTCOMES[$i]}" = "success" ]; then
+              echo "Review served by rung: ${RUNGS[$i]}"
+              echo "Review served by rung: ${RUNGS[$i]}" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            if [ "${OUTCOMES[$i]}" = "failure" ]; then
+              LAST=$i
+            fi
+          done
+          if [ "$LAST" -lt 0 ]; then
+            echo "::error::No review rung could run: every rung in REVIEWER_RUNG_ORDER has an empty secret, or REVIEWER_FORCE_FALLBACK left no key rung."
             exit 1
           fi
-          if [ "$OUT_OF_USAGE" = "true" ] && [ "$KEY_SET" != "true" ]; then
-            echo "::notice::API-key fallback not set"
-            echo "::error::The review login is out of usage, so no review ran."
+          if [ "${NEXTS[$LAST]}" = "true" ]; then
+            echo "::error::Every review rung that could run was out of usage or rejected (last: ${RUNGS[$LAST]}), so no review ran."
             exit 1
           fi
-          echo "::error::The review failed without the out-of-usage signature; \"Detect out-of-usage\" logs why."
+          echo "::error::The review failed on rung ${RUNGS[$LAST]} without the out-of-usage or 401 signature; \"Classify rung\" logs why."
           exit 1
