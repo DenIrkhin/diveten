@@ -577,23 +577,28 @@ jobs:
           done
           echo "Rung order for this run: ${slots[*]:-none}"
 
-      # Same Bun release and pin as the action installs for itself. The action puts the binary's
-      # directory on PATH when it is given the path.
+      # Same Bun release as the action installs for itself and as package.json's `packageManager`.
+      # Renovate moves it with that pin (`.github/renovate.json`, "bun runtime"). The action puts
+      # the binary's directory on PATH when it is given the path.
       - name: Install Bun once
         id: bun
         if: steps.plan.outputs.slot1 != ''
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
+          # renovate: datasource=npm depName=bun
           bun-version: 1.4.4
           no-cache: true
           token: ${{ secrets.GITHUB_TOKEN }}
 
       # The action's own installer command, run once with a HOME of its own (not a rung's), three
-      # attempts like the action. No secret is in this step.
+      # attempts like the action. No secret is in this step. Renovate moves the version in the same
+      # pull request as the action pins (`.github/renovate.json`, "claude reviewer actions"), whose
+      # body asks the reviewer to check it against the Claude Code the new action release bundles.
       - name: Install Claude Code once
         id: claude_install
         if: steps.plan.outputs.slot1 != ''
         env:
+          # renovate: datasource=npm depName=@anthropic-ai/claude-code
           CLAUDE_CODE_VERSION: "2.1.319"
         run: |
           set -euo pipefail

@@ -17,6 +17,14 @@
       ],
       "depNameTemplate": "renovate",
       "datasourceTemplate": "npm"
+    },
+    {
+      "description": "The Bun and Claude Code versions the reviewer workflow installs once for its rungs; each sits under a `# renovate:` comment naming its datasource and package.",
+      "customType": "regex",
+      "managerFilePatterns": ["/^\\.github/workflows/pr-claude-reviewer\\.yml$/"],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>[a-z-]+) depName=(?<depName>\\S+)\\n\\s*[A-Za-z_-]+: \"?(?<currentValue>\\d+\\.\\d+\\.\\d+)\"?"
+      ]
     }
   ],
   "semanticCommits": "enabled",
@@ -53,8 +61,8 @@
       "semanticCommitScope": "ci"
     },
     {
-      "description": "The Bun runtime pin (package.json packageManager, which setup-bun reads in every workflow) gets its own pull request.",
-      "matchFileNames": ["package.json"],
+      "description": "The Bun runtime pin (package.json packageManager, which setup-bun reads in every workflow) gets its own pull request, with the Bun version the reviewer workflow installs.",
+      "matchFileNames": ["package.json", ".github/workflows/pr-claude-reviewer.yml"],
       "matchDepNames": ["bun"],
       "groupName": "bun runtime"
     },
@@ -63,6 +71,15 @@
       "matchManagers": ["github-actions"],
       "matchFileNames": [".github/workflows/pr-claude-reviewer.yml"],
       "groupName": "claude reviewer actions"
+    },
+    {
+      "description": "The Claude Code version the reviewer workflow installs moves in the same pull request as the action pins.",
+      "matchManagers": ["custom.regex"],
+      "matchDepNames": ["@anthropic-ai/claude-code"],
+      "groupName": "claude reviewer actions",
+      "prBodyNotes": [
+        "Check `CLAUDE_CODE_VERSION` in `.github/workflows/pr-claude-reviewer.yml`: it must equal the Claude Code that the new `claude-code-action` release bundles (`@anthropic-ai/claude-agent-sdk`'s `claudeCodeVersion`). The review skips this pull request; run `/claude-review` and read the first rung's install log."
+      ]
     }
   ]
 }
