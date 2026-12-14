@@ -629,7 +629,7 @@ jobs:
           echo "home=${HOME_DIR}" >> "$GITHUB_OUTPUT"
           echo "Trying rung 1: ${RUNG}"
 
-      - name: PR Reviewer rung 1 (Claude opus-5-5, ${{ steps.scope.outputs.effort }} effort)
+      - name: PR Reviewer rung 1 (${{ steps.plan.outputs.slot1 == 'key' && 'API key' || steps.plan.outputs.slot1 }}, Claude opus-5-5, ${{ steps.scope.outputs.effort }} effort)
         id: review1
         if: steps.prep1.outcome == 'success'
         continue-on-error: true
@@ -661,7 +661,7 @@ jobs:
       # Reads the rung's last result message (the action's `execution_file` output) and logs why it
       # failed. `next=true` only when the run failed (`is_error`) and its result text carries a
       # marker: an out-of-usage message (a usage, weekly, session or daily limit, or a credit
-      # balance that is too low) or an HTTP 401 / sign-in rejection (`API Error: 401`,
+      # balance message) or an HTTP 401 / sign-in rejection (`API Error: 401`,
       # `authentication_error`, an invalid API key or bearer token, an expired or revoked OAuth
       # token, `please run /login`). Anything else, a fast failure with no marker and an unreadable
       # file included, is `other` and fails the job. Every input arrives through `env`; no secret
@@ -692,7 +692,7 @@ jobs:
               (.is_error == true) as $failed
               | ((.result // "") | tostring) as $text
               | if $failed and ($text | test("API Error: 401|authentication_error|invalid (x-api-key|api key|bearer token)|oauth token .*(expired|revoked)|please run /login"; "i")) then "401"
-                elif $failed and ($text | test("usage limit|limit reached|out of usage|(weekly|session|daily|5-hour) limit|hit your[^.]* limit|credit balance is too low"; "i")) then "usage"
+                elif $failed and ($text | test("usage limit|limit reached|out of usage|(weekly|session|daily|5-hour) limit|hit your[^.]* limit|credit balance"; "i")) then "usage"
                 else "other" end
             ' <<< "$RESULT")
           fi
@@ -717,7 +717,7 @@ jobs:
           echo "home=${HOME_DIR}" >> "$GITHUB_OUTPUT"
           echo "Trying rung 2: ${RUNG}"
 
-      - name: PR Reviewer rung 2 (Claude opus-5-5, ${{ steps.scope.outputs.effort }} effort)
+      - name: PR Reviewer rung 2 (${{ steps.plan.outputs.slot2 == 'key' && 'API key' || steps.plan.outputs.slot2 }}, Claude opus-5-5, ${{ steps.scope.outputs.effort }} effort)
         id: review2
         if: steps.prep2.outcome == 'success'
         continue-on-error: true
@@ -749,7 +749,7 @@ jobs:
       # Reads the rung's last result message (the action's `execution_file` output) and logs why it
       # failed. `next=true` only when the run failed (`is_error`) and its result text carries a
       # marker: an out-of-usage message (a usage, weekly, session or daily limit, or a credit
-      # balance that is too low) or an HTTP 401 / sign-in rejection (`API Error: 401`,
+      # balance message) or an HTTP 401 / sign-in rejection (`API Error: 401`,
       # `authentication_error`, an invalid API key or bearer token, an expired or revoked OAuth
       # token, `please run /login`). Anything else, a fast failure with no marker and an unreadable
       # file included, is `other` and fails the job. Every input arrives through `env`; no secret
@@ -780,7 +780,7 @@ jobs:
               (.is_error == true) as $failed
               | ((.result // "") | tostring) as $text
               | if $failed and ($text | test("API Error: 401|authentication_error|invalid (x-api-key|api key|bearer token)|oauth token .*(expired|revoked)|please run /login"; "i")) then "401"
-                elif $failed and ($text | test("usage limit|limit reached|out of usage|(weekly|session|daily|5-hour) limit|hit your[^.]* limit|credit balance is too low"; "i")) then "usage"
+                elif $failed and ($text | test("usage limit|limit reached|out of usage|(weekly|session|daily|5-hour) limit|hit your[^.]* limit|credit balance"; "i")) then "usage"
                 else "other" end
             ' <<< "$RESULT")
           fi
@@ -805,7 +805,7 @@ jobs:
           echo "home=${HOME_DIR}" >> "$GITHUB_OUTPUT"
           echo "Trying rung 3: ${RUNG}"
 
-      - name: PR Reviewer rung 3 (Claude opus-5-5, ${{ steps.scope.outputs.effort }} effort)
+      - name: PR Reviewer rung 3 (${{ steps.plan.outputs.slot3 == 'key' && 'API key' || steps.plan.outputs.slot3 }}, Claude opus-5-5, ${{ steps.scope.outputs.effort }} effort)
         id: review3
         if: steps.prep3.outcome == 'success'
         continue-on-error: true
@@ -837,7 +837,7 @@ jobs:
       # Reads the rung's last result message (the action's `execution_file` output) and logs why it
       # failed. `next=true` only when the run failed (`is_error`) and its result text carries a
       # marker: an out-of-usage message (a usage, weekly, session or daily limit, or a credit
-      # balance that is too low) or an HTTP 401 / sign-in rejection (`API Error: 401`,
+      # balance message) or an HTTP 401 / sign-in rejection (`API Error: 401`,
       # `authentication_error`, an invalid API key or bearer token, an expired or revoked OAuth
       # token, `please run /login`). Anything else, a fast failure with no marker and an unreadable
       # file included, is `other` and fails the job. Every input arrives through `env`; no secret
@@ -868,7 +868,7 @@ jobs:
               (.is_error == true) as $failed
               | ((.result // "") | tostring) as $text
               | if $failed and ($text | test("API Error: 401|authentication_error|invalid (x-api-key|api key|bearer token)|oauth token .*(expired|revoked)|please run /login"; "i")) then "401"
-                elif $failed and ($text | test("usage limit|limit reached|out of usage|(weekly|session|daily|5-hour) limit|hit your[^.]* limit|credit balance is too low"; "i")) then "usage"
+                elif $failed and ($text | test("usage limit|limit reached|out of usage|(weekly|session|daily|5-hour) limit|hit your[^.]* limit|credit balance"; "i")) then "usage"
                 else "other" end
             ' <<< "$RESULT")
           fi
@@ -893,7 +893,7 @@ jobs:
           echo "home=${HOME_DIR}" >> "$GITHUB_OUTPUT"
           echo "Trying rung 4: ${RUNG}"
 
-      - name: PR Reviewer rung 4 (Claude opus-5-5, ${{ steps.scope.outputs.effort }} effort)
+      - name: PR Reviewer rung 4 (${{ steps.plan.outputs.slot4 == 'key' && 'API key' || steps.plan.outputs.slot4 }}, Claude opus-5-5, ${{ steps.scope.outputs.effort }} effort)
         id: review4
         if: steps.prep4.outcome == 'success'
         continue-on-error: true
@@ -925,7 +925,7 @@ jobs:
       # Reads the rung's last result message (the action's `execution_file` output) and logs why it
       # failed. `next=true` only when the run failed (`is_error`) and its result text carries a
       # marker: an out-of-usage message (a usage, weekly, session or daily limit, or a credit
-      # balance that is too low) or an HTTP 401 / sign-in rejection (`API Error: 401`,
+      # balance message) or an HTTP 401 / sign-in rejection (`API Error: 401`,
       # `authentication_error`, an invalid API key or bearer token, an expired or revoked OAuth
       # token, `please run /login`). Anything else, a fast failure with no marker and an unreadable
       # file included, is `other` and fails the job. Every input arrives through `env`; no secret
@@ -956,7 +956,7 @@ jobs:
               (.is_error == true) as $failed
               | ((.result // "") | tostring) as $text
               | if $failed and ($text | test("API Error: 401|authentication_error|invalid (x-api-key|api key|bearer token)|oauth token .*(expired|revoked)|please run /login"; "i")) then "401"
-                elif $failed and ($text | test("usage limit|limit reached|out of usage|(weekly|session|daily|5-hour) limit|hit your[^.]* limit|credit balance is too low"; "i")) then "usage"
+                elif $failed and ($text | test("usage limit|limit reached|out of usage|(weekly|session|daily|5-hour) limit|hit your[^.]* limit|credit balance"; "i")) then "usage"
                 else "other" end
             ' <<< "$RESULT")
           fi
