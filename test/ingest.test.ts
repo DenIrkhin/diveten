@@ -1694,6 +1694,14 @@ describe("parser diagnostics line", () => {
   });
 });
 
+/** A made-up bot-check page a booklet link may answer with instead of the PDF. */
+const BLOCKED_PAGE =
+  "<!DOCTYPE html>\n<html lang=en><head><title>One moment, please...</title></head><body>Made-up check page</body></html>";
+/** How the log line shows the page's first 64 bytes (the newline becomes `.`). */
+const BLOCKED_PAGE_HEAD = '"<!DOCTYPE html>.<html lang=en><head><title>One moment, please..."';
+const blockedPageResponse = () =>
+  new Response(BLOCKED_PAGE, { headers: { "content-type": "text/html; charset=UTF-8" } });
+
 describe("ingest resilience, raw PUT upload, and failure isolation", () => {
   let server: ReturnType<typeof Bun.serve> | undefined;
 
@@ -1768,6 +1776,7 @@ describe("ingest resilience, raw PUT upload, and failure isolation", () => {
         ingested: 1,
         skipped: 0,
         unsupported: 0,
+        notPdf: 0,
         outOfSeason: 0,
         deferred: 0,
         failed: 0,
@@ -1889,6 +1898,92 @@ describe("ingest resilience, raw PUT upload, and failure isolation", () => {
     expect(summaryLine.failed).toBe(1);
     expect(summaryLine.candidatesInserted).toBe(1);
   });
+
+  test("a real PDF beside a web page is still stored; over 10% not a PDF exits 1", async () => {
+    resetWorkerBundleCache();
+    const worker = await createTestWorker({ ingestToken: "test-token" });
+    const fixtureText = readFileSync(
+      resolve(__dirname, "fixtures/iss-booklet-ingest.txt"),
+      "utf-8",
+    );
+    const pdfBytes = buildCourierPdf(fixtureText);
+
+    let blockedHits = 0;
+    const rawPuts: string[] = [];
+    server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      async fetch(req) {
+        const url = new URL(req.url);
+        if (url.pathname === "/source-page") {
+          return new Response(`<a href="/blocked.pdf">Blocked</a><a href="/good.pdf">Good</a>`, {
+            headers: { "content-type": "text/html" },
+          });
+        }
+        if (url.pathname === "/blocked.pdf") {
+          blockedHits++;
+          return blockedPageResponse();
+        }
+        if (url.pathname === "/good.pdf") {
+          return new Response(pdfBytes, { headers: { "content-type": "application/pdf" } });
+        }
+        if (url.pathname.startsWith("/api/")) {
+          if (req.method === "PUT" && url.pathname.startsWith("/api/ingest/raw/")) {
+            rawPuts.push(url.pathname.slice("/api/ingest/raw/".length));
+          }
+          return worker.fetch(url.pathname + url.search, {
+            method: req.method,
+            headers: req.headers,
+            body: req.body,
+          });
+        }
+        return new Response("Not Found", { status: 404 });
+      },
+    });
+    const port = server.port;
+
+    const cliProc = Bun.spawn(
+      [
+        process.execPath,
+        "ingest/index.ts",
+        "--local",
+        "--api-url",
+        `http://127.0.0.1:${port}`,
+        "--source-page",
+        `http://127.0.0.1:${port}/source-page`,
+      ],
+      {
+        env: { ...process.env, INGEST_TOKEN: "test-token" },
+        stdout: "pipe",
+        stderr: "pipe",
+      },
+    );
+    const [stdoutText, stderrText, exitCode] = await Promise.all([
+      new Response(cliProc.stdout).text(),
+      new Response(cliProc.stderr).text(),
+      cliProc.exited,
+    ]);
+    await worker.dispose();
+
+    const lastLine = stdoutText.trim().split("\n").at(-1) ?? "";
+    expect(exitCode).toBe(1);
+    expect(JSON.parse(lastLine) as IngestRunSummary).toMatchObject({
+      ingested: 1,
+      notPdf: 1,
+      failed: 0,
+      unsupported: 0,
+    });
+    expect(blockedHits).toBe(1);
+    expect(rawPuts).toEqual([sha256Hex(pdfBytes)]);
+    expect(stderrText).toContain(
+      `Booklet not a PDF (http://127.0.0.1:${port}/blocked.pdf): HTTP 200, content type text/html; charset=UTF-8, first bytes ${BLOCKED_PAGE_HEAD}`,
+    );
+    expect(stderrText).toContain("Booklets not a PDF: 1 of 2, over 10%");
+    expect(stderrText).not.toContain("Booklet failed");
+    console.log(
+      `CHECK NOTPDF-BOUND exit=${exitCode} summary=${lastLine} rawPuts=${rawPuts.length}`,
+    );
+  }, 120_000);
 
   test("Access service token: a --local CLI run with both variables set sends no service-token header and exits 0", async () => {
     resetWorkerBundleCache();
@@ -2026,6 +2121,7 @@ describe("ingest resilience, raw PUT upload, and failure isolation", () => {
         ingested: 0,
         skipped: 0,
         unsupported: 0,
+        notPdf: 0,
         outOfSeason: 0,
         deferred: 0,
         failed: 2,
@@ -2595,6 +2691,7 @@ describe("ingest --reread of stored booklets", () => {
       ingested: 0,
       skipped: 2,
       unsupported: 0,
+      notPdf: 0,
       outOfSeason: 0,
       deferred: 0,
       failed: 0,
@@ -2729,6 +2826,7 @@ describe("ingest --reread of stored booklets", () => {
       ingested: 0,
       skipped: 1,
       unsupported: 0,
+      notPdf: 0,
       outOfSeason: 0,
       deferred: 0,
       failed: 0,
@@ -4126,6 +4224,52 @@ describe("intake stops and capped PDFs through the CLI (A2, A3)", () => {
     expect(results.declared).toEqual(results.streamed);
     a2.sourcePdfUnsupported = results.declared.unsupported;
     a2.sourcePdfExit = results.declared.code;
+  }, 120_000);
+
+  test("a booklet link that answers 200 with a web page counts one not a PDF; nothing is uploaded and the pass exits 0", async () => {
+    const known: Uint8Array[] = [];
+    api.stateFiles = [];
+    for (let k = 0; k < 9; k++) {
+      known[k] = encode(`%PDF-1.4\n%made-up-known-booklet-${k}\n%%EOF`);
+      api.stateFiles.push({
+        sha256: sha256Hex(known[k]),
+        url: `${base()}/known-${k}.pdf`,
+        parser_version: BOOKLET_PARSER_VERSION,
+      });
+    }
+    let blockedHits = 0;
+    let links = `<a href="/blocked.pdf">Blocked</a>`;
+    for (let k = 0; k < 9; k++) {
+      links += `<a href="/known-${k}.pdf">Known ${k}</a>`;
+      pages.set(`/known-${k}.pdf`, () => new Response(known[k]));
+    }
+    pages.set("/source", () => html(links));
+    pages.set("/blocked.pdf", () => {
+      blockedHits++;
+      return blockedPageResponse();
+    });
+    const run = await runCli(
+      ["--local", "--api-url", base(), "--source-page", `${base()}/source`],
+      tmpRoot,
+    );
+    const line = `Booklet not a PDF (${base()}/blocked.pdf): HTTP 200, content type text/html; charset=UTF-8, first bytes ${BLOCKED_PAGE_HEAD}`;
+    expect(run.summary).toMatchObject({
+      ingested: 0,
+      skipped: 9,
+      unsupported: 0,
+      notPdf: 1,
+      failed: 0,
+    });
+    expect(run.code).toBe(0);
+    expect(run.stderr).toContain(line);
+    expect(run.stderr).not.toContain("Booklet failed");
+    expect(run.stderr).not.toContain("Booklets not a PDF:");
+    expect(blockedHits).toBe(1);
+    expect(api.rawPuts).toEqual([]);
+    expect(api.posted).toEqual([]);
+    console.log(
+      `CHECK NOTPDF exit=${run.code} summary=${run.lastLine} uploads=${api.rawPuts.length + api.posted.length} log=${line}`,
+    );
   }, 120_000);
 
   test("a capped stored PDF counts one failed re-read; the next stored booklet is re-read", async () => {
