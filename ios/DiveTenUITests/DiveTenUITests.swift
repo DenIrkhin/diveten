@@ -93,17 +93,24 @@ final class DiveTenUITests: XCTestCase {
                 eventually { tabBarLabels(app) == Self.frenchLabels + ["Rechercher"] },
                 "tab labels: \(tabBarLabels(app))")
         } else {
-            // iPad: the five tabs in the web app's order, Rechercher last: top to bottom in the sidebar
-            // (landscape), left to right in the bar at the top once the sidebar over the list is closed
-            // (portrait). Tabs on one line share their top edge, so the order is (top, left).
-            let tabs = UITestData.tabs.map { tab(app, $0) }
-            XCTAssertTrue(tabs.allSatisfy { $0.exists }, "the five tabs")
-            let places = tabs.map { (top: Int($0.frame.minY.rounded()), left: $0.frame.minX) }
+            // iPad: the tabs on screen are in the web app's order, Rechercher last: top to bottom in the
+            // sidebar (landscape), left to right in the bar at the top once the sidebar over the list is
+            // closed (portrait). Tabs on one line share their top edge, so the order is (top, left). On
+            // a narrow window the bar at the top shows only the tabs that fit and pages to the others,
+            // so this reads the ones showing, with no paging; the loop below opens the others.
+            var shown: [(id: String, element: XCUIElement)] = []
+            XCTAssertTrue(
+                eventually {
+                    shown = UITestData.tabs.compactMap { id in sidebarTab(app, id).map { (id: id, element: $0.element) } }
+                    return shown.count >= 2
+                },
+                "at least two tabs on screen")
+            let places = shown.map { (top: Int($0.element.frame.minY.rounded()), left: $0.element.frame.minX) }
             let ordered = zip(places, places.dropFirst()).allSatisfy { a, b in
                 a.top < b.top || (a.top == b.top && a.left < b.left)
             }
-            logCheck("A2", "ipad tab order ids=\(UITestData.tabs) places=\(places.map { "(\($0.top),\(Int($0.left)))" })")
-            XCTAssertTrue(ordered, "tab order: \(places)")
+            logCheck("A2", "ipad tab order ids=\(shown.map { $0.id }) places=\(places.map { "(\($0.top),\(Int($0.left)))" })")
+            XCTAssertTrue(ordered, "tab order: \(shown.map { $0.id }) \(places)")
         }
 
         let lists = [
