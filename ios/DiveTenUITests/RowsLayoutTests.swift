@@ -93,7 +93,7 @@ final class RowsLayoutTests: XCTestCase {
     }
 
     /// A4. In landscape on iPad the meets list and the ranking run at most `readableLimit` wide,
-    /// centred; on iPhone they keep the system's margins.
+    /// centred in the space right of the tab sidebar; on iPhone they keep the system's margins.
     @MainActor
     func testListWidth() throws {
         XCUIDevice.shared.orientation = isPhone ? .portrait : .landscapeLeft
@@ -115,8 +115,15 @@ final class RowsLayoutTests: XCTestCase {
         XCTAssertTrue(eventually { row.isHittable }, "\(screen) row on screen")
         let listFrame = list.frame
         let rowFrame = row.frame
-        let offset = rowFrame.midX - listFrame.midX
-        logCheck("A4", "\(device) \(screen) list=\(listFrame) row=\(rowFrame) width=\(rowFrame.width) offset=\(offset)")
+        // The list spans the whole window and the sidebar covers its leading edge, so the row is
+        // centred in the space right of the sidebar. The sidebar's rows sit 16 pt in from each side
+        // of it, so its width is their right edge plus their left edge.
+        let sidebar = isPhone ? [] : sidebarRows(app)
+        let sidebarWidth = (sidebar.map { $0.frame.maxX }.max() ?? 0) + (sidebar.map { $0.frame.minX }.min() ?? 0)
+        let offset = rowFrame.midX - (max(listFrame.minX, sidebarWidth) + listFrame.maxX) / 2
+        logCheck(
+            "A4",
+            "\(device) \(screen) list=\(listFrame) sidebar=\(sidebarWidth) row=\(rowFrame) width=\(rowFrame.width) offset=\(offset)")
         if isPhone {
             XCTAssertGreaterThanOrEqual(rowFrame.width, listFrame.width * 0.8, "\(screen): system margins")
             shot(app, "fr", "a4-\(screen)")
