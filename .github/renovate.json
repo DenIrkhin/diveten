@@ -78,7 +78,7 @@
       "matchDepNames": ["@anthropic-ai/claude-code"],
       "groupName": "claude reviewer actions",
       "prBodyNotes": [
-        "Check `CLAUDE_CODE_VERSION` in `.github/workflows/pr-claude-reviewer.yml`: it must equal the Claude Code that the new `claude-code-action` release bundles (`@anthropic-ai/claude-agent-sdk`'s `claudeCodeVersion`). The review skips this pull request; run `/claude-review` and read the first rung's install log."
+        "Check `CLAUDE_CODE_VERSION` in `.github/workflows/pr-claude-reviewer.yml`: it must equal the Claude Code that the new `claude-code-action` release bundles (`@anthropic-ai/claude-agent-sdk`'s `claudeCodeVersion`). Compare the two by hand and edit the pin when they differ: a `/claude-review` run uses the workflow on main, so its install log cannot show the new version."
       ]
     }
   ]
