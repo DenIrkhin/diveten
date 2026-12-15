@@ -697,7 +697,7 @@ jobs:
               (.is_error == true) as $failed
               | ((.result // "") | tostring) as $text
               | if $failed and ($text | test("API Error: 401|authentication_error|invalid (x-api-key|api key|bearer token)|oauth token .*(expired|revoked)|please run /login"; "i")) then "401"
-                elif $failed and ($text | test("usage limit|limit reached|out of usage|(weekly|session|daily|5-hour) limit|hit your[^.]* limit|credit balance"; "i")) then "usage"
+                elif $failed and ($text | test("(usage|session|weekly|daily|5-hour) limit (reached|hit)|out of (extra )?usage|hit your[^.]* limit|credit balance"; "i")) then "usage"
                 else "other" end
             ' <<< "$RESULT")
           fi
@@ -785,7 +785,7 @@ jobs:
               (.is_error == true) as $failed
               | ((.result // "") | tostring) as $text
               | if $failed and ($text | test("API Error: 401|authentication_error|invalid (x-api-key|api key|bearer token)|oauth token .*(expired|revoked)|please run /login"; "i")) then "401"
-                elif $failed and ($text | test("usage limit|limit reached|out of usage|(weekly|session|daily|5-hour) limit|hit your[^.]* limit|credit balance"; "i")) then "usage"
+                elif $failed and ($text | test("(usage|session|weekly|daily|5-hour) limit (reached|hit)|out of (extra )?usage|hit your[^.]* limit|credit balance"; "i")) then "usage"
                 else "other" end
             ' <<< "$RESULT")
           fi
@@ -873,7 +873,7 @@ jobs:
               (.is_error == true) as $failed
               | ((.result // "") | tostring) as $text
               | if $failed and ($text | test("API Error: 401|authentication_error|invalid (x-api-key|api key|bearer token)|oauth token .*(expired|revoked)|please run /login"; "i")) then "401"
-                elif $failed and ($text | test("usage limit|limit reached|out of usage|(weekly|session|daily|5-hour) limit|hit your[^.]* limit|credit balance"; "i")) then "usage"
+                elif $failed and ($text | test("(usage|session|weekly|daily|5-hour) limit (reached|hit)|out of (extra )?usage|hit your[^.]* limit|credit balance"; "i")) then "usage"
                 else "other" end
             ' <<< "$RESULT")
           fi
@@ -961,7 +961,7 @@ jobs:
               (.is_error == true) as $failed
               | ((.result // "") | tostring) as $text
               | if $failed and ($text | test("API Error: 401|authentication_error|invalid (x-api-key|api key|bearer token)|oauth token .*(expired|revoked)|please run /login"; "i")) then "401"
-                elif $failed and ($text | test("usage limit|limit reached|out of usage|(weekly|session|daily|5-hour) limit|hit your[^.]* limit|credit balance"; "i")) then "usage"
+                elif $failed and ($text | test("(usage|session|weekly|daily|5-hour) limit (reached|hit)|out of (extra )?usage|hit your[^.]* limit|credit balance"; "i")) then "usage"
                 else "other" end
             ' <<< "$RESULT")
           fi
