@@ -52,7 +52,7 @@ on:
           - token3
           - key
       force_fallback:
-        description: "0 probes each rung on its own; 1, 2 or 3 runs the rung chain with that many rungs skipped"
+        description: "0 probes each rung on its own; 1, 2 or 3 runs the rung chain with that many rungs skipped (not the REVIEWER_FORCE_FALLBACK variable)"
         type: string
         default: "0"
 
@@ -1055,7 +1055,10 @@ jobs:
   # or 3 runs the reviewer's rung chain (the same order, the same empty-secret skip and the same
   # move-on rule: out of usage, credit or a rejected login) with the first N rungs of the chain
   # skipped, as if they were out of usage, and logs which rung served. Every call is one turn
-  # with no tools; the model's answer and the API's error text are never printed.
+  # with no tools. The scripts below never print the model's answer or the API's error text; the
+  # action itself logs only its own summary lines (`show_full_output` is off). The repository
+  # variable REVIEWER_FORCE_FALLBACK is not read here: force_fallback N skips the first N rungs of
+  # the chain, while that variable makes the review job use the key rung only.
   #
   # No secret reaches a script: the action steps get only their own rung's secret as an input (the
   # runner masks it), the scripts below see whether a secret is set, never its value. Do not enable
@@ -1125,6 +1128,10 @@ jobs:
             seen="${seen}${item} "
             names+=("$item")
           done
+          if [ "${#names[@]}" -eq 0 ]; then
+            echo "::error::REVIEWER_RUNG_ORDER names no known rung, so there is nothing to probe."
+            exit 1
+          fi
           slots=()
           if [ "$force" = "0" ]; then
             mode=each
@@ -1177,7 +1184,7 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       # Same Bun and Claude Code installs as the review job, once, outside every probe's HOME.
-      # Renovate moves both versions here with the review job's (`.github/renovate.json`).
+      # Keep both versions equal to the review job's install steps.
       - name: Install Bun once
         id: bun
         if: steps.plan.outputs.slot1 != ''
