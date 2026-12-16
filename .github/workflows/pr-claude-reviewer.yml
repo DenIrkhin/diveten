@@ -5,7 +5,7 @@ name: PR Claude Reviewer
 # one PR comment per review cycle, ending in a machine-readable MODE / REVIEWED-HEAD / VERDICT
 # footer. Modeled on Sepay's PR Claude Reviewer.
 #
-# Two triggers:
+# Three triggers (the third, workflow_dispatch, only runs the rung probe at the end of this file):
 # - pull_request: an automatic full review when the pull request changes a file that is not
 #   Markdown. Skipped: drafts, forks and Dependabot. A Renovate pull request (`renovate/` branch)
 #   is reviewed too, as advisory feedback; one that changes this workflow file is skipped (the
@@ -38,6 +38,23 @@ on:
       - '!**/*.md'
   issue_comment:
     types: [created]
+  # A manual rung probe: the `rung-probe` job at the end of this file, and no review.
+  workflow_dispatch:
+    inputs:
+      rung:
+        description: Rung to probe (all = every rung in REVIEWER_RUNG_ORDER)
+        type: choice
+        default: all
+        options:
+          - all
+          - token1
+          - token2
+          - token3
+          - key
+      force_fallback:
+        description: "0 probes each rung on its own; 1, 2 or 3 runs the rung chain with that many rungs skipped"
+        type: string
+        default: "0"
 
 jobs:
   # Own job, no concurrency group: a refused run must not join `claude-review-<pr>` (that group
@@ -49,16 +66,18 @@ jobs:
     # notes on later lines); the author_association allowlist is the trust gate.
     if: >-
       ${{
-        (github.event_name == 'pull_request' &&
-          !github.event.pull_request.draft &&
-          github.event.pull_request.head.repo.full_name == github.repository &&
-          github.actor != 'dependabot[bot]' &&
-          github.event.pull_request.user.login != 'dependabot[bot]') ||
-        (github.event_name == 'issue_comment' &&
-          github.event.sender.type != 'Bot' &&
-          github.event.issue.pull_request &&
-          contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association) &&
-          startsWith(github.event.comment.body, '/claude-review'))
+        github.event_name != 'workflow_dispatch' && (
+          (github.event_name == 'pull_request' &&
+            !github.event.pull_request.draft &&
+            github.event.pull_request.head.repo.full_name == github.repository &&
+            github.actor != 'dependabot[bot]' &&
+            github.event.pull_request.user.login != 'dependabot[bot]') ||
+          (github.event_name == 'issue_comment' &&
+            github.event.sender.type != 'Bot' &&
+            github.event.issue.pull_request &&
+            contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association) &&
+            startsWith(github.event.comment.body, '/claude-review'))
+        )
       }}
     runs-on: formik-diveten
     # Fixed literals only, from the `Resolve review route` step: a branch name never reaches an output.
@@ -186,7 +205,7 @@ jobs:
   pr_claude_reviewer_job:
     name: Claude review (Opus 5.5)
     needs: rate_guard
-    if: needs.rate_guard.outputs.review == 'true'
+    if: github.event_name != 'workflow_dispatch' && needs.rate_guard.outputs.review == 'true'
     runs-on: formik-diveten
     # Opus at `xhigh` takes 7-11 minutes on a typical diff (Sepay's runs). 25 minutes sits above
     # the worst observed single review. The job limit is its only time and spend ceiling
@@ -1024,4 +1043,560 @@ jobs:
             exit 1
           fi
           echo "::error::The review failed on rung ${RUNGS[$LAST]} without the out-of-usage or 401 signature; \"Classify rung\" logs why."
+          exit 1
+
+  # Manual probe of the credential rungs. It runs only from "Run workflow" (workflow_dispatch) and
+  # posts nothing: no comment, review, check run, status, issue or artifact; its log is the only
+  # record. Every other job in this file skips a manual run.
+  #
+  # force_fallback `0`: each selected rung (`rung` input; `all` takes every rung in
+  # REVIEWER_RUNG_ORDER, default `token1,token2,token3,key`) gets one call on its own, and the
+  # log says `Probe rung <name>: ok` or `Probe rung <name>: failed <class>`. force_fallback 1, 2
+  # or 3 runs the reviewer's rung chain (the same order, the same empty-secret skip and the same
+  # move-on rule: out of usage, credit or a rejected login) with the first N rungs of the chain
+  # skipped, as if they were out of usage, and logs which rung served. Every call is one turn
+  # with no tools; the model's answer and the API's error text are never printed.
+  #
+  # No secret reaches a script: the action steps get only their own rung's secret as an input (the
+  # runner masks it), the scripts below see whether a secret is set, never its value. Do not enable
+  # Actions debug logging on this workflow: it can print step inputs that carry the credentials.
+  rung-probe:
+    name: Rung probe
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: formik-diveten
+    timeout-minutes: 10
+    concurrency:
+      group: rung-probe
+      cancel-in-progress: false
+    permissions: {}
+    steps:
+      # `if:` cannot read secrets, so this step gets only whether each one is set. It turns the
+      # inputs into up to four slots (fixed rung names, never a secret) and prints the missing
+      # ones and, for a forced run, the chain.
+      - name: Resolve probe plan
+        id: plan
+        env:
+          RUNG_SEL: ${{ inputs.rung }}
+          FORCE_IN: ${{ inputs.force_fallback }}
+          ORDER: ${{ vars.REVIEWER_RUNG_ORDER }}
+          HAS_TOKEN1: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
+          HAS_TOKEN2: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN_2 != '' }}
+          HAS_TOKEN3: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN_3 != '' }}
+          HAS_KEY: ${{ secrets.REVIEWER_ANTHROPIC_API_KEY != '' }}
+        run: |
+          set -euo pipefail
+          has() {
+            case "$1" in
+              token1) echo "$HAS_TOKEN1" ;;
+              token2) echo "$HAS_TOKEN2" ;;
+              token3) echo "$HAS_TOKEN3" ;;
+              key) echo "$HAS_KEY" ;;
+              *) echo false ;;
+            esac
+          }
+          join() {
+            local IFS=','
+            printf '%s' "$*" | sed 's/,/, /g'
+          }
+          force=$(printf '%s' "${FORCE_IN:-0}" | tr -d '[:space:]')
+          case "$force" in
+            0|1|2|3) ;;
+            *) echo "::error::force_fallback must be 0, 1, 2 or 3."; exit 1 ;;
+          esac
+          sel=$(printf '%s' "${RUNG_SEL:-all}" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')
+          case "$sel" in
+            all|token1|token2|token3|key) ;;
+            *) echo "::error::rung must be all, token1, token2, token3 or key."; exit 1 ;;
+          esac
+          order=$(printf '%s' "${ORDER:-}" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')
+          if [ -z "$order" ]; then
+            order="token1,token2,token3,key"
+          fi
+          names=()
+          seen=" "
+          IFS=',' read -r -a items <<< "$order"
+          for item in "${items[@]}"; do
+            case "$item" in
+              token1|token2|token3|key) ;;
+              "") continue ;;
+              *) echo "::warning::REVIEWER_RUNG_ORDER has an unknown rung name; it is ignored."; continue ;;
+            esac
+            case "$seen" in *" $item "*) continue ;; esac
+            seen="${seen}${item} "
+            names+=("$item")
+          done
+          slots=()
+          if [ "$force" = "0" ]; then
+            mode=each
+            if [ "$sel" = "all" ]; then
+              probe=("${names[@]}")
+            else
+              probe=("$sel")
+            fi
+            for name in "${probe[@]}"; do
+              if [ "$(has "$name")" = "true" ]; then
+                slots+=("$name")
+              else
+                echo "Probe rung ${name}: failed missing-secret"
+              fi
+            done
+            chain_len=0
+          else
+            mode=chain
+            if [ "$sel" != "all" ]; then
+              echo "::error::A forced run walks the whole chain: set rung to all when force_fallback is above 0."
+              exit 1
+            fi
+            chain=()
+            for name in "${names[@]}"; do
+              if [ "$(has "$name")" = "true" ]; then
+                chain+=("$name")
+              fi
+            done
+            chain_len=${#chain[@]}
+            echo "Credential chain: $(join "${chain[@]}")"
+            if [ "$force" -gt "$chain_len" ]; then
+              skipped=("${chain[@]}")
+            else
+              skipped=("${chain[@]:0:force}")
+            fi
+            echo "Skipped by force_fallback: $(join "${skipped[@]}")"
+            if [ "$force" -ge "$chain_len" ]; then
+              echo "::error::force_fallback ${force} skips every rung of the chain (${chain_len}), so no rung is left to serve the probe."
+              exit 1
+            fi
+            slots=("${chain[@]:force}")
+          fi
+          {
+            echo "mode=${mode}"
+            echo "offset=${force}"
+            echo "chain_len=${chain_len}"
+            for i in 1 2 3 4; do
+              echo "slot${i}=${slots[$((i - 1))]:-}"
+            done
+          } >> "$GITHUB_OUTPUT"
+
+      # Same Bun and Claude Code installs as the review job, once, outside every probe's HOME.
+      # Renovate moves both versions here with the review job's (`.github/renovate.json`).
+      - name: Install Bun once
+        id: bun
+        if: steps.plan.outputs.slot1 != ''
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          # renovate: datasource=npm depName=bun
+          bun-version: 1.4.4
+          no-cache: true
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Install Claude Code once
+        id: claude_install
+        if: steps.plan.outputs.slot1 != ''
+        env:
+          # renovate: datasource=npm depName=@anthropic-ai/claude-code
+          CLAUDE_CODE_VERSION: "2.1.319"
+        run: |
+          set -euo pipefail
+          INSTALL_HOME="${RUNNER_TEMP:?}/claude-code-home"
+          mkdir -p "$INSTALL_HOME"
+          chmod 700 "$INSTALL_HOME"
+          for attempt in 1 2 3; do
+            if HOME="$INSTALL_HOME" bash -c 'set -o pipefail; curl -fsSL https://claude.ai/install.sh | bash -s -- "$CLAUDE_CODE_VERSION"'; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "::error::Claude Code ${CLAUDE_CODE_VERSION} did not install after 3 attempts."
+              exit 1
+            fi
+            echo "Claude Code install attempt ${attempt} failed; retrying."
+            sleep 5
+          done
+          CLAUDE_BIN="${INSTALL_HOME}/.local/bin/claude"
+          test -x "$CLAUDE_BIN"
+          echo "path=${CLAUDE_BIN}" >> "$GITHUB_OUTPUT"
+
+      # Slot 1: an empty HOME of its own (the earlier slots' homes and execution file are
+      # removed first), one tool-less turn on this slot's secret alone, then the classifier.
+      # The classifier is the review job's: a login rejection (401) is `auth`, an out-of-usage
+      # message is `usage-limit`, a credit message is `credit`, anything else is `other`. It
+      # prints only the fixed line. A chain run goes on to the next slot after usage-limit, auth
+      # or credit; a single-rung run always goes on.
+      - name: Prepare probe 1
+        id: prep1
+        if: steps.plan.outputs.slot1 != ''
+        run: |
+          set -euo pipefail
+          rm -rf -- "${RUNNER_TEMP:?}"/rung-home.*
+          rm -f -- "${RUNNER_TEMP:?}/claude-execution-output.json"
+          HOME_DIR=$(mktemp -d "${RUNNER_TEMP:?}/rung-home.XXXXXX")
+          chmod 700 "$HOME_DIR"
+          echo "home=${HOME_DIR}" >> "$GITHUB_OUTPUT"
+
+      - name: Probe call 1
+        id: probe1
+        if: steps.prep1.outcome == 'success'
+        continue-on-error: true
+        env:
+          HOME: ${{ steps.prep1.outputs.home }}
+          CLAUDE_CODE_OAUTH_TOKEN: ""
+          ANTHROPIC_API_KEY: ""
+        uses: anthropics/claude-code-action@61a9c274fa7110a66dfafc1bbbced03833eb25fe # v1.0.269
+        with:
+          claude_code_oauth_token: ${{ steps.plan.outputs.slot1 == 'token1' && secrets.CLAUDE_CODE_OAUTH_TOKEN || steps.plan.outputs.slot1 == 'token2' && secrets.CLAUDE_CODE_OAUTH_TOKEN_2 || steps.plan.outputs.slot1 == 'token3' && secrets.CLAUDE_CODE_OAUTH_TOKEN_3 || '' }}
+          anthropic_api_key: ${{ steps.plan.outputs.slot1 == 'key' && secrets.REVIEWER_ANTHROPIC_API_KEY || '' }}
+          path_to_bun_executable: ${{ steps.bun.outputs.bun-path }}
+          path_to_claude_code_executable: ${{ steps.claude_install.outputs.path }}
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          prompt: "Reply with exactly: OK"
+          claude_args: |
+            --model claude-opus-5-5
+            --effort low
+            --max-turns 1
+            --disallowedTools "Bash,Edit,MultiEdit,Write,NotebookEdit,Read,Grep,Glob,WebFetch,WebSearch,Task,TodoWrite"
+          use_commit_signing: "false"
+          display_report: "false"
+          show_full_output: "false"
+
+      - name: Classify probe 1
+        id: classify1
+        if: steps.prep1.outcome == 'success'
+        env:
+          EXECUTION_FILE: ${{ steps.probe1.outputs.execution_file }}
+          OUTCOME: ${{ steps.probe1.outcome }}
+          RUNG: ${{ steps.plan.outputs.slot1 }}
+          MODE: ${{ steps.plan.outputs.mode }}
+        run: |
+          set -euo pipefail
+          CLASS=ok
+          if [ "$OUTCOME" != "success" ]; then
+            FILE="${EXECUTION_FILE:-}"
+            if [ -z "$FILE" ] || [ ! -f "$FILE" ]; then
+              FILE="${RUNNER_TEMP:?}/claude-execution-output.json"
+            fi
+            RESULT=""
+            if [ -r "$FILE" ]; then
+              RESULT=$(jq -sc '[.[] | if type == "array" then .[] else . end | objects | select(.type == "result")] | last // empty' "$FILE" 2> /dev/null) || RESULT=""
+            fi
+            CLASS=other
+            if [ -n "$RESULT" ]; then
+              CLASS=$(jq -r '
+                (.is_error == true) as $failed
+                | ((.result // "") | tostring) as $text
+                | if $failed and ($text | test("API Error: 401|authentication_error|invalid (x-api-key|api key|bearer token)|oauth token .*(expired|revoked)|please run /login"; "i")) then "auth"
+                  elif $failed and ($text | test("credit balance"; "i")) then "credit"
+                  elif $failed and ($text | test("(usage|session|weekly|daily|5-hour) limit (reached|hit)|out of (extra )?usage|hit your[^.]* limit"; "i")) then "usage-limit"
+                  else "other" end
+              ' <<< "$RESULT" 2> /dev/null) || CLASS=other
+            fi
+          fi
+          if [ "$CLASS" = "ok" ]; then
+            echo "Probe rung ${RUNG}: ok"
+          else
+            echo "Probe rung ${RUNG}: failed ${CLASS}"
+          fi
+          GO=false
+          if [ "$MODE" = "each" ]; then
+            GO=true
+          elif [ "$CLASS" = "usage-limit" ] || [ "$CLASS" = "auth" ] || [ "$CLASS" = "credit" ]; then
+            GO=true
+          fi
+          echo "class=${CLASS}" >> "$GITHUB_OUTPUT"
+          echo "go=${GO}" >> "$GITHUB_OUTPUT"
+
+      # Slot 2: an empty HOME of its own (the earlier slots' homes and execution file are
+      # removed first), one tool-less turn on this slot's secret alone, then the classifier.
+      # The classifier is the review job's: a login rejection (401) is `auth`, an out-of-usage
+      # message is `usage-limit`, a credit message is `credit`, anything else is `other`. It
+      # prints only the fixed line. A chain run goes on to the next slot after usage-limit, auth
+      # or credit; a single-rung run always goes on.
+      - name: Prepare probe 2
+        id: prep2
+        if: steps.classify1.outputs.go == 'true' && steps.plan.outputs.slot2 != ''
+        run: |
+          set -euo pipefail
+          rm -rf -- "${RUNNER_TEMP:?}"/rung-home.*
+          rm -f -- "${RUNNER_TEMP:?}/claude-execution-output.json"
+          HOME_DIR=$(mktemp -d "${RUNNER_TEMP:?}/rung-home.XXXXXX")
+          chmod 700 "$HOME_DIR"
+          echo "home=${HOME_DIR}" >> "$GITHUB_OUTPUT"
+
+      - name: Probe call 2
+        id: probe2
+        if: steps.prep2.outcome == 'success'
+        continue-on-error: true
+        env:
+          HOME: ${{ steps.prep2.outputs.home }}
+          CLAUDE_CODE_OAUTH_TOKEN: ""
+          ANTHROPIC_API_KEY: ""
+        uses: anthropics/claude-code-action@61a9c274fa7110a66dfafc1bbbced03833eb25fe # v1.0.269
+        with:
+          claude_code_oauth_token: ${{ steps.plan.outputs.slot2 == 'token1' && secrets.CLAUDE_CODE_OAUTH_TOKEN || steps.plan.outputs.slot2 == 'token2' && secrets.CLAUDE_CODE_OAUTH_TOKEN_2 || steps.plan.outputs.slot2 == 'token3' && secrets.CLAUDE_CODE_OAUTH_TOKEN_3 || '' }}
+          anthropic_api_key: ${{ steps.plan.outputs.slot2 == 'key' && secrets.REVIEWER_ANTHROPIC_API_KEY || '' }}
+          path_to_bun_executable: ${{ steps.bun.outputs.bun-path }}
+          path_to_claude_code_executable: ${{ steps.claude_install.outputs.path }}
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          prompt: "Reply with exactly: OK"
+          claude_args: |
+            --model claude-opus-5-5
+            --effort low
+            --max-turns 1
+            --disallowedTools "Bash,Edit,MultiEdit,Write,NotebookEdit,Read,Grep,Glob,WebFetch,WebSearch,Task,TodoWrite"
+          use_commit_signing: "false"
+          display_report: "false"
+          show_full_output: "false"
+
+      - name: Classify probe 2
+        id: classify2
+        if: steps.prep2.outcome == 'success'
+        env:
+          EXECUTION_FILE: ${{ steps.probe2.outputs.execution_file }}
+          OUTCOME: ${{ steps.probe2.outcome }}
+          RUNG: ${{ steps.plan.outputs.slot2 }}
+          MODE: ${{ steps.plan.outputs.mode }}
+        run: |
+          set -euo pipefail
+          CLASS=ok
+          if [ "$OUTCOME" != "success" ]; then
+            FILE="${EXECUTION_FILE:-}"
+            if [ -z "$FILE" ] || [ ! -f "$FILE" ]; then
+              FILE="${RUNNER_TEMP:?}/claude-execution-output.json"
+            fi
+            RESULT=""
+            if [ -r "$FILE" ]; then
+              RESULT=$(jq -sc '[.[] | if type == "array" then .[] else . end | objects | select(.type == "result")] | last // empty' "$FILE" 2> /dev/null) || RESULT=""
+            fi
+            CLASS=other
+            if [ -n "$RESULT" ]; then
+              CLASS=$(jq -r '
+                (.is_error == true) as $failed
+                | ((.result // "") | tostring) as $text
+                | if $failed and ($text | test("API Error: 401|authentication_error|invalid (x-api-key|api key|bearer token)|oauth token .*(expired|revoked)|please run /login"; "i")) then "auth"
+                  elif $failed and ($text | test("credit balance"; "i")) then "credit"
+                  elif $failed and ($text | test("(usage|session|weekly|daily|5-hour) limit (reached|hit)|out of (extra )?usage|hit your[^.]* limit"; "i")) then "usage-limit"
+                  else "other" end
+              ' <<< "$RESULT" 2> /dev/null) || CLASS=other
+            fi
+          fi
+          if [ "$CLASS" = "ok" ]; then
+            echo "Probe rung ${RUNG}: ok"
+          else
+            echo "Probe rung ${RUNG}: failed ${CLASS}"
+          fi
+          GO=false
+          if [ "$MODE" = "each" ]; then
+            GO=true
+          elif [ "$CLASS" = "usage-limit" ] || [ "$CLASS" = "auth" ] || [ "$CLASS" = "credit" ]; then
+            GO=true
+          fi
+          echo "class=${CLASS}" >> "$GITHUB_OUTPUT"
+          echo "go=${GO}" >> "$GITHUB_OUTPUT"
+
+      # Slot 3: an empty HOME of its own (the earlier slots' homes and execution file are
+      # removed first), one tool-less turn on this slot's secret alone, then the classifier.
+      # The classifier is the review job's: a login rejection (401) is `auth`, an out-of-usage
+      # message is `usage-limit`, a credit message is `credit`, anything else is `other`. It
+      # prints only the fixed line. A chain run goes on to the next slot after usage-limit, auth
+      # or credit; a single-rung run always goes on.
+      - name: Prepare probe 3
+        id: prep3
+        if: steps.classify2.outputs.go == 'true' && steps.plan.outputs.slot3 != ''
+        run: |
+          set -euo pipefail
+          rm -rf -- "${RUNNER_TEMP:?}"/rung-home.*
+          rm -f -- "${RUNNER_TEMP:?}/claude-execution-output.json"
+          HOME_DIR=$(mktemp -d "${RUNNER_TEMP:?}/rung-home.XXXXXX")
+          chmod 700 "$HOME_DIR"
+          echo "home=${HOME_DIR}" >> "$GITHUB_OUTPUT"
+
+      - name: Probe call 3
+        id: probe3
+        if: steps.prep3.outcome == 'success'
+        continue-on-error: true
+        env:
+          HOME: ${{ steps.prep3.outputs.home }}
+          CLAUDE_CODE_OAUTH_TOKEN: ""
+          ANTHROPIC_API_KEY: ""
+        uses: anthropics/claude-code-action@61a9c274fa7110a66dfafc1bbbced03833eb25fe # v1.0.269
+        with:
+          claude_code_oauth_token: ${{ steps.plan.outputs.slot3 == 'token1' && secrets.CLAUDE_CODE_OAUTH_TOKEN || steps.plan.outputs.slot3 == 'token2' && secrets.CLAUDE_CODE_OAUTH_TOKEN_2 || steps.plan.outputs.slot3 == 'token3' && secrets.CLAUDE_CODE_OAUTH_TOKEN_3 || '' }}
+          anthropic_api_key: ${{ steps.plan.outputs.slot3 == 'key' && secrets.REVIEWER_ANTHROPIC_API_KEY || '' }}
+          path_to_bun_executable: ${{ steps.bun.outputs.bun-path }}
+          path_to_claude_code_executable: ${{ steps.claude_install.outputs.path }}
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          prompt: "Reply with exactly: OK"
+          claude_args: |
+            --model claude-opus-5-5
+            --effort low
+            --max-turns 1
+            --disallowedTools "Bash,Edit,MultiEdit,Write,NotebookEdit,Read,Grep,Glob,WebFetch,WebSearch,Task,TodoWrite"
+          use_commit_signing: "false"
+          display_report: "false"
+          show_full_output: "false"
+
+      - name: Classify probe 3
+        id: classify3
+        if: steps.prep3.outcome == 'success'
+        env:
+          EXECUTION_FILE: ${{ steps.probe3.outputs.execution_file }}
+          OUTCOME: ${{ steps.probe3.outcome }}
+          RUNG: ${{ steps.plan.outputs.slot3 }}
+          MODE: ${{ steps.plan.outputs.mode }}
+        run: |
+          set -euo pipefail
+          CLASS=ok
+          if [ "$OUTCOME" != "success" ]; then
+            FILE="${EXECUTION_FILE:-}"
+            if [ -z "$FILE" ] || [ ! -f "$FILE" ]; then
+              FILE="${RUNNER_TEMP:?}/claude-execution-output.json"
+            fi
+            RESULT=""
+            if [ -r "$FILE" ]; then
+              RESULT=$(jq -sc '[.[] | if type == "array" then .[] else . end | objects | select(.type == "result")] | last // empty' "$FILE" 2> /dev/null) || RESULT=""
+            fi
+            CLASS=other
+            if [ -n "$RESULT" ]; then
+              CLASS=$(jq -r '
+                (.is_error == true) as $failed
+                | ((.result // "") | tostring) as $text
+                | if $failed and ($text | test("API Error: 401|authentication_error|invalid (x-api-key|api key|bearer token)|oauth token .*(expired|revoked)|please run /login"; "i")) then "auth"
+                  elif $failed and ($text | test("credit balance"; "i")) then "credit"
+                  elif $failed and ($text | test("(usage|session|weekly|daily|5-hour) limit (reached|hit)|out of (extra )?usage|hit your[^.]* limit"; "i")) then "usage-limit"
+                  else "other" end
+              ' <<< "$RESULT" 2> /dev/null) || CLASS=other
+            fi
+          fi
+          if [ "$CLASS" = "ok" ]; then
+            echo "Probe rung ${RUNG}: ok"
+          else
+            echo "Probe rung ${RUNG}: failed ${CLASS}"
+          fi
+          GO=false
+          if [ "$MODE" = "each" ]; then
+            GO=true
+          elif [ "$CLASS" = "usage-limit" ] || [ "$CLASS" = "auth" ] || [ "$CLASS" = "credit" ]; then
+            GO=true
+          fi
+          echo "class=${CLASS}" >> "$GITHUB_OUTPUT"
+          echo "go=${GO}" >> "$GITHUB_OUTPUT"
+
+      # Slot 4: an empty HOME of its own (the earlier slots' homes and execution file are
+      # removed first), one tool-less turn on this slot's secret alone, then the classifier.
+      # The classifier is the review job's: a login rejection (401) is `auth`, an out-of-usage
+      # message is `usage-limit`, a credit message is `credit`, anything else is `other`. It
+      # prints only the fixed line. A chain run goes on to the next slot after usage-limit, auth
+      # or credit; a single-rung run always goes on.
+      - name: Prepare probe 4
+        id: prep4
+        if: steps.classify3.outputs.go == 'true' && steps.plan.outputs.slot4 != ''
+        run: |
+          set -euo pipefail
+          rm -rf -- "${RUNNER_TEMP:?}"/rung-home.*
+          rm -f -- "${RUNNER_TEMP:?}/claude-execution-output.json"
+          HOME_DIR=$(mktemp -d "${RUNNER_TEMP:?}/rung-home.XXXXXX")
+          chmod 700 "$HOME_DIR"
+          echo "home=${HOME_DIR}" >> "$GITHUB_OUTPUT"
+
+      - name: Probe call 4
+        id: probe4
+        if: steps.prep4.outcome == 'success'
+        continue-on-error: true
+        env:
+          HOME: ${{ steps.prep4.outputs.home }}
+          CLAUDE_CODE_OAUTH_TOKEN: ""
+          ANTHROPIC_API_KEY: ""
+        uses: anthropics/claude-code-action@61a9c274fa7110a66dfafc1bbbced03833eb25fe # v1.0.269
+        with:
+          claude_code_oauth_token: ${{ steps.plan.outputs.slot4 == 'token1' && secrets.CLAUDE_CODE_OAUTH_TOKEN || steps.plan.outputs.slot4 == 'token2' && secrets.CLAUDE_CODE_OAUTH_TOKEN_2 || steps.plan.outputs.slot4 == 'token3' && secrets.CLAUDE_CODE_OAUTH_TOKEN_3 || '' }}
+          anthropic_api_key: ${{ steps.plan.outputs.slot4 == 'key' && secrets.REVIEWER_ANTHROPIC_API_KEY || '' }}
+          path_to_bun_executable: ${{ steps.bun.outputs.bun-path }}
+          path_to_claude_code_executable: ${{ steps.claude_install.outputs.path }}
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          prompt: "Reply with exactly: OK"
+          claude_args: |
+            --model claude-opus-5-5
+            --effort low
+            --max-turns 1
+            --disallowedTools "Bash,Edit,MultiEdit,Write,NotebookEdit,Read,Grep,Glob,WebFetch,WebSearch,Task,TodoWrite"
+          use_commit_signing: "false"
+          display_report: "false"
+          show_full_output: "false"
+
+      - name: Classify probe 4
+        id: classify4
+        if: steps.prep4.outcome == 'success'
+        env:
+          EXECUTION_FILE: ${{ steps.probe4.outputs.execution_file }}
+          OUTCOME: ${{ steps.probe4.outcome }}
+          RUNG: ${{ steps.plan.outputs.slot4 }}
+          MODE: ${{ steps.plan.outputs.mode }}
+        run: |
+          set -euo pipefail
+          CLASS=ok
+          if [ "$OUTCOME" != "success" ]; then
+            FILE="${EXECUTION_FILE:-}"
+            if [ -z "$FILE" ] || [ ! -f "$FILE" ]; then
+              FILE="${RUNNER_TEMP:?}/claude-execution-output.json"
+            fi
+            RESULT=""
+            if [ -r "$FILE" ]; then
+              RESULT=$(jq -sc '[.[] | if type == "array" then .[] else . end | objects | select(.type == "result")] | last // empty' "$FILE" 2> /dev/null) || RESULT=""
+            fi
+            CLASS=other
+            if [ -n "$RESULT" ]; then
+              CLASS=$(jq -r '
+                (.is_error == true) as $failed
+                | ((.result // "") | tostring) as $text
+                | if $failed and ($text | test("API Error: 401|authentication_error|invalid (x-api-key|api key|bearer token)|oauth token .*(expired|revoked)|please run /login"; "i")) then "auth"
+                  elif $failed and ($text | test("credit balance"; "i")) then "credit"
+                  elif $failed and ($text | test("(usage|session|weekly|daily|5-hour) limit (reached|hit)|out of (extra )?usage|hit your[^.]* limit"; "i")) then "usage-limit"
+                  else "other" end
+              ' <<< "$RESULT" 2> /dev/null) || CLASS=other
+            fi
+          fi
+          if [ "$CLASS" = "ok" ]; then
+            echo "Probe rung ${RUNG}: ok"
+          else
+            echo "Probe rung ${RUNG}: failed ${CLASS}"
+          fi
+          GO=false
+          if [ "$MODE" = "each" ]; then
+            GO=true
+          elif [ "$CLASS" = "usage-limit" ] || [ "$CLASS" = "auth" ] || [ "$CLASS" = "credit" ]; then
+            GO=true
+          fi
+          echo "class=${CLASS}" >> "$GITHUB_OUTPUT"
+          echo "go=${GO}" >> "$GITHUB_OUTPUT"
+
+      # The homes hold Claude Code state and the rung's credentials; remove them whatever happened.
+      - name: Remove probe homes
+        if: ${{ always() }}
+        run: |
+          rm -rf -- "${RUNNER_TEMP:?}"/rung-home.* "${RUNNER_TEMP:?}/claude-code-home"
+          rm -f -- "${RUNNER_TEMP:?}/claude-execution-output.json"
+
+      # A single-rung run reports each rung in its own line and stays green: the lines are the
+      # result. A forced run is a drill and fails unless one rung served it.
+      - name: Probe result
+        if: ${{ !cancelled() && steps.plan.outcome == 'success' && steps.plan.outputs.mode == 'chain' }}
+        env:
+          OFFSET: ${{ steps.plan.outputs.offset }}
+          CHAIN_LEN: ${{ steps.plan.outputs.chain_len }}
+          RUNG1: ${{ steps.plan.outputs.slot1 }}
+          RUNG2: ${{ steps.plan.outputs.slot2 }}
+          RUNG3: ${{ steps.plan.outputs.slot3 }}
+          RUNG4: ${{ steps.plan.outputs.slot4 }}
+          CLASS1: ${{ steps.classify1.outputs.class }}
+          CLASS2: ${{ steps.classify2.outputs.class }}
+          CLASS3: ${{ steps.classify3.outputs.class }}
+          CLASS4: ${{ steps.classify4.outputs.class }}
+        run: |
+          set -euo pipefail
+          RUNGS=("$RUNG1" "$RUNG2" "$RUNG3" "$RUNG4")
+          CLASSES=("$CLASS1" "$CLASS2" "$CLASS3" "$CLASS4")
+          for i in 0 1 2 3; do
+            if [ "${CLASSES[$i]}" = "ok" ]; then
+              echo "Probe served by rung $((OFFSET + i + 1)) of ${CHAIN_LEN} (${RUNGS[$i]})"
+              exit 0
+            fi
+          done
+          echo "::error::No rung served the forced probe."
           exit 1
