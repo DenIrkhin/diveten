@@ -6,16 +6,8 @@ import XCTest
 final class DiveTenUITests: XCTestCase {
     private static let frenchLabels = ["Compétitions", "Calendrier", "Athlètes", "Clubs"]
 
-    /// The temporary fixture folder of a test that changes a reply (`fixtureCopy`), removed after the test.
-    private var fixtureFolder: URL?
-
     override func setUpWithError() throws {
         continueAfterFailure = false
-    }
-
-    override func tearDownWithError() throws {
-        if let fixtureFolder { try? FileManager.default.removeItem(at: fixtureFolder) }
-        fixtureFolder = nil
     }
 
     /// The labels of the iPhone tab bar's buttons, from the left.
@@ -54,15 +46,6 @@ final class DiveTenUITests: XCTestCase {
         XCTAssertTrue(
             matched, "result rows: expected \(labels), last observed \(String(describing: observed?.map(\.label)))")
         return try XCTUnwrap(observed)
-    }
-
-    /// A temporary copy of the fixtures, removed after the test, for a test that changes a reply.
-    @MainActor
-    private func fixtureCopy(_ name: String) throws -> URL {
-        let folder = FileManager.default.temporaryDirectory.appending(path: "\(name)-\(UUID().uuidString)")
-        fixtureFolder = folder
-        try FileManager.default.copyItem(at: URL(filePath: UITestData.fixtures), to: folder)
-        return folder
     }
 
     /// Rechercher's result rows from one snapshot, top to bottom, as (identifier, label): names, meets,
@@ -430,18 +413,6 @@ final class DiveTenUITests: XCTestCase {
     private static let championnat = "Championnat régional d'hiver"
     private static let standingsNoteFr = "Le livret ne donne que le classement final de cette épreuve."
     private static let standingsNoteEn = "The booklet prints only the final standings for this event."
-
-    /// Scrolls the list until `target` shows: from the top down, as a long list only builds the rows
-    /// near the screen.
-    @MainActor
-    private func reveal(_ app: XCUIApplication, _ target: XCUIElement) {
-        func ready() -> Bool { target.exists && target.isHittable }
-        _ = target.waitForExistence(timeout: 5)
-        if ready() { return }
-        for _ in 0..<8 where !ready() { app.swipeDown() }
-        for _ in 0..<8 where !ready() { app.swipeUp() }
-        XCTAssertTrue(ready(), "\(target) is not on screen")
-    }
 
     @MainActor
     private func tapRow(_ app: XCUIApplication, _ id: String, _ text: String) {

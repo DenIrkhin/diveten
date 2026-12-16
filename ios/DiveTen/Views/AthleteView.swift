@@ -7,6 +7,7 @@ import SwiftUI
 /// on this device. A result printed only in the final standings opens its event instead of its dives.
 /// A merged id answers with the kept diver; when the device follows the merged id, it follows the
 /// kept one instead.
+/// When the results show HC or V, a legend under them spells the tags out, as under a ranking.
 struct AthleteView: View {
     @Environment(AppModel.self) private var model
     private let t: AppText
@@ -134,6 +135,13 @@ private struct AthleteResults: View {
                     }
                     .surfaceRow()
                 }
+            }
+            if let legend = RankLegend.line(reply.results.map { (rank: $0.entry.rank, status: $0.entry.status) }, t: t) {
+                Section {
+                    RankLegend(text: legend)
+                        .accessibilityIdentifier("athlete.legend")
+                }
+                .surfaceRow()
             }
             Section {
                 Text(t(.privacyNoticeAthlete))

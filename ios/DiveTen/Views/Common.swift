@@ -83,7 +83,8 @@ struct RankText: View {
 }
 
 /// The rank badge, then the total: the line under a row's name or event label at the
-/// accessibility text sizes, where they no longer fit beside it.
+/// accessibility text sizes, where they no longer fit beside it. The total keeps one line and
+/// shrinks to fit, so it never breaks inside the number.
 struct RankAndTotal: View {
     let t: AppText
     let rank: Int?
@@ -95,7 +96,34 @@ struct RankAndTotal: View {
             RankText(t: t, rank: rank, status: status)
             Text(t.points(total))
                 .font(Theme.TypeScale.points)
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
         }
+    }
+}
+
+/// The line under a ranking or a diver's results that spells out the tags its rows show, as the
+/// website's `rankLegend` in `worker/app/render.ts`: exhibition entries first, then visitors, whose
+/// V shows only with a rank (`RankText`). In French: "HC — Hors concours · V — Visiteur".
+struct RankLegend: View {
+    let text: String
+
+    var body: some View {
+        Text(verbatim: text)
+            .font(Theme.TypeScale.note)
+            .foregroundStyle(Theme.Palette.textSecondary)
+    }
+
+    /// The legend for rows with these ranks and statuses; `nil` when no row shows HC or V.
+    static func line(_ rows: [(rank: Int?, status: EntryStatus)], t: AppText) -> String? {
+        var parts: [String] = []
+        if rows.contains(where: { $0.status == .exhibition }) {
+            parts.append("\(t(.exhibition)) — \(t(.exhibitionTitle))")
+        }
+        if rows.contains(where: { $0.status == .visitor && $0.rank != nil }) {
+            parts.append("\(t(.visitor)) — \(t(.visitorTitle))")
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 }
 
