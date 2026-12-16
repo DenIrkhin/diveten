@@ -295,6 +295,30 @@ Migrations live in `db/migrations/*.sql` and are applied before running code:
   If a dependency update needs iOS app or API changes, the team reviews those on an ordinary
   branch. Ordinary pull request steps still execute pull request code as the runner user, so
   repository push access and fork pull request workflow settings still matter.
+- **Reviewer logins**: the review job tries its credentials in order and moves to the next one
+  when a login is out of usage or answers 401. Every credential is a repository secret; each
+  `gh secret set` prompts for the value, so none appears in a command line:
+
+  ```bash
+  gh secret set CLAUDE_CODE_OAUTH_TOKEN       # token1, from `claude setup-token`
+  gh secret set CLAUDE_CODE_OAUTH_TOKEN_2     # token2
+  gh secret set CLAUDE_CODE_OAUTH_TOKEN_3     # token3
+  gh secret set REVIEWER_ANTHROPIC_API_KEY    # key, a metered Anthropic API key
+  ```
+
+  The repository variable `REVIEWER_RUNG_ORDER` sets the order. Unset or empty, it is
+  `token1,token2,token3,key`. A rung whose secret is empty is skipped. The run logs
+  `Review served by rung: <name>`. To drill the key alone, set `REVIEWER_FORCE_FALLBACK` to
+  `true` (the token rungs are skipped; with no key secret the run fails at once), and delete it
+  afterwards:
+
+  ```bash
+  gh variable set REVIEWER_RUNG_ORDER --body "token1,token2,token3,key"
+  gh variable set REVIEWER_FORCE_FALLBACK --body "true"
+  gh variable delete REVIEWER_FORCE_FALLBACK
+  ```
+
+  Do not enable Actions debug logging on the reviewer workflow.
 - **Production deploy**:
   Worker deploy and TestFlight stay on Formik with unchanged path rules. Both jobs wipe the
   workspace before checkout and use read-only GitHub credentials that checkout does not persist.
