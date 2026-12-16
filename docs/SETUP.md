@@ -318,6 +318,18 @@ Migrations live in `db/migrations/*.sql` and are applied before running code:
   gh variable delete REVIEWER_FORCE_FALLBACK
   ```
 
+  To test the rungs without a pull request, start the workflow by hand (Actions tab, "Run
+  workflow", or the command below). With `force_fallback=0` each rung gets one tool-less call and
+  the log says `Probe rung <name>: ok` or `Probe rung <name>: failed <class>` (`usage-limit`,
+  `auth`, `credit`, `missing-secret` or `other`). With `force_fallback=1`, `2` or `3` the probe
+  walks the rung chain with that many rungs skipped and logs `Credential chain`,
+  `Skipped by force_fallback` and `Probe served by rung <i> of <n> (<name>)`. The probe reads
+  `REVIEWER_RUNG_ORDER` but not `REVIEWER_FORCE_FALLBACK`, and posts nothing.
+
+  ```bash
+  gh workflow run pr-claude-reviewer.yml -f rung=all -f force_fallback=0
+  ```
+
   Do not enable Actions debug logging on the reviewer workflow.
 - **Production deploy**:
   Worker deploy and TestFlight stay on Formik with unchanged path rules. Both jobs wipe the
