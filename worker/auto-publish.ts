@@ -18,6 +18,8 @@ export interface PublishReply {
   held: number;
   /** Unpublished meets with no start date or one before AUTO_PUBLISH_FROM, never touched. */
   outOfScope: number;
+  /** Unpublished meets left alone per reason (`scopeReason`); the counts add up to `outOfScope`. */
+  outOfScopeReasons: Record<string, number>;
   /** Held meets per reason, over all held meets. */
   reasons: Record<string, number>;
   /** The first 50 held meets, newest start date first. */
@@ -63,14 +65,17 @@ export async function publishReadyMeets(env: Pick<Bindings, "DB" | "RAW">): Prom
   );
 
   let outOfScope = 0;
+  const outOfScopeReasons: Record<string, number> = {};
   const ready: string[] = [];
   const heldMeets: PublishReply["heldMeets"] = [];
   const reasons: Record<string, number> = {};
   let held = 0;
   for (const meet of meets) {
     if (meet.published) continue;
-    if (scopeReason(meet) !== null) {
+    const outside = scopeReason(meet);
+    if (outside !== null) {
       outOfScope++;
+      outOfScopeReasons[outside] = (outOfScopeReasons[outside] ?? 0) + 1;
       continue;
     }
     const why = heldReasons(meet, !unparsed.has(meet.slug));
@@ -95,5 +100,5 @@ export async function publishReadyMeets(env: Pick<Bindings, "DB" | "RAW">): Prom
     published += results[1]?.meta.changes ?? 0;
   }
 
-  return { published, held, outOfScope, reasons, heldMeets };
+  return { published, held, outOfScope, outOfScopeReasons, reasons, heldMeets };
 }

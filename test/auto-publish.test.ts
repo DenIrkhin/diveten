@@ -257,6 +257,7 @@ describe("Publishing the ready fall 2026 meets", () => {
       published: 1,
       held: 0,
       outOfScope: 0,
+      outOfScopeReasons: {},
       reasons: {},
       heldMeets: [],
     });
@@ -280,6 +281,7 @@ describe("Publishing the ready fall 2026 meets", () => {
         published: 0,
         held: 0,
         outOfScope: 1,
+        outOfScopeReasons: { [why]: 1 },
         reasons: {},
         heldMeets: [],
       });
@@ -311,6 +313,7 @@ describe("Publishing the ready fall 2026 meets", () => {
         published: 0,
         held: 1,
         outOfScope: 0,
+        outOfScopeReasons: {},
         reasons: Object.fromEntries(reasons.map((reason) => [reason, 1])),
         heldMeets: [{ slug: slugOf(2), name: "Coupe Fictive 2", reasons }],
       });
@@ -325,6 +328,28 @@ describe("Publishing the ready fall 2026 meets", () => {
     });
   }
 
+  test("meets outside the window are counted by reason next to a ready one", async () => {
+    await seed([
+      { n: 2, startDate: "2026-09-12" },
+      { n: 3, startDate: "2026-08-14" },
+      { n: 4, startDate: null },
+    ]);
+    const body = (await (await publish()).json()) as PublishReply;
+    check("a1 mixed reply", body, {
+      published: 1,
+      held: 0,
+      outOfScope: 2,
+      outOfScopeReasons: { [`starts before ${AUTO_PUBLISH_FROM}`]: 1, "no start date": 1 },
+      reasons: {},
+      heldMeets: [],
+    });
+    check(
+      "a1 mixed reasons add up to outOfScope",
+      Object.values(body.outOfScopeReasons).reduce((sum, n) => sum + n, 0),
+      body.outOfScope,
+    );
+  });
+
   test("a published meet is never changed", async () => {
     await seed([{ n: 2, startDate: "2026-09-12", published: 1, venue: null }]);
     const meet = (await adminMeets()).find((m) => m.slug === slugOf(2)) as AdminMeet;
@@ -335,6 +360,7 @@ describe("Publishing the ready fall 2026 meets", () => {
       published: 0,
       held: 0,
       outOfScope: 0,
+      outOfScopeReasons: {},
       reasons: {},
       heldMeets: [],
     });
