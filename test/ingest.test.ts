@@ -4181,9 +4181,7 @@ describe("intake stops and capped PDFs through the CLI (A2, A3)", () => {
     const results: Record<string, { code: number; unsupported: number; skipped: number }> = {};
     for (const variant of ["declared", "streamed"] as const) {
       api = newApi();
-      api.stateFiles = [
-        { sha256: knownSha, url: `${base()}/known.pdf`, parser_version: BOOKLET_PARSER_VERSION },
-      ];
+      api.stateFiles = [{ sha256: knownSha, url: `${base()}/known.pdf`, parser_version: "1.12.0" }];
       requested.length = 0;
       pages.clear();
       let leftovers: string[] | undefined;
@@ -4463,11 +4461,7 @@ describe("intake stops and capped PDFs through the CLI (A2, A3)", () => {
     pages.clear();
     const known = encode("%PDF-1.4\n%made-up-known-season-booklet\n%%EOF");
     api.stateFiles = [
-      {
-        sha256: sha256Hex(known),
-        url: `${base()}/results/booklet.pdf`,
-        parser_version: BOOKLET_PARSER_VERSION,
-      },
+      { sha256: sha256Hex(known), url: `${base()}/results/booklet.pdf`, parser_version: "1.12.0" },
     ];
     pages.set("/index", () =>
       html(

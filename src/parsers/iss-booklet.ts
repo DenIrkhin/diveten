@@ -158,7 +158,7 @@ const DATE = /^\s*(\d{4}-\d{2}-\d{2})$/;
 // A timetable row: `1-1     2025-05-23      10:00    F     Open    1 M    Prelims`.
 const TIMETABLE_ROW = /^\s*\d+-\d+\s+(\d{4}-\d{2}-\d{2})\s+\d{1,2}:\d{2}\s/;
 // The footer's print stamp: `Imprimé: 28/11/2025 6:54:36 PM`, `Printed: 01/04/2018`,
-// `Printed/Imprimé: 2025-02-09 …`. `Printed:` is read since 1.12.1.
+// `Printed/Imprimé: 2025-02-09 …`.
 const PRINTED = /(?:Imprimé|Printed):\s+(?:(\d{2})\/(\d{2})\/(\d{4})|(\d{4}-\d{2}-\d{2}))(?=\s|$)/;
 
 // `Combiné` ranks the girls and boys of one age group and apparatus together (Plongeon Québec,

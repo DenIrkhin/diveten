@@ -276,9 +276,10 @@ Parser rules taken from real booklets:
   data, with one problem each: an individual event whose title names no sex is dropped (`event title
   names no sex`; the Westerns 2026 novelty pairs), and a page whose meet line names another meet is
   skipped (`page of another meet`; that meet's own booklet reads it). A `1.3.0` booklet with no cover
-  dates takes the first and last day of its timetable rows, else of its results pages' `Imprimé:` print
-  stamps (version `1.12.1` also reads `Printed:`); print-stamp dates are left out of the results fingerprint, so two exports of the same
-  undated results printed on different days still link. Version `1.4.0` works out a final's carried
+  dates takes the first and last day of its timetable rows, else of its results pages' `Imprimé:` or
+  `Printed:` print stamps; a booklet already stored keeps its empty dates, because a re-read of
+  unchanged results leaves a meet's dates as they are; print-stamp dates are left out of the results
+  fingerprint, so two exports of the same undated results printed on different days still link. Version `1.4.0` works out a final's carried
   prelim points when its dive lines print points only and the booklet prints the matching prelim (all
   of the prelim total, half of it, or its first dives; with no matching prelim the entry total is
   checked as before), reads titles that start with `Open` and name no sex as mixed (`Open Other` stays
@@ -308,9 +309,7 @@ Parser rules taken from real booklets:
   group `High Dive` and the title words `High Dive Platform` as high diving
   (`Womens High Dive Platform Prelims`). Version `1.12.0` reads the platform events of one sex and
   age group with a dive printed above 10 m as high diving, and a roundless title printed again with
-  the same divers, whose totals carry the first page's, as that event's final. Version `1.12.1` also
-  reads an English `Printed:` print stamp, when a booklet with no cover dates and no timetable is
-  dated by its print stamps. The version is
+  the same divers, whose totals carry the first page's, as that event's final. The version is
   `BOOKLET_PARSER_VERSION` in
   `src/ingest/booklet.ts`; the CLI stamps it on every parse. Unknown lines stay in `problems`.
 - The nightly run re-reads stored booklets first, then stores new booklets with the rows left, so after
