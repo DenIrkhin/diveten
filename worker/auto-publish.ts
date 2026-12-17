@@ -51,11 +51,12 @@ export function heldReasons(meet: AdminMeet, hasFingerprint: boolean): string[] 
 /**
  * Publishes every unpublished meet that starts on or after AUTO_PUBLISH_FROM, is parsed, has an
  * event and passes the admin Meets list's own checks. Never unpublishes and never touches a meet
- * outside the scope. Changes only `meet.published` and the data version, one batch per at most
- * PUBLISH_BATCH meets; nothing is written when no meet is ready.
+ * outside the scope. Changes only `meet.published` and the data version in D1, one batch per at
+ * most PUBLISH_BATCH meets; nothing is written when no meet is ready. The admin checks copy in R2
+ * may be refreshed, but the change log rows (`results_change`) are kept for the next admin load.
  */
 export async function publishReadyMeets(env: Pick<Bindings, "DB" | "RAW">): Promise<PublishReply> {
-  const meets = await listAdminMeets(env.DB, env.RAW);
+  const meets = await listAdminMeets(env.DB, env.RAW, { keepChangeLog: true });
   const unparsed = new Set(
     (
       await env.DB.prepare("SELECT slug FROM meet WHERE results_fingerprint IS NULL").all<{

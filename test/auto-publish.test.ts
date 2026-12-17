@@ -8,9 +8,11 @@ import {
   heldReasons,
   PUBLISH_BATCH,
   type PublishReply,
+  publishReadyMeets,
   scopeReason,
 } from "../worker/auto-publish.ts";
 import { ADMIN_TEXT } from "../worker/i18n.ts";
+import type { Bindings } from "../worker/index.ts";
 import {
   createTestJwtIssuer,
   createTestWorker,
@@ -60,8 +62,10 @@ interface SeedMeet {
 }
 
 interface Snapshot {
+  /** Every `meet` row, by slug. */
   meets: Array<Record<string, unknown>>;
-  counts: Record<string, number>;
+  /** The full rows of every table but `data_version`, each row as a JSON string, sorted. */
+  tables: Record<string, string[]>;
   versions: { version: number; results_version: number };
 }
 
@@ -159,39 +163,45 @@ describe("Publishing the ready fall 2026 meets", () => {
       results_version: number;
     };
 
-  const TABLES = [
-    "source_file",
-    "meet",
-    "event",
-    "entry",
-    "entry_diver",
-    "dive",
-    "club",
-    "diver",
-    "diver_alias",
-    "meet_source",
-    "ingest_log",
-  ];
-  /** Every meet row, the row count of each table and the data versions. */
+  /** Every table of the schema (SQLite's own, Cloudflare's and the migration log left out). */
+  const tableNames = async (): Promise<string[]> =>
+    (
+      await worker.db
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
+        .all<{ name: string }>()
+    ).results
+      .map((row) => row.name)
+      .filter(
+        (name) =>
+          !name.startsWith("sqlite_") && !name.startsWith("_cf_") && name !== "d1_migrations",
+      );
+
+  /** Every meet row, the full rows of every other table and the data versions. */
   const snapshot = async (): Promise<Snapshot> => {
     const meets = (await worker.db.prepare("SELECT * FROM meet ORDER BY slug").all())
       .results as Array<Record<string, unknown>>;
-    const counts: Record<string, number> = {};
-    for (const table of TABLES) {
-      counts[table] =
-        (await worker.db.prepare(`SELECT count(*) AS c FROM ${table}`).first<{ c: number }>())?.c ??
-        -1;
+    const tables: Record<string, string[]> = {};
+    for (const table of await tableNames()) {
+      if (table === "data_version") continue;
+      const rows = (await worker.db.prepare(`SELECT * FROM "${table}"`).all()).results;
+      tables[table] = rows.map((row) => JSON.stringify(row)).sort();
     }
-    return { meets, counts, versions: await versions() };
+    return { meets, tables, versions: await versions() };
   };
 
-  /** After a publish of `slugs`: only those rows' `published` differs; only ingest_log grew. */
+  /**
+   * After a publish of `slugs`: every table but `meet`, `ingest_log` and `data_version` holds
+   * identical rows; `meet` differs only in `published` on `slugs`; `ingest_log` holds its earlier
+   * rows plus the request's audit row when `auditRow` is true (none for a direct call). Returns
+   * the new `ingest_log` rows.
+   */
   const expectOnlyPublishedChanged = (
     before: Snapshot,
     after: Snapshot,
     slugs: string[],
     label: string,
-  ) => {
+    auditRow = true,
+  ): string[] => {
     const changed = after.meets.flatMap((row, i) =>
       Object.keys(row)
         .filter((column) => row[column] !== before.meets[i]?.[column])
@@ -221,15 +231,36 @@ describe("Publishing the ready fall 2026 meets", () => {
         slugsMatch: true,
       },
     );
-    check(`${label} table row counts`, after.counts, {
-      ...before.counts,
-      ingest_log: (before.counts.ingest_log ?? 0) + 1,
-    });
+    for (const [table, rows] of Object.entries(before.tables)) {
+      if (table === "ingest_log" || table === "meet") continue;
+      check(
+        `${label} table ${table} rows=${rows.length}, identical`,
+        after.tables[table]?.join("\n") === rows.join("\n"),
+        true,
+      );
+    }
+    const logBefore = before.tables.ingest_log ?? [];
+    const logAfter = after.tables.ingest_log ?? [];
+    const added = logAfter.filter((row) => !logBefore.includes(row));
+    check(
+      `${label} table ingest_log earlier rows=${logBefore.length} kept, new rows`,
+      [logBefore.every((row) => logAfter.includes(row)), added.length],
+      [true, auditRow ? 1 : 0],
+    );
+    if (auditRow) {
+      const row = JSON.parse(added[0] as string) as Record<string, unknown>;
+      check(
+        `${label} new ingest_log row kind/status/rows_written`,
+        [row.kind, row.status, row.rows_written],
+        ["other", 200, 0],
+      );
+    }
     check(
       `${label} results_version`,
       after.versions.results_version,
       before.versions.results_version,
     );
+    return added;
   };
 
   const published = async () =>
@@ -407,6 +438,65 @@ describe("Publishing the ready fall 2026 meets", () => {
       after,
       meets.map((m) => slugOf(m.n)),
       "a3 batch",
+    );
+  });
+
+  test("the publish step alone writes only meet.published and the data version", async () => {
+    const meets: SeedMeet[] = [
+      { n: 2, startDate: "2026-09-12" },
+      { n: 3, startDate: "2026-09-13" },
+      { n: 4, startDate: "2026-10-03" },
+      { n: 5, startDate: "2026-09-20", venue: null },
+    ];
+    await seed(meets);
+    // Five change rows and a results_version of 5: the first admin load builds the checks copy
+    // tagged 5 and, unless told to keep it, deletes the change rows up to 5.
+    await worker.db.batch([
+      ...[1, 2, 3, 4, 5].map((v) =>
+        worker.db
+          .prepare("INSERT INTO results_change (version, touched) VALUES (?, ?)")
+          .bind(v, '{"meets":[]}'),
+      ),
+      worker.db.prepare("UPDATE data_version SET results_version = 5 WHERE id = 1"),
+    ]);
+    const changeRows = async () =>
+      (
+        await worker.db
+          .prepare("SELECT version FROM results_change ORDER BY version")
+          .all<{ version: number }>()
+      ).results.map((row) => row.version);
+    const copyBefore = await worker.raw.head("derived/admin-meet-checks.json");
+    check("a3 direct call R2 derived copy before", copyBefore !== null, false);
+    check("a3 direct call results_change before", await changeRows(), [1, 2, 3, 4, 5]);
+
+    const before = await snapshot();
+    const reply = await publishReadyMeets({ DB: worker.db, RAW: worker.raw } as unknown as Pick<
+      Bindings,
+      "DB" | "RAW"
+    >);
+    check(
+      "a3 direct call reply [published, held, outOfScope]",
+      [reply.published, reply.held, reply.outOfScope],
+      [3, 1, 0],
+    );
+    const after = await snapshot();
+    check("a3 direct call results_change after", await changeRows(), [1, 2, 3, 4, 5]);
+    check(
+      "a3 direct call R2 derived copy written",
+      (await worker.raw.head("derived/admin-meet-checks.json")) !== null,
+      true,
+    );
+    check(
+      "a3 direct call data_version.version +1",
+      after.versions.version - before.versions.version,
+      1,
+    );
+    expectOnlyPublishedChanged(
+      before,
+      after,
+      [slugOf(2), slugOf(3), slugOf(4)],
+      "a3 direct call",
+      false,
     );
   });
 
