@@ -820,6 +820,30 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
     );
   });
 
+  test("the report says how many fall 2026 meets were already published", async () => {
+    const run = await runWithPublishReply("publish-already", () =>
+      Response.json({
+        published: 2,
+        held: 3,
+        outOfScope: 40,
+        alreadyPublished: 2,
+        outOfScopeReasons: { "starts before 2026-08-15": 38, "no start date": 2 },
+        reasons: { noVenue: 2, clubOnlyHere: 1 },
+        heldMeets: [
+          { slug: HELD_SLUG, name: "Coupe Fictive", reasons: ["noVenue", "clubOnlyHere"] },
+        ],
+      }),
+    );
+    expect(run.code).toBe(0);
+    expect(run.summary).toContain(
+      "2 published, 3 held (noVenue 2, clubOnlyHere 1); 2 fall 2026 meets already published; 40 left alone (starts before 2026-08-15 38, no start date 2)",
+    );
+    expect(run.logText).toContain(
+      "Publish: 2 published, 3 held (noVenue 2, clubOnlyHere 1); 2 fall 2026 meets already published",
+    );
+    console.log(`CHECK A2 report summary="${run.summary}"`);
+  });
+
   test("held meets do not fail the run", async () => {
     const run = await runWithPublishReply("publish-held-only", () =>
       Response.json({
@@ -853,6 +877,16 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
           reasons: {},
           heldMeets: [],
         }),
+      "negative alreadyPublished": () =>
+        Response.json({
+          published: 0,
+          held: 0,
+          outOfScope: 0,
+          alreadyPublished: -1,
+          outOfScopeReasons: {},
+          reasons: {},
+          heldMeets: [],
+        }),
       "malformed outOfScopeReasons": () =>
         Response.json({
           published: 0,
@@ -877,8 +911,23 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
   });
 
   test("formatPublishCounts leaves out the reasons when nothing is held and shortens a long list", () => {
-    const base = { published: 3, outOfScope: 0, outOfScopeReasons: {}, heldMeets: [] };
+    const base = {
+      published: 3,
+      outOfScope: 0,
+      alreadyPublished: 0,
+      outOfScopeReasons: {},
+      heldMeets: [],
+    };
     expect(formatPublishCounts({ ...base, held: 0, reasons: {} })).toBe("3 published, 0 held");
+    const counts = [
+      formatPublishCounts({ ...base, held: 0, reasons: {}, alreadyPublished: 2 }),
+      formatPublishCounts({ ...base, held: 2, reasons: { b: 2, a: 2 }, alreadyPublished: 1 }),
+    ];
+    console.log(`CHECK A2 formatPublishCounts already=${JSON.stringify(counts)}`);
+    expect(counts).toEqual([
+      "3 published, 0 held; 2 fall 2026 meets already published",
+      "3 published, 2 held (a 2, b 2); 1 fall 2026 meet already published",
+    ]);
     expect(formatPublishCounts({ ...base, held: 2, reasons: { b: 2, a: 2 } })).toBe(
       "3 published, 2 held (a 2, b 2)",
     );
@@ -889,7 +938,7 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
   });
 
   test("formatLeftAlone names the reasons of the meets left alone and shortens a long list", () => {
-    const base = { published: 0, held: 0, reasons: {}, heldMeets: [] };
+    const base = { published: 0, held: 0, alreadyPublished: 0, reasons: {}, heldMeets: [] };
     const none = formatLeftAlone({ ...base, outOfScope: 0, outOfScopeReasons: {} });
     const noReasons = formatLeftAlone({ ...base, outOfScope: 4, outOfScopeReasons: {} });
     const long = { r1: 7, r2: 6, r3: 5, r4: 4, r5: 3, r6: 2, r7: 2 };

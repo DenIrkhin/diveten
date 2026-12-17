@@ -756,6 +756,8 @@ export interface PublishSummary {
   published: number;
   held: number;
   outOfScope: number;
+  /** Published meets in the fall 2026 scope the step left as they are. */
+  alreadyPublished: number;
   /** Meets left alone per reason; the counts add up to `outOfScope`. */
   outOfScopeReasons: Record<string, number>;
   reasons: Record<string, number>;
@@ -778,13 +780,18 @@ function formatTopReasons(reasons: Record<string, number>): string {
 
 /**
  * `<n> published, <m> held (<reasons>)`: the top five reasons by count, then name, each `name
- * count`, then `+<k> more`; no parenthesis when nothing is held.
+ * count`, then `+<k> more`; no parenthesis when nothing is held. When some fall 2026 meets were
+ * already published, `; <k> fall 2026 meet(s) already published` follows.
  */
 export function formatPublishCounts(publish: PublishSummary): string {
   const head = `${publish.published} published, ${publish.held} held`;
   const text = formatTopReasons(publish.reasons);
-  if (publish.held === 0 || text === "") return head;
-  return `${head} (${text})`;
+  const already =
+    publish.alreadyPublished > 0
+      ? `; ${publish.alreadyPublished} fall 2026 ${publish.alreadyPublished === 1 ? "meet" : "meets"} already published`
+      : "";
+  if (publish.held === 0 || text === "") return head + already;
+  return `${head} (${text})${already}`;
 }
 
 /**
@@ -1232,9 +1239,24 @@ export async function publishReadyMeets(
     },
     async (res) => {
       const body = parseJsonObject(await res.text(), "Publish response");
-      const { published, held, outOfScope, outOfScopeReasons, reasons, heldMeets } = body;
+      const {
+        published,
+        held,
+        outOfScope,
+        alreadyPublished,
+        outOfScopeReasons,
+        reasons,
+        heldMeets,
+      } = body;
       if (!isCount(published) || !isCount(held) || !isCount(outOfScope)) {
         throw new NonRetriableError("Publish response: counts must be non-negative integers");
+      }
+      // A reply without the count comes from a Worker that does not send it yet.
+      const already = alreadyPublished === undefined ? 0 : alreadyPublished;
+      if (!isCount(already)) {
+        throw new NonRetriableError(
+          "Publish response: alreadyPublished must be a non-negative integer",
+        );
       }
       if (
         typeof reasons !== "object" ||
@@ -1270,6 +1292,7 @@ export async function publishReadyMeets(
         published,
         held,
         outOfScope,
+        alreadyPublished: already,
         outOfScopeReasons,
         reasons,
         heldMeets,
