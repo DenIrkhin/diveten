@@ -4,8 +4,11 @@
 
 - Complete meets of fall 2026 publish by themselves: after each nightly ingest, every meet that
   starts on or after 2026-08-15, is parsed, has events and passes the admin's checks is published.
-  The nightly report says "<n> published, <m> held (reasons)". Earlier meets and held meets still
-  wait for the owner in `/admin`.
+  The nightly report says "<n> published, <m> held (reasons); <k> left alone (reasons)", so it
+  says why a meet before 2026-08-15 or with no start date is left alone. Earlier meets and held
+  meets still wait for the owner in `/admin`.
+- `bun run dev:local` also serves the local app on port 8785 as a signed-in reader who is not the
+  owner: app pages work and `/admin` answers 403.
 - The nightly ingest no longer fails when a booklet link answers with a web page instead of the
   PDF. Such a booklet counts as "not a PDF", is neither read nor stored, and the report shows
   "<n> not a PDF". The run still fails when more than 10% of a pass's booklets are not a PDF.

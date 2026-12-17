@@ -44,10 +44,13 @@ bun run dev:local --pdf-dir <dir>    # load the PDFs in <dir> instead; no networ
 Open the app as the owner at http://127.0.0.1:8788 and the admin pages at
 http://127.0.0.1:8788/admin. Cloudflare Access only runs at Cloudflare's edge, so the script starts a
 loopback stand-in for it on port 8786 that signs one token for `owner@example.com`, and port 8788
-adds that token to every request. The Worker itself listens on 8787 and the booklet page for a load
+adds that token to every request. Port 8785 serves the same app as a signed-in reader who is not the
+owner (`viewer@example.com`): app pages work and `/admin` answers 403, which is how a reader sees
+the published meets. The Worker itself listens on 8787 and the booklet page for a load
 on 8789, all on 127.0.0.1. A load publishes nothing: new meets wait in `/admin`. In production the
 nightly then publishes by default every complete meet that starts on or after 2026-08-15 and passes
-the admin's checks (`POST /api/ingest/publish`); earlier meets wait for the owner. Set
+the admin's checks (`POST /api/ingest/publish`), and its report says why each other meet is left
+alone (`<k> left alone (<reasons>)`); earlier meets wait for the owner. Set
 `DEV_LOCAL_INGEST_TOKEN` to choose the Worker's ingest token and call that step on the local
 Worker. A load prints a table
 per booklet and writes it, with the problem lines, to `temp/dev-local/load-report.md`. Booklets from
