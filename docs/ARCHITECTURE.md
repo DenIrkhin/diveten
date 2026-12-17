@@ -276,10 +276,12 @@ Parser rules taken from real booklets:
   data, with one problem each: an individual event whose title names no sex is dropped (`event title
   names no sex`; the Westerns 2026 novelty pairs), and a page whose meet line names another meet is
   skipped (`page of another meet`; that meet's own booklet reads it). A `1.3.0` booklet with no cover
-  dates takes the first and last day of its timetable rows, else of its results pages' `Imprimé:` or
-  `Printed:` print stamps; a booklet already stored keeps its empty dates, because a re-read of
-  unchanged results leaves a meet's dates as they are; print-stamp dates are left out of the results
-  fingerprint, so two exports of the same undated results printed on different days still link. Version `1.4.0` works out a final's carried
+  dates takes the first and last day of its timetable rows, else of its results pages' `Imprimé:`
+  print stamps; print-stamp dates are left out of the results fingerprint, so two exports of the
+  same undated results printed on different days still link. Since December 2026 an English
+  `Printed:` stamp dates a booklet the same way, with no parser version rise: a booklet stored before
+  keeps its empty dates, because a re-read of unchanged results leaves a meet's dates as they are.
+  Version `1.4.0` works out a final's carried
   prelim points when its dive lines print points only and the booklet prints the matching prelim (all
   of the prelim total, half of it, or its first dives; with no matching prelim the entry total is
   checked as before), reads titles that start with `Open` and name no sex as mixed (`Open Other` stays
