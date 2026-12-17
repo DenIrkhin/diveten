@@ -8,6 +8,8 @@ import {
   accessServiceTokenHeaders,
   type HttpRetryOptions,
   HttpStatusError,
+  NonRetriableError,
+  parseJsonObject,
   requestWithRetry,
   sleepWithSignal,
 } from "../ingest/http.ts";
@@ -688,6 +690,7 @@ const REPORT_STAGES: Record<string, true> = {
   "healthchecks-fail": true,
   reread: true,
   ingest: true,
+  publish: true,
   state: true,
   signal: true,
   deadline: true,
@@ -748,11 +751,41 @@ export function formatRereadCounts(reread: IngestSummary): string {
   return `re-read ${reread.ingested}${outdatedPart}${failedPart}`;
 }
 
+/** The reply of `POST /api/ingest/publish`: what the publish step did. */
+export interface PublishSummary {
+  published: number;
+  held: number;
+  outOfScope: number;
+  reasons: Record<string, number>;
+  heldMeets: { slug: string; name: string; reasons: string[] }[];
+}
+
+/** Reasons a report names before it says `+<k> more`. */
+const MAX_REPORTED_REASONS = 5;
+
+/**
+ * `<n> published, <m> held (<reasons>)`: the top five reasons by count, then name, each `name
+ * count`, then `+<k> more`; no parenthesis when nothing is held.
+ */
+export function formatPublishCounts(publish: PublishSummary): string {
+  const head = `${publish.published} published, ${publish.held} held`;
+  const ranked = Object.entries(publish.reasons).sort(
+    ([nameA, countA], [nameB, countB]) => countB - countA || (nameA < nameB ? -1 : 1),
+  );
+  if (publish.held === 0 || ranked.length === 0) return head;
+  const parts = ranked.slice(0, MAX_REPORTED_REASONS).map(([name, count]) => `${name} ${count}`);
+  const more = ranked.length - parts.length;
+  if (more > 0) parts.push(`+${more} more`);
+  return `${head} (${parts.join(", ")})`;
+}
+
 export function formatReportOutcomeAndSummary(input: {
   summary: IngestSummary | null;
   booklets: readonly StoredBookletSummary[];
   /** Summary of the re-read pass; null or absent when the pass did not run or printed none. */
   reread?: IngestSummary | null;
+  /** Reply of the publish step; null or absent when it did not run or failed. */
+  publish?: PublishSummary | null;
   /** D1 rows counted for the UTC day after this run's passes; null or absent when unknown. */
   rowsWrittenToday?: number | null;
   /** Only the stage is read: an error message never reaches a report. */
@@ -783,6 +816,7 @@ export function formatReportOutcomeAndSummary(input: {
   const counts = [
     summary ? formatSummaryCounts(summary) : null,
     reread ? formatRereadCounts(reread) : null,
+    input.publish ? formatPublishCounts(input.publish) : null,
     rowsWrittenToday === null
       ? null
       : `${rowsWrittenToday.toLocaleString("en-US")} rows written today of ${DAILY_INGEST_ROW_BUDGET.toLocaleString("en-US")}`,
@@ -817,6 +851,7 @@ export function formatReportOutcomeAndSummary(input: {
     summary.ingested > 0 ||
     summary.deferred > 0 ||
     (reread !== null && reread.ingested > 0) ||
+    (input.publish?.published ?? 0) > 0 ||
     workerRefused
       ? "update"
       : "ok";
@@ -1155,6 +1190,60 @@ async function waitForWorkerHealth(
   );
 }
 
+/**
+ * Asks the Worker to publish every ready meet (`POST /api/ingest/publish`) and returns its reply.
+ * The step is idempotent, so a failed call is retried with the client's default delays. A reply
+ * that is not a JSON object with the expected counts is rejected without a retry.
+ */
+export async function publishReadyMeets(
+  apiUrl: string,
+  token: string,
+  headers: Record<string, string>,
+  httpOpts: HttpRetryOptions,
+  signal: AbortSignal,
+): Promise<PublishSummary> {
+  const url = new URL("/api/ingest/publish", apiUrl).href;
+  return await requestWithRetry(
+    url,
+    {
+      method: "POST",
+      redirect: "error",
+      headers: { ...headers, authorization: `Bearer ${token}` },
+    },
+    async (res) => {
+      const body = parseJsonObject(await res.text(), "Publish response");
+      const { published, held, outOfScope, reasons, heldMeets } = body;
+      if (!isCount(published) || !isCount(held) || !isCount(outOfScope)) {
+        throw new NonRetriableError("Publish response: counts must be non-negative integers");
+      }
+      if (
+        typeof reasons !== "object" ||
+        reasons === null ||
+        Array.isArray(reasons) ||
+        !Object.values(reasons).every(isCount)
+      ) {
+        throw new NonRetriableError("Publish response: reasons must map names to counts");
+      }
+      if (
+        !Array.isArray(heldMeets) ||
+        !heldMeets.every(
+          (meet) =>
+            typeof meet === "object" &&
+            meet !== null &&
+            typeof meet.slug === "string" &&
+            typeof meet.name === "string" &&
+            Array.isArray(meet.reasons) &&
+            meet.reasons.every((reason: unknown) => typeof reason === "string"),
+        )
+      ) {
+        throw new NonRetriableError("Publish response: heldMeets is malformed");
+      }
+      return { published, held, outOfScope, reasons, heldMeets } as PublishSummary;
+    },
+    { ...httpOpts, signal, timeoutMs: Math.min(httpOpts.timeoutMs ?? 120_000, 120_000) },
+  );
+}
+
 async function pingHealthchecks(
   hcUrl: string,
   suffix: "" | "/start" | "/fail",
@@ -1270,6 +1359,7 @@ async function executeOwnedRun(params: {
   let ingestSummary: IngestSummary | null = null;
   let storedBooklets: StoredBookletSummary[] = [];
   let rereadSummary: IngestSummary | null = null;
+  let publishSummary: PublishSummary | null = null;
   let rowsWrittenToday: number | null = null;
   let stageError: { stage: string; message: string } | undefined;
   let hcUrl: string | undefined;
@@ -1627,8 +1717,34 @@ async function executeOwnedRun(params: {
     const ingestPass = await runBudgetedPass("ingest", []);
     ingestSummary = ingestPass.parsed.summary;
     storedBooklets = ingestPass.parsed.booklets;
+
+    // Publish the ready meets of every stored booklet, also after a failed booklet: one bad file
+    // must not keep complete meets hidden. Held meets never fail the run; a failed call does, but
+    // an earlier pass failure stays the reported cause.
+    let publishFailure: StageError | undefined;
+    try {
+      publishSummary = await publishReadyMeets(
+        apiUrl,
+        ingestToken as string,
+        accessServiceTokenHeaders(accessService),
+        { ...httpOpts, accessProtected: !localMode },
+        workController.signal,
+      );
+    } catch (err) {
+      publishFailure = new StageError(
+        "publish",
+        redactSecrets(err instanceof Error ? err.message : String(err), secrets),
+      );
+    }
+    if (publishSummary) {
+      await logLine(`Publish: ${formatPublishCounts(publishSummary)}`);
+      for (const held of publishSummary.heldMeets) {
+        await logLine(`Held ${held.slug} (${held.name}): ${held.reasons.join(", ")}`);
+      }
+    }
     if (rereadPass.failure) throw rereadPass.failure;
     if (ingestPass.failure) throw ingestPass.failure;
+    if (publishFailure) throw publishFailure;
   } catch (err) {
     if (err instanceof StageError) {
       stageError = { stage: err.stage, message: redactSecrets(err.message, secrets) };
@@ -1713,6 +1829,7 @@ async function executeOwnedRun(params: {
                 summary: ingestSummary,
                 booklets: storedBooklets,
                 reread: rereadSummary,
+                publish: publishSummary,
                 rowsWrittenToday,
                 stageError,
               });
@@ -1819,6 +1936,7 @@ async function executeOwnedRun(params: {
             summary: ingestSummary,
             booklets: storedBooklets,
             reread: rereadSummary,
+            publish: publishSummary,
             rowsWrittenToday,
             stageError,
           });

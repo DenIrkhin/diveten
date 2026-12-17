@@ -7,6 +7,7 @@ import { isAbsolute, join, resolve } from "node:path";
 import type { IngestSummary } from "../ingest/index.ts";
 import {
   evaluateEligibility,
+  formatPublishCounts,
   formatReportOutcomeAndSummary,
   KEYCHAIN_ACCESS_CLIENT_ID,
   KEYCHAIN_ACCESS_CLIENT_SECRET,
@@ -31,6 +32,18 @@ import { DAILY_INGEST_ROW_BUDGET } from "../src/ingest/budget.ts";
 
 const TEST_SESSION_ID = "00000000-0000-4000-8000-000000000001";
 const REPO_ROOT = resolve(import.meta.dir, "..");
+
+const PUBLISH_PATH = "/api/ingest/publish";
+// The publish step's reply when no meet is ready or held: every fake API a run can reach it on
+// answers this.
+const EMPTY_PUBLISH_REPLY = { published: 0, held: 0, outOfScope: 0, reasons: {}, heldMeets: [] };
+
+/** The answer of a fake API to a request that is not health or Healthchecks. */
+function fakeApiReply(url: string): Response {
+  return new URL(url).pathname === PUBLISH_PATH
+    ? Response.json(EMPTY_PUBLISH_REPLY)
+    : Response.json({ ok: true });
+}
 
 function computeMiddayTimezone(now: Date = new Date()): string {
   const offset = 12 - now.getUTCHours();
@@ -353,6 +366,7 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
       port: 0,
       fetch(req) {
         const url = new URL(req.url);
+        if (url.pathname === PUBLISH_PATH) return Response.json(EMPTY_PUBLISH_REPLY);
         if (url.pathname === "/api/health") return Response.json({ ok: true });
         if (url.pathname.startsWith("/hc")) {
           pings.push(url.pathname);
@@ -437,6 +451,7 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
       port: 0,
       fetch(req) {
         const url = new URL(req.url);
+        if (url.pathname === PUBLISH_PATH) return Response.json(EMPTY_PUBLISH_REPLY);
         if (url.pathname === "/api/health") return Response.json({ ok: true });
         return new Response("ok", { status: 200 });
       },
@@ -526,7 +541,7 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
     const summary = report[report.indexOf("--summary") + 1];
     const details = report[report.indexOf("--details") + 1];
     expect(summary).toBe(
-      `Nightly failed at ingest. See run log. re-read 0, 0 still outdated; 500,000 rows written today of 500,000. New booklets: ${goodHash} (1 problem).`,
+      `Nightly failed at ingest. See run log. re-read 0, 0 still outdated; 0 published, 0 held; 500,000 rows written today of 500,000. New booklets: ${goodHash} (1 problem).`,
     );
     expect(summary).not.toContain(SRC_MARKER);
     expect(isAbsolute(details)).toBe(true);
@@ -581,7 +596,10 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
           ? "https://hc.invalid/ping-id"
           : "fake-ingest-credential";
       },
-      http: { fetch: async () => Response.json({ ok: true }), retryDelaysMs: [] },
+      http: {
+        fetch: async (resource, init) => fakeApiReply(new Request(resource, init).url),
+        retryDelaysMs: [],
+      },
       runCommand: async (cmd, args, opts) => {
         if (cmd === "pdftotext") {
           childEnvs.push({ cmd, env: opts.env });
@@ -644,8 +662,14 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
   }) {
     await mkdir(input.home, { recursive: true, mode: 0o700 });
     await writeProdConfig(input.home);
-    const fetches: { url: string; headerNames: string[]; idHash: string; secretHash: string }[] =
-      [];
+    const fetches: {
+      url: string;
+      method: string;
+      headerNames: string[];
+      idHash: string;
+      secretHash: string;
+      bearerHash: string;
+    }[] = [];
     const passes: Record<string, string | undefined>[] = [];
     const reports: string[][] = [];
     const securityCalls: string[] = [];
@@ -672,12 +696,14 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
           const req = new Request(resource, init);
           fetches.push({
             url: req.url,
+            method: req.method,
+            bearerHash: accessHash(req.headers.get("authorization")?.replace(/^Bearer /, "")),
             headerNames: [...req.headers.keys()].map((name) => name.toLowerCase()),
             idHash: accessHash(req.headers.get("cf-access-client-id")),
             secretHash: accessHash(req.headers.get("cf-access-client-secret")),
           });
           if (new URL(req.url).pathname === "/api/health" && input.health) return input.health();
-          return Response.json({ ok: true });
+          return fakeApiReply(req.url);
         },
       },
       runCommand: async (cmd, args, opts) => {
@@ -722,9 +748,113 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
       passes,
       securityCalls,
       summary: report[report.indexOf("--summary") + 1],
+      outcome: report[report.indexOf("--outcome") + 1],
       logText: readFileSync(report[report.indexOf("--details") + 1], "utf8"),
     };
   }
+
+  /** A production run whose fake Worker answers the publish step with `reply`. */
+  async function runWithPublishReply(name: string, reply: () => Response) {
+    const hcPaths: string[] = [];
+    const run = await runProductionAccess({
+      home: join(tempRoot, name),
+      keychain: {
+        [KEYCHAIN_INGEST_TOKEN]: "fake-ingest-credential",
+        [KEYCHAIN_HC_URL]: "https://hc.invalid/ping-id",
+      },
+      deps: {
+        http: {
+          retryDelaysMs: [],
+          fetch: async (resource, init) => {
+            const url = new URL(new Request(resource, init).url);
+            if (url.pathname === PUBLISH_PATH) return reply();
+            if (url.hostname === "hc.invalid") {
+              hcPaths.push(url.pathname);
+              return new Response("ok");
+            }
+            return Response.json({ ok: true });
+          },
+        },
+      },
+    });
+    return { ...run, hcPaths };
+  }
+
+  const HELD_SLUG = "e".repeat(64);
+
+  test("the report names how many meets were published and held", async () => {
+    const run = await runWithPublishReply("publish-counts", () =>
+      Response.json({
+        published: 2,
+        held: 3,
+        outOfScope: 40,
+        reasons: { noVenue: 2, clubOnlyHere: 1 },
+        heldMeets: [
+          { slug: HELD_SLUG, name: "Coupe Fictive", reasons: ["noVenue", "clubOnlyHere"] },
+        ],
+      }),
+    );
+    expect(run.code).toBe(0);
+    expect(run.summary).toContain("2 published, 3 held (noVenue 2, clubOnlyHere 1)");
+    expect(run.outcome).toBe("update");
+    expect(run.hcPaths).toEqual(["/ping-id/start", "/ping-id"]);
+    expect(run.logText).toContain("Publish: 2 published, 3 held (noVenue 2, clubOnlyHere 1)");
+    expect(run.logText).toContain(`Held ${HELD_SLUG} (Coupe Fictive): noVenue, clubOnlyHere`);
+    console.log(
+      `CHECK A5 publish summary="${run.summary}" outcome=${run.outcome} healthchecks=${run.hcPaths.join(",")}`,
+    );
+  });
+
+  test("held meets do not fail the run", async () => {
+    const run = await runWithPublishReply("publish-held-only", () =>
+      Response.json({
+        published: 0,
+        held: 1,
+        outOfScope: 0,
+        reasons: { noVenue: 1 },
+        heldMeets: [{ slug: HELD_SLUG, name: "Coupe Fictive", reasons: ["noVenue"] }],
+      }),
+    );
+    expect(run.code).toBe(0);
+    expect(run.outcome).toBe("ok");
+    expect(run.summary).toContain("0 published, 1 held (noVenue 1)");
+    expect(run.hcPaths).toEqual(["/ping-id/start", "/ping-id"]);
+    console.log(
+      `CHECK A5 held only outcome=${run.outcome} exit=${run.code} healthchecks=${run.hcPaths.join(",")}`,
+    );
+  });
+
+  test("a failed publish call fails the run", async () => {
+    const replies: Record<string, () => Response> = {
+      "HTTP 500": () => new Response("boom", { status: 500 }),
+      "missing counts": () => Response.json({ ok: true }),
+      "negative count": () =>
+        Response.json({ published: -1, held: 0, outOfScope: 0, reasons: {}, heldMeets: [] }),
+      "not JSON": () => new Response("<html>", { status: 200 }),
+    };
+    for (const [label, reply] of Object.entries(replies)) {
+      const run = await runWithPublishReply(`publish-fail-${label.replaceAll(" ", "-")}`, reply);
+      expect(run.code).toBe(1);
+      expect(run.outcome).toBe("failed");
+      expect(run.summary.startsWith("Nightly failed at publish.")).toBe(true);
+      expect(run.hcPaths).toEqual(["/ping-id/start", "/ping-id/fail"]);
+      console.log(
+        `CHECK A5 publish ${label} exit=${run.code} summary="${run.summary}" healthchecks=${run.hcPaths.join(",")}`,
+      );
+    }
+  });
+
+  test("formatPublishCounts leaves out the reasons when nothing is held and shortens a long list", () => {
+    const base = { published: 3, outOfScope: 0, heldMeets: [] };
+    expect(formatPublishCounts({ ...base, held: 0, reasons: {} })).toBe("3 published, 0 held");
+    expect(formatPublishCounts({ ...base, held: 2, reasons: { b: 2, a: 2 } })).toBe(
+      "3 published, 2 held (a 2, b 2)",
+    );
+    const long = { r1: 7, r2: 6, r3: 5, r4: 4, r5: 3, r6: 2, r7: 2 };
+    expect(formatPublishCounts({ ...base, held: 9, reasons: long })).toBe(
+      "3 published, 9 held (r1 7, r2 6, r3 5, r4 4, r5 3, +2 more)",
+    );
+  });
 
   const NOT_SET_LINE = "Cloudflare Access service token is not set";
 
@@ -745,13 +875,23 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
       expect(request.idHash).toBe(accessHash(ACCESS_ID));
       expect(request.secretHash).toBe(accessHash(ACCESS_SECRET));
     }
-    const others = run.fetches.filter((f) => new URL(f.url).pathname !== "/api/health");
+    const others = run.fetches.filter(
+      (f) => new URL(f.url).pathname !== "/api/health" && new URL(f.url).pathname !== PUBLISH_PATH,
+    );
     expect(others.length).toBeGreaterThan(0);
     for (const request of others) {
       expect(request.headerNames.filter((name) => name.startsWith("cf-access-client-"))).toEqual(
         [],
       );
     }
+    // The publish request is an ingest call: it carries the same Access pair and the bearer token.
+    const publishRequests = run.fetches.filter((f) => new URL(f.url).pathname === PUBLISH_PATH);
+    expect(publishRequests).toHaveLength(1);
+    expect(publishRequests[0].url).toBe(`${PRODUCTION_API_URL}${PUBLISH_PATH}`);
+    expect(publishRequests[0].method).toBe("POST");
+    expect(publishRequests[0].idHash).toBe(accessHash(ACCESS_ID));
+    expect(publishRequests[0].secretHash).toBe(accessHash(ACCESS_SECRET));
+    expect(publishRequests[0].bearerHash).toBe(accessHash("fake-ingest-credential"));
     expect(run.passes).toHaveLength(2);
     for (const env of run.passes) {
       expect(Object.keys(env).sort()).toEqual(
@@ -1224,7 +1364,8 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
     server = Bun.serve({
       hostname: "127.0.0.1",
       port: 0,
-      fetch() {
+      fetch(req) {
+        if (new URL(req.url).pathname === PUBLISH_PATH) return Response.json(EMPTY_PUBLISH_REPLY);
         return new Response("ok", { status: 200 });
       },
     });
@@ -1277,7 +1418,8 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
     server = Bun.serve({
       hostname: "127.0.0.1",
       port: 0,
-      fetch() {
+      fetch(req) {
+        if (new URL(req.url).pathname === PUBLISH_PATH) return Response.json(EMPTY_PUBLISH_REPLY);
         return new Response("ok", { status: 200 });
       },
     });
@@ -1406,7 +1548,8 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
     server = Bun.serve({
       hostname: "127.0.0.1",
       port: 0,
-      fetch() {
+      fetch(req) {
+        if (new URL(req.url).pathname === PUBLISH_PATH) return Response.json(EMPTY_PUBLISH_REPLY);
         return new Response("ok", { status: 200 });
       },
     });
@@ -1592,6 +1735,7 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
         fetch(req) {
           const url = new URL(req.url);
           if (url.pathname.startsWith("/hc")) pings.push(url.pathname);
+          if (url.pathname === PUBLISH_PATH) return Response.json(EMPTY_PUBLISH_REPLY);
           return new Response("ok");
         },
       });
@@ -1653,7 +1797,7 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
       expect(maxRowsOf(run1.ingestCalls[1].args)).toBe("470000");
       expect(run1.outcome).toBe("update");
       expect(run1.summary).toBe(
-        `2 stored; 26 skipped; 0 unsupported; 0 deferred; 0 failed; 0 candidate pairs added; re-read 3, 20 still outdated; 50,000 rows written today of 500,000. New booklets: ${shaA} (0 problems).`,
+        `2 stored; 26 skipped; 0 unsupported; 0 deferred; 0 failed; 0 candidate pairs added; re-read 3, 20 still outdated; 0 published, 0 held; 50,000 rows written today of 500,000. New booklets: ${shaA} (0 problems).`,
       );
       expect(pings).toEqual(["/hc/budget/start", "/hc/budget"]);
       expect(run1.state?.budgetUtcDate).toBe("2026-11-11");
@@ -1684,7 +1828,7 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
       expect(run2.ingestCalls.map((c) => maxRowsOf(c.args))).toEqual(["450000", "438000"]);
       expect(run2.outcome).toBe("update");
       expect(run2.summary).toBe(
-        `${nothingNewCounts}; re-read 1, 19 still outdated; 62,000 rows written today of 500,000.`,
+        `${nothingNewCounts}; re-read 1, 19 still outdated; 0 published, 0 held; 62,000 rows written today of 500,000.`,
       );
       expect(run2.state?.rowsWrittenToday).toBe(62_000);
 
@@ -1801,7 +1945,7 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
       expect(run1.outcome).toBe("failed");
       expect(run1.ingestCalls).toHaveLength(2);
       expect(run1.summary).toBe(
-        `Nightly failed at ingest. See run log. re-read 0, 0 still outdated; 500,000 rows written today of 500,000. New booklets: ${shaD} (1 problem).`,
+        `Nightly failed at ingest. See run log. re-read 0, 0 still outdated; 0 published, 0 held; 500,000 rows written today of 500,000. New booklets: ${shaD} (1 problem).`,
       );
       expect(run1.state?.succeeded).toBe(false);
       expect(run1.state?.budgetUtcDate).toBe("2026-11-11");
@@ -1817,7 +1961,7 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
       expect(run2.ingestCalls.map((c) => maxRowsOf(c.args))).toEqual(["0", "0"]);
       expect(run2.outcome).toBe("ok");
       expect(run2.summary).toBe(
-        `${nothingNewCounts}; re-read 0, 0 still outdated; 500,000 rows written today of 500,000.`,
+        `${nothingNewCounts}; re-read 0, 0 still outdated; 0 published, 0 held; 500,000 rows written today of 500,000.`,
       );
     });
 
@@ -1842,7 +1986,7 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
       expect(run1.ingestCalls[1].args).not.toContain("--reread");
       expect(maxRowsOf(run1.ingestCalls[1].args)).toBe("460000");
       expect(run1.summary).toBe(
-        "Nightly failed: 1 stored; 26 skipped; 0 unsupported; 0 deferred; 1 failed; 0 candidate pairs added; re-read 4, 20 still outdated; 61,000 rows written today of 500,000.",
+        "Nightly failed: 1 stored; 26 skipped; 0 unsupported; 0 deferred; 1 failed; 0 candidate pairs added; re-read 4, 20 still outdated; 0 published, 0 held; 61,000 rows written today of 500,000.",
       );
       expect(pings).toEqual(["/hc/budget/start", "/hc/budget/fail"]);
       expect(run1.state?.succeeded).toBe(false);
@@ -1914,7 +2058,7 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
       expect(run1.outcome).toBe("failed");
       expect(run1.ingestCalls.map((c) => maxRowsOf(c.args))).toEqual(["500000", "470000"]);
       expect(run1.summary).toBe(
-        `Nightly failed: ${nothingNewCounts}; re-read 2, 5 still outdated, 1 failed; 30,000 rows written today of 500,000.`,
+        `Nightly failed: ${nothingNewCounts}; re-read 2, 5 still outdated, 1 failed; 0 published, 0 held; 30,000 rows written today of 500,000.`,
       );
       expect(pings).toEqual(["/hc/budget/start", "/hc/budget/fail"]);
       expect(run1.state?.succeeded).toBe(false);
@@ -2110,6 +2254,7 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
         fetch(req) {
           const url = new URL(req.url);
           if (url.pathname.startsWith("/hc")) pings.push(url.pathname);
+          if (url.pathname === PUBLISH_PATH) return Response.json(EMPTY_PUBLISH_REPLY);
           return new Response("ok");
         },
       });
@@ -2221,6 +2366,7 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
       port: 0,
       fetch(req) {
         const url = new URL(req.url);
+        if (url.pathname === PUBLISH_PATH) return Response.json(EMPTY_PUBLISH_REPLY);
         if (url.pathname === "/api/health") return Response.json({ ok: true });
         if (url.pathname.startsWith("/hc")) {
           pings.push(url.pathname);
@@ -2391,7 +2537,8 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
     server = Bun.serve({
       hostname: "127.0.0.1",
       port: 0,
-      fetch() {
+      fetch(req) {
+        if (new URL(req.url).pathname === PUBLISH_PATH) return Response.json(EMPTY_PUBLISH_REPLY);
         return new Response("ok", { status: 200 });
       },
     });
@@ -2546,6 +2693,7 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
       port: 0,
       fetch(req) {
         const url = new URL(req.url);
+        if (url.pathname === PUBLISH_PATH) return Response.json(EMPTY_PUBLISH_REPLY);
         if (url.pathname === "/api/health") return Response.json({ ok: true });
         if (url.pathname.startsWith("/hc")) {
           pings.push(url.pathname);
@@ -2792,6 +2940,7 @@ wait
         port: 0,
         fetch(req) {
           const url = new URL(req.url);
+          if (url.pathname === PUBLISH_PATH) return Response.json(EMPTY_PUBLISH_REPLY);
           if (url.pathname === "/api/health") return Response.json({ ok: true });
           if (url.pathname.startsWith("/hc")) {
             pings.push(url.pathname);
@@ -3010,6 +3159,7 @@ process.exit(code);
       port: 0,
       fetch(req) {
         const url = new URL(req.url);
+        if (url.pathname === PUBLISH_PATH) return Response.json(EMPTY_PUBLISH_REPLY);
         if (url.pathname === "/api/health") return Response.json({ ok: true });
         if (url.pathname.startsWith("/hc")) {
           pings.push(url.pathname);
@@ -3294,6 +3444,7 @@ appendFileSync(${JSON.stringify(reportOutPath)}, JSON.stringify(out) + "\\n");
         if (url.pathname === "/api/health") {
           return Response.json({ ok: true });
         }
+        if (url.pathname === PUBLISH_PATH) return Response.json(EMPTY_PUBLISH_REPLY);
         if (url.pathname.startsWith("/hc")) {
           pings.push(url.pathname);
           return new Response("ok", { status: 200 });

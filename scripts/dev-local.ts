@@ -7,6 +7,9 @@
 //                                        ingest CLI; PDFs cached by SHA-256 in temp/dev-local/pdfs/
 //   bun run dev:local --pdf-dir <dir>    load the PDFs in <dir> instead; no network
 //
+// The Worker's ingest token is random for each run. Set DEV_LOCAL_INGEST_TOKEN to choose it, for
+// example to call the nightly's publish step against http://127.0.0.1:8787.
+//
 // Everything listens on 127.0.0.1:
 //   8786  stand-in for Cloudflare Access, which only runs at Cloudflare's edge: a key pair made at
 //         start, its public key at /cdn-cgi/access/certs, and one signed token for the owner
@@ -725,9 +728,11 @@ async function main(): Promise<void> {
     servers.push(access.server, startOwnerProxy(access.token));
     if (opts.load) servers.push(startBookletServer(booklets));
 
-    const ingestToken = new Bun.CryptoHasher("sha256")
-      .update(crypto.getRandomValues(new Uint8Array(32)))
-      .digest("hex");
+    const ingestToken =
+      process.env.DEV_LOCAL_INGEST_TOKEN?.trim() ||
+      new Bun.CryptoHasher("sha256")
+        .update(crypto.getRandomValues(new Uint8Array(32)))
+        .digest("hex");
     const log = openSync(WRANGLER_LOG, "w");
     const wrangler = startChild(
       [
