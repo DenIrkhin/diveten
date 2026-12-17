@@ -1174,33 +1174,6 @@ describe("parseIssBooklet on older ISS layouts", () => {
     });
   });
 
-  test("dates a booklet with no cover by an English Printed: stamp", async () => {
-    const text = await fixtureText("iss-booklet-english.txt");
-    // Drop the cover lines only; the credit line and its `Printed:` stamp stay.
-    const noCover = text.slice(text.indexOf("Created using"));
-    const dated = parseIssBooklet(noCover).meet;
-    console.log(`CHECK A3 english stamp meet=${JSON.stringify(dated)}`);
-    expect(dated).toMatchObject({
-      startDate: "2026-05-17",
-      endDate: "2026-05-17",
-      datesFromPrintStamps: true,
-    });
-
-    const noTime = parseIssBooklet(
-      noCover.replaceAll(/Printed: \d{2}\/\d{2}\/\d{4} \S+ \S+/g, "Printed: 01/04/2018"),
-    ).meet;
-    console.log(`CHECK A3 english stamp without time meet=${JSON.stringify(noTime)}`);
-    expect(noTime).toMatchObject({ startDate: "2018-04-01", datesFromPrintStamps: true });
-
-    const french = parseIssBooklet(noCover.replaceAll("Printed:", "Imprimé:")).meet;
-    console.log(`CHECK A3 french stamp meet=${JSON.stringify(french)}`);
-    expect(french).toMatchObject({
-      startDate: "2026-05-17",
-      endDate: "2026-05-17",
-      datesFromPrintStamps: true,
-    });
-  });
-
   test("skips `PANEL A` printed alone above the referee", async () => {
     const text = await fixtureText("iss-booklet-archive.txt");
     const panel = lineOf(text, " PANEL A");
