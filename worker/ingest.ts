@@ -25,6 +25,7 @@ import {
   type MergesResponse,
 } from "../src/ingest/types.ts";
 import { normalizeName } from "../src/match/names.ts";
+import { publishReadyMeets } from "./auto-publish.ts";
 import {
   createDb,
   executeBatch,
@@ -1001,6 +1002,16 @@ async function routeIngest(request: Request, env: Bindings): Promise<Response> {
         { status: 500, headers: COMMON_HEADERS },
       );
     }
+  }
+
+  if (pathname === "/api/ingest/publish") {
+    if (request.method !== "POST") {
+      return Response.json(
+        { error: "Method Not Allowed" },
+        { status: 405, headers: { allow: "POST", ...COMMON_HEADERS } },
+      );
+    }
+    return Response.json(await publishReadyMeets(env), { headers: COMMON_HEADERS });
   }
 
   if (pathname === "/api/ingest/merges") {
