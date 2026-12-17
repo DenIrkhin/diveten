@@ -45,7 +45,11 @@ Open the app as the owner at http://127.0.0.1:8788 and the admin pages at
 http://127.0.0.1:8788/admin. Cloudflare Access only runs at Cloudflare's edge, so the script starts a
 loopback stand-in for it on port 8786 that signs one token for `owner@example.com`, and port 8788
 adds that token to every request. The Worker itself listens on 8787 and the booklet page for a load
-on 8789, all on 127.0.0.1. A load publishes nothing: new meets wait in `/admin`. It prints a table
+on 8789, all on 127.0.0.1. A load publishes nothing: new meets wait in `/admin`. In production the
+nightly then publishes by default every complete meet that starts on or after 2026-08-15 and passes
+the admin's checks (`POST /api/ingest/publish`); earlier meets wait for the owner. Set
+`DEV_LOCAL_INGEST_TOKEN` to choose the Worker's ingest token and call that step on the local
+Worker. A load prints a table
 per booklet and writes it, with the problem lines, to `temp/dev-local/load-report.md`. Booklets from
 the source pages then get their original link back in the local D1, so the app and `/admin` show and
 link the real site, as in production. The script prints `dev-local ready` when the app answers and
