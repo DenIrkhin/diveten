@@ -756,6 +756,8 @@ export interface PublishSummary {
   published: number;
   held: number;
   outOfScope: number;
+  /** Meets left alone per reason; the counts add up to `outOfScope`. */
+  outOfScopeReasons: Record<string, number>;
   reasons: Record<string, number>;
   heldMeets: { slug: string; name: string; reasons: string[] }[];
 }
@@ -763,20 +765,37 @@ export interface PublishSummary {
 /** Reasons a report names before it says `+<k> more`. */
 const MAX_REPORTED_REASONS = 5;
 
+/** The top five reasons by count, then name, each `name count`, then `+<k> more`; empty for none. */
+function formatTopReasons(reasons: Record<string, number>): string {
+  const ranked = Object.entries(reasons).sort(
+    ([nameA, countA], [nameB, countB]) => countB - countA || (nameA < nameB ? -1 : 1),
+  );
+  const parts = ranked.slice(0, MAX_REPORTED_REASONS).map(([name, count]) => `${name} ${count}`);
+  const more = ranked.length - parts.length;
+  if (more > 0) parts.push(`+${more} more`);
+  return parts.join(", ");
+}
+
 /**
  * `<n> published, <m> held (<reasons>)`: the top five reasons by count, then name, each `name
  * count`, then `+<k> more`; no parenthesis when nothing is held.
  */
 export function formatPublishCounts(publish: PublishSummary): string {
   const head = `${publish.published} published, ${publish.held} held`;
-  const ranked = Object.entries(publish.reasons).sort(
-    ([nameA, countA], [nameB, countB]) => countB - countA || (nameA < nameB ? -1 : 1),
-  );
-  if (publish.held === 0 || ranked.length === 0) return head;
-  const parts = ranked.slice(0, MAX_REPORTED_REASONS).map(([name, count]) => `${name} ${count}`);
-  const more = ranked.length - parts.length;
-  if (more > 0) parts.push(`+${more} more`);
-  return `${head} (${parts.join(", ")})`;
+  const text = formatTopReasons(publish.reasons);
+  if (publish.held === 0 || text === "") return head;
+  return `${head} (${text})`;
+}
+
+/**
+ * `<n> left alone (<reasons>)` for the meets the step never touches (before the start date or with
+ * none), ranked like the held reasons; null when no meet is left alone.
+ */
+export function formatLeftAlone(publish: PublishSummary): string | null {
+  if (publish.outOfScope === 0) return null;
+  const head = `${publish.outOfScope} left alone`;
+  const text = formatTopReasons(publish.outOfScopeReasons);
+  return text === "" ? head : `${head} (${text})`;
 }
 
 export function formatReportOutcomeAndSummary(input: {
@@ -817,6 +836,7 @@ export function formatReportOutcomeAndSummary(input: {
     summary ? formatSummaryCounts(summary) : null,
     reread ? formatRereadCounts(reread) : null,
     input.publish ? formatPublishCounts(input.publish) : null,
+    input.publish ? formatLeftAlone(input.publish) : null,
     rowsWrittenToday === null
       ? null
       : `${rowsWrittenToday.toLocaleString("en-US")} rows written today of ${DAILY_INGEST_ROW_BUDGET.toLocaleString("en-US")}`,
@@ -1212,7 +1232,7 @@ export async function publishReadyMeets(
     },
     async (res) => {
       const body = parseJsonObject(await res.text(), "Publish response");
-      const { published, held, outOfScope, reasons, heldMeets } = body;
+      const { published, held, outOfScope, outOfScopeReasons, reasons, heldMeets } = body;
       if (!isCount(published) || !isCount(held) || !isCount(outOfScope)) {
         throw new NonRetriableError("Publish response: counts must be non-negative integers");
       }
@@ -1223,6 +1243,14 @@ export async function publishReadyMeets(
         !Object.values(reasons).every(isCount)
       ) {
         throw new NonRetriableError("Publish response: reasons must map names to counts");
+      }
+      if (
+        typeof outOfScopeReasons !== "object" ||
+        outOfScopeReasons === null ||
+        Array.isArray(outOfScopeReasons) ||
+        !Object.values(outOfScopeReasons).every(isCount)
+      ) {
+        throw new NonRetriableError("Publish response: outOfScopeReasons must map names to counts");
       }
       if (
         !Array.isArray(heldMeets) ||
@@ -1238,7 +1266,14 @@ export async function publishReadyMeets(
       ) {
         throw new NonRetriableError("Publish response: heldMeets is malformed");
       }
-      return { published, held, outOfScope, reasons, heldMeets } as PublishSummary;
+      return {
+        published,
+        held,
+        outOfScope,
+        outOfScopeReasons,
+        reasons,
+        heldMeets,
+      } as PublishSummary;
     },
     { ...httpOpts, signal, timeoutMs: Math.min(httpOpts.timeoutMs ?? 120_000, 120_000) },
   );
@@ -1738,6 +1773,8 @@ async function executeOwnedRun(params: {
     }
     if (publishSummary) {
       await logLine(`Publish: ${formatPublishCounts(publishSummary)}`);
+      const leftAlone = formatLeftAlone(publishSummary);
+      if (leftAlone !== null) await logLine(`Left alone: ${leftAlone}`);
       for (const held of publishSummary.heldMeets) {
         await logLine(`Held ${held.slug} (${held.name}): ${held.reasons.join(", ")}`);
       }

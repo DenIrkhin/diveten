@@ -7,6 +7,7 @@ import { isAbsolute, join, resolve } from "node:path";
 import type { IngestSummary } from "../ingest/index.ts";
 import {
   evaluateEligibility,
+  formatLeftAlone,
   formatPublishCounts,
   formatReportOutcomeAndSummary,
   KEYCHAIN_ACCESS_CLIENT_ID,
@@ -36,7 +37,14 @@ const REPO_ROOT = resolve(import.meta.dir, "..");
 const PUBLISH_PATH = "/api/ingest/publish";
 // The publish step's reply when no meet is ready or held: every fake API a run can reach it on
 // answers this.
-const EMPTY_PUBLISH_REPLY = { published: 0, held: 0, outOfScope: 0, reasons: {}, heldMeets: [] };
+const EMPTY_PUBLISH_REPLY = {
+  published: 0,
+  held: 0,
+  outOfScope: 0,
+  outOfScopeReasons: {},
+  reasons: {},
+  heldMeets: [],
+};
 
 /** The answer of a fake API to a request that is not health or Healthchecks. */
 function fakeApiReply(url: string): Response {
@@ -788,6 +796,7 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
         published: 2,
         held: 3,
         outOfScope: 40,
+        outOfScopeReasons: { "starts before 2026-08-15": 38, "no start date": 2 },
         reasons: { noVenue: 2, clubOnlyHere: 1 },
         heldMeets: [
           { slug: HELD_SLUG, name: "Coupe Fictive", reasons: ["noVenue", "clubOnlyHere"] },
@@ -795,11 +804,17 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
       }),
     );
     expect(run.code).toBe(0);
-    expect(run.summary).toContain("2 published, 3 held (noVenue 2, clubOnlyHere 1)");
+    expect(run.summary).toContain(
+      "2 published, 3 held (noVenue 2, clubOnlyHere 1); 40 left alone (starts before 2026-08-15 38, no start date 2)",
+    );
     expect(run.outcome).toBe("update");
     expect(run.hcPaths).toEqual(["/ping-id/start", "/ping-id"]);
     expect(run.logText).toContain("Publish: 2 published, 3 held (noVenue 2, clubOnlyHere 1)");
     expect(run.logText).toContain(`Held ${HELD_SLUG} (Coupe Fictive): noVenue, clubOnlyHere`);
+    expect(run.logText).toContain(
+      "Left alone: 40 left alone (starts before 2026-08-15 38, no start date 2)",
+    );
+    console.log(`CHECK A1 report summary="${run.summary}"`);
     console.log(
       `CHECK A5 publish summary="${run.summary}" outcome=${run.outcome} healthchecks=${run.hcPaths.join(",")}`,
     );
@@ -811,6 +826,7 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
         published: 0,
         held: 1,
         outOfScope: 0,
+        outOfScopeReasons: {},
         reasons: { noVenue: 1 },
         heldMeets: [{ slug: HELD_SLUG, name: "Coupe Fictive", reasons: ["noVenue"] }],
       }),
@@ -829,7 +845,23 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
       "HTTP 500": () => new Response("boom", { status: 500 }),
       "missing counts": () => Response.json({ ok: true }),
       "negative count": () =>
-        Response.json({ published: -1, held: 0, outOfScope: 0, reasons: {}, heldMeets: [] }),
+        Response.json({
+          published: -1,
+          held: 0,
+          outOfScope: 0,
+          outOfScopeReasons: {},
+          reasons: {},
+          heldMeets: [],
+        }),
+      "malformed outOfScopeReasons": () =>
+        Response.json({
+          published: 0,
+          held: 0,
+          outOfScope: 1,
+          outOfScopeReasons: { a: -1 },
+          reasons: {},
+          heldMeets: [],
+        }),
       "not JSON": () => new Response("<html>", { status: 200 }),
     };
     for (const [label, reply] of Object.entries(replies)) {
@@ -845,7 +877,7 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
   });
 
   test("formatPublishCounts leaves out the reasons when nothing is held and shortens a long list", () => {
-    const base = { published: 3, outOfScope: 0, heldMeets: [] };
+    const base = { published: 3, outOfScope: 0, outOfScopeReasons: {}, heldMeets: [] };
     expect(formatPublishCounts({ ...base, held: 0, reasons: {} })).toBe("3 published, 0 held");
     expect(formatPublishCounts({ ...base, held: 2, reasons: { b: 2, a: 2 } })).toBe(
       "3 published, 2 held (a 2, b 2)",
@@ -854,6 +886,20 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
     expect(formatPublishCounts({ ...base, held: 9, reasons: long })).toBe(
       "3 published, 9 held (r1 7, r2 6, r3 5, r4 4, r5 3, +2 more)",
     );
+  });
+
+  test("formatLeftAlone names the reasons of the meets left alone and shortens a long list", () => {
+    const base = { published: 0, held: 0, reasons: {}, heldMeets: [] };
+    const none = formatLeftAlone({ ...base, outOfScope: 0, outOfScopeReasons: {} });
+    const noReasons = formatLeftAlone({ ...base, outOfScope: 4, outOfScopeReasons: {} });
+    const long = { r1: 7, r2: 6, r3: 5, r4: 4, r5: 3, r6: 2, r7: 2 };
+    const longText = formatLeftAlone({ ...base, outOfScope: 29, outOfScopeReasons: long });
+    console.log(
+      `CHECK A1 formatLeftAlone none=${JSON.stringify(none)} noReasons=${JSON.stringify(noReasons)} long=${JSON.stringify(longText)}`,
+    );
+    expect(none).toBeNull();
+    expect(noReasons).toBe("4 left alone");
+    expect(longText).toBe("29 left alone (r1 7, r2 6, r3 5, r4 4, r5 3, +2 more)");
   });
 
   const NOT_SET_LINE = "Cloudflare Access service token is not set";
