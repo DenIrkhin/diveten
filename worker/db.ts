@@ -229,6 +229,29 @@ export function bumpDataVersion(db: Kysely<Database>): CompiledQuery {
   return sql`UPDATE data_version SET version = version + 1 WHERE id = 1`.compile(db);
 }
 
+/**
+ * The statements that publish (`value` 1) or unpublish (`value` 0) the meets with the given slugs,
+ * in this order: the slugs that match no meet (one `value` column), the update of the meets that
+ * are in the other state (its `meta.changes` is the count), and the data version bump. The bulk
+ * publish route in /admin and the nightly's publish step both send these in one `executeBatch`.
+ */
+export function publishManyStatements(
+  db: Kysely<Database>,
+  slugs: string[],
+  value: 0 | 1,
+): CompiledQuery[] {
+  const list = JSON.stringify(slugs);
+  return [
+    sql`SELECT value FROM json_each(${list})
+          WHERE value NOT IN (SELECT slug FROM meet) ORDER BY key`.compile(db),
+    sql`UPDATE meet SET published = ${value}
+          WHERE published <> ${value} AND slug IN (SELECT value FROM json_each(${list}))`.compile(
+      db,
+    ),
+    bumpDataVersion(db),
+  ];
+}
+
 /** The ids a results write touched, as stored in `results_change.touched`. */
 export interface ResultsTouched {
   meets?: string[];
