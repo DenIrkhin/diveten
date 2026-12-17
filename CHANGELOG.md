@@ -7,6 +7,8 @@
   The nightly report says "<n> published, <m> held (reasons); <k> left alone (reasons)", so it
   says why a meet before 2026-08-15 or with no start date is left alone. Earlier meets and held
   meets still wait for the owner in `/admin`.
+- The nightly report counts the fall 2026 meets already published, and booklets that print an
+  English `Printed:` stamp get a start date from it.
 - `bun run dev:local` also serves the local app on port 8785 as a signed-in reader who is not the
   owner: app pages work and `/admin` answers 403.
 - The nightly ingest no longer fails when a booklet link answers with a web page instead of the
