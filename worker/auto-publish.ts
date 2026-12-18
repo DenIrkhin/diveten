@@ -18,6 +18,8 @@ export interface PublishReply {
   held: number;
   /** Unpublished meets with no start date or one before AUTO_PUBLISH_FROM, never touched. */
   outOfScope: number;
+  /** Published meets that start on or after AUTO_PUBLISH_FROM, left as they are. */
+  alreadyPublished: number;
   /** Unpublished meets left alone per reason (`scopeReason`); the counts add up to `outOfScope`. */
   outOfScopeReasons: Record<string, number>;
   /** Held meets per reason, over all held meets. */
@@ -51,9 +53,10 @@ export function heldReasons(meet: AdminMeet, hasFingerprint: boolean): string[] 
 /**
  * Publishes every unpublished meet that starts on or after AUTO_PUBLISH_FROM, is parsed, has an
  * event and passes the admin Meets list's own checks. Never unpublishes and never touches a meet
- * outside the scope. Changes only `meet.published` and the data version in D1, one batch per at
- * most PUBLISH_BATCH meets; nothing is written when no meet is ready. The admin checks copy in R2
- * may be refreshed, but the change log rows (`results_change`) are kept for the next admin load.
+ * outside the scope. It also counts the published meets in scope and changes none of them.
+ * Changes only `meet.published` and the data version in D1, one batch per at most PUBLISH_BATCH
+ * meets; nothing is written when no meet is ready. The admin checks copy in R2 may be refreshed,
+ * but the change log rows (`results_change`) are kept for the next admin load.
  */
 export async function publishReadyMeets(env: Pick<Bindings, "DB" | "RAW">): Promise<PublishReply> {
   const meets = await listAdminMeets(env.DB, env.RAW, { keepChangeLog: true });
@@ -71,8 +74,12 @@ export async function publishReadyMeets(env: Pick<Bindings, "DB" | "RAW">): Prom
   const heldMeets: PublishReply["heldMeets"] = [];
   const reasons: Record<string, number> = {};
   let held = 0;
+  let alreadyPublished = 0;
   for (const meet of meets) {
-    if (meet.published) continue;
+    if (meet.published) {
+      if (scopeReason(meet) === null) alreadyPublished++;
+      continue;
+    }
     const outside = scopeReason(meet);
     if (outside !== null) {
       outOfScope++;
@@ -101,5 +108,5 @@ export async function publishReadyMeets(env: Pick<Bindings, "DB" | "RAW">): Prom
     published += results[1]?.meta.changes ?? 0;
   }
 
-  return { published, held, outOfScope, outOfScopeReasons, reasons, heldMeets };
+  return { published, held, outOfScope, alreadyPublished, outOfScopeReasons, reasons, heldMeets };
 }

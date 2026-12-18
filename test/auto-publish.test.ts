@@ -288,6 +288,7 @@ describe("Publishing the ready fall 2026 meets", () => {
       published: 1,
       held: 0,
       outOfScope: 0,
+      alreadyPublished: 0,
       outOfScopeReasons: {},
       reasons: {},
       heldMeets: [],
@@ -312,6 +313,7 @@ describe("Publishing the ready fall 2026 meets", () => {
         published: 0,
         held: 0,
         outOfScope: 1,
+        alreadyPublished: 0,
         outOfScopeReasons: { [why]: 1 },
         reasons: {},
         heldMeets: [],
@@ -344,6 +346,7 @@ describe("Publishing the ready fall 2026 meets", () => {
         published: 0,
         held: 1,
         outOfScope: 0,
+        alreadyPublished: 0,
         outOfScopeReasons: {},
         reasons: Object.fromEntries(reasons.map((reason) => [reason, 1])),
         heldMeets: [{ slug: slugOf(2), name: "Coupe Fictive 2", reasons }],
@@ -370,6 +373,7 @@ describe("Publishing the ready fall 2026 meets", () => {
       published: 1,
       held: 0,
       outOfScope: 2,
+      alreadyPublished: 0,
       outOfScopeReasons: { [`starts before ${AUTO_PUBLISH_FROM}`]: 1, "no start date": 1 },
       reasons: {},
       heldMeets: [],
@@ -391,6 +395,7 @@ describe("Publishing the ready fall 2026 meets", () => {
       published: 0,
       held: 0,
       outOfScope: 0,
+      alreadyPublished: 1,
       outOfScopeReasons: {},
       reasons: {},
       heldMeets: [],
@@ -403,6 +408,42 @@ describe("Publishing the ready fall 2026 meets", () => {
       before.versions.version,
     );
     expectOnlyPublishedChanged(before, after, [], "a1 published meet");
+  });
+
+  test("published meets in scope are counted as already published and never changed", async () => {
+    await seed([
+      { n: 2, startDate: "2026-09-12", published: 1 },
+      { n: 3, startDate: "2026-03-01", published: 1 },
+      { n: 4, startDate: null, published: 1 },
+      { n: 5, startDate: "2026-10-03" },
+    ]);
+    const before = await snapshot();
+    const body = (await (await publish()).json()) as PublishReply;
+    check("a1 already published first reply", body, {
+      published: 1,
+      held: 0,
+      outOfScope: 0,
+      alreadyPublished: 1,
+      outOfScopeReasons: {},
+      reasons: {},
+      heldMeets: [],
+    });
+    check(
+      "a1 already published meets still published",
+      (await published()).filter((slug) => slug !== slugOf(5)),
+      [slugOf(1), slugOf(2), slugOf(3), slugOf(4)].sort(),
+    );
+    const after = await snapshot();
+    expectOnlyPublishedChanged(before, after, [slugOf(5)], "a1 already published");
+
+    const second = (await (await publish()).json()) as PublishReply;
+    check("a1 already published second reply", [second.alreadyPublished, second.published], [2, 0]);
+  });
+
+  test("an unpublished held meet is not counted as already published", async () => {
+    await seed([{ n: 2, startDate: "2026-09-12", venue: null }]);
+    const body = (await (await publish()).json()) as PublishReply;
+    check("a1 held not already published", [body.alreadyPublished, body.held], [0, 1]);
   });
 
   test("nothing ready leaves the data version alone", async () => {
