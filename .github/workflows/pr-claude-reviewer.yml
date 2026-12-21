@@ -605,7 +605,7 @@ jobs:
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           # renovate: datasource=npm depName=bun
-          bun-version: 1.4.4
+          bun-version: 1.4.5
           no-cache: true
           token: ${{ secrets.GITHUB_TOKEN }}
 
@@ -618,7 +618,7 @@ jobs:
         if: steps.plan.outputs.slot1 != ''
         env:
           # renovate: datasource=npm depName=@anthropic-ai/claude-code
-          CLAUDE_CODE_VERSION: "2.1.319"
+          CLAUDE_CODE_VERSION: "2.1.352"
         run: |
           set -euo pipefail
           INSTALL_HOME="${RUNNER_TEMP:?}/claude-code-home"
@@ -661,7 +661,7 @@ jobs:
           HOME: ${{ steps.prep1.outputs.home }}
           CLAUDE_CODE_OAUTH_TOKEN: ""
           ANTHROPIC_API_KEY: ""
-        uses: anthropics/claude-code-action@61a9c274fa7110a66dfafc1bbbced03833eb25fe # v1.0.269
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         with:
           claude_code_oauth_token: ${{ steps.plan.outputs.slot1 == 'token1' && secrets.CLAUDE_CODE_OAUTH_TOKEN || steps.plan.outputs.slot1 == 'token2' && secrets.CLAUDE_CODE_OAUTH_TOKEN_2 || steps.plan.outputs.slot1 == 'token3' && secrets.CLAUDE_CODE_OAUTH_TOKEN_3 || '' }}
           anthropic_api_key: ${{ steps.plan.outputs.slot1 == 'key' && secrets.REVIEWER_ANTHROPIC_API_KEY || '' }}
@@ -749,7 +749,7 @@ jobs:
           HOME: ${{ steps.prep2.outputs.home }}
           CLAUDE_CODE_OAUTH_TOKEN: ""
           ANTHROPIC_API_KEY: ""
-        uses: anthropics/claude-code-action@61a9c274fa7110a66dfafc1bbbced03833eb25fe # v1.0.269
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         with:
           claude_code_oauth_token: ${{ steps.plan.outputs.slot2 == 'token1' && secrets.CLAUDE_CODE_OAUTH_TOKEN || steps.plan.outputs.slot2 == 'token2' && secrets.CLAUDE_CODE_OAUTH_TOKEN_2 || steps.plan.outputs.slot2 == 'token3' && secrets.CLAUDE_CODE_OAUTH_TOKEN_3 || '' }}
           anthropic_api_key: ${{ steps.plan.outputs.slot2 == 'key' && secrets.REVIEWER_ANTHROPIC_API_KEY || '' }}
@@ -837,7 +837,7 @@ jobs:
           HOME: ${{ steps.prep3.outputs.home }}
           CLAUDE_CODE_OAUTH_TOKEN: ""
           ANTHROPIC_API_KEY: ""
-        uses: anthropics/claude-code-action@61a9c274fa7110a66dfafc1bbbced03833eb25fe # v1.0.269
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         with:
           claude_code_oauth_token: ${{ steps.plan.outputs.slot3 == 'token1' && secrets.CLAUDE_CODE_OAUTH_TOKEN || steps.plan.outputs.slot3 == 'token2' && secrets.CLAUDE_CODE_OAUTH_TOKEN_2 || steps.plan.outputs.slot3 == 'token3' && secrets.CLAUDE_CODE_OAUTH_TOKEN_3 || '' }}
           anthropic_api_key: ${{ steps.plan.outputs.slot3 == 'key' && secrets.REVIEWER_ANTHROPIC_API_KEY || '' }}
@@ -925,7 +925,7 @@ jobs:
           HOME: ${{ steps.prep4.outputs.home }}
           CLAUDE_CODE_OAUTH_TOKEN: ""
           ANTHROPIC_API_KEY: ""
-        uses: anthropics/claude-code-action@61a9c274fa7110a66dfafc1bbbced03833eb25fe # v1.0.269
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         with:
           claude_code_oauth_token: ${{ steps.plan.outputs.slot4 == 'token1' && secrets.CLAUDE_CODE_OAUTH_TOKEN || steps.plan.outputs.slot4 == 'token2' && secrets.CLAUDE_CODE_OAUTH_TOKEN_2 || steps.plan.outputs.slot4 == 'token3' && secrets.CLAUDE_CODE_OAUTH_TOKEN_3 || '' }}
           anthropic_api_key: ${{ steps.plan.outputs.slot4 == 'key' && secrets.REVIEWER_ANTHROPIC_API_KEY || '' }}
@@ -1191,7 +1191,7 @@ jobs:
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           # renovate: datasource=npm depName=bun
-          bun-version: 1.4.4
+          bun-version: 1.4.5
           no-cache: true
           token: ${{ secrets.GITHUB_TOKEN }}
 
@@ -1200,7 +1200,7 @@ jobs:
         if: steps.plan.outputs.slot1 != ''
         env:
           # renovate: datasource=npm depName=@anthropic-ai/claude-code
-          CLAUDE_CODE_VERSION: "2.1.319"
+          CLAUDE_CODE_VERSION: "2.1.352"
         run: |
           set -euo pipefail
           INSTALL_HOME="${RUNNER_TEMP:?}/claude-code-home"
@@ -1246,7 +1246,7 @@ jobs:
           HOME: ${{ steps.prep1.outputs.home }}
           CLAUDE_CODE_OAUTH_TOKEN: ""
           ANTHROPIC_API_KEY: ""
-        uses: anthropics/claude-code-action@61a9c274fa7110a66dfafc1bbbced03833eb25fe # v1.0.269
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         with:
           claude_code_oauth_token: ${{ steps.plan.outputs.slot1 == 'token1' && secrets.CLAUDE_CODE_OAUTH_TOKEN || steps.plan.outputs.slot1 == 'token2' && secrets.CLAUDE_CODE_OAUTH_TOKEN_2 || steps.plan.outputs.slot1 == 'token3' && secrets.CLAUDE_CODE_OAUTH_TOKEN_3 || '' }}
           anthropic_api_key: ${{ steps.plan.outputs.slot1 == 'key' && secrets.REVIEWER_ANTHROPIC_API_KEY || '' }}
@@ -1334,7 +1334,7 @@ jobs:
           HOME: ${{ steps.prep2.outputs.home }}
           CLAUDE_CODE_OAUTH_TOKEN: ""
           ANTHROPIC_API_KEY: ""
-        uses: anthropics/claude-code-action@61a9c274fa7110a66dfafc1bbbced03833eb25fe # v1.0.269
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         with:
           claude_code_oauth_token: ${{ steps.plan.outputs.slot2 == 'token1' && secrets.CLAUDE_CODE_OAUTH_TOKEN || steps.plan.outputs.slot2 == 'token2' && secrets.CLAUDE_CODE_OAUTH_TOKEN_2 || steps.plan.outputs.slot2 == 'token3' && secrets.CLAUDE_CODE_OAUTH_TOKEN_3 || '' }}
           anthropic_api_key: ${{ steps.plan.outputs.slot2 == 'key' && secrets.REVIEWER_ANTHROPIC_API_KEY || '' }}
@@ -1422,7 +1422,7 @@ jobs:
           HOME: ${{ steps.prep3.outputs.home }}
           CLAUDE_CODE_OAUTH_TOKEN: ""
           ANTHROPIC_API_KEY: ""
-        uses: anthropics/claude-code-action@61a9c274fa7110a66dfafc1bbbced03833eb25fe # v1.0.269
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         with:
           claude_code_oauth_token: ${{ steps.plan.outputs.slot3 == 'token1' && secrets.CLAUDE_CODE_OAUTH_TOKEN || steps.plan.outputs.slot3 == 'token2' && secrets.CLAUDE_CODE_OAUTH_TOKEN_2 || steps.plan.outputs.slot3 == 'token3' && secrets.CLAUDE_CODE_OAUTH_TOKEN_3 || '' }}
           anthropic_api_key: ${{ steps.plan.outputs.slot3 == 'key' && secrets.REVIEWER_ANTHROPIC_API_KEY || '' }}
@@ -1510,7 +1510,7 @@ jobs:
           HOME: ${{ steps.prep4.outputs.home }}
           CLAUDE_CODE_OAUTH_TOKEN: ""
           ANTHROPIC_API_KEY: ""
-        uses: anthropics/claude-code-action@61a9c274fa7110a66dfafc1bbbced03833eb25fe # v1.0.269
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         with:
           claude_code_oauth_token: ${{ steps.plan.outputs.slot4 == 'token1' && secrets.CLAUDE_CODE_OAUTH_TOKEN || steps.plan.outputs.slot4 == 'token2' && secrets.CLAUDE_CODE_OAUTH_TOKEN_2 || steps.plan.outputs.slot4 == 'token3' && secrets.CLAUDE_CODE_OAUTH_TOKEN_3 || '' }}
           anthropic_api_key: ${{ steps.plan.outputs.slot4 == 'key' && secrets.REVIEWER_ANTHROPIC_API_KEY || '' }}
