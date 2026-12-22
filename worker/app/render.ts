@@ -1,10 +1,10 @@
 import { droppedScoreIndexes, droppedSynchroScoreIndexes } from "../../src/domain/scoring.ts";
 import { DEFAULT_SOURCE_PAGES } from "../../src/ingest/source-pages.ts";
-import { normalizeName } from "../../src/match/names.ts";
 import type { EventTable } from "../db.ts";
 import { diveName } from "../dive-names.ts";
 import {
   APP_TEXT,
+  APPARATUS_ORDER,
   boardLabel,
   calendarLinkLabel,
   cleanAgeGroup,
@@ -14,7 +14,6 @@ import {
   formatMonth,
   type Lang,
   langSwitchHref,
-  roundLabel,
 } from "../i18n.ts";
 import { APP_STORE_BANNER_META, APP_STORE_URL, type PublicPagePath } from "../public-pages.ts";
 import {
@@ -36,6 +35,7 @@ import type {
   ClubMeetRow,
   ClubRow,
   DiveRow,
+  DiverHistoryRow,
   DiverResultRow,
   DiverSearchRow,
   DiverSummaryRow,
@@ -49,6 +49,14 @@ import type {
 } from "./data.ts";
 import { FOLLOW_LIMIT } from "./follow.ts";
 import { MEET_LEVELS, type MeetLevel, meetLevel } from "./level.ts";
+import {
+  BESTS_BOARDS,
+  type BestDive,
+  type BestsBoard,
+  bestsBoard,
+  bestsPeriods,
+  type PersonalBest,
+} from "./personal-best.ts";
 
 export interface AppPageContext {
   lang: Lang;
@@ -74,19 +82,6 @@ export interface ClubsListState {
 
 /** The diver page: by meet (the default) or by board (`?view=board`). */
 export type AthleteView = "meets" | "board";
-
-const APPARATUS_ORDER: Array<EventTable["apparatus"]> = [
-  "1m",
-  "3m",
-  "platform",
-  "synchro_3m",
-  "synchro_10m",
-  "team",
-  "handstand",
-  "high_diving",
-  "rip",
-  null,
-];
 
 const LEVEL_LABELS: Record<
   MeetLevel,
@@ -962,6 +957,7 @@ export function renderDivesPage(
   entry: EntryRow,
   divers: EntryDiverRow[],
   dives: DiveRow[],
+  personalBest: Array<{ diver: EntryDiverRow; dives: number }>,
 ): string {
   const t = APP_TEXT[ctx.lang];
   const label = eventLabel(event, ctx.lang);
@@ -995,6 +991,15 @@ export function renderDivesPage(
     entry.carried_total !== null
       ? `<p class="meta">${escapeHtml(fmt(t.carried, { points: entry.carried_total.toFixed(2) }))}</p>`
       : "";
+
+  // Who set a personal best with this entry, and on how many dives. A pair names the diver.
+  const personalBestHtml = personalBest
+    .map(({ diver, dives: count }) => {
+      const mark =
+        divers.length === 1 ? t.personalBest : fmt(t.personalBestOf, { name: diver.display_name });
+      return `<p class="meta personal-best"><span class="badge-round">${escapeHtml(mark)}</span> ${escapeHtml(diveCount(count, t))}</p>`;
+    })
+    .join("");
 
   // The penalty column only when a dive on this page has one.
   const anyPenalty = dives.some((dv) => dv.penalty !== null && dv.penalty !== 0);
@@ -1097,6 +1102,7 @@ export function renderDivesPage(
   ${clubHtml}
   <p class="rank-summary">${escapeHtml(t.finalRank).replace("{rank}", rankHtml)} — ${escapeHtml(entry.total.toFixed(2))}</p>
   ${carriedHtml}
+  ${personalBestHtml}
   ${anyDropped ? `<p class="meta dropped-note">${escapeHtml(t.droppedNote)}</p>` : ""}
 </div>
 ${
@@ -1335,6 +1341,11 @@ export function renderAthletePage(
     <span class="meet-count">${escapeHtml(meetCountLabel)}</span>
   </div>
 </div>
+<section class="board-card">
+  <ul class="event-list">
+    <li><a class="best-row" href="/athletes/${encodeURIComponent(athlete.id)}/bests"><span class="event-title-link">${escapeHtml(t.personalBests)}</span><span aria-hidden="true">›</span></a></li>
+  </ul>
+</section>
 <nav class="filter-chips" aria-label="${escapeHtml(t.resultsView)}">
   ${viewChip("meets", t.viewByMeet)}
   ${viewChip("board", t.viewByBoard)}
@@ -1351,53 +1362,134 @@ ${privacyHtml}`;
   });
 }
 
-export interface BestTotal {
-  apparatus: NonNullable<EventTable["apparatus"]>;
-  /** Board, then the cleaned age group: "3 m · Junior". */
-  label: string;
-  result: DiverResultRow;
+/** "6 dives": the number of dives a compared total is made of. */
+function diveCount(dives: number, t: (typeof APP_TEXT)["fr" | "en"]): string {
+  return fmt(dives === 1 ? t.diveCountSingle : t.diveCountPlural, { count: dives });
+}
+
+/** A printed height ("7.5M") with a no-break space before its m. */
+function heightLabel(height: string): string {
+  return height.replace(/m$/i, "\u00A0m");
+}
+
+/** One row of the Personal Bests page: the whole row opens the result it was set in. */
+function bestRow(r: DiverResultRow, name: string, meta: string[], points: number): string {
+  return `<li><a class="best-row" href="/meets/${encodeURIComponent(r.slug)}/${r.event_ordinal}/${r.entry_ordinal}">
+  <span class="best-main"><strong>${escapeHtml(name)}</strong> <span class="meta">${escapeHtml(meta.filter(Boolean).join(" · "))}</span></span>
+  <span class="best-points">${escapeHtml(points.toFixed(2))} <span aria-hidden="true">›</span></span>
+</a></li>`;
+}
+
+function bestTotalRow({ result: r, dives, heights, mixed }: PersonalBest, lang: Lang): string {
+  const t = APP_TEXT[lang];
+  const name = [
+    boardLabel(r.apparatus, lang),
+    mixed ? t.mixedSynchro : "",
+    cleanAgeGroup(r.age_group, lang),
+    heights.map(heightLabel).join(", "),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const date = formatDateRange(r.start_date, r.end_date, lang);
+  return bestRow(r, name, [r.name, date, r.city ?? "", diveCount(dives, t)], r.total);
+}
+
+function bestDiveRow({ result: r, code, height, points }: BestDive, lang: Lang): string {
+  const name = height ? `${code} · ${heightLabel(height)}` : code;
+  return bestRow(r, name, [r.name, formatDateRange(r.start_date, r.end_date, lang)], points);
 }
 
 /**
- * The diver's best printed total per event type: board plus age group, the age group cleaned as
- * event labels clean it and compared after normalizeName. Ranked and visitor entries count;
- * exhibition entries, team events (a team total is not the diver's own) and events with no board
- * do not. Printed totals compare like with like: a final carries in the prelim's first dives, so
- * its printed total is one full dive list, as a prelim's or a semifinal's is. The board view names
- * the round of a best total that is not a final. On a tie the newer meet stays. Rows follow
- * APPARATUS_ORDER, then the age group in the page language's order.
+ * A diver's Personal Bests: for all time or one year (`?year=`) and one board (`?board=`), the best
+ * total of each event and age group on the same number of dives, then the best score of each dive.
+ * Each row opens the result it was set in.
  */
-export function bestTotals(results: readonly DiverResultRow[], lang: Lang): BestTotal[] {
-  const best = new Map<
-    string,
-    { apparatus: NonNullable<EventTable["apparatus"]>; ageGroup: string; result: DiverResultRow }
-  >();
-  for (const r of results) {
-    if (r.status === "exhibition" || r.apparatus === null || r.apparatus === "team") continue;
-    const ageGroup = cleanAgeGroup(r.age_group, lang);
-    const key = `${r.apparatus}|${normalizeName(ageGroup)}`;
-    const kept = best.get(key);
-    const better =
-      kept === undefined ||
-      r.total > kept.result.total ||
-      (r.total === kept.result.total && (r.start_date ?? "") > (kept.result.start_date ?? ""));
-    if (better) best.set(key, { apparatus: r.apparatus, ageGroup, result: r });
-  }
-  const collator = new Intl.Collator(lang, { sensitivity: "base", numeric: true });
-  return [...best.values()]
-    .sort(
-      (a, b) =>
-        APPARATUS_ORDER.indexOf(a.apparatus) - APPARATUS_ORDER.indexOf(b.apparatus) ||
-        collator.compare(a.ageGroup, b.ageGroup),
-    )
-    .map(({ apparatus, ageGroup, result }) => ({
-      apparatus,
-      label: [boardLabel(apparatus, lang), ageGroup].filter(Boolean).join(" · "),
-      result,
-    }));
+export function renderPersonalBestsPage(
+  ctx: AppPageContext,
+  athlete: DiverSummaryRow,
+  results: DiverHistoryRow[],
+): string {
+  const t = APP_TEXT[ctx.lang];
+  const periods = bestsPeriods(results, ctx.lang);
+  const asked = ctx.url.searchParams.get("year");
+  const period = periods.find((p) => String(p.year) === asked) ?? periods[0];
+  const boards = BESTS_BOARDS.filter(
+    (board) =>
+      period.totals.some((b) => bestsBoard(b.result.apparatus) === board) ||
+      period.dives.some((d) => d.board === board),
+  );
+  const askedBoard = ctx.url.searchParams.get("board") as BestsBoard | null;
+  const board = askedBoard && boards.includes(askedBoard) ? askedBoard : boards[0];
+
+  const chip = (updates: Record<string, string | null>, label: string, current: boolean) =>
+    `<a href="${escapeHtml(buildQueryHref(ctx.url, updates))}" class="chip"${current ? ' aria-current="true"' : ""}>${escapeHtml(label)}</a>`;
+  const chips = (label: string, items: string[]) =>
+    items.length === 0
+      ? ""
+      : `<nav class="filter-chips" aria-label="${escapeHtml(label)}">
+  ${items.join("\n  ")}
+</nav>`;
+
+  const yearChips =
+    periods.length === 1
+      ? []
+      : periods.map((p) =>
+          chip(
+            { year: p.year === null ? null : String(p.year) },
+            p.year === null ? t.allTime : String(p.year),
+            p === period,
+          ),
+        );
+  const boardChips = boards.map((b) => chip({ board: b }, boardLabel(b, ctx.lang), b === board));
+
+  const list = (id: string, title: string, rows: string[]) =>
+    rows.length === 0
+      ? ""
+      : `<section class="board-card" aria-labelledby="${id}">
+  <h2 id="${id}">${escapeHtml(title)}</h2>
+  <ul class="event-list">
+    ${rows.join("\n")}
+  </ul>
+</section>`;
+
+  const athleteHref = `/athletes/${encodeURIComponent(athlete.id)}`;
+  const body = `<div class="header-card">
+  <h1>${escapeHtml(t.personalBests)}</h1>
+  <p class="meta"><a href="${athleteHref}">${escapeHtml(athlete.display_name)}</a></p>
+</div>
+${chips(t.year, yearChips)}
+${chips(t.board, boardChips)}
+${
+  board === undefined
+    ? `<p class="empty">${escapeHtml(t.noPersonalBests)}</p>`
+    : `${list(
+        "best-totals-title",
+        t.bestTotals,
+        period.totals
+          .filter((b) => bestsBoard(b.result.apparatus) === board)
+          .map((b) => bestTotalRow(b, ctx.lang)),
+      )}
+${list(
+  "best-dives-title",
+  t.bestPerDive,
+  period.dives.filter((d) => d.board === board).map((d) => bestDiveRow(d, ctx.lang)),
+)}`
+}
+<p class="privacy-notice">${escapeHtml(t.privacyNotice)} <a href="${escapeHtml(publicPageHref("/privacy", ctx.lang))}">${escapeHtml(t.privacyPolicyLink)}</a></p>`;
+
+  return layout(ctx, {
+    title: `${t.personalBests} — ${athlete.display_name}`,
+    activeNav: "athletes",
+    breadcrumbs: [
+      { label: t.navAthletes, href: "/athletes" },
+      { label: athlete.display_name, href: athleteHref },
+      { label: t.personalBests },
+    ],
+    body,
+  });
 }
 
-/** The diver page by board: best totals, then each board's results, newest meet first. */
+/** The diver page by board: each board's results, newest meet first. */
 function renderBoardView(
   ctx: AppPageContext,
   results: DiverResultRow[],
@@ -1407,43 +1499,6 @@ function renderBoardView(
   const meetHref = (r: DiverResultRow) => `/meets/${encodeURIComponent(r.slug)}`;
   const meetCell = (r: DiverResultRow) =>
     `<td><a href="${meetHref(r)}">${escapeHtml(r.name)}</a><div class="meta">${escapeHtml(formatDateRange(r.start_date, r.end_date, ctx.lang))}</div></td>`;
-  /** The round badge of a best total that is not a final; "" for a final or no round. */
-  const roundBadge = (r: DiverResultRow) => {
-    const label = r.round === "final" ? null : roundLabel(r.round, ctx.lang);
-    return label ? ` <span class="badge-round">${escapeHtml(label)}</span>` : "";
-  };
-
-  const best = bestTotals(results, ctx.lang);
-  const bestHtml =
-    best.length === 0
-      ? ""
-      : `<section class="content-section" aria-labelledby="best-totals-title">
-  <h2 id="best-totals-title">${escapeHtml(t.bestTotals)}</h2>
-  <div class="table-wrap">
-    <table class="board-table">
-      <thead>
-        <tr>
-          <th>${escapeHtml(t.colEventType)}</th>
-          <th class="num">${escapeHtml(t.colTotal)}</th>
-          <th>${escapeHtml(t.colMeet)}</th>
-        </tr>
-      </thead>
-      <tbody>
-        ${best
-          .map((b) => {
-            const totalText = escapeHtml(b.result.total.toFixed(2));
-            return `<tr>
-  <td>${escapeHtml(b.label)}${roundBadge(b.result)}</td>
-  <td class="num">${b.result.has_dives === 1 ? divesLink(`${meetHref(b.result)}/${b.result.event_ordinal}/${b.result.entry_ordinal}`, athleteName, b.result.total, t) : totalText}</td>
-  ${meetCell(b.result)}
-</tr>`;
-          })
-          .join("")}
-      </tbody>
-    </table>
-  </div>
-</section>`;
-
   // `results` come newest meet first (listDiverResults), so each board keeps that order.
   const boardsHtml = APPARATUS_ORDER.map((apparatus) => ({
     apparatus,
@@ -1483,7 +1538,7 @@ function renderBoardView(
     )
     .join("");
 
-  return `${bestHtml}${boardsHtml}`;
+  return boardsHtml;
 }
 
 function isSafeCalendarUrl(url: string): boolean {

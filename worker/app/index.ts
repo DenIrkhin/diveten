@@ -34,6 +34,7 @@ import {
   readFollowedIds,
 } from "./follow.ts";
 import { isMeetLevel, meetLevel } from "./level.ts";
+import { entryPersonalBests } from "./personal-best.ts";
 import {
   type AppPageContext,
   type AthleteView,
@@ -49,6 +50,7 @@ import {
   renderMeetPage,
   renderMeetsPage,
   renderNotFoundPage,
+  renderPersonalBestsPage,
   renderSettingsPage,
 } from "./render.ts";
 
@@ -469,8 +471,9 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
       listEntryDivers(env.DB, event.id),
     ]);
     const divers = entryDivers.filter((d) => d.entry_id === entry.id);
+    const personalBest = await entryPersonalBests(env.DB, meet.slug, event, entry, divers);
     return htmlResponse(
-      renderDivesPage(ctx, meet, event, entry, divers, dives),
+      renderDivesPage(ctx, meet, event, entry, divers, dives, personalBest),
       200,
       request.method,
       setCookie,
@@ -572,10 +575,11 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
   }
 
   const athleteMatch = pathname.match(
-    /^\/athletes\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i,
+    /^\/athletes\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(\/bests)?$/i,
   );
   if (athleteMatch) {
     const athleteId = athleteMatch[1];
+    const bests = athleteMatch[2] !== undefined;
     const [athlete, results] = await Promise.all([
       getVisibleDiver(env.DB, athleteId),
       listDiverResults(env.DB, athleteId),
@@ -586,7 +590,7 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
       const keptId = (await listDiverMerges(env.DB, [oldId])).get(oldId);
       if (keptId !== undefined) {
         const headers = new Headers({
-          location: `/athletes/${keptId}${url.search}`,
+          location: `/athletes/${keptId}${bests ? "/bests" : ""}${url.search}`,
           "cache-control": "no-store",
           "x-robots-tag": "noindex",
         });
@@ -599,7 +603,9 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
     }
     const view: AthleteView = url.searchParams.get("view") === "board" ? "board" : "meets";
     return htmlResponse(
-      renderAthletePage(ctx, athlete, results, view),
+      bests
+        ? renderPersonalBestsPage(ctx, athlete, results)
+        : renderAthletePage(ctx, athlete, results, view),
       200,
       request.method,
       setCookie,

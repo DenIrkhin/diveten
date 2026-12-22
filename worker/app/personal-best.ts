@@ -1,0 +1,264 @@
+// A diver's personal bests, computed from the stored results. Two totals compare only when they
+// have the same board, event kind (individual, synchro, mixed synchro), age group, number of dives
+// and dive heights.
+
+import { normalizeName } from "../../src/match/names.ts";
+import { APPARATUS_ORDER, cleanAgeGroup, type Lang } from "../i18n.ts";
+import {
+  type DiverHistoryRow,
+  type EntryDiverRow,
+  type EntryRow,
+  type EventDetail,
+  listDiverResults,
+} from "./data.ts";
+
+export interface PersonalBest {
+  /** The result that set the best: the highest total, and the earliest of equal ones. */
+  result: DiverHistoryRow & { apparatus: NonNullable<DiverHistoryRow["apparatus"]> };
+  /** The dives the total is made of, those of a carried prelim included. */
+  dives: number;
+  /** The heights dived from, lowest first ("5M", "7.5M"); empty on a board that prints none. */
+  heights: string[];
+  /** A mixed synchro event, its own event kind. */
+  mixed: boolean;
+}
+
+/** The boards of the Personal Bests page's switch, in its order. */
+export type BestsBoard = "1m" | "3m" | "platform" | "handstand" | "high_diving" | "rip";
+
+export const BESTS_BOARDS: readonly BestsBoard[] = [
+  "1m",
+  "3m",
+  "platform",
+  "handstand",
+  "high_diving",
+  "rip",
+];
+
+/** The switch a result is listed under: synchro with the height it is dived from; null for team events and unknown boards. */
+export function bestsBoard(apparatus: DiverHistoryRow["apparatus"]): BestsBoard | null {
+  if (apparatus === "synchro_3m") return "3m";
+  if (apparatus === "synchro_10m") return "platform";
+  return apparatus === "team" ? null : apparatus;
+}
+
+export interface BestDive {
+  result: DiverHistoryRow;
+  board: BestsBoard;
+  code: string;
+  /** The printed dive height, upper case ("5M"); null on a board that prints none. */
+  height: string | null;
+  points: number;
+}
+
+export interface BestsPeriod {
+  /** null for all time. */
+  year: number | null;
+  totals: PersonalBest[];
+  dives: BestDive[];
+}
+
+/** One stored dive: round, running total, points, printed height, code. */
+type StoredDive = [number, number, number, string | null, string];
+
+const ROUND_ORDER = { prelim: 0, semi: 1, repechage: 2, final: 3 } as const;
+
+/**
+ * What a result's total is made of, or null when the stored dives do not tell: no dives (a row read
+ * from a standings page), a total that is not the carried points plus the dives' points (a final
+ * printed with an unmarked carry, a dive line not read), or a carry whose dive count the prelim of
+ * the same meet does not give.
+ */
+function totalMadeOf(
+  row: DiverHistoryRow,
+  history: readonly DiverHistoryRow[],
+  divesOf: (row: DiverHistoryRow) => StoredDive[],
+): { dives: number; heights: string[] } | null {
+  const own = divesOf(row);
+  if (own.length === 0) return null;
+  const points = own.reduce((sum, dive) => sum + dive[2], 0);
+  if (Math.abs(row.total - (row.carried_total ?? 0) - points) >= 0.05) return null;
+
+  let all = own;
+  if (row.carried_total !== null) {
+    // The carried points are the running total of an earlier round after some number of dives.
+    let carried: StoredDive[] | null = null;
+    for (const earlier of history) {
+      if (
+        earlier.slug !== row.slug ||
+        earlier.apparatus !== row.apparatus ||
+        earlier.sex !== row.sex ||
+        earlier.age_group !== row.age_group ||
+        (earlier.round !== "prelim" && earlier.round !== "semi")
+      ) {
+        continue;
+      }
+      const dives = divesOf(earlier);
+      for (const dive of dives) {
+        if (Math.abs(dive[1] - row.carried_total) >= 0.005) continue;
+        const upTo = dives.filter((d) => d[0] <= dive[0]);
+        // Two possible dive counts: not known.
+        if (carried !== null && carried.length !== upTo.length) return null;
+        carried = upTo;
+      }
+    }
+    if (carried === null) return null;
+    all = [...carried, ...own];
+  }
+
+  const heights = new Set<string>();
+  for (const dive of all) {
+    if (dive[3]) heights.add(dive[3].toUpperCase());
+  }
+  return {
+    dives: all.length,
+    heights: [...heights].sort((a, b) => Number.parseFloat(a) - Number.parseFloat(b)),
+  };
+}
+
+/** Negative when `a` was dived before `b`, as far as meets and rounds tell; undated meets last. */
+function divedBefore(a: DiverHistoryRow, b: DiverHistoryRow): number {
+  return (
+    (a.start_date ?? "9999").localeCompare(b.start_date ?? "9999") ||
+    a.slug.localeCompare(b.slug) ||
+    (a.round ? ROUND_ORDER[a.round] : 0) - (b.round ? ROUND_ORDER[b.round] : 0) ||
+    a.event_ordinal - b.event_ordinal
+  );
+}
+
+/**
+ * The diver's best score for each dive code on each board and dive height, from individual events:
+ * a synchro score is the pair's and a team event is left out, as are exhibition entries and dives
+ * that scored nothing. The earliest of equal scores stays. Rows follow the boards, then the dive
+ * number, then the height.
+ */
+export function bestDives(history: readonly DiverHistoryRow[]): BestDive[] {
+  const best = new Map<string, BestDive>();
+  for (const row of history) {
+    const board = bestsBoard(row.apparatus);
+    if (board === null || row.status === "exhibition" || row.apparatus?.startsWith("synchro")) {
+      continue;
+    }
+    for (const [, , points, printed, code] of JSON.parse(row.dives) as StoredDive[]) {
+      if (points <= 0) continue;
+      const height = printed ? printed.toUpperCase() : null;
+      const key = `${board}|${code}|${height ?? ""}`;
+      const kept = best.get(key);
+      if (
+        kept === undefined ||
+        points > kept.points ||
+        (points === kept.points && divedBefore(row, kept.result) < 0)
+      ) {
+        best.set(key, { result: row, board, code, height, points });
+      }
+    }
+  }
+  return [...best.values()].sort(
+    (a, b) =>
+      BESTS_BOARDS.indexOf(a.board) - BESTS_BOARDS.indexOf(b.board) ||
+      a.code.localeCompare(b.code) ||
+      Number.parseFloat(a.height ?? "0") - Number.parseFloat(b.height ?? "0"),
+  );
+}
+
+/**
+ * The Personal Bests page's data: all time first, then each year (of the meet's first day) with a
+ * counted total or dive, newest first. A year's bests are computed from that year's results alone.
+ */
+export function bestsPeriods(history: readonly DiverHistoryRow[], lang: Lang): BestsPeriod[] {
+  const byYear = new Map<number, DiverHistoryRow[]>();
+  for (const row of history) {
+    if (row.start_date === null) continue;
+    const year = Number(row.start_date.slice(0, 4));
+    if (!Number.isInteger(year)) continue;
+    const rows = byYear.get(year);
+    if (rows) rows.push(row);
+    else byYear.set(year, [row]);
+  }
+  const period = (year: number | null, rows: readonly DiverHistoryRow[]): BestsPeriod => ({
+    year,
+    totals: personalBests(rows, lang),
+    dives: bestDives(rows),
+  });
+  return [
+    period(null, history),
+    ...[...byYear.keys()]
+      .sort((a, b) => b - a)
+      .map((year) => period(year, byYear.get(year) ?? []))
+      .filter((p) => p.totals.length > 0 || p.dives.length > 0),
+  ];
+}
+
+/**
+ * The diver's best total for each board, event kind, age group (cleaned as event labels clean it),
+ * number of dives and dive heights. Ranked and visitor entries count; exhibition entries, team
+ * events (a team total is not the diver's own), events with no board and totals whose dives are not
+ * known do not. A first result is a best; a later total that only equals it does not replace it.
+ * Rows follow APPARATUS_ORDER, then the age group in `lang`'s order, then the number of dives.
+ */
+export function personalBests(history: readonly DiverHistoryRow[], lang: Lang): PersonalBest[] {
+  const parsed = new Map<DiverHistoryRow, StoredDive[]>();
+  const divesOf = (row: DiverHistoryRow): StoredDive[] => {
+    let dives = parsed.get(row);
+    if (!dives) {
+      dives = (JSON.parse(row.dives) as StoredDive[]).sort((a, b) => a[0] - b[0]);
+      parsed.set(row, dives);
+    }
+    return dives;
+  };
+
+  const best = new Map<string, PersonalBest>();
+  for (const row of history) {
+    const { apparatus } = row;
+    if (row.status === "exhibition" || apparatus === null || apparatus === "team") continue;
+    const madeOf = totalMadeOf(row, history, divesOf);
+    if (madeOf === null) continue;
+    const mixed = row.sex === "X" && apparatus.startsWith("synchro");
+    const ageGroup = normalizeName(cleanAgeGroup(row.age_group, "en"));
+    const key = `${apparatus}|${mixed}|${ageGroup}|${madeOf.dives}|${madeOf.heights.join()}`;
+    const kept = best.get(key);
+    if (
+      kept === undefined ||
+      row.total > kept.result.total ||
+      (row.total === kept.result.total && divedBefore(row, kept.result) < 0)
+    ) {
+      best.set(key, { result: { ...row, apparatus }, mixed, ...madeOf });
+    }
+  }
+  const collator = new Intl.Collator(lang, { sensitivity: "base", numeric: true });
+  return [...best.values()].sort(
+    (a, b) =>
+      APPARATUS_ORDER.indexOf(a.result.apparatus) - APPARATUS_ORDER.indexOf(b.result.apparatus) ||
+      Number(a.mixed) - Number(b.mixed) ||
+      collator.compare(
+        cleanAgeGroup(a.result.age_group, lang),
+        cleanAgeGroup(b.result.age_group, lang),
+      ) ||
+      a.dives - b.dives ||
+      collator.compare(a.heights.join(), b.heights.join()),
+  );
+}
+
+/** The divers of an entry who set a personal best with it, each with the number of dives compared. */
+export async function entryPersonalBests(
+  db: D1Database,
+  meetSlug: string,
+  event: EventDetail,
+  entry: EntryRow,
+  divers: EntryDiverRow[],
+): Promise<Array<{ diver: EntryDiverRow; dives: number }>> {
+  if (event.apparatus === null || event.apparatus === "team") return [];
+  if (entry.status === "exhibition" || entry.has_dives !== 1) return [];
+  const found = await Promise.all(
+    divers.map(async (diver) => {
+      const best = personalBests(await listDiverResults(db, diver.diver_id), "en").find(
+        (b) =>
+          b.result.slug === meetSlug &&
+          b.result.event_ordinal === event.source_ordinal &&
+          b.result.entry_ordinal === entry.source_ordinal,
+      );
+      return best ? { diver, dives: best.dives } : null;
+    }),
+  );
+  return found.filter((f) => f !== null);
+}

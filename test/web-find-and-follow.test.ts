@@ -76,9 +76,8 @@ describe("Find and follow on the results pages", () => {
     expect(athlete.body).toContain(link);
     expect(athlete.body).toContain('<td class="num">190.15</td>');
 
-    // The board view links the best total and the 1 m board.
     const board = await page(`/athletes/${alice}?view=board&lang=fr`);
-    expect(board.body.split(link)).toHaveLength(3);
+    expect(board.body.split(link)).toHaveLength(2);
 
     const followed = await page("/athletes?lang=fr", `diveten-follow=${alice}`);
     const section = followed.body.split('class="followed"')[1]?.split("</section>")[0] ?? "";

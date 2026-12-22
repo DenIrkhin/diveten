@@ -65,6 +65,7 @@ describe("GET /api/v1, the iOS app's API", () => {
       "athletes-latest.json",
     ],
     [`/api/v1/athletes/${ids.alice}`, "athlete.json"],
+    [`/api/v1/athletes/${ids.alice}/personal-bests`, "athlete-bests.json"],
     ["/api/v1/clubs", "clubs.json"],
     [`/api/v1/clubs/${ids.clubX}`, "club.json"],
   ])("%s answers %s", async (path, name) => {

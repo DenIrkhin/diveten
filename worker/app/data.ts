@@ -128,6 +128,14 @@ export interface DiverResultRow {
   has_dives: number;
 }
 
+/** One result of one diver, with what its total is made of (`worker/app/personal-best.ts`). */
+export interface DiverHistoryRow extends DiverResultRow {
+  city: string | null;
+  carried_total: number | null;
+  /** JSON array of this entry's dives: `[round_no, running_total, points, height, code]` each. */
+  dives: string;
+}
+
 export interface ClubRow {
   id: string;
   code: string;
@@ -490,7 +498,10 @@ export async function getVisibleDiver(db: D1Database, id: string): Promise<Diver
     .first<DiverSummaryRow>();
 }
 
-export async function listDiverResults(db: D1Database, diverId: string): Promise<DiverResultRow[]> {
+export async function listDiverResults(
+  db: D1Database,
+  diverId: string,
+): Promise<DiverHistoryRow[]> {
   const res = await db
     .prepare(
       `SELECT m.slug, m.name, m.start_date, m.end_date,
@@ -498,7 +509,10 @@ export async function listDiverResults(db: D1Database, diverId: string): Promise
               en.source_ordinal AS entry_ordinal, en.rank, en.total, en.status,
               COALESCE(c.code, en.raw_club) AS club,
               c.id AS club_id,
-              EXISTS (SELECT 1 FROM dive dv WHERE dv.entry_id = en.id) AS has_dives
+              EXISTS (SELECT 1 FROM dive dv WHERE dv.entry_id = en.id) AS has_dives,
+              m.city, en.carried_total,
+              (SELECT json_group_array(json_array(dv.round_no, dv.running_total, dv.points, dv.height, dv.code))
+               FROM dive dv WHERE dv.entry_id = en.id) AS dives
        FROM entry_diver ed
        JOIN entry en ON en.id = ed.entry_id
        JOIN event e ON e.id = en.event_id
@@ -508,7 +522,7 @@ export async function listDiverResults(db: D1Database, diverId: string): Promise
        ORDER BY date(m.start_date) IS NULL, date(m.start_date) DESC, m.name, m.slug, e.source_ordinal`,
     )
     .bind(diverId)
-    .all<DiverResultRow>();
+    .all<DiverHistoryRow>();
   return res.results;
 }
 

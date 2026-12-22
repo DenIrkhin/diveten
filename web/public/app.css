@@ -838,6 +838,35 @@ h2 {
   overflow-wrap: break-word;
 }
 
+/* A row that is one link: the Personal Bests row and the rows of that page. */
+.best-row {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 4px 12px;
+  min-height: 44px;
+  color: var(--text);
+}
+
+.best-main {
+  flex: 1 1 14rem;
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+
+.best-main .meta {
+  display: block;
+  margin: 2px 0 0;
+}
+
+.best-points {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
 
 .badge-round {
   display: inline-block;

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Each diver's page has a "Personal Bests" row, on the web and in the iOS app. It opens the best
+  total of each event and age group, and the best score of each dive, for all time or one year and
+  by board. Totals compare only on the same board, event kind, age group, number of dives and dive
+  heights, and the number of dives is shown. A result's page says when it holds the diver's
+  personal best. These replace "Best totals" in the view by board, which compared totals made of
+  different numbers of dives.
 - Complete meets of fall 2026 publish by themselves: after each nightly ingest, every meet that
   starts on or after 2026-08-15, is parsed, has events and passes the admin's checks is published.
   The nightly report says "<n> published, <m> held (reasons); <k> left alone (reasons)", so it

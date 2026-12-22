@@ -15,8 +15,8 @@ public enum SampleData {
 
     /// Every file `fileName(for:)` returns.
     public static let fileNames = [
-        "athlete.json", "athletes-index.json", "athletes-latest.json", "athletes-search.json", "calendar.json",
-        "club.json", "clubs.json", "entry.json", "event.json", "info.json", "meet.json", "meets.json",
+        "athlete.json", "athlete-bests.json", "athletes-index.json", "athletes-latest.json",
+        "athletes-search.json", "calendar.json", "club.json", "clubs.json", "entry.json", "event.json", "info.json", "meet.json", "meets.json",
     ]
 
     /// The file of a `/api/v1` path, by the path's shape (`api/v1/README.md`, "Routes"), whatever
@@ -39,6 +39,7 @@ public enum SampleData {
             case "index": return "athletes-index.json"
             default: return "athlete.json"
             }
+        case ("athletes", 3) where rest[2] == "personal-bests": return "athlete-bests.json"
         case ("clubs", 1): return "clubs.json"
         case ("clubs", 2): return "club.json"
         default: return nil
@@ -62,6 +63,7 @@ public enum SampleData {
             case "index": return nil
             default: return "athlete-\(parts[3]).json"
             }
+        case ("athletes", 5) where parts[4] == "personal-bests": return "athlete-bests-\(parts[3]).json"
         case ("clubs", 4): return "club-\(parts[3]).json"
         default: return nil
         }

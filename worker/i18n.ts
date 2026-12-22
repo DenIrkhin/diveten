@@ -1055,6 +1055,17 @@ export type AppKey =
   | "viewByMeet"
   | "viewByBoard"
   | "bestTotals"
+  | "diveCountSingle"
+  | "diveCountPlural"
+  | "mixedSynchro"
+  | "personalBest"
+  | "personalBestOf"
+  | "personalBests"
+  | "bestPerDive"
+  | "allTime"
+  | "year"
+  | "board"
+  | "noPersonalBests"
   | "colEventType";
 
 export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
@@ -1212,6 +1223,17 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     viewByMeet: "Par compétition",
     viewByBoard: "Par tremplin",
     bestTotals: "Meilleurs totaux",
+    diveCountSingle: "{count} plongeon",
+    diveCountPlural: "{count} plongeons",
+    mixedSynchro: "Mixte",
+    personalBest: "Record personnel",
+    personalBestOf: "Record personnel\u00A0: {name}",
+    personalBests: "Records personnels",
+    bestPerDive: "Meilleur par plongeon",
+    allTime: "Depuis toujours",
+    year: "Année",
+    board: "Tremplin",
+    noPersonalBests: "Aucun total ni plongeon compté pour le moment.",
     colEventType: "Épreuve",
   },
   en: {
@@ -1365,6 +1387,17 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     viewByMeet: "By meet",
     viewByBoard: "By board",
     bestTotals: "Best totals",
+    diveCountSingle: "{count} dive",
+    diveCountPlural: "{count} dives",
+    mixedSynchro: "Mixed",
+    personalBest: "Personal best",
+    personalBestOf: "Personal best: {name}",
+    personalBests: "Personal Bests",
+    bestPerDive: "Best per dive",
+    allTime: "All time",
+    year: "Year",
+    board: "Board",
+    noPersonalBests: "No counted total or dive yet.",
     colEventType: "Event",
   },
 };
@@ -1395,6 +1428,20 @@ export function roundLabel(round: EventTable["round"], lang: Lang): string | nul
   if (!round) return null;
   return ROUND_LABELS[round]?.[lang] ?? null;
 }
+
+/** The order boards are listed in; null takes events with no known board. */
+export const APPARATUS_ORDER: Array<EventTable["apparatus"]> = [
+  "1m",
+  "3m",
+  "platform",
+  "synchro_3m",
+  "synchro_10m",
+  "team",
+  "handstand",
+  "high_diving",
+  "rip",
+  null,
+];
 
 /** A no-break space keeps a height and its "m" on one line. */
 export function boardLabel(apparatus: EventTable["apparatus"], lang: Lang): string {
