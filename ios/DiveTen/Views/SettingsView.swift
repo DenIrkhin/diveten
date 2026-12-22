@@ -122,7 +122,7 @@ struct SettingsView: View {
                 .surfaceRow()
                 Section {
                     Text(t(.privacyNotice))
-                    Link(t(.privacyPolicy), destination: AppModel.siteURL.appending(path: "privacy"))
+                    Link(t(.privacyPolicy), destination: Site.url.appending(path: "privacy"))
                         .foregroundStyle(Theme.Palette.brand)
                         .accessibilityIdentifier("settings.privacyPolicy")
                 } header: {
@@ -130,7 +130,7 @@ struct SettingsView: View {
                 }
                 .surfaceRow()
                 Section {
-                    Link(t(.support), destination: AppModel.siteURL.appending(path: "support"))
+                    Link(t(.support), destination: Site.url.appending(path: "support"))
                         .foregroundStyle(Theme.Palette.brand)
                         .accessibilityIdentifier("settings.support")
                     RateRow(t: t)

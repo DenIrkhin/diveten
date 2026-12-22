@@ -2,7 +2,8 @@ import AuthenticationServices
 import DiveTenKit
 import SwiftUI
 
-/// A screen a row opens. Each tab's `NavigationStack` shows these through `destinations(_:)`.
+/// A screen a row opens. Each tab's `NavigationStack` shows these through `destinations(_:)`, and a
+/// tap on the widget opens one in a sheet.
 enum Destination: Hashable {
     case meet(slug: String)
     case event(slug: String, event: Int)
@@ -15,18 +16,28 @@ extension View {
     /// The screens a row of any tab can open.
     func destinations(_ t: AppText) -> some View {
         navigationDestination(for: Destination.self) { destination in
-            switch destination {
-            case .meet(let slug):
-                MeetView(t: t, slug: slug)
-            case .event(let slug, let event):
-                EventView(t: t, slug: slug, ordinal: event)
-            case .entry(let slug, let event, let entry):
-                EntryView(t: t, slug: slug, event: event, entry: entry)
-            case .athlete(let id):
-                AthleteView(t: t, id: id)
-            case .club(let id):
-                ClubView(t: t, id: id)
-            }
+            DestinationView(t: t, destination: destination)
+        }
+    }
+}
+
+/// One destination's screen.
+struct DestinationView: View {
+    let t: AppText
+    let destination: Destination
+
+    var body: some View {
+        switch destination {
+        case .meet(let slug):
+            MeetView(t: t, slug: slug)
+        case .event(let slug, let event):
+            EventView(t: t, slug: slug, ordinal: event)
+        case .entry(let slug, let event, let entry):
+            EntryView(t: t, slug: slug, event: event, entry: entry)
+        case .athlete(let id):
+            AthleteView(t: t, id: id)
+        case .club(let id):
+            ClubView(t: t, id: id)
         }
     }
 }

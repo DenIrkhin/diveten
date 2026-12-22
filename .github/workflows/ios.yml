@@ -11,8 +11,8 @@ name: ios
 # requests (`renovate/` branches) skip it even when the path trigger matches. On a push to main it
 # runs only when the app, the package or the API fixtures change: Markdown under ios/, or a change
 # to this file alone, runs nothing. The TestFlight upload is held unless the repository variable
-# DIVETEN_HOLD_TESTFLIGHT is `0`; then the testflight job archives unsigned, seeds the app's
-# entitlements with an ad hoc signature, exports it signed in Apple's cloud, checks the signed app
+# DIVETEN_HOLD_TESTFLIGHT is `0`; then the testflight job archives unsigned, seeds the app's and its
+# widget's entitlements with ad hoc signatures, exports it signed in Apple's cloud, checks the signed app
 # with ios/scripts/check-signed-app.sh and uploads that exported artifact.
 # TestFlight wipes its workspace before checkout and archives with DerivedData in runner temp.
 # Each build job takes its own Mac's shared Swift build lock and runs Swift and Xcode at background priority.
@@ -118,7 +118,7 @@ jobs:
     name: Sign and upload to TestFlight
     # After `test` passes, on a push to main or a run started by hand on main, and only when the
     # repository variable DIVETEN_HOLD_TESTFLIGHT is exactly `0` (otherwise `testflight-held` runs):
-    # archive the app unsigned, as `test` does, seed its entitlements with an ad hoc signature, export
+    # archive the app unsigned, as `test` does, seed the entitlements with ad hoc signatures, export
     # it signed with an Apple-managed (cloud) distribution certificate through the App Store Connect
     # API key without uploading, check the signed app's entitlements, and upload that same .ipa
     # (ios/README.md, TestFlight). The runner's HOME has no keychain, signing identity or profile, so
@@ -222,11 +222,17 @@ jobs:
       - name: Check the archived app
         run: bash ios/scripts/check-archive.sh "$RUNNER_TEMP/DiveTen.xcarchive" "${{ github.run_number }}"
 
-      # An unsigned app carries no entitlements for the export to sign with. An ad hoc signature
-      # with Config/DiveTen.entitlements gives the cloud-signed export the associated domains;
+      # An unsigned app carries no entitlements for the export to sign with. Ad hoc signatures, the
+      # widget's first, give the cloud-signed export the app's associated domains
+      # (Config/DiveTen.entitlements) and the widget's Keychain access group
+      # (Config/DiveTenWidget.entitlements, its two Xcode variables written out);
       # check-signed-app.sh then proves them on the .ipa.
       - name: Seed the entitlements (ad hoc)
-        run: codesign --force --sign - --entitlements ios/Config/DiveTen.entitlements "$RUNNER_TEMP/DiveTen.xcarchive/Products/Applications/DiveTen.app"
+        run: |
+          app="$RUNNER_TEMP/DiveTen.xcarchive/Products/Applications/DiveTen.app"
+          sed 's/\$(AppIdentifierPrefix)\$(DIVETEN_BUNDLE_ID_PREFIX)/HXL56ACCD7.click.i-den/' ios/Config/DiveTenWidget.entitlements > "$RUNNER_TEMP/widget.entitlements"
+          codesign --force --sign - --entitlements "$RUNNER_TEMP/widget.entitlements" "$app/PlugIns/DiveTenWidget.appex"
+          codesign --force --sign - --entitlements ios/Config/DiveTen.entitlements "$app"
 
       - name: Export the signed app
         run: taskpolicy -b xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/DiveTen.xcarchive" -exportOptionsPlist ios/Config/ExportOptionsExport.plist -exportPath "$RUNNER_TEMP/export" -allowProvisioningUpdates -authenticationKeyPath "$RUNNER_TEMP/AuthKey.p8" -authenticationKeyID "$APP_STORE_CONNECT_KEY_ID" -authenticationKeyIssuerID "$APP_STORE_CONNECT_ISSUER_ID"
