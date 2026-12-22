@@ -1,7 +1,42 @@
 # Changelog
 
 ## Unreleased
-
+- A diver's page has a "Progress" chart, on the web and in the iOS app: the totals over time, one
+  line for each set of totals that compare (two results or more).
+- A tap on a personal best total shows its place in the diver's club and in the age group, among
+  results in DiveTen with the same board, event kind, sex, age group, number of dives and dive
+  heights. The result's dives are one tap further.
+- A season ranking, on the web and in the iOS app, reached from the meets list: every meet from
+  1 September to 31 August together, by age group and board, with one row per athlete or synchro
+  pair showing their best total, the meet and its date. A row opens that result. Women's, men's and
+  mixed events, different numbers of dives and different dive heights are separate lists.
+- A club's page also shows "Best in DiveTen": the club's best total in each of those lists, by age
+  group. These are the results published in DiveTen, not official records.
+- In the iOS app, a star on a club's page follows the whole club. Followed clubs are listed with the
+  followed divers and stay on the device.
+- In the iOS app, a meet with a date can be added to the phone's calendar, from the calendar or
+  from its own page. The app asks for no permission and does not read the calendar.
+- In the iOS app, a result can be shared as a picture with the name, points, rank and meet: from
+  an entry's share button, or with a long press on a row of a ranking.
+- A club's page, on the web and in the app, now shows its medal count, its best athletes by event,
+  its age groups and its seasons, then its ten newest meets with their city, with the older ones one
+  tap away. Medals are places 1 to 3 of the deciding round, without visitors or exhibition entries.
+- Each diver's page has a "Compare" row, on the web and in the iOS app. Pick a second diver by name
+  to see both side by side: personal bests and season bests (September to August) on the same event,
+  age group, heights and number of dives, medals by board, and the meets they both dived in.
+- Each diver's page has a "Personal Bests" row, on the web and in the iOS app. It opens the best
+  total of each event and age group, and the best score of each dive, for all time or one year and
+  by board. Totals compare only on the same board, event kind, age group, number of dives and dive
+  heights, and the number of dives is shown. A total of 0.00, or one made of fewer dives than others
+  in its event, is left out. A result's page says when it holds the diver's personal best. These
+  replace "Best totals" in the view by board, which compared totals made of different numbers of
+  dives.
+- Tapping a dive code on a diver's dives, on the website and in the iOS app, shows what the code
+  means (group, take-off direction, somersaults, twists, position), the DDs booklets print for it
+  from each board, and how often the diver did it with their best and average points.
+- The iOS app has a home-screen widget with a diver's latest result: name, event, meet, date, rank
+  and points. A tap opens the result in the app. Edit Widget picks the diver; until then it shows the
+  diver followed last. It is in French and English and asks to open DiveTen when signed out.
 - Complete meets of fall 2026 publish by themselves: after each nightly ingest, every meet that
   starts on or after 2026-08-15, is parsed, has events and passes the admin's checks is published.
   The nightly report says "<n> published, <m> held (reasons); <k> left alone (reasons)", so it

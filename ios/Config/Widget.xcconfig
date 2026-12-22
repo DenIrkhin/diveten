@@ -1,0 +1,13 @@
+// Build settings of the DiveTenWidget extension: those of Base.xcconfig and Local.xcconfig (the same
+// version, build number and team), with the extension's own bundle id.
+
+#include "Base.xcconfig"
+
+PRODUCT_BUNDLE_IDENTIFIER = $(DIVETEN_BUNDLE_ID_PREFIX).diveten.widget
+
+INFOPLIST_FILE = Config/Widget-Info.plist
+INFOPLIST_KEY_UILaunchScreen_Generation = NO
+
+// The app's own Keychain access group, so the widget reads the Access token the app keeps there.
+// Keychain sharing needs no capability on the App ID and no app group.
+CODE_SIGN_ENTITLEMENTS = Config/DiveTenWidget.entitlements

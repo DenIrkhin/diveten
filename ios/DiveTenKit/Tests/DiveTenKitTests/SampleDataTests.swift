@@ -14,7 +14,8 @@ private let bundledFolder = URL(filePath: #filePath)
 /// One request of each route the client sends.
 private let routes: [Route] = [
     .info, .meets, .meet("s"), .event("s", 1), .entry("s", 1, 2), .calendar, .searchAthletes("le"), .diverIndex,
-    .latest(["a"]), .athlete("a"), .clubs, .club("c"),
+    .latest(["a"]), .athlete("a"), .personalBests("a"), .place("a", "s", 1, 2), .compare("a", "b"), .clubs, .club("c"),
+    .rankings(season: nil), .dive("103B", athletes: ["a"]),
 ]
 
 /// The meets, athletes and clubs a walk of the bundled replies has seen and opened. Every reply that
@@ -98,8 +99,9 @@ private struct SampleWorld {
         #expect(
             names == [
                 "info.json", "meets.json", "meet.json", "event.json", "entry.json", "calendar.json",
-                "athletes-search.json", "athletes-index.json", "athletes-latest.json", "athlete.json", "clubs.json",
-                "club.json",
+                "athletes-search.json", "athletes-index.json", "athletes-latest.json", "athlete.json",
+                "athlete-bests.json", "athlete-place.json", "compare.json", "clubs.json", "club.json",
+                "rankings.json", "dive.json",
             ])
         #expect(Set(names.compactMap { $0 }) == Set(SampleData.fileNames))
         #expect(SampleData.fileName(for: "/api/v1/unknown") == nil)
@@ -112,6 +114,8 @@ private struct SampleWorld {
         #expect(SampleData.appFileName(for: "/api/v1/meets/s") == "meet-s.json")
         #expect(SampleData.appFileName(for: "/api/v1/athletes/latest") == "athletes-latest-all.json")
         #expect(SampleData.appFileName(for: "/api/v1/athletes/index") == nil)
+        #expect(SampleData.appFileName(for: "/api/v1/athletes/a/personal-bests") == "athlete-bests-a.json")
+        #expect(SampleData.appFileName(for: "/api/v1/athletes/a/compare/b") == "compare-a-b.json")
     }
 
     /// The app bundles every route's file, byte for byte the API fixture of the same name.
@@ -141,6 +145,7 @@ private struct SampleWorld {
         #expect(try await client.athlete(id: "a").value.results.count == 2)
         #expect(try await client.clubs().value.clubs.count == 2)
         #expect(try await client.club(id: "c").value.athletes.count == 3)
+        #expect(try await client.rankings(season: nil).value.lists.count == 1)
         let (_, missing) = try await transport.send(URLRequest(url: URL(string: "https://diveten.com/api/v1/nope")!))
         #expect(missing.statusCode == 404)
     }
@@ -155,6 +160,8 @@ private struct SampleWorld {
             baseURL: URL(string: "https://diveten.com")!, token: "sample-data", transport: transport)
         var world = SampleWorld()
         var eventPaths: [String] = []
+        var bestsPaths: [String] = []
+        var divePaths: [String] = []
         for meet in try await client.meets().value.meets { world.see(.meet, meet.slug, meet.name) }
         for athlete in try await client.searchAthletes("le").value.reply.athletes {
             world.see(.athlete, athlete.id, athlete.name)
@@ -178,12 +185,19 @@ private struct SampleWorld {
                         world.see(entry)
                         let shown = try await client.entry(meet: row.id, event: event.ordinal, entry: entry.ordinal)
                         world.see(shown.value.entry)
+                        for dive in shown.value.dives {
+                            divePaths.append("/" + Route.dive(dive.code, athletes: []).path)
+                            #expect(try await client.dive(code: dive.code, athletes: []).value.code == dive.code)
+                        }
                     }
                 }
             case .athlete:
                 let reply = try await client.athlete(id: row.id).value
                 world.check(row, id: reply.athlete.id, name: reply.athlete.name)
                 for result in reply.results { world.see(result) }
+                bestsPaths.append("/" + Route.personalBests(row.id).path)
+                let periods = try await client.personalBests(id: row.id).value.periods
+                #expect(periods.first.map { $0.year == nil } == true, "\(row.id) has no all-time period first")
                 // Following this diver lists them once, with their newest result: the one their page
                 // lists first (`worker/app/data.ts:411-417`). The app shows only followed divers' rows.
                 let newest = try #require(reply.results.first, "\(row.id) has no result")
@@ -208,7 +222,17 @@ private struct SampleWorld {
 
         let counts = Dictionary(grouping: world.opened, by: \.kind).mapValues(\.count)
         #expect(counts == [.meet: 3, .athlete: 4, .club: 2])
-        let asked = world.opened.map(\.path) + eventPaths + ["/" + Route.latest(["a"]).path]
+        var comparePaths: [String] = []
+        let divers = world.opened.filter { $0.kind == .athlete }.map(\.id)
+        for first in divers {
+            for second in divers where second != first {
+                comparePaths.append("/" + Route.compare(first, second).path)
+                let reply = try await client.compare(id: first, with: second).value
+                #expect(reply.athletes.map(\.id) == [first, second], "comparing \(first) and \(second)")
+            }
+        }
+        let asked = world.opened.map(\.path) + eventPaths + bestsPaths + comparePaths + divePaths
+            + ["/" + Route.latest(["a"]).path]
         let appFiles = Set(asked.compactMap { SampleData.appFileName(for: $0) })
         let bundled = try FileManager.default.contentsOfDirectory(atPath: bundledFolder.path(percentEncoded: false))
             .filter { !$0.hasPrefix(".") }

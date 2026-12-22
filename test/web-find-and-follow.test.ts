@@ -76,9 +76,8 @@ describe("Find and follow on the results pages", () => {
     expect(athlete.body).toContain(link);
     expect(athlete.body).toContain('<td class="num">190.15</td>');
 
-    // The board view links the best total and the 1 m board.
     const board = await page(`/athletes/${alice}?view=board&lang=fr`);
-    expect(board.body.split(link)).toHaveLength(3);
+    expect(board.body.split(link)).toHaveLength(2);
 
     const followed = await page("/athletes?lang=fr", `diveten-follow=${alice}`);
     const section = followed.body.split('class="followed"')[1]?.split("</section>")[0] ?? "";
@@ -366,14 +365,14 @@ describe("Find and follow on the results pages", () => {
   test("each dive row shows the dive's name after its code, in the page's language", async () => {
     const name = '<span class="dive-name"><span class="dive-name-sep"> · </span>';
     const fr = await page(`/meets/${meetA}/1/1?lang=fr`);
-    expect(fr.body).toContain(`103B${name}Avant 1½ saut périlleux, carpé</span></td>`);
+    expect(fr.body).toContain(`103B${name}Avant 1½ saut périlleux, carpé</span></a></td>`);
     expect(fr.body).toContain(
-      `5132D${name}Avant 1½ saut périlleux avec 1 vrille, libre</span></td>`,
+      `5132D${name}Avant 1½ saut périlleux avec 1 vrille, libre</span></a></td>`,
     );
-    expect(fr.body).toContain(`201C${name}Plongeon arrière, groupé</span></td>`);
+    expect(fr.body).toContain(`201C${name}Plongeon arrière, groupé</span></a></td>`);
     const en = await page(`/meets/${meetA}/1/1?lang=en`);
-    expect(en.body).toContain(`103B${name}Forward 1½ somersaults, pike</span></td>`);
-    expect(en.body).toContain(`5132D${name}Forward 1½ somersaults 1 twist, free</span></td>`);
-    expect(en.body).toContain(`201C${name}Back dive, tuck</span></td>`);
+    expect(en.body).toContain(`103B${name}Forward 1½ somersaults, pike</span></a></td>`);
+    expect(en.body).toContain(`5132D${name}Forward 1½ somersaults 1 twist, free</span></a></td>`);
+    expect(en.body).toContain(`201C${name}Back dive, tuck</span></a></td>`);
   });
 });

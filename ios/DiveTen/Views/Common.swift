@@ -2,31 +2,116 @@ import AuthenticationServices
 import DiveTenKit
 import SwiftUI
 
-/// A screen a row opens. Each tab's `NavigationStack` shows these through `destinations(_:)`.
+/// A screen a row opens. Each tab's `DestinationStack` shows these through `destinations(_:)`, and a
+/// tap on the widget opens one in a sheet.
 enum Destination: Hashable {
     case meet(slug: String)
     case event(slug: String, event: Int)
     case entry(slug: String, event: Int, entry: Int)
+    case dive(code: String, athletes: [String])
     case athlete(id: String)
+    case personalBests(athlete: String)
+    case place(athlete: String, slug: String, event: Int, entry: Int)
+    case comparePick(athlete: String, name: String)
+    case compare(athlete: String, other: String)
     case club(id: String)
+    case rankings
+}
+
+/// A navigation stack whose screens can also open a screen from a button (`stackPath`), for a
+/// row that leads to two places: a list opens every `NavigationLink` of a row on one tap.
+struct DestinationStack<Root: View>: View {
+    @State private var path = NavigationPath()
+    @ViewBuilder let root: Root
+
+    var body: some View {
+        NavigationStack(path: $path) { root }
+            .environment(\.stackPath, $path)
+    }
+}
+
+extension EnvironmentValues {
+    /// The screens open in the `DestinationStack` around this view; a `Destination` added opens on top.
+    @Entry var stackPath: Binding<NavigationPath> = .constant(NavigationPath())
 }
 
 extension View {
     /// The screens a row of any tab can open.
     func destinations(_ t: AppText) -> some View {
         navigationDestination(for: Destination.self) { destination in
-            switch destination {
-            case .meet(let slug):
-                MeetView(t: t, slug: slug)
-            case .event(let slug, let event):
-                EventView(t: t, slug: slug, ordinal: event)
-            case .entry(let slug, let event, let entry):
-                EntryView(t: t, slug: slug, event: event, entry: entry)
-            case .athlete(let id):
-                AthleteView(t: t, id: id)
-            case .club(let id):
-                ClubView(t: t, id: id)
+            DestinationView(t: t, destination: destination)
+        }
+    }
+}
+
+/// One destination's screen.
+struct DestinationView: View {
+    let t: AppText
+    let destination: Destination
+
+    var body: some View {
+        switch destination {
+        case .meet(let slug):
+            MeetView(t: t, slug: slug)
+        case .event(let slug, let event):
+            EventView(t: t, slug: slug, ordinal: event)
+        case .entry(let slug, let event, let entry):
+            EntryView(t: t, slug: slug, event: event, entry: entry)
+        case .dive(let code, let athletes):
+            DiveView(t: t, code: code, athletes: athletes)
+        case .athlete(let id):
+            AthleteView(t: t, id: id)
+        case .personalBests(let id):
+            PersonalBestsView(t: t, id: id)
+        case .place(let athlete, let slug, let event, let entry):
+            PlaceView(t: t, athlete: athlete, slug: slug, event: event, entry: entry)
+        case .comparePick(let id, let name):
+            ComparePickView(t: t, id: id, name: name)
+        case .compare(let id, let other):
+            CompareView(t: t, id: id, other: other)
+        case .club(let id):
+            ClubView(t: t, id: id)
+        case .rankings:
+            RankingsView(t: t)
+        }
+    }
+}
+
+/// A list row that picks one of several values from a menu: the system's menu picker. At the
+/// accessibility text sizes that picker's row cuts its title and value off, so there the title stands
+/// over the value and the row grows with both.
+struct MenuPicker<Value: Hashable, Options: View>: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
+    let title: String
+    /// The selected value's words.
+    let value: String
+    @Binding var selection: Value
+    @ViewBuilder let options: Options
+
+    var body: some View {
+        if typeSize.isAccessibilitySize {
+            Menu {
+                Picker(title, selection: $selection) { options }
+            } label: {
+                HStack(spacing: Theme.Space.s) {
+                    VStack(alignment: .leading, spacing: Theme.Space.xxs) {
+                        Text(title)
+                            .foregroundStyle(Theme.Palette.textPrimary)
+                        Text(value)
+                            .foregroundStyle(Theme.Palette.brand)
+                    }
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    Image(systemName: "chevron.up.chevron.down")
+                        .imageScale(.small)
+                        .foregroundStyle(Theme.Palette.brand)
+                        .accessibilityHidden(true)
+                }
+                .contentShape(.rect)
             }
+        } else {
+            Picker(title, selection: $selection) { options }
+                .pickerStyle(.menu)
         }
     }
 }

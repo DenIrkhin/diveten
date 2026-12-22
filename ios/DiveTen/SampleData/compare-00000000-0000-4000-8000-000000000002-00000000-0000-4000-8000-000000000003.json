@@ -1,0 +1,124 @@
+{
+  "athletes": [
+    {
+      "id": "00000000-0000-4000-8000-000000000002",
+      "name": "LANCTÔT, Hugo"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000003",
+      "name": "VERVILLE, Chloé"
+    }
+  ],
+  "personalBests": [],
+  "seasons": [],
+  "medals": [
+    {
+      "apparatus": "1m",
+      "mixed": false,
+      "counts": [
+        {
+          "gold": 1,
+          "silver": 0,
+          "bronze": 0
+        },
+        {
+          "gold": 0,
+          "silver": 0,
+          "bronze": 0
+        }
+      ]
+    },
+    {
+      "apparatus": "3m",
+      "mixed": false,
+      "counts": [
+        {
+          "gold": 0,
+          "silver": 0,
+          "bronze": 0
+        },
+        {
+          "gold": 0,
+          "silver": 1,
+          "bronze": 0
+        }
+      ]
+    },
+    {
+      "apparatus": "synchro_3m",
+      "mixed": true,
+      "counts": [
+        {
+          "gold": 1,
+          "silver": 0,
+          "bronze": 0
+        },
+        {
+          "gold": 0,
+          "silver": 0,
+          "bronze": 0
+        }
+      ]
+    }
+  ],
+  "meets": [
+    {
+      "meet": {
+        "slug": "5ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad1",
+        "name": "Omnium de Sainte-Ondine 2026",
+        "startDate": "2026-02-12",
+        "endDate": "2026-02-15"
+      },
+      "events": [
+        {
+          "event": {
+            "ordinal": 1,
+            "title": "Filles 13-14 ans 1 m Finale",
+            "sex": "F",
+            "ageGroup": "13-14",
+            "apparatus": "1m",
+            "round": "final"
+          },
+          "entries": [
+            [],
+            [
+              {
+                "ordinal": 2,
+                "rank": 2,
+                "total": 70.35,
+                "status": "visitor",
+                "club": "PLPM",
+                "clubId": null,
+                "hasDives": false
+              }
+            ]
+          ]
+        },
+        {
+          "event": {
+            "ordinal": 2,
+            "title": "Mixte Synchro 3 m Finale",
+            "sex": "X",
+            "ageGroup": "Open",
+            "apparatus": "synchro_3m",
+            "round": "final"
+          },
+          "entries": [
+            [
+              {
+                "ordinal": 1,
+                "rank": 1,
+                "total": 250.08,
+                "status": "ranked",
+                "club": null,
+                "clubId": null,
+                "hasDives": true
+              }
+            ],
+            []
+          ]
+        }
+      ]
+    }
+  ]
+}

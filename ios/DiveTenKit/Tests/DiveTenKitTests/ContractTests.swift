@@ -45,8 +45,13 @@ let modelByFixture: [String: @Sendable (Data) throws -> Void] = [
     "athletes-index.json": model(DiverIndex.self),
     "athletes-latest.json": model(LatestResultsReply.self),
     "athlete.json": model(AthleteReply.self),
+    "athlete-bests.json": model(PersonalBestsReply.self),
+    "athlete-place.json": model(PlaceReply.self),
+    "compare.json": model(CompareReply.self),
     "clubs.json": model(ClubsReply.self),
     "club.json": model(ClubReply.self),
+    "rankings.json": model(RankingsReply.self),
+    "dive.json": model(DiveReply.self),
     "error.json": model(ErrorBody.self),
 ]
 
@@ -55,7 +60,7 @@ private let slugB = "b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a
 @Suite struct ContractTests {
     @Test func everyFixtureDecodes() throws {
         let names = try Fixture.names()
-        #expect(names.count == 16)
+        #expect(names.count == 21)
         for name in names {
             guard let decode = modelByFixture[name] else {
                 Issue.record("\(name) has no model in ContractTests: add one")
@@ -159,6 +164,44 @@ private let slugB = "b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a
         #expect(reply.results.map(\.entry.hasDives) == [true, false])
     }
 
+    @Test func personalBestsFields() throws {
+        let reply = try Fixture.decode(PersonalBestsReply.self, "athlete-bests.json")
+        #expect(reply.periods.map(\.year) == [nil, 2026])
+        #expect(reply.periods[0].boards == ["1m"])
+        #expect(reply.periods[0].totals.map(\.dives) == [3])
+        #expect(EventText.bestLabel(reply.periods[0].totals[0], lang: .fr) == "1\u{00A0}m · 13-14")
+        #expect(reply.periods[0].dives.map(\.code) == ["103B", "5132D"])
+        let entry = try Fixture.decode(EntryReply.self, "entry.json")
+        #expect(entry.personalBests?.map(\.dives) == [3])
+    }
+
+    @Test func placeFields() throws {
+        let reply = try Fixture.decode(PlaceReply.self, "athlete-place.json")
+        #expect(reply.ageGroup == Place(place: 1, of: 1, tied: false))
+        #expect(reply.club?.name == "CAVH")
+        #expect(EventText.bestLabel(reply.total, lang: .fr) == "1\u{00A0}m · 13-14")
+    }
+
+    @Test func progressLinesDecode() throws {
+        let json = #"""
+            {"athlete":{"id":"i","name":"N"},"results":[],"progress":[{"board":"1m","mixed":false,"dives":3,"heights":[],"ageGroup":"13-14","results":[]}]}
+            """#
+        let reply = try DiveTenJSON.decoder.decode(AthleteReply.self, from: Data(json.utf8))
+        #expect(reply.progress?.map(\.dives) == [3])
+        let saved = Data(#"{"athlete":{"id":"i","name":"N"},"results":[]}"#.utf8)
+        #expect(try DiveTenJSON.decoder.decode(AthleteReply.self, from: saved).progress == nil)
+    }
+
+    @Test func compareFields() throws {
+        let reply = try Fixture.decode(CompareReply.self, "compare.json")
+        #expect(reply.athletes.map(\.name) == ["COURVILLE, Alice", "VERVILLE, Chloé"])
+        #expect(reply.personalBests.map { $0.totals.map { $0?.dives } } == [[3, nil]])
+        #expect(reply.seasons.map(\.season) == ["2025-2026"])
+        #expect(reply.medals.map(\.apparatus) == ["1m", "3m"])
+        #expect(reply.medals.map { $0.counts.map(\.gold) } == [[1, 0], [0, 0]])
+        #expect(reply.meets.count == 2)
+    }
+
     @Test func missingHasDivesDecodesToNil() throws {
         let entry = Data(
             #"{"ordinal":1,"rank":1,"total":1.0,"carriedTotal":null,"status":"ranked","club":null,"clubId":null,"divers":[]}"#
@@ -231,6 +274,25 @@ private let slugB = "b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a
         let dive = try DiveTenJSON.decoder.decode(Dive.self, from: Data(json.utf8))
         #expect(dive.diverPositions == [1, 3])
         #expect(dive.height == "3m")
+    }
+
+    @Test func clubAggregates() throws {
+        let reply = try Fixture.decode(ClubReply.self, "club.json")
+        #expect(reply.medals == reply.seasons?.first?.medals)
+        #expect(reply.meets.map(\.city) == ["Sainte-Ondine", "Val-des-Hérons"])
+        #expect(reply.ageGroups?.map(\.athleteCount) == [3])
+        #expect(reply.bestByApparatus?.map(\.apparatus) == ["1m", "3m"])
+        #expect(reply.bestByApparatus?.last?.athletes.map(\.medals.silver) == [1, 0])
+    }
+
+    /// A club reply saved before the aggregates existed still decodes.
+    @Test func clubReplyWithoutAggregates() throws {
+        let old = Data(
+            #"{"club":{"id":"c","code":"C","name":"C","athleteCount":0,"meetCount":0},"athletes":[],"meets":[{"slug":"s","name":"M","venue":null,"startDate":null,"endDate":null}]}"#
+                .utf8)
+        let reply = try DiveTenJSON.decoder.decode(ClubReply.self, from: old)
+        #expect(reply.medals == nil)
+        #expect(reply.meets[0].city == nil)
     }
 
     @Test func datesAreNilOrIso() throws {

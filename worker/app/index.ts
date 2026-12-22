@@ -1,19 +1,26 @@
 import { normalizeName } from "../../src/match/names.ts";
 import { ADMIN_HEADERS, fromOtherSite, verifyAccessAssertion } from "../admin/auth.ts";
+import { diveCodeFromPath } from "../dive-code.ts";
 import { type Lang, resolveLang } from "../i18n.ts";
 import type { Bindings } from "../index.ts";
 import { redirectOldHostPage } from "../old-host-redirect.ts";
 import { parseCalendarState, torontoToday } from "./calendar.ts";
+import { compareDivers } from "./compare.ts";
 import {
   diverIndexJson,
+  getClubBests,
+  getClubStats,
+  getDiveDetail,
   getEvent,
   getLatestCalendar,
   getPublishedMeet,
+  getSeasonRanking,
   getVisibleClub,
   getVisibleDiver,
   getVisibleEntry,
   listClubAthletes,
   listClubMeets,
+  listDiverFinals,
   listDiverMerges,
   listDiverResults,
   listDives,
@@ -34,6 +41,8 @@ import {
   readFollowedIds,
 } from "./follow.ts";
 import { isMeetLevel, meetLevel } from "./level.ts";
+import { entryPersonalBests } from "./personal-best.ts";
+import { bestPlace } from "./progress.ts";
 import {
   type AppPageContext,
   type AthleteView,
@@ -44,13 +53,20 @@ import {
   renderCalendarPage,
   renderClubPage,
   renderClubsPage,
+  renderComparePage,
+  renderComparePickPage,
+  renderDivePage,
   renderDivesPage,
   renderEventPage,
   renderMeetPage,
   renderMeetsPage,
   renderNotFoundPage,
+  renderPersonalBestsPage,
+  renderPlacePage,
+  renderSeasonRankingPage,
   renderSettingsPage,
 } from "./render.ts";
+import { meetSeason, seasonsOf } from "./season.ts";
 
 const APP_CSP_HEADER =
   "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
@@ -131,15 +147,6 @@ function compareMeetDates(
   const bTime = new Date(`${bStart}T00:00:00Z`).getTime();
   const diff = aTime - bTime;
   return dir === "desc" ? -diff : diff;
-}
-
-/** The season `YYYY-YYYY` of a meet starting on `startDate` (September opens one); null without a valid date. */
-function meetSeason(startDate: string | null): string | null {
-  const match =
-    startDate === null ? null : /^(\d{4})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])/.exec(startDate);
-  if (match === null) return null;
-  const year = Number(match[1]);
-  return Number(match[2]) >= 9 ? `${year}-${year + 1}` : `${year - 1}-${year}`;
 }
 
 export async function handleApp(request: Request, env: Bindings): Promise<Response> {
@@ -469,13 +476,42 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
       listEntryDivers(env.DB, event.id),
     ]);
     const divers = entryDivers.filter((d) => d.entry_id === entry.id);
+    const personalBest = await entryPersonalBests(env.DB, meet.slug, event, entry, divers);
     return htmlResponse(
-      renderDivesPage(ctx, meet, event, entry, divers, dives),
+      renderDivesPage(ctx, meet, event, entry, divers, dives, personalBest),
       200,
       request.method,
       setCookie,
       lang,
     );
+  }
+
+  if (pathname === "/ranking") {
+    const seasons = seasonsOf(await listPublishedMeets(env.DB, env.RAW));
+    const asked = url.searchParams.get("season");
+    const season = seasons.find((s) => s === asked) ?? seasons[0] ?? null;
+    const lists = season === null ? [] : await getSeasonRanking(env.DB, env.RAW, season);
+    return htmlResponse(
+      renderSeasonRankingPage(ctx, { seasons, season, lists }),
+      200,
+      request.method,
+      setCookie,
+      lang,
+    );
+  }
+
+  const diveMatch = pathname.match(/^\/dives\/([^/]+)$/);
+  if (diveMatch) {
+    const code = diveCodeFromPath(diveMatch[1]);
+    if (code === null) {
+      return htmlResponse(renderNotFoundPage(ctx), 404, request.method, setCookie, lang);
+    }
+    const athleteIds = url.searchParams
+      .getAll("athlete")
+      .map(parseDiverId)
+      .filter((id) => id !== null);
+    const detail = await getDiveDetail(env.DB, env.RAW, code, athleteIds);
+    return htmlResponse(renderDivePage(ctx, code, detail), 200, request.method, setCookie, lang);
   }
 
   if (pathname === "/clubs") {
@@ -533,12 +569,14 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
     if (!club) {
       return htmlResponse(renderNotFoundPage(ctx), 404, request.method, setCookie, lang);
     }
-    const [athletes, meets] = await Promise.all([
+    const [athletes, meets, stats, bests] = await Promise.all([
       listClubAthletes(env.DB, club.id),
       listClubMeets(env.DB, club.id),
+      getClubStats(env.DB, club.id),
+      getClubBests(env.DB, env.RAW, club.id),
     ]);
     return htmlResponse(
-      renderClubPage(ctx, club, athletes, meets),
+      renderClubPage(ctx, club, athletes, meets, stats, bests),
       200,
       request.method,
       setCookie,
@@ -571,11 +609,80 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
     );
   }
 
+  // The second diver of a comparison is picked by name, then both are side by side.
+  const compareMatch = pathname.match(
+    /^\/athletes\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/compare(?:\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}))?$/i,
+  );
+  if (compareMatch) {
+    const asked = compareMatch.slice(1).flatMap((id) => (id ? [id.toLowerCase()] : []));
+    // A diver merged away in /admin: the old link opens the diver that was kept.
+    const merges = await listDiverMerges(env.DB, asked);
+    const ids = asked.map((id) => merges.get(id) ?? id);
+    const [first, second] = ids;
+    const redirect = (location: string): Response => {
+      const headers = new Headers({
+        location: `${location}${url.search}`,
+        "cache-control": "no-store",
+        "x-robots-tag": "noindex",
+      });
+      if (setCookie) headers.append("set-cookie", setCookie);
+      return new Response(null, { status: 302, headers });
+    };
+    if (first === second) return redirect(`/athletes/${first}/compare`);
+    if (ids.some((id, i) => id !== asked[i])) {
+      return redirect(`/athletes/${first}/compare${second ? `/${second}` : ""}`);
+    }
+    const divers = await Promise.all(
+      ids.map(async (id) => {
+        const [athlete, results] = await Promise.all([
+          getVisibleDiver(env.DB, id),
+          listDiverResults(env.DB, id),
+        ]);
+        return athlete && results.length > 0 ? { athlete, results } : null;
+      }),
+    );
+    const [a, b] = divers;
+    if (!a || b === null) {
+      return htmlResponse(renderNotFoundPage(ctx), 404, request.method, setCookie, lang);
+    }
+    if (b) {
+      const finals = await listDiverFinals(env.DB, a.athlete.id, b.athlete.id);
+      const comparison = compareDivers(a, b, finals, lang);
+      return htmlResponse(
+        renderComparePage(ctx, [a.athlete, b.athlete], comparison),
+        200,
+        request.method,
+        setCookie,
+        lang,
+      );
+    }
+    const query = (url.searchParams.get("q") ?? "").trim();
+    const normalized = normalizeName(query);
+    const rows =
+      normalized.length < 2 ? null : await searchVisibleDivers(env.DB, env.RAW, normalized);
+    return htmlResponse(
+      renderComparePickPage(
+        ctx,
+        a.athlete,
+        query,
+        rows?.slice(0, 50).filter((d) => d.id !== a.athlete.id) ?? null,
+        (rows?.length ?? 0) > 50,
+      ),
+      200,
+      request.method,
+      setCookie,
+      lang,
+    );
+  }
+
+  // `/bests/{slug}/{event}/{entry}`: the places of the personal best set with that result.
   const athleteMatch = pathname.match(
-    /^\/athletes\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i,
+    /^\/athletes\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(\/bests(?:\/([0-9a-f]{64})\/(\d+)\/(\d+))?)?$/i,
   );
   if (athleteMatch) {
     const athleteId = athleteMatch[1];
+    const bests = athleteMatch[2] !== undefined;
+    const placeSlug = athleteMatch[3];
     const [athlete, results] = await Promise.all([
       getVisibleDiver(env.DB, athleteId),
       listDiverResults(env.DB, athleteId),
@@ -586,7 +693,7 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
       const keptId = (await listDiverMerges(env.DB, [oldId])).get(oldId);
       if (keptId !== undefined) {
         const headers = new Headers({
-          location: `/athletes/${keptId}${url.search}`,
+          location: `/athletes/${keptId}${athleteMatch[2] ?? ""}${url.search}`,
           "cache-control": "no-store",
           "x-robots-tag": "noindex",
         });
@@ -597,9 +704,23 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
     if (!athlete || results.length === 0) {
       return htmlResponse(renderNotFoundPage(ctx), 404, request.method, setCookie, lang);
     }
+    if (placeSlug !== undefined) {
+      const place = await bestPlace(
+        env.DB,
+        results,
+        placeSlug,
+        Number(athleteMatch[4]),
+        Number(athleteMatch[5]),
+      );
+      return place
+        ? htmlResponse(renderPlacePage(ctx, athlete, place), 200, request.method, setCookie, lang)
+        : htmlResponse(renderNotFoundPage(ctx), 404, request.method, setCookie, lang);
+    }
     const view: AthleteView = url.searchParams.get("view") === "board" ? "board" : "meets";
     return htmlResponse(
-      renderAthletePage(ctx, athlete, results, view),
+      bests
+        ? renderPersonalBestsPage(ctx, athlete, results)
+        : renderAthletePage(ctx, athlete, results, view),
       200,
       request.method,
       setCookie,

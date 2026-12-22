@@ -10,9 +10,10 @@
   right of each tab.
 - `DiveTen/`: the app's Swift files, and `Localizable.xcstrings`, its words in French and English.
   `DiveTenUITests/`: the UI tests and the screenshot tour.
+- `DiveTenWidget/`: the home-screen widget extension, built into the app.
 - `Config/`: the build settings. `Base.xcconfig` is the app's, with the version and build number;
-  `UITests.xcconfig` is the UI tests', and `Local.example.xcconfig` the template for your own
-  signing settings.
+  `Widget.xcconfig` is the widget's and `UITests.xcconfig` the UI tests', both on top of it, and
+  `Local.example.xcconfig` is the template for your own signing settings.
 - `DiveTenKit/`: the Swift package the app builds on:
   - models for the `/api/v1` replies;
   - `APIClient`, which sends the Access token header and turns failures into plain French and English
@@ -24,8 +25,10 @@
     périlleux, carpé" for `103B`), from `dive-names.json`, World Aquatics' tables of degrees of
     difficulty; the website reads the same file (`worker/dive-names.ts`), so a change to it changes
     both;
-  - `FollowList`, the divers a family follows;
-  - `OfflineStore`, the last good replies on disk.
+  - `FollowList`, the divers or the clubs a family follows;
+  - `OfflineStore`, the last good replies on disk;
+  - `Keychain`, the Access token and what the widget reads;
+  - `ResultLink`, the address a widget tap opens.
 - `scripts/`: `make-app-icon.swift` draws the app icon, and `check-archive.sh` checks an archived
   app before it can go to App Store Connect.
 - `AppStore/listing.md`: the first draft of the App Store listing texts, in French and English, and
@@ -50,21 +53,31 @@ and "Non exécuté" as the points.
   the dives. An entry shows each dive's code with its plain name under it ("Avant 1½ saut
   périlleux, carpé" for `103B`; a code World Aquatics' tables lack, such as a high dive, shows
   alone), DD, judges' scores (the ones that do not count struck through), penalty, points, running
-  total and rank after it; an entry with no dives shows the same note.
+  total and rank after it; an entry with no dives shows the same note. The share button at the top
+  right of an entry, or a long press on a ranking's row, shares the result as a picture (name, event,
+  points, final rank, meet), drawn on the device.
 - **Calendrier:** the season's meets from Plongeon Québec, as a list or a month grid (Liste / Mois;
   the choice stays on the device), with a sort menu
   (dates, name, level). The list shows upcoming meets first with undated ones after them, then past
   ones. The month grid starts weeks on Sunday, marks every day of each meet, and lists a tapped
-  day's meets, then the undated ones, under it. Links open in Safari.
+  day's meets, then the undated ones, under it. Links open in Safari. A dated meet, here and on its
+  meet page, has "Ajouter au calendrier": it opens the system's event editor with the meet as an
+  all-day event, so the app asks for no calendar permission.
 - **Athlètes:** the followed divers, each with the first result of their newest meet, or a line that
-  says how to follow one. A diver's page shows the clubs and the results Par compétition or Par
-  tremplin (best totals by board and age group, then each board's results); a result printed only
-  in the final standings opens its event. The star at the top right follows or unfollows the diver:
+  says how to follow one. A diver's page shows the clubs, a Records personnels row and the results
+  Par compétition or Par tremplin; a result printed only in the final standings opens its event.
+  Records personnels shows, for all time or one year and by board, the best total of each event and
+  age group on the same number of dives, then the best score of each dive; a result that holds a
+  best total says so. A Comparer row picks a second diver by name and shows both side by side:
+  personal bests and season bests on the same event and number of dives, medals by board, and the
+  meets both dived in; a tapped value opens the result. The star at the top right follows or unfollows the diver:
   VoiceOver reads Suivre and the diver's name in both states, and Selected once followed, as on the
   website.
   Athlètes, a followed diver, then the first result: three taps to a diver's newest result.
+  Followed clubs are listed under the followed divers.
 - **Clubs:** the clubs, with a sort menu (code, name, athletes, meets). A club shows
-  its athletes with their latest meet, and its meets.
+  its athletes with their latest meet, and its meets. The star at the top right follows or unfollows
+  the club.
 - **Rechercher:** on iPhone the round magnifier at the right end of the tab bar; one tap opens the
   field at the bottom of the screen, right above the keyboard. On iPad it is a row of the sidebar,
   and the magnifier at the top right of its page opens the field. Typing shows the athletes (the name search: 2
@@ -79,8 +92,24 @@ and "Non exécuté" as the points.
   privacy note, the support link and Rate DiveTen (Évaluer DiveTen), which opens the App Store's page
   to write a review.
 
-Follows stay on the device (`UserDefaults`, 30 at most, newest first). When the server says a
+Follows stay on the device (`UserDefaults`, 30 divers and 30 clubs at most, newest first). Followed
+clubs are picked on the device out of the club list, so no request names them. When the server says a
 followed diver was merged into another, the app follows the kept diver instead.
+
+## Widget
+
+"Dernier résultat" / "Latest result", small or medium, shows one diver's newest result: the name, the
+event, the meet, its date, the rank and the points. Edit Widget picks the diver, from the followed
+divers or by name; with none picked it shows the diver followed last. A tap opens the dives in the
+app (the event, for a result printed only in the final standings), in a sheet over the tabs. The
+widget speaks the app's language; the widget gallery and Edit Widget follow the device's.
+
+It needs no app group. The app keeps the Access token and the widget's settings (followed ids,
+language) in the Keychain, in its own access group, which the widget's
+`Config/DiveTenWidget.entitlements` lists; the widget only reads them, then calls
+`GET /api/v1/athletes/latest` itself. Signed out, it says to open DiveTen and deletes the replies it
+kept; offline, it shows its last one. It asks again after 6 hours, and the app reloads it on a
+sign-in, a sign-out or a change of follows or language. With the sample data it stays signed out.
 
 The app asks for an App Store rating with Apple's prompt, 2 seconds after the moment that asks: a
 follow once the app has been opened on 2 different days, or the first open on the 3rd day of use
@@ -146,7 +175,7 @@ back; the kept replies, the diver list and the follows stay. Réglages shows the
 email. Sign out deletes the token, the kept replies and the diver list. The login sheet is ephemeral, so no Access
 cookie stays in Safari and every sign-in asks for a passkey or an emailed code again; sign-out needs no logout call.
 From version 1.0.4 the login sheet is private and shares no cookies with Safari. Versions before 1.0.4 leave a Cloudflare Access cookie in Safari until Access expires it. The followed divers stay on the device and show again
-after the next sign-in.
+after the next sign-in, as do the followed clubs.
 
 ## Test
 
@@ -197,6 +226,9 @@ Debug builds read these launch arguments and environment variables:
   ends a session;
 - `-ui-testing-offline`: every request fails as with no network, so the screens show the replies the
   run before kept, and name search reads the diver list it saved;
+- `-ui-testing-widget`: the home-screen widget reads the same fixtures, for the diver in
+  `DIVETEN_FOLLOWS`. The app saves the folder's path in the Keychain in place of its token, so the
+  next ordinary run on that simulator starts signed out;
 - `DIVETEN_TODAY` (`YYYY-MM-DD`): the calendar's today, so its order does not change with the date;
 - `DIVETEN_FOLLOWS`: diver ids, comma-separated, that the app follows at launch;
 - `DIVETEN_REVIEW_DAYS`: days of use before this launch (`YYYY-MM-DD`, comma-separated), for the
@@ -222,6 +254,13 @@ It runs only when asked, on one simulator at a time; then export the screenshots
 ```sh
 TEST_RUNNER_DIVETEN_SCREENSHOTS=1 xcodebuild test -project ios/DiveTen.xcodeproj -scheme DiveTen -destination 'platform=iOS Simulator,name=diveten-iPhone' -only-testing:DiveTenUITests/ScreenshotTour -resultBundlePath /tmp/diveten-tour.xcresult
 xcrun xcresulttool export attachments --path /tmp/diveten-tour.xcresult --output-path /tmp/diveten-tour
+```
+
+`NewScreensTests.testWidget` adds the widget to the home screen from the widget gallery, saves
+screenshots of it and taps it. It runs only when asked, on a simulator with no DiveTen widget yet:
+
+```sh
+TEST_RUNNER_DIVETEN_WIDGET=1 xcodebuild test -project ios/DiveTen.xcodeproj -scheme DiveTen -destination 'platform=iOS Simulator,name=diveten-iPhone' -only-testing:DiveTenUITests/NewScreensTests/testWidget -resultBundlePath /tmp/diveten-widget.xcresult
 ```
 
 `RatingTests.testPromptScreenshot` follows a diver on a second day of use with Apple's prompt on and
@@ -257,11 +296,15 @@ The replies are the JSON files in `api/v1/fixtures/`, described in `api/v1/READM
   - no tracking;
   - the email address, linked to the person, for the app's own use (sign-in, Réglages);
   - `UserDefaults` (reason `CA92.1`), and the kept replies' and the diver list's file dates (reason `C617.1`).
+
+  `DiveTenWidget/PrivacyInfo.xcprivacy` declares the widget's kept replies' file dates (`C617.1`).
 - **Archive check.** `scripts/check-archive.sh` fails when the archived app has another bundle id
   than `click.i-den.diveten`, a wrong build or version number, or lacks the export answer, the icon
   or the privacy manifest. It also fails when the app registers a custom URL scheme
   (`CFBundleURLTypes`), when `Config/DiveTen.entitlements` does not list exactly the two associated
-  domains, or when the app holds UI-test code.
+  domains, or when the app holds UI-test code. It fails too when the widget extension is missing, has
+  another bundle id or version, lacks its privacy manifest, or
+  `Config/DiveTenWidget.entitlements` lists anything but the app's Keychain access group.
 - **Listing.** The listing went out with 1.0.0 (build 37), released on 2026-11-19 (UTC); 1.0.1
   (build 39) has been on the App Store in Canada since 2026-11-20. `AppStore/listing.md` is the
   first draft of its texts; the live texts are in App Store Connect. An update reuses the previous
@@ -281,20 +324,23 @@ run and pass, and nothing is signed or uploaded. When it runs, it is on every pu
 changes `ios/` (Markdown aside) or `api/`.
 - It archives the app unsigned, as the `test` job does, and checks the archive with
   `scripts/check-archive.sh`. The runner keeps no signing identity or profile, so the job then
-  signs the app ad hoc with `Config/DiveTen.entitlements`: that gives the export the associated
-  domains to sign with.
+  signs the widget and the app ad hoc with their entitlements: that gives the export the associated
+  domains and the widget's Keychain access group to sign with.
 - `xcodebuild -exportArchive` with `Config/ExportOptionsExport.plist` (destination `export`) then
   writes the signed `.ipa` without uploading it.
 - `scripts/check-signed-app.sh` checks that `.ipa`: the entitlements are exactly the two associated
-  domains, the signed application identifier matches the one in the association file, and the
-  Info.plist has no custom URL scheme. A failure stops the job before any upload.
+  domains, the signed application identifier matches the one in the association file, the
+  Info.plist has no custom URL scheme, and the widget is signed as `click.i-den.diveten.widget` with
+  the app's Keychain access group. A failure stops the job before any upload.
 - `xcrun altool` then uploads that same `.ipa` to App Store Connect. `altool` is deprecated by
   Apple; if a later Xcode drops it, the held run fails red and a workflow-only change fixes it.
 - `Config/ExportOptions.plist` (destination `upload`) is kept for a manual one-step export.
 - Signing is automatic. With the App Store Connect API key, Xcode uses an Apple-managed (cloud)
   distribution certificate and makes the App Store profile itself, so no certificate or profile is
   stored anywhere. The App ID needs the Associated Domains capability and a refreshed provisioning
-  profile before a signed build can claim the link.
+  profile before a signed build can claim the link. The widget's App ID,
+  `click.i-den.diveten.widget`, needs no capability: `-allowProvisioningUpdates` lets the export
+  register it and make its profile with the key, so nobody signs in at Apple.
 - The build number is the `ios` run number, so it rises with every upload. The version is
   `MARKETING_VERSION` in `Config/Base.xcconfig`, written MAJOR.MINOR.PATCH;
   `scripts/check-archive.sh` fails an archive whose version differs from it or has another form.

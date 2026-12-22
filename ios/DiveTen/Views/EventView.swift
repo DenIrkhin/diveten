@@ -5,7 +5,9 @@ import SwiftUI
 /// rank, then exhibition; `api/v1/README.md:117`). A team row shows the team's name with its members
 /// under it (`worker/app/render.ts:648-727`). A row opens the entry's dives, or, for an entry
 /// printed only in the final standings, the diver's page (none for a team); such an event shows the
-/// booklet note. When the ranking shows V or HC, a legend row under it spells them out.
+/// booklet note. When the ranking shows V or HC, a legend row under it spells them out. A long press
+/// on a row (VoiceOver: the row's actions) shares that result as a picture (`ResultPicture`), so a
+/// result with no dives page can be shared too.
 struct EventView: View {
     let t: AppText
     let slug: String
@@ -16,16 +18,30 @@ struct EventView: View {
             t: t, key: "\(slug)/\(ordinal)",
             load: { [slug, ordinal] client in try await client.event(meet: slug, ordinal: ordinal) }
         ) { reply in
-            List {
-                if !reply.entries.isEmpty && reply.entries.allSatisfy({ $0.hasDives == false }) {
-                    Text(t(.standingsOnlyNote))
-                        .font(Theme.TypeScale.note)
-                        .foregroundStyle(Theme.Palette.textSecondary)
-                        .surfaceRow()
-                        .accessibilityIdentifier("event.standingsNote")
-                }
-                ForEach(reply.entries, id: \.ordinal) { entry in
-                    let row = EntryRow(t: t, entry: entry, team: reply.event.apparatus == "team")
+            EventRanking(t: t, slug: slug, reply: reply)
+        }
+    }
+}
+
+/// The loaded ranking, with its meet for the rows' pictures.
+private struct EventRanking: View {
+    let t: AppText
+    let slug: String
+    let reply: EventReply
+    @State private var meet: MeetDetail? = nil
+
+    var body: some View {
+        List {
+            if !reply.entries.isEmpty && reply.entries.allSatisfy({ $0.hasDives == false }) {
+                Text(t(.standingsOnlyNote))
+                    .font(Theme.TypeScale.note)
+                    .foregroundStyle(Theme.Palette.textSecondary)
+                    .surfaceRow()
+                    .accessibilityIdentifier("event.standingsNote")
+            }
+            ForEach(reply.entries, id: \.ordinal) { entry in
+                let row = EntryRow(t: t, entry: entry, team: reply.event.apparatus == "team")
+                Group {
                     if entry.hasDives == false {
                         if entry.divers.count == 1 {
                             NavigationLink(value: Destination.athlete(id: entry.divers[0].id)) { row }
@@ -40,18 +56,24 @@ struct EventView: View {
                         .accessibilityIdentifier("event.row")
                     }
                 }
-                .surfaceRow()
-                if let legend = RankLegend.line(reply.entries.map { (rank: $0.rank, status: $0.status) }, t: t) {
-                    RankLegend(text: legend)
-                        .surfaceRow()
-                        .accessibilityIdentifier("event.legend")
+                .contextMenu {
+                    if let meet {
+                        ShareResultLink(picture: ResultPicture(t: t, event: reply.event, entry: entry, meet: meet))
+                    }
                 }
             }
-            .themedList()
-            .accessibilityIdentifier("event.list")
-            .navigationTitle(t.event(reply.event))
-            .navigationBarTitleDisplayMode(.inline)
+            .surfaceRow()
+            if let legend = RankLegend.line(reply.entries.map { (rank: $0.rank, status: $0.status) }, t: t) {
+                RankLegend(text: legend)
+                    .surfaceRow()
+                    .accessibilityIdentifier("event.legend")
+            }
         }
+        .themedList()
+        .accessibilityIdentifier("event.list")
+        .navigationTitle(t.event(reply.event))
+        .navigationBarTitleDisplayMode(.inline)
+        .loadsMeet(slug, into: $meet)
     }
 }
 

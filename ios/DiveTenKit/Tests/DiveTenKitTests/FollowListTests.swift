@@ -59,6 +59,12 @@ private func id(_ n: Int) -> String {
         #expect(list.ids == [id(3), id(2)])
     }
 
+    @Test func pickKeepsFollowOrderAndSkipsUnknown() {
+        let list = FollowList(ids: [id(10), id(3), id(1)])
+        let picked = list.pick([id(1), id(2), id(10).uppercased()], id: { $0 })
+        #expect(picked == [id(10).uppercased(), id(1)])
+    }
+
     @Test func codableRoundTrip() throws {
         let list = FollowList(ids: [id(5), id(4)])
         let data = try JSONEncoder().encode(list)
