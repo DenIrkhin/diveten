@@ -226,6 +226,9 @@ Debug builds read these launch arguments and environment variables:
   ends a session;
 - `-ui-testing-offline`: every request fails as with no network, so the screens show the replies the
   run before kept, and name search reads the diver list it saved;
+- `-ui-testing-widget`: the home-screen widget reads the same fixtures, for the diver in
+  `DIVETEN_FOLLOWS`. The app saves the folder's path in the Keychain in place of its token, so the
+  next ordinary run on that simulator starts signed out;
 - `DIVETEN_TODAY` (`YYYY-MM-DD`): the calendar's today, so its order does not change with the date;
 - `DIVETEN_FOLLOWS`: diver ids, comma-separated, that the app follows at launch;
 - `DIVETEN_REVIEW_DAYS`: days of use before this launch (`YYYY-MM-DD`, comma-separated), for the
@@ -251,6 +254,13 @@ It runs only when asked, on one simulator at a time; then export the screenshots
 ```sh
 TEST_RUNNER_DIVETEN_SCREENSHOTS=1 xcodebuild test -project ios/DiveTen.xcodeproj -scheme DiveTen -destination 'platform=iOS Simulator,name=diveten-iPhone' -only-testing:DiveTenUITests/ScreenshotTour -resultBundlePath /tmp/diveten-tour.xcresult
 xcrun xcresulttool export attachments --path /tmp/diveten-tour.xcresult --output-path /tmp/diveten-tour
+```
+
+`NewScreensTests.testWidget` adds the widget to the home screen from the widget gallery, saves
+screenshots of it and taps it. It runs only when asked, on a simulator with no DiveTen widget yet:
+
+```sh
+TEST_RUNNER_DIVETEN_WIDGET=1 xcodebuild test -project ios/DiveTen.xcodeproj -scheme DiveTen -destination 'platform=iOS Simulator,name=diveten-iPhone' -only-testing:DiveTenUITests/NewScreensTests/testWidget -resultBundlePath /tmp/diveten-widget.xcresult
 ```
 
 `RatingTests.testPromptScreenshot` follows a diver on a second day of use with Apple's prompt on and
