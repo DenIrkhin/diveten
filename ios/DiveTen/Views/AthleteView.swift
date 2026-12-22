@@ -234,7 +234,7 @@ private struct ProgressLine: View {
     }
 
     private func line(_ result: AthleteResult) -> String {
-        "\(t.dates(result.meet.startDate, result.meet.endDate)) : \(t.points(result.entry.total))"
+        "\(t.dates(result.meet.startDate, result.meet.endDate)) · \(t.points(result.entry.total))"
     }
 
     /// The local day of an ISO date ("2026-02-14").

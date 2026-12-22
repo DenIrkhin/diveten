@@ -14,7 +14,8 @@ private let bundledFolder = URL(filePath: #filePath)
 /// One request of each route the client sends.
 private let routes: [Route] = [
     .info, .meets, .meet("s"), .event("s", 1), .entry("s", 1, 2), .calendar, .searchAthletes("le"), .diverIndex,
-    .latest(["a"]), .athlete("a"), .personalBests("a"), .compare("a", "b"), .clubs, .club("c"), .rankings(season: nil),
+    .latest(["a"]), .athlete("a"), .personalBests("a"), .place("a", "s", 1, 2), .compare("a", "b"), .clubs, .club("c"),
+    .rankings(season: nil),
 ]
 
 /// The meets, athletes and clubs a walk of the bundled replies has seen and opened. Every reply that
@@ -99,7 +100,8 @@ private struct SampleWorld {
             names == [
                 "info.json", "meets.json", "meet.json", "event.json", "entry.json", "calendar.json",
                 "athletes-search.json", "athletes-index.json", "athletes-latest.json", "athlete.json",
-                "athlete-bests.json", "compare.json", "clubs.json", "club.json", "rankings.json",
+                "athlete-bests.json", "athlete-place.json", "compare.json", "clubs.json", "club.json",
+                "rankings.json",
             ])
         #expect(Set(names.compactMap { $0 }) == Set(SampleData.fileNames))
         #expect(SampleData.fileName(for: "/api/v1/unknown") == nil)
