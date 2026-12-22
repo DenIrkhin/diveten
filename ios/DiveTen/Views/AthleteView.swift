@@ -1,3 +1,4 @@
+import Charts
 import DiveTenKit
 import SwiftUI
 
@@ -79,6 +80,15 @@ private struct AthleteResults: View {
                 }
                 .accessibilityIdentifier("athlete.personalBests")
                 .surfaceRow()
+                if let progress = reply.progress, !progress.isEmpty {
+                    DisclosureGroup(t(.progress)) {
+                        ForEach(Array(progress.enumerated()), id: \.offset) { _, series in
+                            ProgressLine(t: t, series: series)
+                        }
+                    }
+                    .accessibilityIdentifier("athlete.progress")
+                    .surfaceRow()
+                }
                 Picker(t(.resultsView), selection: $layout) {
                     Text(t(.viewByMeet)).tag(ResultsView.byMeet)
                     Text(t(.viewByBoard)).tag(ResultsView.byBoard)
@@ -182,6 +192,52 @@ private struct AthleteResults: View {
             clubs.append(ClubRef(name: club, id: result.entry.clubId))
         }
         return clubs
+    }
+}
+
+/// One line of the progress chart: comparable totals over time. Each point says its meet, date and
+/// total to VoiceOver; the first and last totals are also written under the chart.
+private struct ProgressLine: View {
+    let t: AppText
+    let series: ProgressSeries
+    @ScaledMetric(relativeTo: .body) private var chartHeight: CGFloat = 140
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Space.xs) {
+            Text("\(EventText.seriesLabel(series, lang: t.lang)) · \(t.diveCount(series.dives))")
+                .font(Theme.TypeScale.rowTitle)
+            Chart(Array(series.results.enumerated()), id: \.offset) { _, result in
+                if let date = Self.day(result.meet.startDate) {
+                    LineMark(x: .value(t(.colDates), date), y: .value(t(.scoreTotal), result.entry.total))
+                        .accessibilityHidden(true)
+                    PointMark(x: .value(t(.colDates), date), y: .value(t(.scoreTotal), result.entry.total))
+                        .accessibilityLabel(
+                            "\(result.meet.name), \(t.dates(result.meet.startDate, result.meet.endDate))"
+                        )
+                        .accessibilityValue(t.points(result.entry.total))
+                }
+            }
+            .chartYScale(domain: .automatic(includesZero: false))
+            .foregroundStyle(Theme.Palette.brand)
+            .frame(height: chartHeight)
+            if let first = series.results.first, let last = series.results.last {
+                Text(verbatim: "\(line(first))\n\(line(last))")
+                    .font(Theme.TypeScale.meta)
+                    .foregroundStyle(Theme.Palette.textSecondary)
+            }
+        }
+    }
+
+    private func line(_ result: AthleteResult) -> String {
+        "\(t.dates(result.meet.startDate, result.meet.endDate)) : \(t.points(result.entry.total))"
+    }
+
+    /// The local day of an ISO date ("2026-02-14").
+    private static func day(_ iso: String?) -> Date? {
+        let parts = (iso ?? "").split(separator: "-").compactMap { Int($0) }
+        guard parts.count == 3 else { return nil }
+        return Calendar(identifier: .gregorian).date(
+            from: DateComponents(year: parts[0], month: parts[1], day: parts[2]))
     }
 }
 

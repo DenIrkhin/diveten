@@ -57,6 +57,7 @@ import {
   bestsPeriods,
   type PersonalBest,
 } from "./personal-best.ts";
+import { type BestPlace, type Place, type ProgressSeries, progressSeries } from "./progress.ts";
 
 export interface AppPageContext {
   lang: Lang;
@@ -997,7 +998,8 @@ export function renderDivesPage(
     .map(({ diver, dives: count }) => {
       const mark =
         divers.length === 1 ? t.personalBest : fmt(t.personalBestOf, { name: diver.display_name });
-      return `<p class="meta personal-best"><span class="badge-round">${escapeHtml(mark)}</span> ${escapeHtml(diveCount(count, t))}</p>`;
+      const href = `/athletes/${encodeURIComponent(diver.diver_id)}/bests/${encodeURIComponent(meet.slug)}/${event.source_ordinal}/${entry.source_ordinal}`;
+      return `<p class="meta personal-best"><a href="${href}"><span class="badge-round">${escapeHtml(mark)}</span></a> ${escapeHtml(diveCount(count, t))}</p>`;
     })
     .join("");
 
@@ -1213,7 +1215,7 @@ ${followedHtml}<form method="get" action="/athletes" class="search-form" id="ath
 export function renderAthletePage(
   ctx: AppPageContext,
   athlete: DiverSummaryRow,
-  results: DiverResultRow[],
+  results: DiverHistoryRow[],
   view: AthleteView,
 ): string {
   const t = APP_TEXT[ctx.lang];
@@ -1330,6 +1332,15 @@ export function renderAthletePage(
   const viewChip = (value: AthleteView, label: string) =>
     `<a href="${escapeHtml(buildQueryHref(ctx.url, { view: value === "board" ? "board" : null }))}" class="chip"${view === value ? ' aria-current="true"' : ""}>${escapeHtml(label)}</a>`;
 
+  const series = progressSeries(results, ctx.lang);
+  const progressHtml =
+    series.length === 0
+      ? ""
+      : `<details class="board-card progress">
+  <summary>${escapeHtml(t.progress)}</summary>
+  ${series.map((s) => progressFigure(s, ctx.lang)).join("\n")}
+</details>`;
+
   const body = `<div class="header-card">
   <div class="header-title">
     <h1>${escapeHtml(athlete.display_name)}</h1>
@@ -1346,6 +1357,7 @@ export function renderAthletePage(
     <li><a class="best-row" href="/athletes/${encodeURIComponent(athlete.id)}/bests"><span class="event-title-link">${escapeHtml(t.personalBests)}</span><span aria-hidden="true">›</span></a></li>
   </ul>
 </section>
+${progressHtml}
 <nav class="filter-chips" aria-label="${escapeHtml(t.resultsView)}">
   ${viewChip("meets", t.viewByMeet)}
   ${viewChip("board", t.viewByBoard)}
@@ -1373,30 +1385,140 @@ function heightLabel(height: string): string {
 }
 
 /** One row of the Personal Bests page: the whole row opens the result it was set in. */
-function bestRow(r: DiverResultRow, name: string, meta: string[], points: number): string {
-  return `<li><a class="best-row" href="/meets/${encodeURIComponent(r.slug)}/${r.event_ordinal}/${r.entry_ordinal}">
+function bestRow(href: string, name: string, meta: string[], points: number): string {
+  return `<li><a class="best-row" href="${href}">
   <span class="best-main"><strong>${escapeHtml(name)}</strong> <span class="meta">${escapeHtml(meta.filter(Boolean).join(" · "))}</span></span>
   <span class="best-points">${escapeHtml(points.toFixed(2))} <span aria-hidden="true">›</span></span>
 </a></li>`;
 }
 
-function bestTotalRow({ result: r, dives, heights, mixed }: PersonalBest, lang: Lang): string {
-  const t = APP_TEXT[lang];
-  const name = [
+/** A compared total's event: board, mixed synchro, age group, then the dive heights. */
+function totalName({ result: r, heights, mixed }: PersonalBest, lang: Lang): string {
+  return [
     boardLabel(r.apparatus, lang),
-    mixed ? t.mixedSynchro : "",
+    mixed ? APP_TEXT[lang].mixedSynchro : "",
     cleanAgeGroup(r.age_group, lang),
     heights.map(heightLabel).join(", "),
   ]
     .filter(Boolean)
     .join(" · ");
+}
+
+function entryHref(r: DiverResultRow): string {
+  return `/meets/${encodeURIComponent(r.slug)}/${r.event_ordinal}/${r.entry_ordinal}`;
+}
+
+function bestTotalRow(best: PersonalBest, athleteId: string, lang: Lang): string {
+  const t = APP_TEXT[lang];
+  const { result: r, dives } = best;
   const date = formatDateRange(r.start_date, r.end_date, lang);
-  return bestRow(r, name, [r.name, date, r.city ?? "", diveCount(dives, t)], r.total);
+  // A tap on a personal best opens the places of its total.
+  return bestRow(
+    `/athletes/${encodeURIComponent(athleteId)}/bests/${encodeURIComponent(r.slug)}/${r.event_ordinal}/${r.entry_ordinal}`,
+    totalName(best, lang),
+    [r.name, date, r.city ?? "", diveCount(dives, t)],
+    r.total,
+  );
 }
 
 function bestDiveRow({ result: r, code, height, points }: BestDive, lang: Lang): string {
   const name = height ? `${code} · ${heightLabel(height)}` : code;
-  return bestRow(r, name, [r.name, formatDateRange(r.start_date, r.end_date, lang)], points);
+  return bestRow(
+    entryHref(r),
+    name,
+    [r.name, formatDateRange(r.start_date, r.end_date, lang)],
+    points,
+  );
+}
+
+/**
+ * One line of the progress chart: comparable totals over time. The dots and line are drawn in a
+ * fixed box with time across and points up; every number and date is HTML text beside it, so it
+ * grows with the text size, and the list under it gives each result.
+ */
+function progressFigure({ best, totals }: ProgressSeries, lang: Lang): string {
+  const t = APP_TEXT[lang];
+  const label = `${totalName(best, lang)} · ${diveCount(best.dives, t)}`;
+  const times = totals.map((p) => Date.parse(p.result.start_date ?? ""));
+  const points = totals.map((p) => p.result.total);
+  const min = Math.min(...points);
+  const max = Math.max(...points);
+  const from = times[0];
+  const span = times[times.length - 1] - from;
+  const dots = totals.map((_, i) => {
+    const x = span === 0 ? 150 : 8 + ((times[i] - from) / span) * 284;
+    const y = max === min ? 40 : 72 - ((points[i] - min) / (max - min)) * 64;
+    return [x.toFixed(1), y.toFixed(1)] as const;
+  });
+  const first = totals[0].result;
+  const last = totals[totals.length - 1].result;
+  const date = (r: DiverResultRow) => formatDateRange(r.start_date, r.end_date, lang);
+  const summary = fmt(t.progressSummary, {
+    label,
+    count: totals.length,
+    first: first.total.toFixed(2),
+    firstDate: date(first),
+    last: last.total.toFixed(2),
+    lastDate: date(last),
+    max: max.toFixed(2),
+  });
+  return `<figure class="progress-figure">
+  <figcaption><strong>${escapeHtml(label)}</strong></figcaption>
+  <p class="meta progress-range">${escapeHtml(min === max ? max.toFixed(2) : `${min.toFixed(2)} – ${max.toFixed(2)}`)}</p>
+  <svg viewBox="0 0 300 80" role="img" aria-label="${escapeHtml(summary)}">
+    <polyline points="${dots.map((d) => d.join(",")).join(" ")}" />
+    ${dots.map(([x, y]) => `<circle cx="${x}" cy="${y}" r="4" />`).join("")}
+  </svg>
+  <p class="meta progress-dates"><span>${escapeHtml(date(first))}</span><span>${escapeHtml(date(last))}</span></p>
+  <details>
+    <summary>${escapeHtml(t.progressResults)}</summary>
+    <ul class="event-list">
+      ${totals.map(({ result: r }) => bestRow(entryHref(r), r.name, [date(r)], r.total)).join("\n")}
+    </ul>
+  </details>
+</figure>`;
+}
+
+/** The places of one personal best's total: in the diver's club and in the age group. */
+export function renderPlacePage(
+  ctx: AppPageContext,
+  athlete: DiverSummaryRow,
+  { best, ageGroup, club }: BestPlace,
+): string {
+  const t = APP_TEXT[ctx.lang];
+  const r = best.result;
+  const row = (label: string, { place, of, tied }: Place) =>
+    `<li><span>${escapeHtml(label)}</span> <strong>${escapeHtml(fmt(t.placeValue, { place, of }))}${tied ? ` · ${escapeHtml(t.placeTied)}` : ""}</strong></li>`;
+  const athleteHref = `/athletes/${encodeURIComponent(athlete.id)}`;
+  const body = `<div class="header-card">
+  <h1>${escapeHtml(t.placeTitle)}</h1>
+  <p class="meta"><a href="${athleteHref}">${escapeHtml(athlete.display_name)}</a></p>
+  <p><strong>${escapeHtml(totalName(best, ctx.lang))} · ${escapeHtml(diveCount(best.dives, t))} · ${escapeHtml(r.total.toFixed(2))}</strong></p>
+  <p class="meta">${escapeHtml(`${r.name} · ${formatDateRange(r.start_date, r.end_date, ctx.lang)}`)}</p>
+</div>
+<section class="board-card">
+  <ul class="event-list place-list">
+    ${club ? row(fmt(t.placeClub, { club: club.name }), club) : ""}
+    ${row(t.placeAgeGroup, ageGroup)}
+  </ul>
+  <p class="meta">${escapeHtml(t.placeScope)}</p>
+  <ul class="event-list">
+    <li><a class="best-row" href="${entryHref(r)}"><span class="event-title-link">${escapeHtml(t.placeDives)}</span><span aria-hidden="true">›</span></a></li>
+  </ul>
+</section>
+<p class="privacy-notice">${escapeHtml(t.privacyNotice)} <a href="${escapeHtml(publicPageHref("/privacy", ctx.lang))}">${escapeHtml(t.privacyPolicyLink)}</a></p>`;
+
+  return layout(ctx, {
+    title: `${t.placeTitle} — ${athlete.display_name}`,
+    activeNav: "athletes",
+    breadcrumbs: [
+      { label: t.navAthletes, href: "/athletes" },
+      { label: athlete.display_name, href: athleteHref },
+      { label: t.personalBests, href: `${athleteHref}/bests` },
+      { label: t.placeTitle },
+    ],
+    body,
+  });
 }
 
 /**
@@ -1467,7 +1589,7 @@ ${
         t.bestTotals,
         period.totals
           .filter((b) => bestsBoard(b.result.apparatus) === board)
-          .map((b) => bestTotalRow(b, ctx.lang)),
+          .map((b) => bestTotalRow(b, athlete.id, ctx.lang)),
       )}
 ${list(
   "best-dives-title",

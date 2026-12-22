@@ -180,12 +180,21 @@ public enum EventText {
     /// A best total's event name: board, "Mixed" for mixed synchro, cleaned age group, then the
     /// dive heights (`bestTotalRow` in `worker/app/render.ts`).
     public static func bestLabel(_ best: BestTotal, lang: Lang) -> String {
-        let event = best.result.event
-        return [
+        totalLabel(best.result.event, mixed: best.mixed, heights: best.heights, lang: lang)
+    }
+
+    /// A progress line's event name, as `bestLabel`; empty for a line with no result.
+    public static func seriesLabel(_ series: ProgressSeries, lang: Lang) -> String {
+        guard let event = series.results.first?.event else { return "" }
+        return totalLabel(event, mixed: series.mixed, heights: series.heights, lang: lang)
+    }
+
+    private static func totalLabel(_ event: EventDetail, mixed: Bool, heights: [String], lang: Lang) -> String {
+        [
             board(event.apparatus, lang: lang),
-            best.mixed ? (lang == .fr ? "Mixte" : "Mixed") : "",
+            mixed ? (lang == .fr ? "Mixte" : "Mixed") : "",
             cleanAgeGroup(event.ageGroup, lang: lang),
-            best.heights.map(height).joined(separator: ", "),
+            heights.map(height).joined(separator: ", "),
         ]
         .filter { !$0.isEmpty }.joined(separator: " · ")
     }

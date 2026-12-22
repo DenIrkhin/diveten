@@ -70,7 +70,7 @@ private struct PersonalBests: View {
                 if !totals.isEmpty {
                     Section {
                         ForEach(Array(totals.enumerated()), id: \.offset) { _, best in
-                            NavigationLink(value: destination(best.result)) {
+                            NavigationLink(value: place(best.result)) {
                                 BestRow(
                                     name: EventText.bestLabel(best, lang: t.lang),
                                     meta: [
@@ -132,6 +132,110 @@ private struct PersonalBests: View {
 
     private func destination(_ result: AthleteResult) -> Destination {
         .entry(slug: result.meet.slug, event: result.event.ordinal, entry: result.entry.ordinal)
+    }
+
+    /// A tap on a personal best total opens its places.
+    private func place(_ result: AthleteResult) -> Destination {
+        .place(
+            athlete: reply.athlete.id, slug: result.meet.slug, event: result.event.ordinal,
+            entry: result.entry.ordinal)
+    }
+}
+
+/// The places of one personal best's total (`renderPlacePage` in `worker/app/render.ts`): in the
+/// diver's club and in the age group, among results in DiveTen.
+struct PlaceView: View {
+    let t: AppText
+    let athlete: String
+    let slug: String
+    let event: Int
+    let entry: Int
+
+    var body: some View {
+        RemoteContent(
+            t: t, key: "\(athlete)/places/\(slug)/\(event)/\(entry)",
+            load: { [athlete, slug, event, entry] client in
+                try await client.place(id: athlete, meet: slug, event: event, entry: entry)
+            }
+        ) { reply in
+            Places(t: t, reply: reply)
+        }
+    }
+}
+
+private struct Places: View {
+    let t: AppText
+    let reply: PlaceReply
+
+    var body: some View {
+        let total = reply.total
+        let result = total.result
+        List {
+            Section {
+                VStack(alignment: .leading, spacing: Theme.Space.xs) {
+                    Text(t(.placeTitle))
+                        .font(Theme.TypeScale.screenTitle)
+                    Text(reply.athlete.name)
+                        .font(Theme.TypeScale.meta)
+                        .foregroundStyle(Theme.Palette.onHeroSecondary)
+                }
+                .padding(.vertical, Theme.Space.s)
+                .accessibilityElement(children: .combine)
+                .heroRow()
+                BestRow(
+                    name: EventText.bestLabel(total, lang: t.lang),
+                    meta: [
+                        result.meet.name,
+                        t.dates(result.meet.startDate, result.meet.endDate),
+                        t.diveCount(total.dives),
+                    ],
+                    points: t.points(result.entry.total)
+                )
+                .surfaceRow()
+            }
+            Section {
+                if let club = reply.club {
+                    row(t(.placeClub, ["club": club.name]), place: club.place, of: club.of, tied: club.tied)
+                        .accessibilityIdentifier("place.club")
+                }
+                row(t(.placeAgeGroup), place: reply.ageGroup.place, of: reply.ageGroup.of, tied: reply.ageGroup.tied)
+                    .accessibilityIdentifier("place.ageGroup")
+                Text(t(.placeScope))
+                    .font(Theme.TypeScale.note)
+                    .foregroundStyle(Theme.Palette.textSecondary)
+                NavigationLink(
+                    value: Destination.entry(
+                        slug: result.meet.slug, event: result.event.ordinal, entry: result.entry.ordinal)
+                ) {
+                    Text(t(.placeDives))
+                }
+                .accessibilityIdentifier("place.dives")
+            }
+            .surfaceRow()
+            Section {
+                Text(t(.privacyNoticeAthlete))
+                    .font(Theme.TypeScale.note)
+                    .foregroundStyle(Theme.Palette.textSecondary)
+            }
+            .surfaceRow()
+        }
+        .themedList()
+        .accessibilityIdentifier("place.list")
+        .navigationTitle(t(.placeTitle))
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    /// The label over its place, so both wrap at the large text sizes.
+    private func row(_ label: String, place: Int, of: Int, tied: Bool) -> some View {
+        let value = t(.placeValue, ["place": "\(place)", "of": "\(of)"])
+        return VStack(alignment: .leading, spacing: Theme.Space.xxs) {
+            Text(label)
+                .font(Theme.TypeScale.meta)
+                .foregroundStyle(Theme.Palette.textSecondary)
+            Text(tied ? "\(value) · \(t(.placeTied))" : value)
+                .font(Theme.TypeScale.rowTitle)
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 

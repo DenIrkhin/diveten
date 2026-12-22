@@ -868,6 +868,56 @@ h2 {
 }
 
 
+/* The progress chart on a diver's page and the places of one total. */
+.progress > summary,
+.progress-figure summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.progress-figure {
+  margin: 12px 0 20px;
+  overflow-wrap: break-word;
+}
+
+.progress-figure svg {
+  display: block;
+  width: 100%;
+  max-width: 600px;
+  height: auto;
+}
+
+.progress-figure polyline {
+  fill: none;
+  stroke: var(--link);
+  stroke-width: 2;
+}
+
+.progress-figure circle {
+  fill: var(--link);
+}
+
+.progress-range,
+.progress-dates {
+  margin: 4px 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.progress-dates {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  max-width: 600px;
+}
+
+.place-list li {
+  flex-wrap: wrap;
+}
+
 .badge-round {
   display: inline-block;
   padding: 2px 8px;

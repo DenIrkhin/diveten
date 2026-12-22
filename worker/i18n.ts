@@ -1066,6 +1066,16 @@ export type AppKey =
   | "year"
   | "board"
   | "noPersonalBests"
+  | "progress"
+  | "progressSummary"
+  | "progressResults"
+  | "placeTitle"
+  | "placeClub"
+  | "placeAgeGroup"
+  | "placeValue"
+  | "placeTied"
+  | "placeScope"
+  | "placeDives"
   | "colEventType";
 
 export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
@@ -1234,6 +1244,18 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     year: "Année",
     board: "Tremplin",
     noPersonalBests: "Aucun total ni plongeon compté pour le moment.",
+    progress: "Progression",
+    progressSummary:
+      "{label}\u00A0: {count} résultats, de {first} points ({firstDate}) à {last} points ({lastDate}), maximum {max}",
+    progressResults: "Liste des résultats",
+    placeTitle: "Rang dans DiveTen",
+    placeClub: "Dans le club {club}",
+    placeAgeGroup: "Dans le groupe d'âge",
+    placeValue: "Rang {place} sur {of}",
+    placeTied: "égalité",
+    placeScope:
+      "Rang parmi les résultats dans DiveTen, toutes années confondues\u00A0: même tremplin, même type d'épreuve, même sexe, même groupe d'âge, même nombre de plongeons et mêmes hauteurs. Les entrées hors concours et les résultats dont les plongeons sont incomplets ne comptent pas. Chaque résultat compte, y compris plusieurs d'une même personne.",
+    placeDives: "Voir les plongeons",
     colEventType: "Épreuve",
   },
   en: {
@@ -1398,6 +1420,18 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     year: "Year",
     board: "Board",
     noPersonalBests: "No counted total or dive yet.",
+    progress: "Progress",
+    progressSummary:
+      "{label}: {count} results, from {first} points ({firstDate}) to {last} points ({lastDate}), highest {max}",
+    progressResults: "List of results",
+    placeTitle: "Place in DiveTen",
+    placeClub: "In the club {club}",
+    placeAgeGroup: "In the age group",
+    placeValue: "Place {place} of {of}",
+    placeTied: "tied",
+    placeScope:
+      "Place among results in DiveTen, all years: same board, event kind, sex, age group, number of dives and dive heights. Exhibition entries and results with incomplete dives are not counted. Every result counts, including several by the same diver.",
+    placeDives: "See the dives",
     colEventType: "Event",
   },
 };

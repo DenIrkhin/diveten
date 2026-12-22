@@ -35,6 +35,7 @@ import {
 } from "./follow.ts";
 import { isMeetLevel, meetLevel } from "./level.ts";
 import { entryPersonalBests } from "./personal-best.ts";
+import { bestPlace } from "./progress.ts";
 import {
   type AppPageContext,
   type AthleteView,
@@ -51,6 +52,7 @@ import {
   renderMeetsPage,
   renderNotFoundPage,
   renderPersonalBestsPage,
+  renderPlacePage,
   renderSettingsPage,
 } from "./render.ts";
 
@@ -574,12 +576,14 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
     );
   }
 
+  // `/bests/{slug}/{event}/{entry}`: the places of the personal best set with that result.
   const athleteMatch = pathname.match(
-    /^\/athletes\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(\/bests)?$/i,
+    /^\/athletes\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(\/bests(?:\/([0-9a-f]{64})\/(\d+)\/(\d+))?)?$/i,
   );
   if (athleteMatch) {
     const athleteId = athleteMatch[1];
     const bests = athleteMatch[2] !== undefined;
+    const placeSlug = athleteMatch[3];
     const [athlete, results] = await Promise.all([
       getVisibleDiver(env.DB, athleteId),
       listDiverResults(env.DB, athleteId),
@@ -590,7 +594,7 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
       const keptId = (await listDiverMerges(env.DB, [oldId])).get(oldId);
       if (keptId !== undefined) {
         const headers = new Headers({
-          location: `/athletes/${keptId}${bests ? "/bests" : ""}${url.search}`,
+          location: `/athletes/${keptId}${athleteMatch[2] ?? ""}${url.search}`,
           "cache-control": "no-store",
           "x-robots-tag": "noindex",
         });
@@ -600,6 +604,18 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
     }
     if (!athlete || results.length === 0) {
       return htmlResponse(renderNotFoundPage(ctx), 404, request.method, setCookie, lang);
+    }
+    if (placeSlug !== undefined) {
+      const place = await bestPlace(
+        env.DB,
+        results,
+        placeSlug,
+        Number(athleteMatch[4]),
+        Number(athleteMatch[5]),
+      );
+      return place
+        ? htmlResponse(renderPlacePage(ctx, athlete, place), 200, request.method, setCookie, lang)
+        : htmlResponse(renderNotFoundPage(ctx), 404, request.method, setCookie, lang);
     }
     const view: AthleteView = url.searchParams.get("view") === "board" ? "board" : "meets";
     return htmlResponse(

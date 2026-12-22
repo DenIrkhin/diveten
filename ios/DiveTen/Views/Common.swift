@@ -9,6 +9,7 @@ enum Destination: Hashable {
     case entry(slug: String, event: Int, entry: Int)
     case athlete(id: String)
     case personalBests(athlete: String)
+    case place(athlete: String, slug: String, event: Int, entry: Int)
     case club(id: String)
 }
 
@@ -27,6 +28,8 @@ extension View {
                 AthleteView(t: t, id: id)
             case .personalBests(let id):
                 PersonalBestsView(t: t, id: id)
+            case .place(let athlete, let slug, let event, let entry):
+                PlaceView(t: t, athlete: athlete, slug: slug, event: event, entry: entry)
             case .club(let id):
                 ClubView(t: t, id: id)
             }

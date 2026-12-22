@@ -74,6 +74,15 @@ private struct EntryDives: View {
                     ClubLink(name: club, id: reply.entry.clubId)
                         .surfaceRow()
                 }
+                ForEach(reply.personalBests ?? [], id: \.athleteId) { best in
+                    NavigationLink(
+                        value: Destination.place(athlete: best.athleteId, slug: slug, event: event, entry: entry)
+                    ) {
+                        Label(placeLinkText(best), systemImage: "list.number")
+                    }
+                    .accessibilityIdentifier("entry.place")
+                }
+                .surfaceRow()
             }
             Section {
                 if reply.dives.isEmpty {
@@ -104,6 +113,15 @@ private struct EntryDives: View {
             ? t(.personalBest)
             : t(.personalBestOf, ["name": divers.first { $0.id == best.athleteId }?.name ?? ""])
         return "\(mark) · \(t.diveCount(best.dives))"
+    }
+
+    /// The link to the places of a personal best. A pair names the diver.
+    private func placeLinkText(_ best: EntryPersonalBest) -> String {
+        let divers = reply.entry.divers
+        guard divers.count > 1, let name = divers.first(where: { $0.id == best.athleteId })?.name else {
+            return t(.placeTitle)
+        }
+        return "\(t(.placeTitle)) · \(name)"
     }
 
     /// The web's final rank (`render.ts:749-756`): HC for an exhibition entry, `-` with no rank, the

@@ -8,6 +8,7 @@ import { ADMIN_HEADERS, verifyAccessAssertion } from "../admin/auth.ts";
 import {
   type ClubRow,
   type DiveRow,
+  type DiverHistoryRow,
   type DiverResultRow,
   type DiverSummaryRow,
   diverIndexJson,
@@ -43,6 +44,7 @@ import {
   bestsPeriods,
   entryPersonalBests,
 } from "../app/personal-best.ts";
+import { bestPlace, progressSeries } from "../app/progress.ts";
 import type { Bindings } from "../index.ts";
 import {
   handleAppSignInCallback,
@@ -60,6 +62,7 @@ const ENTRY_PATH = /^\/api\/v1\/meets\/([0-9a-f]{64})\/events\/(\d+)\/entries\/(
 // The id is checked with parseDiverId: a UUID, lower-cased.
 const ATHLETE_PATH = /^\/api\/v1\/athletes\/([^/]+)$/;
 const PERSONAL_BESTS_PATH = /^\/api\/v1\/athletes\/([^/]+)\/personal-bests$/;
+const PLACE_PATH = /^\/api\/v1\/athletes\/([^/]+)\/places\/([0-9a-f]{64})\/(\d+)\/(\d+)$/;
 const CLUB_PATH = /^\/api\/v1\/clubs\/([^/]+)$/;
 
 // Legacy GET /api/v1/app-sign-in: the app's state, and where the reply sends the Access token
@@ -224,6 +227,17 @@ function bestsPeriodItem({ year, totals, dives }: BestsPeriod) {
       result: athleteResult(d.result),
     })),
   };
+}
+
+/** The lines of the progress chart, each its comparable results, oldest first. */
+function progressItems(results: DiverHistoryRow[]) {
+  return progressSeries(results, "en").map(({ best, totals }) => ({
+    board: bestsBoard(best.result.apparatus),
+    mixed: best.mixed,
+    dives: best.dives,
+    heights: best.heights,
+    results: totals.map((t) => athleteResult(t.result)),
+  }));
 }
 
 function clubItem(c: ClubRow) {
@@ -430,7 +444,8 @@ export async function handleApiV1(request: Request, env: Bindings): Promise<Resp
   }
 
   const bestsMatch = pathname.match(PERSONAL_BESTS_PATH);
-  const athleteMatch = bestsMatch ?? pathname.match(ATHLETE_PATH);
+  const placeMatch = pathname.match(PLACE_PATH);
+  const athleteMatch = bestsMatch ?? placeMatch ?? pathname.match(ATHLETE_PATH);
   if (athleteMatch) {
     const askedId = parseDiverId(athleteMatch[1]);
     let athlete = askedId === null ? null : await getVisibleDiver(db, askedId);
@@ -448,7 +463,35 @@ export async function handleApiV1(request: Request, env: Bindings): Promise<Resp
         periods: bestsPeriods(results, "en").map(bestsPeriodItem),
       });
     }
-    return reply(request, { athlete: athleteRef(athlete), results: results.map(athleteResult) });
+    if (placeMatch) {
+      const place = await bestPlace(
+        db,
+        results,
+        placeMatch[2],
+        Number(placeMatch[3]),
+        Number(placeMatch[4]),
+      );
+      if (!place) return notFound(request);
+      const { best, ageGroup, club } = place;
+      return reply(request, {
+        athlete: athleteRef(athlete),
+        total: {
+          board: bestsBoard(best.result.apparatus),
+          mixed: best.mixed,
+          dives: best.dives,
+          heights: best.heights,
+          city: best.result.city,
+          result: athleteResult(best.result),
+        },
+        ageGroup,
+        club,
+      });
+    }
+    return reply(request, {
+      athlete: athleteRef(athlete),
+      results: results.map(athleteResult),
+      progress: progressItems(results),
+    });
   }
 
   if (pathname === "/api/v1/clubs") {

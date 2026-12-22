@@ -1378,6 +1378,142 @@
         }
       }
     },
+    "progress" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Progress"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Progression"
+          }
+        }
+      }
+    },
+    "placeTitle" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Place in DiveTen"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rang dans DiveTen"
+          }
+        }
+      }
+    },
+    "placeClub" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In the club {club}"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dans le club {club}"
+          }
+        }
+      }
+    },
+    "placeAgeGroup" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In the age group"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dans le groupe d'âge"
+          }
+        }
+      }
+    },
+    "placeValue" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Place {place} of {of}"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rang {place} sur {of}"
+          }
+        }
+      }
+    },
+    "placeTied" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "tied"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "égalité"
+          }
+        }
+      }
+    },
+    "placeScope" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Place among results in DiveTen, all years: same board, event kind, sex, age group, number of dives and dive heights. Exhibition entries and results with incomplete dives are not counted. Every result counts, including several by the same diver."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rang parmi les résultats dans DiveTen, toutes années confondues : même tremplin, même type d'épreuve, même sexe, même groupe d'âge, même nombre de plongeons et mêmes hauteurs. Les entrées hors concours et les résultats dont les plongeons sont incomplets ne comptent pas. Chaque résultat compte, y compris plusieurs d'une même personne."
+          }
+        }
+      }
+    },
+    "placeDives" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "See the dives"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Voir les plongeons"
+          }
+        }
+      }
+    },
     "noPersonalBests" : {
       "extractionState" : "manual",
       "localizations" : {

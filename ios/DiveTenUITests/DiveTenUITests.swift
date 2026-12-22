@@ -585,8 +585,13 @@ final class DiveTenUITests: XCTestCase {
         }
         shot(app, "fr", "athlete-bests-alice")
         tapRow(app, "bests.total", "78.20")
+        XCTAssertTrue(element(app, "place.ageGroup").waitForExistence(timeout: 10))
+        XCTAssertTrue(element(app, "place.ageGroup").label.contains("Rang 1 sur 1"))
+        shot(app, "fr", "athlete-place-alice")
+        element(app, "place.dives").tap()
         let mark = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Record personnel · 3 plongeons"))
         XCTAssertTrue(mark.firstMatch.waitForExistence(timeout: 10))
+        back(app)
         back(app)
         back(app)
 

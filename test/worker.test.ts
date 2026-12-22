@@ -7607,11 +7607,11 @@ describe("Worker results pages behind Cloudflare Access", () => {
 
     const bests = await view(`/athletes/${alice}/bests?lang=fr`);
     const totals = bests.split('id="best-totals-title"')[1].split("</section>")[0];
-    expect(totals).toContain(`href="/meets/${shaM}/0/0"`);
+    expect(totals).toContain(`href="/athletes/${alice}/bests/${shaM}/0/0"`);
     expect(totals).toContain("Rencontre Mai 2026");
     expect(totals).toContain(`${oneMetre.dives.length} plongeons`);
     expect(totals).toContain('<span class="best-points">130.50 ');
-    expect(totals).not.toContain(`href="/meets/${shaA}/`);
+    expect(totals).not.toContain(`/bests/${shaA}/`);
     expect(bests).toContain('id="best-dives-title">Meilleur par plongeon</h2>');
     expect(bests).toContain('class="chip" aria-current="true">Depuis toujours</a>');
 

@@ -1,7 +1,11 @@
 # Changelog
 
 ## Unreleased
-
+- A diver's page has a "Progress" chart, on the web and in the iOS app: the totals over time, one
+  line for each set of totals that compare (two results or more).
+- A tap on a personal best total shows its place in the diver's club and in the age group, among
+  results in DiveTen with the same board, event kind, sex, age group, number of dives and dive
+  heights. The result's dives are one tap further.
 - Each diver's page has a "Personal Bests" row, on the web and in the iOS app. It opens the best
   total of each event and age group, and the best score of each dive, for all time or one year and
   by board. Totals compare only on the same board, event kind, age group, number of dives and dive

@@ -257,6 +257,41 @@ public struct LatestResultsReply: Decodable, Sendable, Equatable {
 public struct AthleteReply: Decodable, Sendable, Equatable {
     public let athlete: AthleteRef
     public let results: [AthleteResult]
+    /// The progress chart's lines; `nil` in a copy saved before the server sent them.
+    public let progress: [ProgressSeries]?
+}
+
+/// One line of the progress chart: results that compare (board, event kind, age group, number of
+/// dives and dive heights), oldest first.
+public struct ProgressSeries: Decodable, Sendable, Equatable {
+    public let board: String
+    public let mixed: Bool
+    public let dives: Int
+    public let heights: [String]
+    public let results: [AthleteResult]
+}
+
+/// 1 plus the number of higher totals among `of` results; equal totals share a place.
+public struct Place: Decodable, Sendable, Equatable {
+    public let place: Int
+    public let of: Int
+    public let tied: Bool
+}
+
+public struct ClubPlace: Decodable, Sendable, Equatable {
+    public let name: String
+    public let place: Int
+    public let of: Int
+    public let tied: Bool
+}
+
+/// `GET /api/v1/athletes/{id}/places/{slug}/{event}/{entry}`: the places of one comparable total.
+public struct PlaceReply: Decodable, Sendable, Equatable {
+    public let athlete: AthleteRef
+    public let total: BestTotal
+    public let ageGroup: Place
+    /// `nil`: the result names no club.
+    public let club: ClubPlace?
 }
 
 /// The best total of one board, event kind, age group, number of dives and dive heights.

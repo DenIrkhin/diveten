@@ -526,6 +526,50 @@ export async function listDiverResults(
   return res.results;
 }
 
+/** A result in the pool a total is placed in: one row for each diver of each entry. */
+export type PoolResultRow = DiverHistoryRow & { diver_id: string; entry_id: string };
+
+/**
+ * Every visible result of published meets on one board by events of one sex, for the age groups
+ * `keep` admits (age groups are compared cleaned, which SQL cannot do).
+ */
+export async function listPoolResults(
+  db: D1Database,
+  apparatus: NonNullable<EventTable["apparatus"]>,
+  sex: EventRow["sex"],
+  keep: (ageGroup: string) => boolean,
+): Promise<PoolResultRow[]> {
+  const groups = await db
+    .prepare("SELECT DISTINCT age_group FROM event WHERE apparatus = ?1 AND sex IS ?2")
+    .bind(apparatus, sex)
+    .all<{ age_group: string }>();
+  const ageGroups = groups.results.map((g) => g.age_group).filter(keep);
+  const res = await db
+    .prepare(
+      `SELECT m.slug, m.name, m.start_date, m.end_date,
+              e.source_ordinal AS event_ordinal, e.title, e.sex, e.age_group, e.apparatus, e.round,
+              en.source_ordinal AS entry_ordinal, en.rank, en.total, en.status,
+              COALESCE(c.code, en.raw_club) AS club,
+              c.id AS club_id,
+              EXISTS (SELECT 1 FROM dive dv WHERE dv.entry_id = en.id) AS has_dives,
+              m.city, en.carried_total,
+              (SELECT json_group_array(json_array(dv.round_no, dv.running_total, dv.points, dv.height, dv.code))
+               FROM dive dv WHERE dv.entry_id = en.id) AS dives,
+              ed.diver_id, en.id AS entry_id
+       FROM event e
+       JOIN meet m ON m.id = e.meet_id
+       JOIN entry en ON en.event_id = e.id
+       JOIN entry_diver ed ON ed.entry_id = en.id
+       LEFT JOIN club c ON c.id = en.club_id
+       WHERE e.apparatus = ?1 AND e.sex IS ?2
+         AND e.age_group IN (SELECT value FROM json_each(?3))
+         AND m.published = 1 AND ${NOT_HIDDEN}`,
+    )
+    .bind(apparatus, sex, JSON.stringify(ageGroups))
+    .all<PoolResultRow>();
+  return res.results;
+}
+
 export interface FollowedResultRow extends DiverResultRow {
   diver_id: string;
   display_name: string;
