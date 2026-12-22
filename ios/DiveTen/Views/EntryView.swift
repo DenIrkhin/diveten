@@ -5,7 +5,8 @@ import SwiftUI
 /// team), the event, the final rank and total, the carried points and the struck-score note.
 /// Below it: links to the divers and the club, then each dive with its code, its plain name under
 /// it (`DiveNames`; none for a code World Aquatics' tables lack), DD, judges' scores (struck
-/// through when they do not count), penalty, points, running total and rank after it.
+/// through when they do not count), penalty, points, running total and rank after it. A dive row
+/// opens what its code means (`DiveView`).
 struct EntryView: View {
     let t: AppText
     let slug: String
@@ -79,8 +80,10 @@ private struct EntryDives: View {
                         .accessibilityIdentifier("entry.standingsNote")
                 } else {
                     ForEach(Array(reply.dives.enumerated()), id: \.offset) { index, dive in
-                        DiveRow(t: t, dive: dive, dropped: dropped[index], divers: reply.entry.divers, team: team)
-                            .accessibilityIdentifier("entry.dive")
+                        NavigationLink(value: Destination.dive(code: dive.code, athletes: athletes(of: dive))) {
+                            DiveRow(t: t, dive: dive, dropped: dropped[index], divers: reply.entry.divers, team: team)
+                        }
+                        .accessibilityIdentifier("entry.dive")
                     }
                 }
             }
@@ -90,6 +93,13 @@ private struct EntryDives: View {
         .accessibilityIdentifier("entry.list")
         .navigationTitle(team ? (reply.entry.club ?? "") : names)
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    /// Whose record the dive's page shows: a team dive's named members, else every diver.
+    private func athletes(of dive: Dive) -> [String] {
+        let divers = reply.entry.divers
+        guard let positions = dive.diverPositions else { return divers.map(\.id) }
+        return positions.compactMap { $0 >= 1 && $0 <= divers.count ? divers[$0 - 1].id : nil }
     }
 
     /// The web's final rank (`render.ts:749-756`): HC for an exhibition entry, `-` with no rank, the
@@ -218,8 +228,7 @@ private struct DiveRow: View {
     /// The code after its height, `10m` shown as `10 m` (`render.ts:787`).
     private var code: String {
         guard let height = dive.height else { return dive.code }
-        let shown = height.lowercased().hasSuffix("m") ? "\(height.dropLast()) m" : height
-        return "\(shown) \(dive.code)"
+        return "\(DiveNames.board(height)) \(dive.code)"
     }
 
     /// The dive's plain name in the app's language, such as "Avant 1½ saut périlleux, carpé" for

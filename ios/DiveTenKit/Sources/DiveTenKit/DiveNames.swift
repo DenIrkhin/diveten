@@ -15,6 +15,23 @@ public enum DiveNames {
         return "\(number.word(lang)), \(position.word(lang))"
     }
 
+    /// The word of a position letter A to D, such as "groupé" for `C`; nil for another letter.
+    public static func position(_ letter: Character, lang: Lang) -> String? {
+        table?.positions[String(letter)]?.word(lang)
+    }
+
+    /// Somersaults or twists as dive names write them: 0, ½, 1, 1½.
+    public static func halves(_ value: Double) -> String {
+        let whole = Int(value)
+        if Double(whole) == value { return "\(whole)" }
+        return whole == 0 ? "½" : "\(whole)½"
+    }
+
+    /// A board as printed beside a dive: `10M` is shown `10 m`.
+    public static func board(_ height: String) -> String {
+        height.lowercased().hasSuffix("m") ? "\(height.dropLast()) m" : height
+    }
+
     struct Position: Decodable, Sendable {
         let en: String
         let fr: String

@@ -32,6 +32,11 @@ nonisolated enum Word: String, CaseIterable, Sendable {
     case exhibition, exhibitionTitle, visitor, visitorTitle
     case scoreRound, scoreDd, scorePenalty, scorePoints, scoreTotal, scoreRank
     case notPerformed, carried, droppedNote, droppedScore, finalRank, standingsOnlyNote
+    // A dive code
+    case diveGroup, diveDirection, diveSomersaults, diveTwists, divePosition, diveFlying
+    case diveForward, diveBack, diveReverse, diveInward, diveTwisting, diveArmstand
+    case diveDdByBoard, diveDdNote, diveTimes, diveBest, diveAverage, diveAllBoards, diveRecordNote
+    case diveNeverDone
     // Calendrier
     case calendarEmpty, calendarSeason, calendarSourceLink, calendarUpcoming, calendarPast
     case calendarDateTba, calendarNoUpcoming, calendarSectionProvincial, calendarSectionOther

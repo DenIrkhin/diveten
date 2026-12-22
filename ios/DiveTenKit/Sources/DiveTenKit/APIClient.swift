@@ -3,6 +3,7 @@ import Foundation
 enum Route: Equatable, Sendable {
     case info, meets, meet(String), event(String, Int), entry(String, Int, Int), calendar
     case searchAthletes(String), diverIndex, latest([String]), athlete(String), clubs, club(String)
+    case dive(String, athletes: [String])
 
     var path: String {
         switch self {
@@ -18,6 +19,8 @@ enum Route: Equatable, Sendable {
         case .athlete(let id): "api/v1/athletes/\(id)"
         case .clubs: "api/v1/clubs"
         case .club(let id): "api/v1/clubs/\(id)"
+        // A synchro pair's "401C/201B" is one segment; `fetch` keeps its escape.
+        case .dive(let code, _): "api/v1/dives/\(code.replacingOccurrences(of: "/", with: "%2F"))"
         }
     }
 
@@ -27,6 +30,8 @@ enum Route: Equatable, Sendable {
             [URLQueryItem(name: "q", value: query.trimmingCharacters(in: .whitespacesAndNewlines))]
         case .latest(let ids):
             [URLQueryItem(name: "ids", value: ids.joined(separator: ","))]
+        case .dive(_, let athletes):
+            athletes.map { URLQueryItem(name: "athlete", value: $0) }
         default:
             []
         }
@@ -151,6 +156,11 @@ public struct APIClient: Sendable {
         try await load(.athlete(id))
     }
 
+    /// What a dive code means, the DDs printed for it, and each diver's record on it.
+    public func dive(code: String, athletes: [String]) async throws -> Loaded<DiveReply> {
+        try await load(.dive(code, athletes: athletes))
+    }
+
     public func clubs() async throws -> Loaded<ClubsReply> {
         try await load(.clubs)
     }
@@ -188,6 +198,10 @@ public struct APIClient: Sendable {
         guard let token else { throw APIError.signInNeeded }
         var components = URLComponents(url: baseURL.appending(path: route.path), resolvingAgainstBaseURL: false)
         components?.queryItems = route.queryItems.isEmpty ? nil : route.queryItems
+        // `appending(path:)` escapes a path's "%" again.
+        if let escaped = components?.percentEncodedPath {
+            components?.percentEncodedPath = escaped.replacingOccurrences(of: "%252F", with: "%2F")
+        }
         guard let url = components?.url else { throw APIError.unreachable }
         var request = URLRequest(url: url, timeoutInterval: route.timeout)
         request.setValue(token, forHTTPHeaderField: AccessToken.header)

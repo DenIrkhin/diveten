@@ -262,6 +262,8 @@ private func temporaryFolder() -> URL {
         #expect(Route.meets.key == "api/v1/meets")
         #expect(Route.searchAthletes(" Al Ex ").key == "api/v1/athletes?q=Al%20Ex")
         #expect(Route.latest(["a", "b"]).key == "api/v1/athletes/latest?ids=a,b")
+        #expect(
+            Route.dive("401C/201B", athletes: ["a", "b"]).key == "api/v1/dives/401C%2F201B?athlete=a&athlete=b")
         #expect(Route.info.timeout == 8)
         #expect(Route.meets.timeout == 15)
     }

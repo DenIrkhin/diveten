@@ -16,7 +16,7 @@ public enum SampleData {
     /// Every file `fileName(for:)` returns.
     public static let fileNames = [
         "athlete.json", "athletes-index.json", "athletes-latest.json", "athletes-search.json", "calendar.json",
-        "club.json", "clubs.json", "entry.json", "event.json", "info.json", "meet.json", "meets.json",
+        "club.json", "clubs.json", "dive.json", "entry.json", "event.json", "info.json", "meet.json", "meets.json",
     ]
 
     /// The file of a `/api/v1` path, by the path's shape (`api/v1/README.md`, "Routes"), whatever
@@ -41,13 +41,14 @@ public enum SampleData {
             }
         case ("clubs", 1): return "clubs.json"
         case ("clubs", 2): return "club.json"
+        case ("dives", 2): return "dive.json"
         default: return nil
         }
     }
 
     /// The file only the app's copies hold for a path, which the transport reads before the route's
-    /// file: a meet, athlete or club's own page (`meet-<slug>.json`, `athlete-<id>.json`,
-    /// `club-<id>.json`), an event's own ranking (`event-<slug>-<ordinal>.json`), or every sample
+    /// file: a meet, athlete, club or dive's own page (`meet-<slug>.json`, `athlete-<id>.json`,
+    /// `club-<id>.json`, `dive-<code>.json`), an event's own ranking (`event-<slug>-<ordinal>.json`), or every sample
     /// diver's latest result for `athletes/latest` (`athletes-latest-all.json`); none for
     /// `athletes/index`; `nil` for every other path.
     static func appFileName(for path: String) -> String? {
@@ -63,6 +64,7 @@ public enum SampleData {
             default: return "athlete-\(parts[3]).json"
             }
         case ("clubs", 4): return "club-\(parts[3]).json"
+        case ("dives", 4): return "dive-\(parts[3]).json"
         default: return nil
         }
     }

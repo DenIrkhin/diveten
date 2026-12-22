@@ -14,7 +14,7 @@ private let bundledFolder = URL(filePath: #filePath)
 /// One request of each route the client sends.
 private let routes: [Route] = [
     .info, .meets, .meet("s"), .event("s", 1), .entry("s", 1, 2), .calendar, .searchAthletes("le"), .diverIndex,
-    .latest(["a"]), .athlete("a"), .clubs, .club("c"),
+    .latest(["a"]), .athlete("a"), .clubs, .club("c"), .dive("103B", athletes: ["a"]),
 ]
 
 /// The meets, athletes and clubs a walk of the bundled replies has seen and opened. Every reply that
@@ -99,7 +99,7 @@ private struct SampleWorld {
             names == [
                 "info.json", "meets.json", "meet.json", "event.json", "entry.json", "calendar.json",
                 "athletes-search.json", "athletes-index.json", "athletes-latest.json", "athlete.json", "clubs.json",
-                "club.json",
+                "club.json", "dive.json",
             ])
         #expect(Set(names.compactMap { $0 }) == Set(SampleData.fileNames))
         #expect(SampleData.fileName(for: "/api/v1/unknown") == nil)
@@ -155,6 +155,7 @@ private struct SampleWorld {
             baseURL: URL(string: "https://diveten.com")!, token: "sample-data", transport: transport)
         var world = SampleWorld()
         var eventPaths: [String] = []
+        var divePaths: [String] = []
         for meet in try await client.meets().value.meets { world.see(.meet, meet.slug, meet.name) }
         for athlete in try await client.searchAthletes("le").value.reply.athletes {
             world.see(.athlete, athlete.id, athlete.name)
@@ -178,6 +179,10 @@ private struct SampleWorld {
                         world.see(entry)
                         let shown = try await client.entry(meet: row.id, event: event.ordinal, entry: entry.ordinal)
                         world.see(shown.value.entry)
+                        for dive in shown.value.dives {
+                            divePaths.append("/" + Route.dive(dive.code, athletes: []).path)
+                            #expect(try await client.dive(code: dive.code, athletes: []).value.code == dive.code)
+                        }
                     }
                 }
             case .athlete:
@@ -208,7 +213,7 @@ private struct SampleWorld {
 
         let counts = Dictionary(grouping: world.opened, by: \.kind).mapValues(\.count)
         #expect(counts == [.meet: 3, .athlete: 4, .club: 2])
-        let asked = world.opened.map(\.path) + eventPaths + ["/" + Route.latest(["a"]).path]
+        let asked = world.opened.map(\.path) + eventPaths + divePaths + ["/" + Route.latest(["a"]).path]
         let appFiles = Set(asked.compactMap { SampleData.appFileName(for: $0) })
         let bundled = try FileManager.default.contentsOfDirectory(atPath: bundledFolder.path(percentEncoded: false))
             .filter { !$0.hasPrefix(".") }

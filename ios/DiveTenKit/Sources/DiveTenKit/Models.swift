@@ -132,6 +132,69 @@ public struct EntryReply: Decodable, Sendable, Equatable {
     public let dives: [Dive]
 }
 
+/// A dive number's group, or its take-off direction (`worker/dive-code.ts`); a new value decodes to
+/// `unknown`.
+public enum DiveGroup: String, Sendable, Equatable, FallbackDecodable {
+    case forward, back, reverse, inward, twisting, armstand, unknown
+    public static var fallback: DiveGroup { .unknown }
+}
+
+/// What a World Aquatics dive number says about the dive; its position is the code's last letter
+/// (`DiveNames.position`).
+public struct DecodedDive: Decodable, Sendable, Equatable {
+    public let group: DiveGroup
+    /// `nil` for the armstand dive without a somersault (600).
+    public let direction: DiveGroup?
+    public let flying: Bool
+    public let somersaults: Double
+    public let twists: Double
+}
+
+/// One dive of a code; a synchro pair's code has two.
+public struct DivePart: Decodable, Sendable, Equatable {
+    public let code: String
+    /// `nil` for a number outside World Aquatics' groups.
+    public let decoded: DecodedDive?
+}
+
+/// A DD booklets print, and the number of dives that carry it.
+public struct DiveDd: Decodable, Sendable, Equatable {
+    public let dd: Double
+    public let count: Int
+}
+
+public struct BoardDds: Decodable, Sendable, Equatable {
+    /// `1M`, `10M`.
+    public let height: String
+    public let values: [DiveDd]
+}
+
+public struct DiveBoardRecord: Decodable, Sendable, Equatable {
+    /// `nil` for a platform dive whose booklet prints no height.
+    public let height: String?
+    public let count: Int
+    public let best: Double
+    public let average: Double
+}
+
+/// A diver's performed dives of one code.
+public struct DiverDiveRecord: Decodable, Sendable, Equatable {
+    public let id: String
+    public let name: String
+    public let count: Int
+    /// `nil` when `count` is 0, as is `average`.
+    public let best: Double?
+    public let average: Double?
+    public let heights: [DiveBoardRecord]
+}
+
+public struct DiveReply: Decodable, Sendable, Equatable {
+    public let code: String
+    public let parts: [DivePart]
+    public let dd: [BoardDds]
+    public let athletes: [DiverDiveRecord]
+}
+
 public struct CalendarSeason: Decodable, Sendable, Equatable {
     public let season: String
     public let sourceUrl: String
