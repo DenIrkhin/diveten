@@ -24,7 +24,7 @@
     périlleux, carpé" for `103B`), from `dive-names.json`, World Aquatics' tables of degrees of
     difficulty; the website reads the same file (`worker/dive-names.ts`), so a change to it changes
     both;
-  - `FollowList`, the divers a family follows;
+  - `FollowList`, the divers or the clubs a family follows;
   - `OfflineStore`, the last good replies on disk.
 - `scripts/`: `make-app-icon.swift` draws the app icon, and `check-archive.sh` checks an archived
   app before it can go to App Store Connect.
@@ -63,8 +63,10 @@ and "Non exécuté" as the points.
   VoiceOver reads Suivre and the diver's name in both states, and Selected once followed, as on the
   website.
   Athlètes, a followed diver, then the first result: three taps to a diver's newest result.
+  Followed clubs are listed under the followed divers.
 - **Clubs:** the clubs, with a sort menu (code, name, athletes, meets). A club shows
-  its athletes with their latest meet, and its meets.
+  its athletes with their latest meet, and its meets. The star at the top right follows or unfollows
+  the club.
 - **Rechercher:** on iPhone the round magnifier at the right end of the tab bar; one tap opens the
   field at the bottom of the screen, right above the keyboard. On iPad it is a row of the sidebar,
   and the magnifier at the top right of its page opens the field. Typing shows the athletes (the name search: 2
@@ -79,7 +81,8 @@ and "Non exécuté" as the points.
   privacy note, the support link and Rate DiveTen (Évaluer DiveTen), which opens the App Store's page
   to write a review.
 
-Follows stay on the device (`UserDefaults`, 30 at most, newest first). When the server says a
+Follows stay on the device (`UserDefaults`, 30 divers and 30 clubs at most, newest first). Followed
+clubs are picked on the device out of the club list, so no request names them. When the server says a
 followed diver was merged into another, the app follows the kept diver instead.
 
 The app asks for an App Store rating with Apple's prompt, 2 seconds after the moment that asks: a

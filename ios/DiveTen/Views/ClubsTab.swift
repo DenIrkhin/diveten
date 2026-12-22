@@ -107,6 +107,7 @@ struct ClubView: View {
 }
 
 private struct ClubDetail: View {
+    @Environment(AppModel.self) private var model
     let t: AppText
     let reply: ClubReply
     @State private var part: ClubPart = .athletes
@@ -167,6 +168,14 @@ private struct ClubDetail: View {
         .accessibilityIdentifier("club.list")
         .navigationTitle(club.code)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                let following = model.clubFollows.contains(club.id)
+                FollowButton(t: t, name: club.name, following: following, identifier: "club.follow") {
+                    if following { model.unfollowClub(club.id) } else { model.followClub(club.id) }
+                }
+            }
+        }
     }
 
     private var athletes: some View {

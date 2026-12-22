@@ -1106,6 +1106,23 @@
         }
       }
     },
+    "followedClubs" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Followed clubs"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clubs suivis"
+          }
+        }
+      }
+    },
     "followedDivers" : {
       "extractionState" : "manual",
       "localizations" : {

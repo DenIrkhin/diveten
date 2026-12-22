@@ -156,7 +156,7 @@ private struct AthleteResults: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                FollowButton(t: t, id: athlete.id, name: athlete.name)
+                DiverFollowButton(t: t, id: athlete.id, name: athlete.name)
             }
         }
     }
@@ -194,34 +194,41 @@ private struct AthleteResults: View {
     }
 }
 
-/// The star at the top right of a diver's page, as a Favourite button: outlined while this device
-/// does not follow the diver, filled once it does. A tap follows or unfollows at once, with a light
-/// haptic and the star filling or emptying. VoiceOver reads Follow and the diver's name in both
+/// A diver's page's star.
+private struct DiverFollowButton: View {
+    @Environment(AppModel.self) private var model
+    let t: AppText
+    let id: String
+    let name: String
+
+    var body: some View {
+        let following = model.follows.contains(id)
+        FollowButton(t: t, name: name, following: following, identifier: "athlete.follow") {
+            if following { model.unfollow(id) } else { model.follow(id) }
+        }
+    }
+}
+
+/// The star at the top right of a diver's or a club's page, as a Favourite button: outlined while
+/// this device does not follow it, filled once it does. A tap follows or unfollows at once, with a
+/// light haptic and the star filling or emptying. VoiceOver reads Follow and the name in both
 /// states, as the website's follow toggle does (`worker/app/render.ts:194-216`), and adds Selected
 /// once the device follows. The plain style keeps the bar from redrawing it as a system bar button,
 /// so its 44 pt frame holds. The star stays at the bar's default text size; at the accessibility
 /// sizes a long press shows it, with the same words, in the large content viewer, as for the bar's
 /// own buttons.
-private struct FollowButton: View {
-    @Environment(AppModel.self) private var model
-    private let t: AppText
-    private let id: String
-    private let name: String
-
-    init(t: AppText, id: String, name: String) {
-        self.t = t
-        self.id = id
-        self.name = name
-    }
+struct FollowButton: View {
+    let t: AppText
+    let name: String
+    let following: Bool
+    let identifier: String
+    let toggle: () -> Void
 
     var body: some View {
-        let following = model.follows.contains(id)
         let title = "\(t(.follow)) \(name)"
         let symbol = following ? "star.fill" : "star"
         Button {
-            withAnimation {
-                if following { model.unfollow(id) } else { model.follow(id) }
-            }
+            withAnimation { toggle() }
         } label: {
             Image(systemName: symbol)
                 .font(.body)
@@ -235,7 +242,7 @@ private struct FollowButton: View {
         .buttonStyle(.plain)
         .accessibilityLabel(Text(verbatim: title))
         .accessibilityAddTraits(following ? [.isSelected] : [])
-        .accessibilityIdentifier("athlete.follow")
+        .accessibilityIdentifier(identifier)
         .accessibilityShowsLargeContentViewer {
             Label(title, systemImage: symbol)
         }

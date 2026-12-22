@@ -45,7 +45,7 @@ nonisolated enum Word: String, CaseIterable, Sendable {
     case meetCountSingle, meetCountPlural, privacyNoticeAthlete
     case resultsView, viewByMeet, viewByBoard, bestTotals
     // Clubs
-    case noClubs, clubAthletes, clubMeets, latestMeetLine
+    case noClubs, clubAthletes, clubMeets, latestMeetLine, followedClubs
     case clubHighlights, clubBestNote, clubBestLine, clubAgeGroups, clubAgeGroup, clubSeasons
     case athleteCountSingle, athleteCountPlural
     case medals, medalGold, medalSilver, medalBronze, medalsNote
