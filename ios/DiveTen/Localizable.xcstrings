@@ -2653,6 +2653,40 @@
         }
       }
     },
+    "resultCountPlural" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{count} results"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "{count} résultats"
+          }
+        }
+      }
+    },
+    "resultCountSingle" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 result"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 résultat"
+          }
+        }
+      }
+    },
     "resultsView" : {
       "extractionState" : "manual",
       "localizations" : {

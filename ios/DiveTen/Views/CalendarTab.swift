@@ -33,6 +33,7 @@ enum CalendarViewChoice: String {
 }
 
 private struct CalendarList: View {
+    @Environment(AppModel.self) private var model
     private let t: AppText
     private let reply: CalendarReply
     private let today: String
@@ -160,6 +161,9 @@ private struct CalendarList: View {
                 },
                 select: { date in
                     tappedDay = date
+                    // The day's meets show under the grid, away from VoiceOver's focus.
+                    let titles = days.first { $0.date == date }?.entries.map(\.title) ?? []
+                    model.announce(([t.dates(date, date)] + titles).joined(separator: ", "))
                 })
         }
         .surfaceRow()

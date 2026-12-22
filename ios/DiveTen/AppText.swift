@@ -19,7 +19,8 @@ nonisolated enum Word: String, CaseIterable, Sendable {
     // Loading, errors and the saved copy
     case loading, retry, savedCopy, signIn, close
     // Search and sort
-    case searchPlaceholder, seeAll, noResults, sortBy, sortDirection, sortAsc, sortDesc
+    case searchPlaceholder, seeAll, noResults, resultCountSingle, resultCountPlural
+    case sortBy, sortDirection, sortAsc, sortDesc
     case colMeet, colDates, colEvents, colAthletes, colCode, colName, colMeets
     case colTotal, diverCountSingle, diverCountPlural, pairCountSingle, pairCountPlural
     case teamCountSingle, teamCountPlural

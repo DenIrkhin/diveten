@@ -163,7 +163,7 @@ struct SettingsView: View {
                 }
             }
             .task(id: "\(model.followsStamp)|\(model.token ?? "")|\(attempt)") {
-                await model.refreshFollowed()
+                model.announceError(await model.refreshFollowed(), in: t)
             }
         }
     }

@@ -229,6 +229,8 @@ Debug builds read these launch arguments and environment variables:
 - `-ui-testing-widget`: the home-screen widget reads the same fixtures, for the diver in
   `DIVETEN_FOLLOWS`. The app saves the folder's path in the Keychain in place of its token, so the
   next ordinary run on that simulator starts signed out;
+- every `-ui-testing` run keeps what the app asked VoiceOver to say in the invisible text
+  `announcements` ("announced: 4 résultats"), read by `AnnouncementTests`;
 - `DIVETEN_TODAY` (`YYYY-MM-DD`): the calendar's today, so its order does not change with the date;
 - `DIVETEN_FOLLOWS`: diver ids, comma-separated, that the app follows at launch;
 - `DIVETEN_REVIEW_DAYS`: days of use before this launch (`YYYY-MM-DD`, comma-separated), for the

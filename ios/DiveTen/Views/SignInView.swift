@@ -5,7 +5,8 @@ import SwiftUI
 /// after leaving the sample data, and when Access refuses the token. One tap on "Se connecter"
 /// starts the login (`AppModel.signIn(with:)`: Safari's ephemeral login sheet, where a passkey or an
 /// emailed code both work, then the code exchange of api/v1/README.md, App sign-in). Under it,
-/// "Explorer avec des données d'exemple" opens the app on the bundled sample replies instead.
+/// "Explorer avec des données d'exemple" opens the app on the bundled sample replies instead. VoiceOver
+/// says a failed sign-in as it shows.
 struct SignInView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.webAuthenticationSession) private var webAuthenticationSession
@@ -61,6 +62,9 @@ struct SignInView: View {
         .defaultScrollAnchor(.center, for: .alignment)
         .scrollBounceBehavior(.basedOnSize)
         .background(Theme.Palette.background)
+        .onChange(of: model.signInFailed) { _, failed in
+            if failed { model.announce(t(.signInFailed), urgent: true) }
+        }
     }
 }
 

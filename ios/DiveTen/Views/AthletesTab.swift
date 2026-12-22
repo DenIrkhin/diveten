@@ -72,7 +72,7 @@ struct AthletesTab: View {
             .settingsButton(t)
             .reloadOnReturn { await model.refreshFollowed(keepingLoaded: true) }
             .task(id: "\(model.followsStamp)|\(model.token ?? "")|\(followedAttempt)") {
-                await model.refreshFollowed()
+                model.announceError(await model.refreshFollowed(), in: t)
             }
         }
         .task(id: model.token ?? "") {

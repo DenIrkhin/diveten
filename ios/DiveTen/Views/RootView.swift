@@ -44,6 +44,7 @@ struct RootView: View {
             await showReviewPrompt()
         }
         .reviewProofBackground(model)
+        .announcementsProofBackground(model)
     }
 
     /// Apple's rating prompt, `ReviewPrompt.delay` after the model asked, so it never covers the tap
@@ -215,6 +216,25 @@ private extension View {
     func reviewProofValue(_ model: AppModel) -> some View {
         #if DEBUG
         accessibilityValue(model.uiTestReviewProof)
+        #else
+        self
+        #endif
+    }
+
+    /// UI tests read what VoiceOver was asked to say (Debug `-ui-testing` runs only), as
+    /// `remote.loads` in `RemoteContent`: on an invisible 1pt text, one announcement after the other.
+    @ViewBuilder
+    func announcementsProofBackground(_ model: AppModel) -> some View {
+        #if DEBUG
+        background {
+            if model.isUITesting {
+                Text(verbatim: "announced: \(model.uiTestAnnouncements.joined(separator: " | "))")
+                    .font(.system(size: 1))
+                    .foregroundStyle(.clear)
+                    .frame(width: 1, height: 1)
+                    .accessibilityIdentifier("announcements")
+            }
+        }
         #else
         self
         #endif
