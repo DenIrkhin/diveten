@@ -161,7 +161,7 @@ final class AccessibilityTypeTests: XCTestCase {
                 .matching(NSPredicate(format: "identifier == 'calendar.day' AND label BEGINSWITH %@", date + ","))
                 .firstMatch
             XCTAssertTrue(cell.exists && cell.isEnabled, date)
-            XCTAssertTrue(cell.label.hasSuffix("1 compétition"), cell.label)
+            XCTAssertTrue(cell.label.hasSuffix("1 compétition, Provincial"), cell.label)
             first = first ?? cell
         }
         let firstDay = try XCTUnwrap(first)

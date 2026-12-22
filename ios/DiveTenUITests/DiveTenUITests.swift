@@ -890,7 +890,7 @@ final class DiveTenUITests: XCTestCase {
             let cell = day(app, date)
             XCTAssertTrue(cell.exists, date)
             XCTAssertTrue(cell.isEnabled, date)
-            XCTAssertTrue(cell.label.hasSuffix("1 compétition"), cell.label)
+            XCTAssertTrue(cell.label.hasSuffix("1 compétition, Provincial"), cell.label)
         }
         XCTAssertFalse(day(app, "3 décembre 2026").exists, "VoiceOver skips a day with no meet")
 

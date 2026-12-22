@@ -258,13 +258,7 @@ struct CalendarRow: View {
         return "\(date) · \(place)"
     }
 
-    private var section: String {
-        switch entry.section {
-        case .provincial: t(.calendarSectionProvincial)
-        case .regional: t(.calendarSectionRegional)
-        case .other, .unknown: t(.calendarSectionOther)
-        }
-    }
+    private var section: String { sectionLabel(entry.section, t) }
 
     /// The safe links, labelled as the web labels them (`worker/i18n.ts` `calendarLinkLabel`).
     private var links: [(label: String, url: URL)] {
@@ -285,9 +279,82 @@ struct CalendarRow: View {
     }
 }
 
+/// The section's name on a row's tag, under the month grid and in a day's VoiceOver label.
+private func sectionLabel(_ section: CalendarSection, _ t: AppText) -> String {
+    switch section {
+    case .provincial: t(.calendarSectionProvincial)
+    case .regional: t(.calendarSectionRegional)
+    case .other, .unknown: t(.calendarSectionOther)
+    }
+}
+
+/// A section's mark in the month grid: a disc for provincial, a triangle for regional, a hollow
+/// square for other, each in its own colour too, so the shape tells them apart without the colour.
+private struct SectionMark: View {
+    let section: CalendarSection
+    let size: CGFloat
+
+    var body: some View {
+        Image(systemName: symbol)
+            .resizable()
+            .scaledToFit()
+            .fontWeight(.heavy)
+            .foregroundStyle(colour)
+            .frame(width: size, height: size)
+    }
+
+    private var symbol: String {
+        switch section {
+        case .provincial: "circle.fill"
+        case .regional: "triangle.fill"
+        case .other, .unknown: "square"
+        }
+    }
+
+    private var colour: Color {
+        switch section {
+        case .provincial: Theme.Palette.brand
+        case .regional: Theme.Palette.accent
+        case .other, .unknown: Theme.Palette.textSecondary
+        }
+    }
+}
+
+/// What each mark of the month grid means: "Provincial", "Régional", "Autre", side by side, or one
+/// per line at the accessibility text sizes. Hidden from VoiceOver, which hears a day's sections on
+/// the day itself.
+private struct SectionLegend: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric(relativeTo: .footnote) private var markSize: CGFloat = 8
+    let t: AppText
+
+    var body: some View {
+        Group {
+            if typeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: Theme.Space.xs) { items }
+            } else {
+                HStack(spacing: Theme.Space.l) { items }
+            }
+        }
+        .font(Theme.TypeScale.note)
+        .foregroundStyle(Theme.Palette.textSecondary)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityHidden(true)
+    }
+
+    private var items: some View {
+        ForEach([CalendarSection.provincial, .regional, .other], id: \.self) { section in
+            HStack(spacing: Theme.Space.xs) {
+                SectionMark(section: section, size: markSize)
+                Text(sectionLabel(section, t))
+            }
+        }
+    }
+}
+
 /// The month grid: the month's name between the previous and next buttons, the weekday initials,
-/// then one button per day. The buttons are borderless so that each one, not the whole row, takes
-/// its tap.
+/// one button per day, then the legend of the sections' marks. The buttons are borderless so that
+/// each one, not the whole row, takes its tap.
 private struct MonthGrid: View {
     let t: AppText
     let month: YearMonth
@@ -357,13 +424,14 @@ private struct MonthGrid: View {
                     }
                 }
             }
+            SectionLegend(t: t)
         }
         .padding(.vertical, Theme.Space.xs)
     }
 }
 
-/// One day of the grid: its number, then one dot per meet (three at most) in the meet's section
-/// colour. VoiceOver hears the date and the number of meets. A day without a meet is dimmed and
+/// One day of the grid: its number, then its meets' section marks (three at most, `SectionMark`).
+/// VoiceOver hears the date, the number of meets and their sections. A day without a meet is dimmed and
 /// cannot be tapped. The number's circle is `size` across, or the column's width less 2 pt a side
 /// when the column is narrower (the largest text sizes), so no circle runs into the next day. The
 /// number keeps 4 pt clear of its circle's sides and shrinks to fit, so neighbouring two-digit
@@ -377,6 +445,9 @@ private struct DayCell: View {
     let select: (String) -> Void
     /// The circle's side at most; a narrower column sets it instead.
     @ScaledMetric(relativeTo: .subheadline) private var size: CGFloat = 32
+    /// A section mark's side, 12 pt at most so that three fit in a column.
+    @ScaledMetric(relativeTo: .subheadline) private var scaledMark: CGFloat = 8
+    private var markSize: CGFloat { min(scaledMark, 12) }
 
     var body: some View {
         Button {
@@ -402,12 +473,10 @@ private struct DayCell: View {
                     .padding(.horizontal, 2)
                 HStack(spacing: Theme.Space.xxs) {
                     ForEach(Array(day.entries.prefix(3).enumerated()), id: \.offset) { _, entry in
-                        Circle()
-                            .fill(Self.colour(entry.section))
-                            .frame(width: 6, height: 6)
+                        SectionMark(section: entry.section, size: markSize)
                     }
                 }
-                .frame(height: 6)
+                .frame(height: markSize)
             }
             .frame(maxWidth: .infinity, minHeight: 44)
             .contentShape(Rectangle())
@@ -430,20 +499,19 @@ private struct DayCell: View {
         return day.entries.isEmpty ? Theme.Palette.textSecondary : Theme.Palette.textPrimary
     }
 
+    /// The number of meets, then each of their sections once: "2 compétitions, Provincial, Autre".
     private var count: String {
-        switch day.entries.count {
-        case 0: t(.calendarDayNone)
-        case 1: t(.calendarDayOne)
-        default: t(.calendarDayMany, ["count": "\(day.entries.count)"])
+        let meets =
+            switch day.entries.count {
+            case 0: t(.calendarDayNone)
+            case 1: t(.calendarDayOne)
+            default: t(.calendarDayMany, ["count": "\(day.entries.count)"])
+            }
+        var sections: [String] = []
+        for entry in day.entries {
+            let label = sectionLabel(entry.section, t)
+            if !sections.contains(label) { sections.append(label) }
         }
-    }
-
-    /// Provincial in the brand blue, regional in the lane-rope teal, other in the secondary grey.
-    static func colour(_ section: CalendarSection) -> Color {
-        switch section {
-        case .provincial: Theme.Palette.brand
-        case .regional: Theme.Palette.accent
-        case .other, .unknown: Theme.Palette.textSecondary
-        }
+        return ([meets] + sections).joined(separator: ", ")
     }
 }
