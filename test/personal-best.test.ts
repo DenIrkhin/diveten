@@ -48,6 +48,10 @@ describe("personalBests", () => {
     expect(summary([row("a", [[30], [40]])])).toEqual([["a", 70, 2, []]]);
   });
 
+  test("a total of 0.00 is not compared", () => {
+    expect(summary([row("a", [[0], [0]])])).toEqual([]);
+  });
+
   test("a total with fewer dives than the event's others is not compared", () => {
     // A six-dive list with one slot printed with no dive code: five dives are stored.
     const blank = row("m", [[10], [10], [10], [10], [10]], { event_dives: 6 });
