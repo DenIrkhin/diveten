@@ -10,9 +10,10 @@
   right of each tab.
 - `DiveTen/`: the app's Swift files, and `Localizable.xcstrings`, its words in French and English.
   `DiveTenUITests/`: the UI tests and the screenshot tour.
+- `DiveTenWidget/`: the home-screen widget extension, built into the app.
 - `Config/`: the build settings. `Base.xcconfig` is the app's, with the version and build number;
-  `UITests.xcconfig` is the UI tests', and `Local.example.xcconfig` the template for your own
-  signing settings.
+  `Widget.xcconfig` is the widget's and `UITests.xcconfig` the UI tests', both on top of it, and
+  `Local.example.xcconfig` is the template for your own signing settings.
 - `DiveTenKit/`: the Swift package the app builds on:
   - models for the `/api/v1` replies;
   - `APIClient`, which sends the Access token header and turns failures into plain French and English
@@ -25,7 +26,9 @@
     difficulty; the website reads the same file (`worker/dive-names.ts`), so a change to it changes
     both;
   - `FollowList`, the divers or the clubs a family follows;
-  - `OfflineStore`, the last good replies on disk.
+  - `OfflineStore`, the last good replies on disk;
+  - `Keychain`, the Access token and what the widget reads;
+  - `ResultLink`, the address a widget tap opens.
 - `scripts/`: `make-app-icon.swift` draws the app icon, and `check-archive.sh` checks an archived
   app before it can go to App Store Connect.
 - `AppStore/listing.md`: the first draft of the App Store listing texts, in French and English, and
@@ -92,6 +95,21 @@ and "Non exécuté" as the points.
 Follows stay on the device (`UserDefaults`, 30 divers and 30 clubs at most, newest first). Followed
 clubs are picked on the device out of the club list, so no request names them. When the server says a
 followed diver was merged into another, the app follows the kept diver instead.
+
+## Widget
+
+"Dernier résultat" / "Latest result", small or medium, shows one diver's newest result: the name, the
+event, the meet, its date, the rank and the points. Edit Widget picks the diver, from the followed
+divers or by name; with none picked it shows the diver followed last. A tap opens the dives in the
+app (the event, for a result printed only in the final standings), in a sheet over the tabs. The
+widget speaks the app's language; the widget gallery and Edit Widget follow the device's.
+
+It needs no app group. The app keeps the Access token and the widget's settings (followed ids,
+language) in the Keychain, in its own access group, which the widget's
+`Config/DiveTenWidget.entitlements` lists; the widget only reads them, then calls
+`GET /api/v1/athletes/latest` itself. Signed out, it says to open DiveTen and deletes the replies it
+kept; offline, it shows its last one. It asks again after 6 hours, and the app reloads it on a
+sign-in, a sign-out or a change of follows or language. With the sample data it stays signed out.
 
 The app asks for an App Store rating with Apple's prompt, 2 seconds after the moment that asks: a
 follow once the app has been opened on 2 different days, or the first open on the 3rd day of use
@@ -268,11 +286,15 @@ The replies are the JSON files in `api/v1/fixtures/`, described in `api/v1/READM
   - no tracking;
   - the email address, linked to the person, for the app's own use (sign-in, Réglages);
   - `UserDefaults` (reason `CA92.1`), and the kept replies' and the diver list's file dates (reason `C617.1`).
+
+  `DiveTenWidget/PrivacyInfo.xcprivacy` declares the widget's kept replies' file dates (`C617.1`).
 - **Archive check.** `scripts/check-archive.sh` fails when the archived app has another bundle id
   than `click.i-den.diveten`, a wrong build or version number, or lacks the export answer, the icon
   or the privacy manifest. It also fails when the app registers a custom URL scheme
   (`CFBundleURLTypes`), when `Config/DiveTen.entitlements` does not list exactly the two associated
-  domains, or when the app holds UI-test code.
+  domains, or when the app holds UI-test code. It fails too when the widget extension is missing, has
+  another bundle id or version, lacks its privacy manifest, or
+  `Config/DiveTenWidget.entitlements` lists anything but the app's Keychain access group.
 - **Listing.** The listing went out with 1.0.0 (build 37), released on 2026-11-19 (UTC); 1.0.1
   (build 39) has been on the App Store in Canada since 2026-11-20. `AppStore/listing.md` is the
   first draft of its texts; the live texts are in App Store Connect. An update reuses the previous
@@ -292,20 +314,23 @@ run and pass, and nothing is signed or uploaded. When it runs, it is on every pu
 changes `ios/` (Markdown aside) or `api/`.
 - It archives the app unsigned, as the `test` job does, and checks the archive with
   `scripts/check-archive.sh`. The runner keeps no signing identity or profile, so the job then
-  signs the app ad hoc with `Config/DiveTen.entitlements`: that gives the export the associated
-  domains to sign with.
+  signs the widget and the app ad hoc with their entitlements: that gives the export the associated
+  domains and the widget's Keychain access group to sign with.
 - `xcodebuild -exportArchive` with `Config/ExportOptionsExport.plist` (destination `export`) then
   writes the signed `.ipa` without uploading it.
 - `scripts/check-signed-app.sh` checks that `.ipa`: the entitlements are exactly the two associated
-  domains, the signed application identifier matches the one in the association file, and the
-  Info.plist has no custom URL scheme. A failure stops the job before any upload.
+  domains, the signed application identifier matches the one in the association file, the
+  Info.plist has no custom URL scheme, and the widget is signed as `click.i-den.diveten.widget` with
+  the app's Keychain access group. A failure stops the job before any upload.
 - `xcrun altool` then uploads that same `.ipa` to App Store Connect. `altool` is deprecated by
   Apple; if a later Xcode drops it, the held run fails red and a workflow-only change fixes it.
 - `Config/ExportOptions.plist` (destination `upload`) is kept for a manual one-step export.
 - Signing is automatic. With the App Store Connect API key, Xcode uses an Apple-managed (cloud)
   distribution certificate and makes the App Store profile itself, so no certificate or profile is
   stored anywhere. The App ID needs the Associated Domains capability and a refreshed provisioning
-  profile before a signed build can claim the link.
+  profile before a signed build can claim the link. The widget's App ID,
+  `click.i-den.diveten.widget`, needs no capability: `-allowProvisioningUpdates` lets the export
+  register it and make its profile with the key, so nobody signs in at Apple.
 - The build number is the `ios` run number, so it rises with every upload. The version is
   `MARKETING_VERSION` in `Config/Base.xcconfig`, written MAJOR.MINOR.PATCH;
   `scripts/check-archive.sh` fails an archive whose version differs from it or has another form.

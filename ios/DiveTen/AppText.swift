@@ -7,11 +7,7 @@ nonisolated enum LanguageChoice: String, CaseIterable, Sendable {
     case system, fr, en
 
     var lang: Lang {
-        switch self {
-        case .fr: .fr
-        case .en: .en
-        case .system: Locale.preferredLanguages.first?.hasPrefix("en") == true ? .en : .fr
-        }
+        Lang.chosen(rawValue)
     }
 }
 
@@ -21,7 +17,7 @@ nonisolated enum Word: String, CaseIterable, Sendable {
     // Tabs
     case meets, calendar, athletes, clubs, search, settings
     // Loading, errors and the saved copy
-    case loading, retry, savedCopy, signIn
+    case loading, retry, savedCopy, signIn, close
     // Search and sort
     case searchPlaceholder, seeAll, noResults, sortBy, sortDirection, sortAsc, sortDesc
     case colMeet, colDates, colEvents, colAthletes, colCode, colName, colMeets

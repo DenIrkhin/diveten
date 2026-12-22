@@ -2,7 +2,8 @@ import AuthenticationServices
 import DiveTenKit
 import SwiftUI
 
-/// A screen a row opens. Each tab's `NavigationStack` shows these through `destinations(_:)`.
+/// A screen a row opens. Each tab's `NavigationStack` shows these through `destinations(_:)`, and a
+/// tap on the widget opens one in a sheet.
 enum Destination: Hashable {
     case meet(slug: String)
     case event(slug: String, event: Int)
@@ -26,7 +27,7 @@ extension View {
     }
 }
 
-/// The screen of a destination.
+/// One destination's screen.
 struct DestinationView: View {
     let t: AppText
     let destination: Destination

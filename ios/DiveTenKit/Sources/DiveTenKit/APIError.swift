@@ -2,6 +2,12 @@ import Foundation
 
 public enum Lang: String, Sendable, CaseIterable {
     case fr, en
+
+    /// The language of the app's choice: `fr`, `en`, or for any other value the device's (English when
+    /// it prefers English, else French).
+    public static func chosen(_ choice: String) -> Lang {
+        Lang(rawValue: choice) ?? (Locale.preferredLanguages.first?.hasPrefix("en") == true ? .en : .fr)
+    }
 }
 
 public enum APIError: Error, Equatable, Sendable {

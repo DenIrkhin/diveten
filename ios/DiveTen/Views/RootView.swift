@@ -12,6 +12,8 @@ struct RootView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.requestReview) private var requestReview
     @AppStorage("language") private var language: LanguageChoice = .system
+    /// The result a tap on the widget opens; with no token it waits for the sign-in.
+    @State private var openedResult: OpenedResult?
 
     var body: some View {
         let t = AppText.of(language.lang)
@@ -20,7 +22,17 @@ struct RootView: View {
                 SignInView(t: t)
             } else {
                 MainTabs(t: t)
+                    .sheet(item: $openedResult) { result in
+                        ResultSheet(t: t, destination: result.destination)
+                            .environment(model)
+                    }
             }
+        }
+        .onOpenURL { url in
+            if let link = ResultLink(url) { openedResult = OpenedResult(link) }
+        }
+        .onChange(of: [model.token ?? "", language.rawValue] + model.follows.ids, initial: true) {
+            model.updateWidget(language: language)
         }
         .task(id: model.token) {
             await model.refreshInfo()
@@ -51,6 +63,41 @@ struct RootView: View {
         }
         #endif
         requestReview()
+    }
+}
+
+/// The screen a widget tap opens; its own `id` so a second tap on the same result shows it again.
+private struct OpenedResult: Identifiable {
+    let id = UUID()
+    let destination: Destination
+
+    init(_ link: ResultLink) {
+        switch link {
+        case .entry(let slug, let event, let entry):
+            destination = .entry(slug: slug, event: event, entry: entry)
+        case .event(let slug, let event):
+            destination = .event(slug: slug, event: event)
+        }
+    }
+}
+
+/// The result a widget tap opens, in a sheet over the tabs, with its own navigation.
+private struct ResultSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let t: AppText
+    let destination: Destination
+
+    var body: some View {
+        NavigationStack {
+            DestinationView(t: t, destination: destination)
+                .destinations(t)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button(t(.close)) { dismiss() }
+                            .accessibilityIdentifier("result.close")
+                    }
+                }
+        }
     }
 }
 

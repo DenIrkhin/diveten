@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Checks an archived DiveTen app before it can go to App Store Connect: the bundle id, the build and
 # version numbers, the export answer, the icon, the privacy manifest, no custom URL scheme, the
-# configured associated domains, and no UI-test code in the binary.
+# configured associated domains, the widget extension, and no UI-test code in the binary.
 # Usage: bash ios/scripts/check-archive.sh <path/to/DiveTen.xcarchive> <build number>
 set -euo pipefail
 
@@ -19,9 +19,9 @@ fail() {
   failed=1
 }
 
-# One Info.plist value, or nothing when the key is missing.
+# One value of the app's Info.plist (or of the plist in $2), or nothing when the key is missing.
 value() {
-  /usr/libexec/PlistBuddy -c "Print :$1" "$plist" 2>/dev/null || true
+  /usr/libexec/PlistBuddy -c "Print :$1" "${2:-$plist}" 2>/dev/null || true
 }
 
 if [ ! -f "$plist" ]; then
@@ -51,6 +51,20 @@ if [ ! -f "$app/PrivacyInfo.xcprivacy" ]; then
 elif ! plutil -lint "$app/PrivacyInfo.xcprivacy" >/dev/null; then
   fail "PrivacyInfo.xcprivacy is not a valid property list"
 fi
+widget="$app/PlugIns/DiveTenWidget.appex"
+widget_plist="$widget/Info.plist"
+[ "$(value CFBundleIdentifier "$widget_plist")" = "click.i-den.diveten.widget" ] ||
+  fail "PlugIns/DiveTenWidget.appex is missing or its bundle id is not click.i-den.diveten.widget"
+[ "$(value CFBundleVersion "$widget_plist")" = "$build" ] &&
+  [ "$(value CFBundleShortVersionString "$widget_plist")" = "$version" ] ||
+  fail "the widget's version is not the app's $version ($build)"
+[ "$(value NSExtension:NSExtensionPointIdentifier "$widget_plist")" = "com.apple.widgetkit-extension" ] ||
+  fail "the widget is not a WidgetKit extension"
+[ -f "$widget/PrivacyInfo.xcprivacy" ] ||
+  fail "PrivacyInfo.xcprivacy is missing from the widget"
+widget_entitlements="$(cd "$(dirname "$0")/.." && pwd)/Config/DiveTenWidget.entitlements"
+[ "$(plutil -extract keychain-access-groups json -o - "$widget_entitlements" 2>/dev/null)" = '["$(AppIdentifierPrefix)$(DIVETEN_BUNDLE_ID_PREFIX).diveten"]' ] ||
+  fail "Config/DiveTenWidget.entitlements must list exactly the app's Keychain access group"
 if grep -q -a -- "-ui-testing" "$app/DiveTen"; then
   fail "the binary contains -ui-testing: test-only code is in the Release build"
 fi

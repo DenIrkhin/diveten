@@ -3,6 +3,7 @@ import DiveTenKit
 import Foundation
 import Observation
 import SwiftUI
+import WidgetKit
 
 /// One reply's state on a screen: loading, the reply (with when it was saved, when it came from
 /// the device), or the error.
@@ -24,8 +25,6 @@ enum UITestSignInOutcome {
 /// the followed divers and clubs, the signed-in reply, the sign-in state, sample-data mode, and when to ask for a rating.
 @Observable
 final class AppModel {
-    static let siteHost = "diveten.com"
-    static let siteURL = URL(string: "https://\(siteHost)")!
     /// The App Store's page to write a review of DiveTen, for Réglages' "Rate DiveTen".
     static let reviewPageURL = URL(string: "https://apps.apple.com/app/id6835265959?action=write-review")!
     private static let followsKey = "follows"
@@ -56,7 +55,7 @@ final class AppModel {
     nonisolated static let uiTestRejectedCode = "ui-test-rejected-code"
     nonisolated static let uiTestExchangedToken = "ui-test-exchanged-token"
     private static func uiTestCallback(code: String, state: String) -> URL {
-        URL(string: "https://\(siteHost)/api/v1/app-sign-in/callback#code=\(code)&state=\(state)")!
+        URL(string: "https://\(Site.host)/api/v1/app-sign-in/callback#code=\(code)&state=\(state)")!
     }
     /// What the sign-in UI tests observe: every request the test network got, whether the run
     /// started without a token, and the `-AppleLanguages` argument it launched with.
@@ -188,9 +187,9 @@ final class AppModel {
     /// sample reply is saved and no saved reply or list shows.
     var client: APIClient {
         if isSampleMode {
-            return APIClient(baseURL: Self.siteURL, token: token, transport: Self.sampleTransport)
+            return APIClient(baseURL: Site.url, token: token, transport: Self.sampleTransport)
         }
-        return APIClient(baseURL: Self.siteURL, token: token, transport: transport, store: store, diverIndex: diverIndex)
+        return APIClient(baseURL: Site.url, token: token, transport: transport, store: store, diverIndex: diverIndex)
     }
 
     /// Today in Toronto (`YYYY-MM-DD`), which splits the calendar into upcoming and past. Sample-data
@@ -267,6 +266,15 @@ final class AppModel {
     func refreshDiverIndex() async {
         guard !isSampleMode, token != nil else { return }
         await client.refreshDiverIndex()
+    }
+
+    /// Puts the followed divers and the app's language where the home-screen widget reads them, then
+    /// reloads the widget, so a sign-in or a sign-out shows there at once. Never in a UI test or with
+    /// the sample data.
+    func updateWidget(language: LanguageChoice) {
+        guard !isUITesting, !isSampleMode else { return }
+        Keychain.save(WidgetSettings(follows: follows.ids, language: language.rawValue))
+        WidgetCenter.shared.reloadAllTimelines()
     }
 
     /// The reply's results of divers this device still follows, in the reply's order.
@@ -362,7 +370,7 @@ final class AppModel {
     /// Trades the one-time code from the HTTPS callback and the PKCE verifier for the Access token,
     /// on the model's transport (it never follows a redirect). nil for any refusal or failure.
     private func exchangeSignInCode(_ code: String, codeVerifier: String) async -> String? {
-        let request = AccessToken.exchangeRequest(site: Self.siteURL, code: code, codeVerifier: codeVerifier)
+        let request = AccessToken.exchangeRequest(site: Site.url, code: code, codeVerifier: codeVerifier)
         guard let (data, response) = try? await transport.send(request) else { return nil }
         return AccessToken.token(fromExchangeReply: data, response: response)
     }
@@ -411,7 +419,7 @@ final class AppModel {
 
     private func authenticate(_ session: WebAuthenticationSession, state: String, challenge: String) async throws -> URL {
         try await session.authenticate(
-            using: AccessToken.signInURL(site: Self.siteURL, state: state, codeChallenge: challenge),
+            using: AccessToken.signInURL(site: Site.url, state: state, codeChallenge: challenge),
             callback: .https(host: AccessToken.callbackHost, path: AccessToken.callbackPath),
             preferredBrowserSession: .ephemeral,
             additionalHeaderFields: [:])
