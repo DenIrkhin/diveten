@@ -66,7 +66,7 @@ const ROUND_ORDER = { prelim: 0, semi: 1, repechage: 2, final: 3 } as const;
 /**
  * What a result's total is made of, or null when the stored dives do not tell: no dives (a row read
  * from a standings page), a total that is not the carried points plus the dives' points (a final
- * printed with an unmarked carry, a dive line not read), or a carry whose dive count the prelim of
+ * printed with an unmarked carry, a dive line not read), a platform dive with no printed height, or a carry whose dive count the prelim of
  * the same meet does not give.
  */
 function totalMadeOf(
@@ -109,6 +109,8 @@ function totalMadeOf(
   const heights = new Set<string>();
   for (const dive of all) {
     if (dive[3]) heights.add(dive[3].toUpperCase());
+    // A platform dive with no printed height: the heights behind the total are not known.
+    else if (row.apparatus === "platform") return null;
   }
   return {
     dives: all.length,
@@ -140,7 +142,7 @@ export function bestDives(history: readonly DiverHistoryRow[]): BestDive[] {
       continue;
     }
     for (const [, , points, printed, code] of JSON.parse(row.dives) as StoredDive[]) {
-      if (points <= 0) continue;
+      if (points <= 0 || (board === "platform" && !printed)) continue;
       const height = printed ? printed.toUpperCase() : null;
       const key = `${board}|${code}|${height ?? ""}`;
       const kept = best.get(key);

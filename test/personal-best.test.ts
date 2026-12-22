@@ -117,6 +117,8 @@ describe("personalBests", () => {
         row("b", [[40], [50]], { total: 190 }),
         // A carry with no prelim in the same meet to count its dives.
         row("c", [[40]], { carried_total: 30 }),
+        // A platform dive whose height is not printed.
+        row("d", [[40, "5M"], [50]], { apparatus: "platform" }),
       ]),
     ).toEqual([]);
   });
