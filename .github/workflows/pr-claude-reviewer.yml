@@ -109,7 +109,43 @@ jobs:
           PR_NUMBER: ${{ steps.pr_info.outputs.number }}
         run: |
           set -euo pipefail
-          HEAD_REPO=$(gh api "repos/${REPO}/pulls/${PR_NUMBER}" --jq .head.repo.full_name)
+          # A GitHub call that is safe to repeat: at most 3 tries, 2 s and 5 s apart. Only an HTTP 5xx, a
+          # connection error and a 429 whose retry time is at most 10 s are tried again; any other answer
+          # fails at once. A failed try gives no output, so a list cut short is never read as whole.
+          gh_retry() {
+            local try=1 out code why after wait err="$RUNNER_TEMP/gh-retry.err"
+            until out=$(gh "$@" 2> "$err"); do
+              cat "$err" >&2
+              code=$(sed -nE 's/.*HTTP ([0-9]{3}).*/\1/p' "$err" | tail -n 1)
+              why="" after=0
+              case "$code" in
+                5??) why="HTTP $code" ;;
+                429)
+                  # gh prints no headers on a failure, so the retry time takes one more request.
+                  out=$(gh "$@" --include 2> /dev/null) \
+                    || after=$(awk 'tolower($1) == "retry-after:" { print $2 + 0; exit }' <<< "$out")
+                  if [ "${after:-99}" -le 10 ]; then why="HTTP 429"; fi
+                  ;;
+                "")
+                  if grep -Eq 'error connecting to|^(Get|Post|Patch) "https:|unexpected EOF|stream error|connection reset|i/o timeout|unexpected end of JSON' "$err"; then
+                    why="connection error"
+                  fi
+                  ;;
+              esac
+              if [ -z "$why" ] || [ "$try" -eq 3 ]; then
+                why="${why:+GitHub did not answer: $why after 3 tries}"
+                why="${why:-GitHub call failed, not tried again${code:+: HTTP $code}}"
+                echo "::error::$why" >&2
+                echo "github_error=$why" >> "${GITHUB_OUTPUT:-/dev/null}"
+                return 1
+              fi
+              wait=$((try * 3 - 1))
+              sleep "$((after > wait ? after : wait))"
+              try=$((try + 1))
+            done
+            printf '%s\n' "$out"
+          }
+          HEAD_REPO=$(gh_retry api "repos/${REPO}/pulls/${PR_NUMBER}" --jq .head.repo.full_name)
           if [ "$HEAD_REPO" != "$REPO" ]; then
             echo "::error::Refusing Claude review: the PR head must belong to this repository."
             exit 1
@@ -132,16 +168,52 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
+          # A GitHub call that is safe to repeat: at most 3 tries, 2 s and 5 s apart. Only an HTTP 5xx, a
+          # connection error and a 429 whose retry time is at most 10 s are tried again; any other answer
+          # fails at once. A failed try gives no output, so a list cut short is never read as whole.
+          gh_retry() {
+            local try=1 out code why after wait err="$RUNNER_TEMP/gh-retry.err"
+            until out=$(gh "$@" 2> "$err"); do
+              cat "$err" >&2
+              code=$(sed -nE 's/.*HTTP ([0-9]{3}).*/\1/p' "$err" | tail -n 1)
+              why="" after=0
+              case "$code" in
+                5??) why="HTTP $code" ;;
+                429)
+                  # gh prints no headers on a failure, so the retry time takes one more request.
+                  out=$(gh "$@" --include 2> /dev/null) \
+                    || after=$(awk 'tolower($1) == "retry-after:" { print $2 + 0; exit }' <<< "$out")
+                  if [ "${after:-99}" -le 10 ]; then why="HTTP 429"; fi
+                  ;;
+                "")
+                  if grep -Eq 'error connecting to|^(Get|Post|Patch) "https:|unexpected EOF|stream error|connection reset|i/o timeout|unexpected end of JSON' "$err"; then
+                    why="connection error"
+                  fi
+                  ;;
+              esac
+              if [ -z "$why" ] || [ "$try" -eq 3 ]; then
+                why="${why:+GitHub did not answer: $why after 3 tries}"
+                why="${why:-GitHub call failed, not tried again${code:+: HTTP $code}}"
+                echo "::error::$why" >&2
+                echo "github_error=$why" >> "${GITHUB_OUTPUT:-/dev/null}"
+                return 1
+              fi
+              wait=$((try * 3 - 1))
+              sleep "$((after > wait ? after : wait))"
+              try=$((try + 1))
+            done
+            printf '%s\n' "$out"
+          }
           if [ "$EVENT_NAME" = "pull_request" ]; then
             head_ref="$PR_HEAD_REF"
           else
-            head_ref=$(gh api "repos/$REPO/pulls/$PR_NUMBER" --jq .head.ref)
+            head_ref=$(gh_retry api "repos/$REPO/pulls/$PR_NUMBER" --jq .head.ref)
           fi
           review=true
           case "$head_ref" in
             [Rr][Ee][Nn][Oo][Vv][Aa][Tt][Ee]/*)
               if [ "$EVENT_NAME" = "pull_request" ]; then
-                files=$(gh api --paginate "repos/$REPO/pulls/$PR_NUMBER/files" --jq '.[].filename')
+                files=$(gh_retry api --paginate "repos/$REPO/pulls/$PR_NUMBER/files" --jq '.[].filename')
                 if grep -Fxq '.github/workflows/pr-claude-reviewer.yml' <<< "$files"; then
                   review=false
                   echo "::notice::Skipping automatic Claude review: this Renovate pull request changes the reviewer workflow. Use a trusted /claude-review comment."
@@ -167,17 +239,53 @@ jobs:
           MAX_REVIEWS_PER_DAY: "20"
         run: |
           set -euo pipefail
+          # A GitHub call that is safe to repeat: at most 3 tries, 2 s and 5 s apart. Only an HTTP 5xx, a
+          # connection error and a 429 whose retry time is at most 10 s are tried again; any other answer
+          # fails at once. A failed try gives no output, so a list cut short is never read as whole.
+          gh_retry() {
+            local try=1 out code why after wait err="$RUNNER_TEMP/gh-retry.err"
+            until out=$(gh "$@" 2> "$err"); do
+              cat "$err" >&2
+              code=$(sed -nE 's/.*HTTP ([0-9]{3}).*/\1/p' "$err" | tail -n 1)
+              why="" after=0
+              case "$code" in
+                5??) why="HTTP $code" ;;
+                429)
+                  # gh prints no headers on a failure, so the retry time takes one more request.
+                  out=$(gh "$@" --include 2> /dev/null) \
+                    || after=$(awk 'tolower($1) == "retry-after:" { print $2 + 0; exit }' <<< "$out")
+                  if [ "${after:-99}" -le 10 ]; then why="HTTP 429"; fi
+                  ;;
+                "")
+                  if grep -Eq 'error connecting to|^(Get|Post|Patch) "https:|unexpected EOF|stream error|connection reset|i/o timeout|unexpected end of JSON' "$err"; then
+                    why="connection error"
+                  fi
+                  ;;
+              esac
+              if [ -z "$why" ] || [ "$try" -eq 3 ]; then
+                why="${why:+GitHub did not answer: $why after 3 tries}"
+                why="${why:-GitHub call failed, not tried again${code:+: HTTP $code}}"
+                echo "::error::$why" >&2
+                echo "github_error=$why" >> "${GITHUB_OUTPUT:-/dev/null}"
+                return 1
+              fi
+              wait=$((try * 3 - 1))
+              sleep "$((after > wait ? after : wait))"
+              try=$((try + 1))
+            done
+            printf '%s\n' "$out"
+          }
           NOW=$(date -u +%s)
           # jq's todate, not GNU `date -d`: `date -u +%s` and the jq cutoff work the same on the
           # Linux and macOS runners.
           DAY_AGO=$(jq -rn --argjson t "$((NOW - 86400))" '$t | todate')
           HOUR_AGO=$(jq -rn --argjson t "$((NOW - 3600))" '$t | todate')
 
-          RUNS=$(gh api -X GET --paginate "repos/${REPO}/actions/workflows/pr-claude-reviewer.yml/runs" \
+          RUNS=$(gh_retry api -X GET --paginate "repos/${REPO}/actions/workflows/pr-claude-reviewer.yml/runs" \
             -f event=pull_request -f "created=>=${DAY_AGO}" -f per_page=100 --jq '.workflow_runs[]' | jq -s '.')
           RUN_TIMES=$(jq --argjson pr "$PR_NUMBER" '[.[] | select(.conclusion != "skipped") | select(any(.pull_requests[]?; .number == $pr)) | .created_at]' <<< "$RUNS")
 
-          COMMENTS=$(gh api --paginate "repos/${REPO}/issues/${PR_NUMBER}/comments?since=${DAY_AGO}&per_page=100" | jq -s 'add // []')
+          COMMENTS=$(gh_retry api --paginate "repos/${REPO}/issues/${PR_NUMBER}/comments?since=${DAY_AGO}&per_page=100" | jq -s 'add // []')
           BODY='(.body // "")'
           TRIGGERS="[.[] | select(.user.type != \"Bot\") | select(.author_association == \"OWNER\" or .author_association == \"MEMBER\" or .author_association == \"COLLABORATOR\") | select(${BODY} | startswith(\"/claude-review\")) | .created_at]"
           COMMENT_TIMES=$(jq "$TRIGGERS" <<< "$COMMENTS")
@@ -197,7 +305,19 @@ jobs:
               echo ''
               echo 'Do NOT re-trigger: further pushes and triggers are refused until the window clears. A rate-guard refusal is a quota stop, not a reviewer failure; never retry it.'
             } > "$BODY_FILE"
-            gh pr comment "$PR_NUMBER" -R "$REPO" --body-file "$BODY_FILE"
+            # The run is refused with or without its comment. A second post is safe only when no connection
+            # was made: after any answer, or none, the first may be on the PR.
+            for wait in 2 5 0; do
+              if gh pr comment "$PR_NUMBER" -R "$REPO" --body-file "$BODY_FILE" 2> "$RUNNER_TEMP/gh-post.err"; then
+                break
+              fi
+              cat "$RUNNER_TEMP/gh-post.err" >&2
+              if [ "$wait" -eq 0 ] || ! grep -Eq 'error connecting to|dial tcp|TLS handshake timeout' "$RUNNER_TEMP/gh-post.err"; then
+                echo "::warning::The refusal comment may not be on this PR; it is not posted again."
+                break
+              fi
+              sleep "$wait"
+            done
           fi
           echo "::warning::Rate guard refused this run: ${HOUR_COUNT}/h (cap ${MAX_REVIEWS_PER_HOUR}), ${DAY_COUNT}/24h (cap ${MAX_REVIEWS_PER_DAY})."
           exit 1
@@ -292,6 +412,42 @@ jobs:
           MAX_DELTA_LINES: "2000"
         run: |
           set -euo pipefail
+          # A GitHub call that is safe to repeat: at most 3 tries, 2 s and 5 s apart. Only an HTTP 5xx, a
+          # connection error and a 429 whose retry time is at most 10 s are tried again; any other answer
+          # fails at once. A failed try gives no output, so a list cut short is never read as whole.
+          gh_retry() {
+            local try=1 out code why after wait err="$RUNNER_TEMP/gh-retry.err"
+            until out=$(gh "$@" 2> "$err"); do
+              cat "$err" >&2
+              code=$(sed -nE 's/.*HTTP ([0-9]{3}).*/\1/p' "$err" | tail -n 1)
+              why="" after=0
+              case "$code" in
+                5??) why="HTTP $code" ;;
+                429)
+                  # gh prints no headers on a failure, so the retry time takes one more request.
+                  out=$(gh "$@" --include 2> /dev/null) \
+                    || after=$(awk 'tolower($1) == "retry-after:" { print $2 + 0; exit }' <<< "$out")
+                  if [ "${after:-99}" -le 10 ]; then why="HTTP 429"; fi
+                  ;;
+                "")
+                  if grep -Eq 'error connecting to|^(Get|Post|Patch) "https:|unexpected EOF|stream error|connection reset|i/o timeout|unexpected end of JSON' "$err"; then
+                    why="connection error"
+                  fi
+                  ;;
+              esac
+              if [ -z "$why" ] || [ "$try" -eq 3 ]; then
+                why="${why:+GitHub did not answer: $why after 3 tries}"
+                why="${why:-GitHub call failed, not tried again${code:+: HTTP $code}}"
+                echo "::error::$why" >&2
+                echo "github_error=$why" >> "${GITHUB_OUTPUT:-/dev/null}"
+                return 1
+              fi
+              wait=$((try * 3 - 1))
+              sleep "$((after > wait ? after : wait))"
+              try=$((try + 1))
+            done
+            printf '%s\n' "$out"
+          }
           # The whole repository; same scope as `paths` at the top of this file.
           REVIEW_PATHS=(.)
           MODE="$REQUESTED_MODE"
@@ -340,7 +496,7 @@ jobs:
           fi
 
           if [ "$MODE" = "full" ]; then
-            BASE_REF=$(gh api "repos/${REPO}/pulls/${PR_NUMBER}" --jq .base.ref)
+            BASE_REF=$(gh_retry api "repos/${REPO}/pulls/${PR_NUMBER}" --jq .base.ref)
             if git rev-parse --verify -q "refs/remotes/origin/${BASE_REF}" > /dev/null; then
               git diff "origin/${BASE_REF}...${HEAD_SHA}" -- "${REVIEW_PATHS[@]}" > "$OUT_DIR/full.patch"
               git diff --name-status "origin/${BASE_REF}...${HEAD_SHA}" -- "${REVIEW_PATHS[@]}" > "$OUT_DIR/full.files"
