@@ -751,8 +751,10 @@ export async function getClubStats(db: D1Database, clubId: string): Promise<Club
       .bind(clubId),
     db
       .prepare(
-        `SELECT e.meet_id, e.sex, e.age_group, e.apparatus
+        `SELECT DISTINCT e.meet_id, e.sex, e.age_group, e.apparatus, fd.diver_id
          FROM event e
+         LEFT JOIN entry fe ON fe.event_id = e.id
+         LEFT JOIN entry_diver fd ON fd.entry_id = fe.id
          WHERE e.round = 'final'
            AND e.meet_id IN (SELECT ce.meet_id FROM entry cn JOIN event ce ON ce.id = cn.event_id WHERE cn.club_id = ?1)`,
       )

@@ -25,8 +25,11 @@ export interface ClubStatsRow {
   round: EventTable["round"];
 }
 
-/** A final of a meet the club attended. */
-export type ClubFinalRow = Pick<ClubStatsRow, "meet_id" | "sex" | "age_group" | "apparatus">;
+/** A final of a meet the club attended, once per diver in it (`null` for a final with none). */
+export interface ClubFinalRow
+  extends Pick<ClubStatsRow, "meet_id" | "sex" | "age_group" | "apparatus"> {
+  diver_id: string | null;
+}
 
 export interface Medals {
   gold: number;
@@ -96,7 +99,7 @@ export function ageGroupOf(label: string): string | null {
  * What ties a preliminary to its final: meet, sex, board and age group, with a birth-year half
  * (`C1`, `C2`) read as its letter, since those prelims share one final.
  */
-function eventKey(row: ClubFinalRow): string {
+function eventKey(row: Omit<ClubFinalRow, "diver_id">): string {
   const group = row.age_group
     .trim()
     .replace(/^([A-F])\d\b/i, "$1")
@@ -105,15 +108,28 @@ function eventKey(row: ClubFinalRow): string {
 }
 
 /**
+ * A diver's place in a final of one meet, sex, board and age group, whatever tier or division words
+ * its label adds: a booklet can call a preliminary "D - Groupe Espoir" and its final "D - Groupe".
+ */
+function finalistKey(row: Omit<ClubFinalRow, "diver_id">, diverId: string): string {
+  return `${row.meet_id}|${row.sex}|${row.apparatus}|${ageGroupOf(row.age_group)}|${diverId}`;
+}
+
+/**
  * The medal an entry won: rank 1 to 3 of a ranked entry (not a visitor or exhibition) in the round
  * that decides the event. A booklet calls many single rounds "Prelims", so a preliminary or a round
- * with no name decides when its meet has no final of the same event.
+ * with no name decides unless its meet has a final of the same event, or its diver went on to a
+ * final of that sex, board and age group.
  */
-function medalOf(row: ClubStatsRow, finals: ReadonlySet<string>): keyof Medals | null {
+function medalOf(
+  row: ClubStatsRow,
+  finals: ReadonlySet<string>,
+  finalists: ReadonlySet<string>,
+): keyof Medals | null {
   if (row.status !== "ranked" || row.rank === null || row.rank < 1 || row.rank > 3) return null;
   if (row.round !== "final") {
     if (row.round !== null && row.round !== "prelim") return null;
-    if (finals.has(eventKey(row))) return null;
+    if (finals.has(eventKey(row)) || finalists.has(finalistKey(row, row.diver_id))) return null;
   }
   return row.rank === 1 ? "gold" : row.rank === 2 ? "silver" : "bronze";
 }
@@ -139,6 +155,9 @@ export function clubStats(
   finalRows: readonly ClubFinalRow[],
 ): ClubStats {
   const finals = new Set(finalRows.map(eventKey));
+  const finalists = new Set(
+    finalRows.flatMap((f) => (f.diver_id === null ? [] : [finalistKey(f, f.diver_id)])),
+  );
   const medals = noMedals();
   const counted = new Set<string>();
   const seasons = new Map<string, { meets: Set<string>; divers: Set<string>; medals: Medals }>();
@@ -146,7 +165,7 @@ export function clubStats(
   const boards = new Map<NonNullable<EventTable["apparatus"]>, Map<string, ClubBestAthlete>>();
 
   for (const row of rows) {
-    const medal = medalOf(row, finals);
+    const medal = medalOf(row, finals, finalists);
     const seasonName = meetSeason(row.start_date);
     const season =
       seasonName === null

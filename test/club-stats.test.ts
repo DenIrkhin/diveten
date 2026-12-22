@@ -36,6 +36,7 @@ const finalOf = (r: ClubStatsRow) => ({
   sex: r.sex,
   age_group: r.age_group,
   apparatus: r.apparatus,
+  diver_id: null as string | null,
 });
 
 describe("club medals", () => {
@@ -57,6 +58,21 @@ describe("club medals", () => {
       [final],
     );
     expect(stats.medals).toEqual({ gold: 1, silver: 1, bronze: 1 });
+  });
+
+  test("a preliminary whose diver went on to the group's final gives none, whatever its tier words", () => {
+    const final = { ...finalOf(row()), age_group: "D - Groupe", diver_id: "diver-a" };
+    const stats = clubStats(
+      [
+        row({ round: "prelim", age_group: "D - Groupe Espoir" }),
+        // Another diver of that preliminary never dived the final: a separate division.
+        row({ round: "prelim", age_group: "D - Groupe Espoir", diver_id: "diver-b", rank: 2 }),
+        // An Open final does not decide a group D preliminary.
+        row({ round: "prelim", age_group: "D", meet_id: "meet-2", rank: 3 }),
+      ],
+      [final, { ...final, meet_id: "meet-2", age_group: "Open" }],
+    );
+    expect(stats.medals).toEqual({ gold: 0, silver: 1, bronze: 1 });
   });
 
   test("visitors, exhibition entries and ranks past third give none", () => {

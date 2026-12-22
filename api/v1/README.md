@@ -132,7 +132,8 @@ All four come from the club's entries in published meets, without hidden divers.
 - `medals`: `gold`, `silver`, `bronze` are ranks 1 to 3 of `ranked` entries (no visitor, no
   exhibition) in the round that decides the event: the `final`, or a `prelim` or unnamed round when
   its meet has no final of the same sex, board and age group (`C1` and `C2` prelims share the `C`
-  final). A synchro or team entry is one medal for the club.
+  final) and the diver did not go on to a final of that sex, board and age letter. A synchro or
+  team entry is one medal for the club.
 - `seasons`: per season (`YYYY-YYYY`, September opens one), newest first, `meetCount`,
   `athleteCount` and `medals`. An undated meet belongs to no season.
 - `ageGroups`: `ageGroup` (`Senior`, `Open`, `A` to `F`, or a range such as `12-14`; halves such as
