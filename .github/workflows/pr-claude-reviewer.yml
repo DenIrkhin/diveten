@@ -1,6 +1,6 @@
 name: PR Claude Reviewer
 
-# Claude (Opus 5.5) reviews a pull request against the default branch's .github/PR_REVIEW.md.
+# Claude (Opus 5.6) reviews a pull request against the default branch's .github/PR_REVIEW.md.
 # Its file tools are scoped to the checkout and the generated artifacts in runner temp. It posts
 # one PR comment per review cycle, ending in a machine-readable MODE / REVIEWED-HEAD / VERDICT
 # footer. Modeled on Sepay's PR Claude Reviewer.
@@ -203,7 +203,7 @@ jobs:
           exit 1
 
   pr_claude_reviewer_job:
-    name: Claude review (Opus 5.5)
+    name: Claude review (Opus 5.6)
     needs: rate_guard
     if: github.event_name != 'workflow_dispatch' && needs.rate_guard.outputs.review == 'true'
     runs-on: formik-diveten
@@ -385,8 +385,8 @@ jobs:
       # the sections assembled into the prompt; do not strip or rename them.
       - name: Assemble review prompt from .github/PR_REVIEW.md
         env:
-          PROVIDER_NAME: "anthropic-opus-5-5"
-          PROVIDER_MODEL: "claude-opus-5-5"
+          PROVIDER_NAME: "anthropic-opus-5-6"
+          PROVIDER_MODEL: "claude-opus-5-6"
           PROVIDER_EFFORT: ${{ steps.scope.outputs.effort }}
           REVIEW_MODE: ${{ steps.scope.outputs.mode }}
           REVIEW_BASE_SHA: ${{ steps.scope.outputs.base_sha }}
@@ -530,12 +530,13 @@ jobs:
       #
       # Pinned by commit SHA with the release in a comment. v1.0.269 locks
       # @anthropic-ai/claude-agent-sdk 0.3.319, which bundles Claude Code 2.1.319; 2.1.280 is the
-      # first CLI that knows `claude-opus-5-5`. `github_token` makes the action use the runner
+      # first CLI that knows `claude-opus-5-5`; the pinned 2.1.319 does not list `claude-opus-5-6`
+      # but accepts it. `github_token` makes the action use the runner
       # token and skip the Anthropic GitHub App OIDC exchange, which refuses to mint unless this
       # file matches `main`'s byte for byte (that would leave every PR touching this workflow
       # unreviewable); comments post as `github-actions[bot]`. `track_progress` forces tag mode, the
       # one that publishes the review as the tracking comment, for pull_request and issue_comment
-      # events alike. `--model claude-opus-5-5`, not `opus`: the alias moves. `display_report` off
+      # events alike. `--model claude-opus-5-6`, not `opus`: the alias moves. `display_report` off
       # keeps the review in the PR thread only. The action falls back to the job's
       # `CLAUDE_CODE_OAUTH_TOKEN` and `ANTHROPIC_API_KEY` env when its input is empty, so each
       # review step clears both and passes only its own rung's secret as an input.
@@ -653,7 +654,7 @@ jobs:
           echo "home=${HOME_DIR}" >> "$GITHUB_OUTPUT"
           echo "Trying rung 1: ${RUNG}"
 
-      - name: PR Reviewer rung 1 (${{ steps.plan.outputs.slot1 == 'key' && 'API key' || steps.plan.outputs.slot1 }}, Claude opus-5-5, ${{ steps.scope.outputs.effort }} effort)
+      - name: PR Reviewer rung 1 (${{ steps.plan.outputs.slot1 == 'key' && 'API key' || steps.plan.outputs.slot1 }}, Claude opus-5-6, ${{ steps.scope.outputs.effort }} effort)
         id: review1
         if: steps.prep1.outcome == 'success'
         continue-on-error: true
@@ -671,7 +672,7 @@ jobs:
           trigger_phrase: "/claude-review"
           prompt: ${{ env.CLAUDE_REVIEW_PROMPT }}
           claude_args: |
-            --model claude-opus-5-5
+            --model claude-opus-5-6
             --effort ${{ steps.scope.outputs.effort }}
             --disallowedTools "Edit,MultiEdit,Write,NotebookEdit,Bash"
             --settings '{"permissions":{"blockReadsOutsideWorkingDirectories":true,"blockWritesOutsideWorkingDirectories":true}}'
@@ -741,7 +742,7 @@ jobs:
           echo "home=${HOME_DIR}" >> "$GITHUB_OUTPUT"
           echo "Trying rung 2: ${RUNG}"
 
-      - name: PR Reviewer rung 2 (${{ steps.plan.outputs.slot2 == 'key' && 'API key' || steps.plan.outputs.slot2 }}, Claude opus-5-5, ${{ steps.scope.outputs.effort }} effort)
+      - name: PR Reviewer rung 2 (${{ steps.plan.outputs.slot2 == 'key' && 'API key' || steps.plan.outputs.slot2 }}, Claude opus-5-6, ${{ steps.scope.outputs.effort }} effort)
         id: review2
         if: steps.prep2.outcome == 'success'
         continue-on-error: true
@@ -759,7 +760,7 @@ jobs:
           trigger_phrase: "/claude-review"
           prompt: ${{ env.CLAUDE_REVIEW_PROMPT }}
           claude_args: |
-            --model claude-opus-5-5
+            --model claude-opus-5-6
             --effort ${{ steps.scope.outputs.effort }}
             --disallowedTools "Edit,MultiEdit,Write,NotebookEdit,Bash"
             --settings '{"permissions":{"blockReadsOutsideWorkingDirectories":true,"blockWritesOutsideWorkingDirectories":true}}'
@@ -829,7 +830,7 @@ jobs:
           echo "home=${HOME_DIR}" >> "$GITHUB_OUTPUT"
           echo "Trying rung 3: ${RUNG}"
 
-      - name: PR Reviewer rung 3 (${{ steps.plan.outputs.slot3 == 'key' && 'API key' || steps.plan.outputs.slot3 }}, Claude opus-5-5, ${{ steps.scope.outputs.effort }} effort)
+      - name: PR Reviewer rung 3 (${{ steps.plan.outputs.slot3 == 'key' && 'API key' || steps.plan.outputs.slot3 }}, Claude opus-5-6, ${{ steps.scope.outputs.effort }} effort)
         id: review3
         if: steps.prep3.outcome == 'success'
         continue-on-error: true
@@ -847,7 +848,7 @@ jobs:
           trigger_phrase: "/claude-review"
           prompt: ${{ env.CLAUDE_REVIEW_PROMPT }}
           claude_args: |
-            --model claude-opus-5-5
+            --model claude-opus-5-6
             --effort ${{ steps.scope.outputs.effort }}
             --disallowedTools "Edit,MultiEdit,Write,NotebookEdit,Bash"
             --settings '{"permissions":{"blockReadsOutsideWorkingDirectories":true,"blockWritesOutsideWorkingDirectories":true}}'
@@ -917,7 +918,7 @@ jobs:
           echo "home=${HOME_DIR}" >> "$GITHUB_OUTPUT"
           echo "Trying rung 4: ${RUNG}"
 
-      - name: PR Reviewer rung 4 (${{ steps.plan.outputs.slot4 == 'key' && 'API key' || steps.plan.outputs.slot4 }}, Claude opus-5-5, ${{ steps.scope.outputs.effort }} effort)
+      - name: PR Reviewer rung 4 (${{ steps.plan.outputs.slot4 == 'key' && 'API key' || steps.plan.outputs.slot4 }}, Claude opus-5-6, ${{ steps.scope.outputs.effort }} effort)
         id: review4
         if: steps.prep4.outcome == 'success'
         continue-on-error: true
@@ -935,7 +936,7 @@ jobs:
           trigger_phrase: "/claude-review"
           prompt: ${{ env.CLAUDE_REVIEW_PROMPT }}
           claude_args: |
-            --model claude-opus-5-5
+            --model claude-opus-5-6
             --effort ${{ steps.scope.outputs.effort }}
             --disallowedTools "Edit,MultiEdit,Write,NotebookEdit,Bash"
             --settings '{"permissions":{"blockReadsOutsideWorkingDirectories":true,"blockWritesOutsideWorkingDirectories":true}}'
@@ -1255,7 +1256,7 @@ jobs:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           prompt: "Reply with exactly: OK"
           claude_args: |
-            --model claude-opus-5-5
+            --model claude-opus-5-6
             --effort low
             --max-turns 1
             --disallowedTools "Bash,Edit,MultiEdit,Write,NotebookEdit,Read,Grep,Glob,WebFetch,WebSearch,Task,Agent,TodoWrite,Skill,ToolSearch,Workflow,SendMessage,CronCreate"
@@ -1343,7 +1344,7 @@ jobs:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           prompt: "Reply with exactly: OK"
           claude_args: |
-            --model claude-opus-5-5
+            --model claude-opus-5-6
             --effort low
             --max-turns 1
             --disallowedTools "Bash,Edit,MultiEdit,Write,NotebookEdit,Read,Grep,Glob,WebFetch,WebSearch,Task,Agent,TodoWrite,Skill,ToolSearch,Workflow,SendMessage,CronCreate"
@@ -1431,7 +1432,7 @@ jobs:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           prompt: "Reply with exactly: OK"
           claude_args: |
-            --model claude-opus-5-5
+            --model claude-opus-5-6
             --effort low
             --max-turns 1
             --disallowedTools "Bash,Edit,MultiEdit,Write,NotebookEdit,Read,Grep,Glob,WebFetch,WebSearch,Task,Agent,TodoWrite,Skill,ToolSearch,Workflow,SendMessage,CronCreate"
@@ -1519,7 +1520,7 @@ jobs:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           prompt: "Reply with exactly: OK"
           claude_args: |
-            --model claude-opus-5-5
+            --model claude-opus-5-6
             --effort low
             --max-turns 1
             --disallowedTools "Bash,Edit,MultiEdit,Write,NotebookEdit,Read,Grep,Glob,WebFetch,WebSearch,Task,Agent,TodoWrite,Skill,ToolSearch,Workflow,SendMessage,CronCreate"
