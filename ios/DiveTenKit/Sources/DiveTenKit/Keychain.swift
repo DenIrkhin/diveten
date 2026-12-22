@@ -29,6 +29,12 @@ public enum Keychain {
         save(Data(token.utf8), service: tokenService)
     }
 
+    #if DEBUG
+    /// The widget's UI test: the app saves this and a fixtures folder's path as the token, and the
+    /// widget then reads that folder instead of the website.
+    public static let widgetFixturesPrefix = "widget-fixtures:"
+    #endif
+
     public static func deleteToken() {
         delete(tokenService)
     }

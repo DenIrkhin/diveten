@@ -71,6 +71,9 @@ final class AppModel {
     /// `-ui-testing-review-prompt`: this run shows Apple's rating prompt; other `-ui-testing` runs only
     /// count that `RootView` reached it.
     private(set) var uiTestShowsReviewPrompt = false
+    /// `-ui-testing-widget`: the fixtures folder the home-screen widget reads in this run
+    /// (`Keychain.widgetFixturesPrefix`); nil in other runs, which leave the widget and the Keychain alone.
+    private var uiTestWidgetFixtures: String? = nil
     /// How many times `RootView` reached Apple's rating prompt in this run.
     var uiTestReviewPrompts = 0
     /// The URL Réglages' "Rate DiveTen" would open; a `-ui-testing` run opens nothing.
@@ -152,6 +155,7 @@ final class AppModel {
                 signIn: signInRequested,
                 requestLog: uiTestRequestLog)
             fixedToday = environment["DIVETEN_TODAY"]
+            if arguments.contains("-ui-testing-widget") { uiTestWidgetFixtures = environment["DIVETEN_FIXTURES"] }
             if let ids = environment["DIVETEN_FOLLOWS"] {
                 follows = FollowList(ids: ids.split(separator: ",").map(String.init))
             }
@@ -272,6 +276,14 @@ final class AppModel {
     /// reloads the widget, so a sign-in or a sign-out shows there at once. Never in a UI test or with
     /// the sample data.
     func updateWidget(language: LanguageChoice) {
+        #if DEBUG
+        if let uiTestWidgetFixtures {
+            Keychain.save(token: Keychain.widgetFixturesPrefix + uiTestWidgetFixtures)
+            Keychain.save(WidgetSettings(follows: follows.ids, language: language.rawValue))
+            WidgetCenter.shared.reloadAllTimelines()
+            return
+        }
+        #endif
         guard !isUITesting, !isSampleMode else { return }
         Keychain.save(WidgetSettings(follows: follows.ids, language: language.rawValue))
         WidgetCenter.shared.reloadAllTimelines()
