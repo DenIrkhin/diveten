@@ -110,6 +110,22 @@
       ]
     },
     {
+      "apparatus": "3m",
+      "mixed": false,
+      "counts": [
+        {
+          "gold": 0,
+          "silver": 0,
+          "bronze": 1
+        },
+        {
+          "gold": 0,
+          "silver": 0,
+          "bronze": 0
+        }
+      ]
+    },
+    {
       "apparatus": "synchro_3m",
       "mixed": true,
       "counts": [

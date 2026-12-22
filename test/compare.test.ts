@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import type { FinalRow } from "../worker/app/club-stats.ts";
 import { compareDivers, type TotalsPair } from "../worker/app/compare.ts";
 import type { DiverHistoryRow } from "../worker/app/data.ts";
 
@@ -30,6 +31,14 @@ function row(slug: string, dives: number, over: Partial<DiverHistoryRow> = {}): 
   };
 }
 
+const compare = (a: DiverHistoryRow[], b: DiverHistoryRow[], finals: FinalRow[] = []) =>
+  compareDivers(
+    { athlete: { id: "a" }, results: a },
+    { athlete: { id: "b" }, results: b },
+    finals,
+    "en",
+  );
+
 const sides = (pairs: TotalsPair[]) =>
   pairs.map((pair) =>
     pair.map((best) => (best ? `${best.result.slug}:${best.result.apparatus}:${best.dives}` : "-")),
@@ -37,10 +46,9 @@ const sides = (pairs: TotalsPair[]) =>
 
 describe("compareDivers", () => {
   test("totals on different dive counts, age groups or boards are never side by side", () => {
-    const { totals } = compareDivers(
+    const { totals } = compare(
       [row("a", 6), row("b", 5, { apparatus: "3m" })],
       [row("c", 5), row("d", 5, { apparatus: "3m", age_group: "15-16" })],
-      "en",
     );
     expect(sides(totals)).toEqual([
       ["-", "c:1m:5"],
@@ -53,10 +61,9 @@ describe("compareDivers", () => {
   test("the same key pairs up; a synchro total never pairs with a mixed or individual one", () => {
     const synchro = (slug: string, sex: "F" | "X") =>
       row(slug, 5, { apparatus: "synchro_3m", sex });
-    const { totals } = compareDivers(
+    const { totals } = compare(
       [row("a", 6, { age_group: "13-14 - Groupe" }), synchro("s", "F")],
       [row("b", 6), synchro("x", "X"), row("i", 5, { apparatus: "3m" })],
-      "en",
     );
     expect(sides(totals)).toEqual([
       ["a:1m:6", "b:1m:6"],
@@ -67,20 +74,18 @@ describe("compareDivers", () => {
   });
 
   test("exhibition, team and totals with unknown dives are left out of totals", () => {
-    const { totals, seasons } = compareDivers(
+    const { totals, seasons } = compare(
       [row("a", 6, { status: "exhibition" }), row("t", 6, { apparatus: "team" })],
       [row("b", 0, { total: 200 })],
-      "en",
     );
     expect(totals).toEqual([]);
     expect(seasons).toEqual([]);
   });
 
   test("a season opens on September 1; an undated meet is in none", () => {
-    const { seasons } = compareDivers(
+    const { seasons } = compare(
       [row("aug", 6, { start_date: "2026-08-31" }), row("none", 6, { start_date: null })],
       [row("sep", 6, { start_date: "2026-09-01" })],
-      "en",
     );
     expect(seasons.map((s) => [s.season, sides(s.totals)])).toEqual([
       ["2026-2027", [["-", "sep:1m:6"]]],
@@ -88,11 +93,20 @@ describe("compareDivers", () => {
     ]);
   });
 
-  test("medals are ranked finals and roundless events only", () => {
-    const { medals } = compareDivers(
+  test("medals follow the club page's rule: a prelim counts only when it decides", () => {
+    // Meet "p" has a final of its prelim's event; "q" has none.
+    const final: FinalRow = {
+      slug: "p",
+      sex: "F",
+      age_group: "13-14",
+      apparatus: "1m",
+      diver_id: null,
+    };
+    const { medals } = compare(
       [
         row("f", 6, { rank: 1 }),
         row("p", 6, { rank: 1, round: "prelim" }),
+        row("q", 6, { rank: 1, round: "prelim" }),
         row("s", 6, { rank: 1, round: "semi" }),
         row("v", 6, { rank: 2, status: "visitor" }),
         row("e", 6, { rank: null, status: "exhibition" }),
@@ -100,14 +114,14 @@ describe("compareDivers", () => {
         row("four", 6),
       ],
       [row("g", 6, { rank: 2, apparatus: "3m" })],
-      "en",
+      [final],
     );
     expect(medals).toEqual([
       {
         apparatus: "1m",
         mixed: false,
         counts: [
-          { gold: 1, silver: 0, bronze: 1 },
+          { gold: 2, silver: 0, bronze: 1 },
           { gold: 0, silver: 0, bronze: 0 },
         ],
       },
@@ -123,10 +137,9 @@ describe("compareDivers", () => {
   });
 
   test("shared meets list each diver's results event by event, in booklet order", () => {
-    const { meets } = compareDivers(
+    const { meets } = compare(
       [row("m", 6, { event_ordinal: 3, total: 1 }), row("only-a", 6)],
       [row("only-b", 6), row("m", 6, { event_ordinal: 2 }), row("m", 6, { event_ordinal: 3 })],
-      "en",
     );
     expect(
       meets.map((m) => [

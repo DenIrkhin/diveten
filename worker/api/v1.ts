@@ -27,6 +27,7 @@ import {
   getVisibleEntry,
   listClubAthletes,
   listClubMeets,
+  listDiverFinals,
   listDiverMerges,
   listDiverResults,
   listDives,
@@ -525,7 +526,9 @@ export async function handleApiV1(request: Request, env: Bindings): Promise<Resp
     if (!a || !b) return notFound(request);
     return reply(request, {
       athletes: [athleteRef(a.athlete), athleteRef(b.athlete)],
-      ...comparisonItem(compareDivers(a.results, b.results, "en")),
+      ...comparisonItem(
+        compareDivers(a, b, await listDiverFinals(db, a.athlete.id, b.athlete.id), "en"),
+      ),
     });
   }
 

@@ -18,6 +18,7 @@ import {
   getVisibleEntry,
   listClubAthletes,
   listClubMeets,
+  listDiverFinals,
   listDiverMerges,
   listDiverResults,
   listDives,
@@ -628,7 +629,8 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
       return htmlResponse(renderNotFoundPage(ctx), 404, request.method, setCookie, lang);
     }
     if (b) {
-      const comparison = compareDivers(a.results, b.results, lang);
+      const finals = await listDiverFinals(env.DB, a.athlete.id, b.athlete.id);
+      const comparison = compareDivers(a, b, finals, lang);
       return htmlResponse(
         renderComparePage(ctx, [a.athlete, b.athlete], comparison),
         200,

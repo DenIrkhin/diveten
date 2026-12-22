@@ -749,36 +749,19 @@
         }
       }
     },
-    "clubBestLine" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Best total {total}"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Meilleur total {total}"
-          }
-        }
-      }
-    },
     "clubBestNote" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ranked by medals, then best total."
+            "value" : "Ranked by medals, then name."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Classés selon les médailles, puis le meilleur total."
+            "value" : "Classés selon les médailles, puis le nom."
           }
         }
       }

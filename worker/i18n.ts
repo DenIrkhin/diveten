@@ -976,7 +976,6 @@ export type AppKey =
   | "clubAllMeets"
   | "clubBest"
   | "clubBestNote"
-  | "clubBestTotal"
   | "clubAgeGroups"
   | "clubAgeGroup"
   | "seasonRanking"
@@ -1175,8 +1174,7 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     clubMeets: "Compétitions",
     clubAllMeets: "Voir les {count} compétitions",
     clubBest: "Meilleurs athlètes par épreuve",
-    clubBestNote: "Classés selon les médailles, puis le meilleur total.",
-    clubBestTotal: "Meilleur total",
+    clubBestNote: "Classés selon les médailles, puis le nom.",
     clubAgeGroups: "Groupes d’âge",
     clubAgeGroup: "Groupe {group}",
     seasonRanking: "Classement de la saison",
@@ -1387,8 +1385,7 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     clubMeets: "Meets",
     clubAllMeets: "Show all {count} meets",
     clubBest: "Best athletes by event",
-    clubBestNote: "Ranked by medals, then best total.",
-    clubBestTotal: "Best total",
+    clubBestNote: "Ranked by medals, then name.",
     clubAgeGroups: "Age groups",
     clubAgeGroup: "Group {group}",
     seasonRanking: "Season ranking",

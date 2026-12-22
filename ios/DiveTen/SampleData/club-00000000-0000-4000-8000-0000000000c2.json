@@ -51,18 +51,6 @@
             "gold": 1,
             "silver": 0,
             "bronze": 0
-          },
-          "best": {
-            "total": 300,
-            "sex": "M",
-            "ageGroup": "Open",
-            "eventOrdinal": 1,
-            "meet": {
-              "slug": "c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4",
-              "name": "Championnat régional d'hiver",
-              "startDate": null,
-              "endDate": null
-            }
           }
         }
       ]

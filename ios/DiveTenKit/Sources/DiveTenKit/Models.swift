@@ -420,19 +420,10 @@ public struct ClubAgeGroup: Decodable, Sendable, Equatable {
     public let athleteCount: Int
 }
 
-public struct ClubBestTotal: Decodable, Sendable, Equatable {
-    public let total: Double
-    public let sex: Sex?
-    public let ageGroup: String
-    public let eventOrdinal: Int
-    public let meet: MeetRef
-}
-
 public struct ClubBestAthlete: Decodable, Sendable, Equatable {
     public let id: String
     public let name: String
     public let medals: Medals
-    public let best: ClubBestTotal?
 }
 
 public struct ClubBestBoard: Decodable, Sendable, Equatable {

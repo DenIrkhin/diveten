@@ -223,11 +223,6 @@ private struct ClubDetail: View {
                             Text(athlete.name)
                                 .font(Theme.TypeScale.rowTitle)
                             MedalTally(t: t, medals: athlete.medals)
-                            if let best = athlete.best {
-                                Text(bestLine(best))
-                                    .font(Theme.TypeScale.meta)
-                                    .foregroundStyle(Theme.Palette.textSecondary)
-                            }
                         }
                         .accessibilityElement(children: .combine)
                     }
@@ -304,17 +299,6 @@ private struct ClubDetail: View {
 
     private func meetCount(_ count: Int) -> String {
         count == 1 ? t(.meetCountSingle) : t(.meetCountPlural, ["count": "\(count)"])
-    }
-
-    /// "Meilleur total 364.10 · B · " and the meet's name.
-    private func bestLine(_ best: ClubBestTotal) -> String {
-        [
-            t(.clubBestLine, ["total": t.points(best.total)]),
-            EventText.cleanAgeGroup(best.ageGroup, lang: t.lang),
-            best.meet.name,
-        ]
-        .filter { !$0.isEmpty }
-        .joined(separator: " · ")
     }
 
     private func meta(_ meet: ClubMeet) -> String {

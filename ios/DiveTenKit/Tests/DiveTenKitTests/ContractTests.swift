@@ -196,7 +196,8 @@ private let slugB = "b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a
         #expect(reply.athletes.map(\.name) == ["COURVILLE, Alice", "VERVILLE, Chloé"])
         #expect(reply.personalBests.map { $0.totals.map { $0?.dives } } == [[3, nil]])
         #expect(reply.seasons.map(\.season) == ["2025-2026"])
-        #expect(reply.medals.map { $0.counts.map(\.gold) } == [[1, 0]])
+        #expect(reply.medals.map(\.apparatus) == ["1m", "3m"])
+        #expect(reply.medals.map { $0.counts.map(\.gold) } == [[1, 0], [0, 0]])
         #expect(reply.meets.count == 2)
     }
 
@@ -280,7 +281,7 @@ private let slugB = "b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a
         #expect(reply.meets.map(\.city) == ["Sainte-Ondine", "Val-des-Hérons"])
         #expect(reply.ageGroups?.map(\.athleteCount) == [3])
         #expect(reply.bestByApparatus?.map(\.apparatus) == ["1m", "3m"])
-        #expect(reply.bestByApparatus?.last?.athletes.first?.best?.total == 200.5)
+        #expect(reply.bestByApparatus?.last?.athletes.map(\.medals.silver) == [1, 0])
     }
 
     /// A club reply saved before the aggregates existed still decodes.

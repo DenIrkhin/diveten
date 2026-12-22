@@ -11,18 +11,11 @@ function row(patch: Partial<ClubStatsRow> = {}): ClubStatsRow {
   return {
     entry_id: `entry-${entries}`,
     rank: 1,
-    total: 200,
-    carried_total: null,
     status: "ranked",
     diver_id: "diver-a",
     display_name: "ALPHA, Anne",
-    meet_id: "meet-1",
     slug: "slug-1",
-    name: "Coupe d'essai",
     start_date: "2026-02-01",
-    end_date: "2026-02-03",
-    event_ordinal: 1,
-    entry_ordinal: 1,
     sex: "F",
     age_group: "Open",
     apparatus: "3m",
@@ -32,7 +25,7 @@ function row(patch: Partial<ClubStatsRow> = {}): ClubStatsRow {
 }
 
 const finalOf = (r: ClubStatsRow) => ({
-  meet_id: r.meet_id,
+  slug: r.slug,
   sex: r.sex,
   age_group: r.age_group,
   apparatus: r.apparatus,
@@ -52,7 +45,7 @@ describe("club medals", () => {
         // The other tier of the same letter has no final, so its only round decides.
         row({ round: "prelim", age_group: "C - Group Tier II", rank: 2 }),
         // Same event at another meet, with no final there.
-        row({ round: "prelim", age_group: "C - Group", meet_id: "meet-2", rank: 3 }),
+        row({ round: "prelim", age_group: "C - Group", slug: "slug-2", rank: 3 }),
         row({ round: null, apparatus: "1m" }),
       ],
       [final],
@@ -68,9 +61,9 @@ describe("club medals", () => {
         // Another diver of that preliminary never dived the final: a separate division.
         row({ round: "prelim", age_group: "D - Groupe Espoir", diver_id: "diver-b", rank: 2 }),
         // An Open final does not decide a group D preliminary.
-        row({ round: "prelim", age_group: "D", meet_id: "meet-2", rank: 3 }),
+        row({ round: "prelim", age_group: "D", slug: "slug-2", rank: 3 }),
       ],
-      [final, { ...final, meet_id: "meet-2", age_group: "Open" }],
+      [final, { ...final, slug: "slug-2", age_group: "Open" }],
     );
     expect(stats.medals).toEqual({ gold: 0, silver: 1, bronze: 1 });
   });
@@ -150,37 +143,24 @@ describe("club seasons and age groups", () => {
 
 describe("best athletes by apparatus", () => {
   const diver = (n: number, patch: Partial<ClubStatsRow>) =>
-    row({ diver_id: `diver-${n}`, display_name: `DIVER ${n}`, rank: 9, ...patch });
+    row({ diver_id: `diver-${n}`, display_name: `DIVER ${n}`, ...patch });
 
-  test("medals rank before totals, three per apparatus, and team events have no list", () => {
+  test("medalists only, by medals then name, three per apparatus, and team events have no list", () => {
     const stats = clubStats(
       [
-        diver(1, { total: 400 }),
-        diver(2, { total: 150, rank: 1 }),
-        diver(3, { total: 300 }),
-        diver(4, { total: 250 }),
-        diver(5, { apparatus: "team" }),
-        diver(6, { apparatus: "1m", total: 100 }),
+        diver(4, { rank: 2 }),
+        diver(3, { rank: 2 }),
+        diver(2, { rank: 2 }),
+        diver(5, { rank: 1 }),
+        diver(1, { rank: 4 }),
+        diver(6, { apparatus: "team" }),
+        diver(7, { apparatus: "1m", rank: 3 }),
       ],
       [],
     );
     expect(stats.bestByApparatus.map((b) => [b.apparatus, b.athletes.map((a) => a.name)])).toEqual([
-      ["1m", ["DIVER 6"]],
-      ["3m", ["DIVER 2", "DIVER 1", "DIVER 3"]],
+      ["1m", ["DIVER 7"]],
+      ["3m", ["DIVER 5", "DIVER 2", "DIVER 3"]],
     ]);
-  });
-
-  test("a best total leaves out carried points and exhibition dives, and keeps the newer of two equals", () => {
-    const stats = clubStats(
-      [
-        row({ total: 210, slug: "newer", event_ordinal: 7 }),
-        row({ total: 210, slug: "older" }),
-        row({ total: 500, carried_total: 250 }),
-        row({ total: 600, status: "exhibition", rank: null }),
-      ],
-      [],
-    );
-    const best = stats.bestByApparatus[0]?.athletes[0]?.best;
-    expect([best?.total, best?.meet.slug, best?.eventOrdinal]).toEqual([210, "newer", 7]);
   });
 });

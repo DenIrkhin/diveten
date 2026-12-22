@@ -2,6 +2,7 @@
 // compared by personal-best.ts's key and exclusions alone: this file adds no rule of its own.
 
 import { APPARATUS_ORDER, type Lang } from "../i18n.ts";
+import { type FinalRow, type Medals, medalRule } from "./club-stats.ts";
 import type { DiverHistoryRow } from "./data.ts";
 import {
   compareTotals,
@@ -18,16 +19,16 @@ export type Pair<T> = [T, T];
 /** The two divers' best totals of one kind; null where a diver has none. */
 export type TotalsPair = Pair<PersonalBest | null>;
 
-export interface MedalCount {
-  gold: number;
-  silver: number;
-  bronze: number;
-}
-
 export interface MedalRow {
   apparatus: DiverHistoryRow["apparatus"];
   mixed: boolean;
-  counts: Pair<MedalCount>;
+  counts: Pair<Medals>;
+}
+
+/** One side of a comparison: the diver and their visible results. */
+export interface ComparedDiver {
+  athlete: { id: string };
+  results: readonly DiverHistoryRow[];
 }
 
 export interface SharedEvent {
@@ -88,17 +89,14 @@ function bySeason(history: readonly DiverHistoryRow[]): Map<string, DiverHistory
   return seasons;
 }
 
-/**
- * Medals per board and event kind: ranks 1 to 3 of ranked entries (a visitor or exhibition entry
- * wins none) in a final, or in an event that prints no round. A prelim or semifinal rank is not a
- * medal.
- */
-function medalRows(a: readonly DiverHistoryRow[], b: readonly DiverHistoryRow[]): MedalRow[] {
+/** Medals per board and event kind, by the club page's rule (`medalRule`). */
+function medalRows(a: ComparedDiver, b: ComparedDiver, finals: readonly FinalRow[]): MedalRow[] {
+  const medalOf = medalRule(finals);
   const rows = new Map<string, MedalRow>();
-  for (const [side, history] of [a, b].entries()) {
-    for (const r of history) {
-      if (r.status !== "ranked" || (r.round !== null && r.round !== "final")) continue;
-      if (r.rank === null || r.rank < 1 || r.rank > 3) continue;
+  for (const [side, { athlete, results }] of [a, b].entries()) {
+    for (const r of results) {
+      const medal = medalOf(r, athlete.id);
+      if (!medal) continue;
       const mixed = isMixedSynchro(r);
       const key = `${r.apparatus}|${mixed}`;
       let row = rows.get(key);
@@ -113,7 +111,7 @@ function medalRows(a: readonly DiverHistoryRow[], b: readonly DiverHistoryRow[])
         };
         rows.set(key, row);
       }
-      row.counts[side][r.rank === 1 ? "gold" : r.rank === 2 ? "silver" : "bronze"] += 1;
+      row.counts[side][medal] += 1;
     }
   }
   const position = (row: MedalRow) =>
@@ -158,14 +156,15 @@ function sharedMeets(a: readonly DiverHistoryRow[], b: readonly DiverHistoryRow[
 }
 
 export function compareDivers(
-  a: readonly DiverHistoryRow[],
-  b: readonly DiverHistoryRow[],
+  a: ComparedDiver,
+  b: ComparedDiver,
+  finals: readonly FinalRow[],
   lang: Lang,
 ): Comparison {
-  const seasonsA = bySeason(a);
-  const seasonsB = bySeason(b);
+  const seasonsA = bySeason(a.results);
+  const seasonsB = bySeason(b.results);
   return {
-    totals: totalsPairs(a, b, lang),
+    totals: totalsPairs(a.results, b.results, lang),
     seasons: [...new Set([...seasonsA.keys(), ...seasonsB.keys()])]
       .sort()
       .reverse()
@@ -174,7 +173,7 @@ export function compareDivers(
         totals: totalsPairs(seasonsA.get(season) ?? [], seasonsB.get(season) ?? [], lang),
       }))
       .filter((s) => s.totals.length > 0),
-    medals: medalRows(a, b),
-    meets: sharedMeets(a, b),
+    medals: medalRows(a, b, finals),
+    meets: sharedMeets(a.results, b.results),
   };
 }

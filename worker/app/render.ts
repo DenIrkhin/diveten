@@ -733,22 +733,12 @@ function renderClubBest(ctx: AppPageContext, best: ClubStats["bestByApparatus"])
   const boards = best
     .map(({ apparatus, athletes }) => {
       const rows = athletes
-        .map((a) => {
-          let total = "—";
-          if (a.best) {
-            const { meet } = a.best;
-            const href = `/meets/${encodeURIComponent(meet.slug)}/${a.best.eventOrdinal}`;
-            const where = [cleanAgeGroup(a.best.ageGroup, ctx.lang), meet.name]
-              .filter(Boolean)
-              .join(" · ");
-            total = `<a href="${href}">${escapeHtml(a.best.total.toFixed(2))}</a><div class="meta">${escapeHtml(where)}</div>`;
-          }
-          return `<tr>
+        .map(
+          (a) => `<tr>
   <td><a href="/athletes/${encodeURIComponent(a.id)}">${escapeHtml(a.name)}</a></td>
   <td>${medalTally(a.medals, t)}</td>
-  <td>${total}</td>
-</tr>`;
-        })
+</tr>`,
+        )
         .join("");
       return `<h3>${escapeHtml(boardLabel(apparatus, ctx.lang))}</h3>
   <div class="table-wrap">
@@ -757,7 +747,6 @@ function renderClubBest(ctx: AppPageContext, best: ClubStats["bestByApparatus"])
         <tr>
           <th>${escapeHtml(t.colAthlete)}</th>
           <th>${escapeHtml(t.medals)}</th>
-          <th>${escapeHtml(t.clubBestTotal)}</th>
         </tr>
       </thead>
       <tbody>
