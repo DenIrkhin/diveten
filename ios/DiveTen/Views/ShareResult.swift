@@ -114,7 +114,7 @@ private struct ResultCardView: View {
                     Text(dates)
                         .font(Theme.TypeScale.meta)
                 }
-                Text(verbatim: "DiveTen · \(AppModel.siteHost)")
+                Text(verbatim: "DiveTen · \(Site.host)")
                     .font(Theme.TypeScale.note)
                     .foregroundStyle(Theme.Palette.onHeroSecondary)
                     .padding(.top, Theme.Space.m)
