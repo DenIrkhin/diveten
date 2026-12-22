@@ -1,4 +1,5 @@
 import type { EntryTable, EventTable } from "../db.ts";
+import { applyMerges } from "./follow.ts";
 
 const NOT_HIDDEN =
   "NOT EXISTS (SELECT 1 FROM entry_diver hx JOIN diver hd ON hd.id = hx.diver_id WHERE hx.entry_id = en.id AND hd.hidden = 1)";
@@ -713,6 +714,148 @@ export async function listClubAthletes(db: D1Database, clubId: string): Promise<
     .bind(clubId)
     .all<ClubAthleteRow>();
   return res.results;
+}
+
+// The board a dive left: springboard events print no height per dive, their event names it.
+const DIVE_BOARD = "CASE e.apparatus WHEN '1m' THEN '1M' WHEN '3m' THEN '3M' ELSE d.height END";
+
+// The DDs booklets print for each code and board. Synchro, rip and team events set their own DD
+// for some dives whatever the code, so only individual events count. Driven from the events, so
+// each event, entry and dive row is read once.
+const DIVE_DD_SQL = `SELECT d.code, ${DIVE_BOARD} AS board, d.dd, COUNT(*) AS dives
+       FROM event e
+       CROSS JOIN meet m ON m.id = e.meet_id
+       CROSS JOIN entry en ON en.event_id = e.id
+       CROSS JOIN dive d ON d.entry_id = en.id
+       WHERE m.published = 1 AND e.apparatus IN ('1m', '3m', 'platform', 'handstand', 'high_diving')
+       GROUP BY d.code, board, d.dd
+       HAVING board IS NOT NULL
+       ORDER BY d.code, CAST(board AS REAL), dives DESC, d.dd`;
+
+// Raise only when the DD table's encoding (`DIVE_DDS.encode`) changes. A change to DIVE_DD_SQL
+// changes DIVE_DDS_FORMAT by itself.
+const DIVE_DDS_ENCODING = "1";
+
+export const DIVE_DDS_FORMAT = formatTag(DIVE_DDS_ENCODING, DIVE_DD_SQL);
+
+export interface BoardDds {
+  height: string;
+  /** Every DD printed for the code from this board, the most used first. */
+  values: Array<{ dd: number; count: number }>;
+}
+
+const DIVE_DDS: StoredCopy<{ code: string; board: string; dd: number; dives: number }> = {
+  key: "derived/dive-dds.json",
+  format: DIVE_DDS_FORMAT,
+  query: DIVE_DD_SQL,
+  encode: (rows) => {
+    const codes: Record<string, BoardDds[]> = {};
+    for (const row of rows) {
+      codes[row.code] ??= [];
+      const boards = codes[row.code];
+      let board = boards.at(-1);
+      if (board?.height !== row.board) {
+        board = { height: row.board, values: [] };
+        boards.push(board);
+      }
+      board.values.push({ dd: row.dd, count: row.dives });
+    }
+    return JSON.stringify(codes);
+  },
+};
+
+export interface DiveRecord {
+  count: number;
+  best: number;
+  average: number;
+}
+
+export interface DiverDiveRecord {
+  id: string;
+  name: string;
+  count: number;
+  /** Null when `count` is 0. */
+  best: number | null;
+  average: number | null;
+  heights: Array<DiveRecord & { height: string | null }>;
+}
+
+/**
+ * The diver's performed dives of `code` in published meets, by board. A synchro score belongs to
+ * the pair and a rip contest scores differently, so neither counts; a team dive counts for the
+ * members who did it.
+ */
+async function diverDiveRecord(
+  db: D1Database,
+  diver: DiverSummaryRow,
+  code: string,
+): Promise<DiverDiveRecord> {
+  const res = await db
+    .prepare(
+      `SELECT ${DIVE_BOARD} AS height, COUNT(*) AS count, MAX(d.points) AS best, SUM(d.points) AS total
+       FROM entry_diver ed
+       CROSS JOIN entry en ON en.id = ed.entry_id
+       CROSS JOIN dive d ON d.entry_id = en.id
+       CROSS JOIN event e ON e.id = en.event_id
+       CROSS JOIN meet m ON m.id = e.meet_id
+       WHERE ed.diver_id = ?1 AND d.code = ?2 AND d.performed = 1 AND m.published = 1 AND ${NOT_HIDDEN}
+         AND (e.apparatus IS NULL OR e.apparatus NOT IN ('synchro_3m', 'synchro_10m', 'rip'))
+         AND (d.diver_positions IS NULL
+              OR EXISTS (SELECT 1 FROM json_each(d.diver_positions) WHERE value = ed.position))
+       GROUP BY ${DIVE_BOARD}
+       ORDER BY CAST(${DIVE_BOARD} AS REAL)`,
+    )
+    .bind(diver.id, code)
+    .all<{ height: string | null; count: number; best: number; total: number }>();
+  let count = 0;
+  let total = 0;
+  let best: number | null = null;
+  const heights = res.results.map((row) => {
+    count += row.count;
+    total += row.total;
+    best = best === null ? row.best : Math.max(best, row.best);
+    return {
+      height: row.height,
+      count: row.count,
+      best: row.best,
+      average: Math.round((row.total / row.count) * 100) / 100,
+    };
+  });
+  return {
+    id: diver.id,
+    name: diver.display_name,
+    count,
+    best,
+    average: count === 0 ? null : Math.round((total / count) * 100) / 100,
+    heights,
+  };
+}
+
+// A team entry is the most divers one dive can name.
+const DIVE_DIVERS_LIMIT = 4;
+
+/**
+ * The DDs booklets print for `code` by board, and the record on it of each diver asked for (at
+ * most 4): a merged diver answers with the diver that was kept, a hidden or unknown one is left
+ * out.
+ */
+export async function getDiveDetail(
+  db: D1Database,
+  raw: R2Bucket,
+  code: string,
+  diverIds: string[],
+): Promise<{ dd: BoardDds[]; athletes: DiverDiveRecord[] }> {
+  const [{ body }, merges] = await Promise.all([
+    readDataVersion(db).then((version) => storedForDataVersion(db, raw, DIVE_DDS, version)),
+    listDiverMerges(db, diverIds.slice(0, DIVE_DIVERS_LIMIT)),
+  ]);
+  const divers = await Promise.all(
+    applyMerges(diverIds.slice(0, DIVE_DIVERS_LIMIT), merges).map((id) => getVisibleDiver(db, id)),
+  );
+  const athletes = await Promise.all(
+    divers.filter((d) => d !== null).map((d) => diverDiveRecord(db, d, code)),
+  );
+  return { dd: (JSON.parse(body) as Record<string, BoardDds[]>)[code] ?? [], athletes };
 }
 
 export async function listClubMeets(db: D1Database, clubId: string): Promise<ClubMeetRow[]> {

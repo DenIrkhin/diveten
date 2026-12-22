@@ -67,6 +67,11 @@ describe("GET /api/v1, the iOS app's API", () => {
     [`/api/v1/athletes/${ids.alice}`, "athlete.json"],
     ["/api/v1/clubs", "clubs.json"],
     [`/api/v1/clubs/${ids.clubX}`, "club.json"],
+    // A merged id answers with the kept diver, once; a hidden diver is left out.
+    [
+      `/api/v1/dives/103B?athlete=${ids.mergedAlice}&athlete=${ids.alice}&athlete=${ids.hidden}`,
+      "dive.json",
+    ],
   ])("%s answers %s", async (path, name) => {
     const body = fixture(name);
     for (const host of HOSTS) {
@@ -150,6 +155,19 @@ describe("GET /api/v1, the iOS app's API", () => {
     expect(reply.dives.map((d) => d.diverPositions)).toEqual([[2]]);
   });
 
+  test("a diver's record on a dive leaves out synchro dives and dives not performed", async () => {
+    for (const [code, athlete] of [
+      // Hugo and Zoé's synchro dive; Alice's dive marked not performed.
+      ["5231D", ids.zoe],
+      ["201C", ids.alice],
+    ]) {
+      const { body } = await get(`/api/v1/dives/${code}?athlete=${athlete}`);
+      expect(body).toMatchObject({
+        athletes: [{ count: 0, best: null, average: null, heights: [] }],
+      });
+    }
+  });
+
   test("unpublished meets, hidden divers, unknown ids and unknown paths answer not_found", async () => {
     const paths = [
       `/api/v1/meets/${ids.unpublishedMeet}`,
@@ -159,6 +177,8 @@ describe("GET /api/v1, the iOS app's API", () => {
       `/api/v1/athletes/${ids.hidden}`,
       `/api/v1/athletes/${ids.unknown}`,
       "/api/v1/athletes/not-a-uuid",
+      "/api/v1/dives/abc",
+      "/api/v1/dives/%E0",
       `/api/v1/clubs/${ids.unknown}`,
       "/api/v1/meets/not-a-slug",
       "/api/v1/meets/",

@@ -14,6 +14,7 @@ import {
   type EntryDiverRow,
   type EntryRow,
   type EventRow,
+  getDiveDetail,
   getEvent,
   getLatestCalendar,
   getPublishedMeet,
@@ -37,6 +38,7 @@ import {
 } from "../app/data.ts";
 import { applyMerges, FOLLOW_LIMIT, parseDiverId } from "../app/follow.ts";
 import { meetLevel } from "../app/level.ts";
+import { decodeDiveCode, diveCodeFromPath } from "../dive-code.ts";
 import type { Bindings } from "../index.ts";
 import {
   handleAppSignInCallback,
@@ -54,6 +56,7 @@ const ENTRY_PATH = /^\/api\/v1\/meets\/([0-9a-f]{64})\/events\/(\d+)\/entries\/(
 // The id is checked with parseDiverId: a UUID, lower-cased.
 const ATHLETE_PATH = /^\/api\/v1\/athletes\/([^/]+)$/;
 const CLUB_PATH = /^\/api\/v1\/clubs\/([^/]+)$/;
+const DIVE_PATH = /^\/api\/v1\/dives\/([^/]+)$/;
 
 // Legacy GET /api/v1/app-sign-in: the app's state, and where the reply sends the Access token
 // (api/v1/README.md, App sign-in).
@@ -412,6 +415,21 @@ export async function handleApiV1(request: Request, env: Bindings): Promise<Resp
     const results = await listDiverResults(db, athlete.id);
     if (results.length === 0) return notFound(request);
     return reply(request, { athlete: athleteRef(athlete), results: results.map(athleteResult) });
+  }
+
+  const diveMatch = pathname.match(DIVE_PATH);
+  if (diveMatch) {
+    const code = diveCodeFromPath(diveMatch[1]);
+    if (code === null) return notFound(request);
+    const athleteIds = url.searchParams
+      .getAll("athlete")
+      .map(parseDiverId)
+      .filter((id) => id !== null);
+    return reply(request, {
+      code,
+      parts: decodeDiveCode(code),
+      ...(await getDiveDetail(db, env.RAW, code, athleteIds)),
+    });
   }
 
   if (pathname === "/api/v1/clubs") {

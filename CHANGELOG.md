@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Tapping a dive code on a diver's dives, on the website and in the iOS app, shows what the code
+  means (group, take-off direction, somersaults, twists, position), the DDs booklets print for it
+  from each board, and how often the diver did it with their best and average points.
 - Complete meets of fall 2026 publish by themselves: after each nightly ingest, every meet that
   starts on or after 2026-08-15, is parsed, has events and passes the admin's checks is published.
   The nightly report says "<n> published, <m> held (reasons); <k> left alone (reasons)", so it

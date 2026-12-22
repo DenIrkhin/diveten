@@ -2,7 +2,8 @@ import { droppedScoreIndexes, droppedSynchroScoreIndexes } from "../../src/domai
 import { DEFAULT_SOURCE_PAGES } from "../../src/ingest/source-pages.ts";
 import { normalizeName } from "../../src/match/names.ts";
 import type { EventTable } from "../db.ts";
-import { diveName } from "../dive-names.ts";
+import { decodeDiveCode } from "../dive-code.ts";
+import { diveName, POSITIONS } from "../dive-names.ts";
 import {
   APP_TEXT,
   boardLabel,
@@ -30,12 +31,14 @@ import {
   splitCalendarEntries,
 } from "./calendar.ts";
 import type {
+  BoardDds,
   CalendarEntryRow,
   CalendarSeasonRow,
   ClubAthleteRow,
   ClubMeetRow,
   ClubRow,
   DiveRow,
+  DiverDiveRecord,
   DiverResultRow,
   DiverSearchRow,
   DiverSummaryRow,
@@ -955,6 +958,124 @@ ${rankLegend(entries, t)}`;
   });
 }
 
+/** `10M` as printed beside a dive: `10 m`, kept on one line. */
+function boardHeight(height: string | null): string {
+  return height === null ? "-" : escapeHtml(height.replace(/m$/i, "\u00A0m"));
+}
+
+export function renderDivePage(
+  ctx: AppPageContext,
+  code: string,
+  { dd, athletes }: { dd: BoardDds[]; athletes: DiverDiveRecord[] },
+): string {
+  const t = APP_TEXT[ctx.lang];
+  const directions = {
+    forward: t.diveForward,
+    back: t.diveBack,
+    reverse: t.diveReverse,
+    inward: t.diveInward,
+  };
+  const groups = { ...directions, twisting: t.diveTwisting, armstand: t.diveArmstand };
+  // Halves as dive names write them: 0, ½, 1, 1½.
+  const halves = (n: number) => (Number.isInteger(n) ? String(n) : `${Math.floor(n) || ""}½`);
+
+  const parts = decodeDiveCode(code);
+  const partsHtml = parts
+    .map(({ code: part, decoded }) => {
+      const name = diveName(part, ctx.lang);
+      const heading = parts.length > 1 ? `<h2>${escapeHtml(part)}</h2>` : "";
+      const nameHtml = name === null ? "" : `<p class="meta">${escapeHtml(name)}</p>`;
+      if (decoded === null) return heading + nameHtml;
+      const facts: Array<[string, string | undefined]> = [
+        [
+          t.diveGroup,
+          decoded.flying ? `${groups[decoded.group]}, ${t.diveFlying}` : groups[decoded.group],
+        ],
+        [t.diveDirection, decoded.direction === null ? undefined : directions[decoded.direction]],
+        [t.diveSomersaults, halves(decoded.somersaults)],
+        [t.diveTwists, halves(decoded.twists)],
+        [t.divePosition, POSITIONS.get(part.slice(-1))?.[ctx.lang]],
+      ];
+      const factsHtml = facts
+        .filter((fact): fact is [string, string] => fact[1] !== undefined)
+        .map(
+          ([term, value]) => `<div><dt>${escapeHtml(term)}</dt><dd>${escapeHtml(value)}</dd></div>`,
+        )
+        .join("");
+      return `${heading}${nameHtml}<dl class="dive-facts">${factsHtml}</dl>`;
+    })
+    .join("");
+
+  const ddHtml =
+    dd.length === 0
+      ? ""
+      : `<h2>${escapeHtml(t.diveDdByBoard)}</h2>
+<div class="table-wrap">
+  <table class="dive-dd-table">
+    <thead><tr><th>${escapeHtml(t.diveBoard)}</th><th>${escapeHtml(t.colDd)}</th></tr></thead>
+    <tbody>
+      ${dd
+        .map(
+          (board) =>
+            `<tr><th scope="row">${boardHeight(board.height)}</th><td>${board.values
+              .map(
+                (v) =>
+                  `<span class="dive-dd-value">${v.dd.toFixed(1)} <span class="dive-dd-count">(${v.count})</span></span>`,
+              )
+              .join(" ")}</td></tr>`,
+        )
+        .join("")}
+    </tbody>
+  </table>
+</div>
+<p class="meta dive-note">${escapeHtml(t.diveDdNote)}</p>`;
+
+  const athletesHtml = athletes
+    .map((athlete) => {
+      const heading = `<h2><a href="/athletes/${encodeURIComponent(athlete.id)}">${escapeHtml(athlete.name)}</a></h2>`;
+      if (athlete.best === null || athlete.average === null) {
+        return `${heading}<p class="meta">${escapeHtml(t.diveNeverDone)}</p>`;
+      }
+      const row = (label: string, count: number, best: number, average: number) =>
+        `<tr><th scope="row">${label}</th><td class="num">${count}</td><td class="num">${best.toFixed(2)}</td><td class="num">${average.toFixed(2)}</td></tr>`;
+      const boards =
+        athlete.heights.length > 1
+          ? athlete.heights
+              .map((h) => row(boardHeight(h.height), h.count, h.best, h.average))
+              .join("")
+          : "";
+      const overallLabel =
+        athlete.heights.length > 1
+          ? escapeHtml(t.diveAllBoards)
+          : boardHeight(athlete.heights[0].height);
+      return `${heading}
+<div class="table-wrap">
+  <table class="dive-record-table">
+    <thead><tr><th>${escapeHtml(t.diveBoard)}</th><th class="num">${escapeHtml(t.diveTimes)}</th><th class="num">${escapeHtml(t.diveBest)}</th><th class="num">${escapeHtml(t.diveAverage)}</th></tr></thead>
+    <tbody>
+      ${boards}${row(overallLabel, athlete.count, athlete.best, athlete.average)}
+    </tbody>
+  </table>
+</div>`;
+    })
+    .join("");
+
+  const recordNote =
+    athletes.length === 0 ? "" : `<p class="meta dive-note">${escapeHtml(t.diveRecordNote)}</p>`;
+
+  return layout(ctx, {
+    title: code,
+    activeNav: "meets",
+    body: `<div class="header-card">
+  <h1>${escapeHtml(code)}</h1>
+  ${partsHtml}
+</div>
+${athletesHtml}
+${recordNote}
+${ddHtml}`,
+  });
+}
+
 export function renderDivesPage(
   ctx: AppPageContext,
   meet: PublishedMeetDetail,
@@ -1034,11 +1155,15 @@ export function renderDivesPage(
       } catch {
         positions = [];
       }
-      const whoHtml = positions
+      const who = positions
         .map((p) => byPosition.get(p))
-        .filter((d): d is EntryDiverRow => d !== undefined)
-        .map(diverLink)
-        .join(" / ");
+        .filter((d): d is EntryDiverRow => d !== undefined);
+      const whoHtml = who.map(diverLink).join(" / ");
+      // The dive's page shows the record of who did it: the named members, else every diver.
+      const athleteQuery = (dv.diver_positions === null ? divers : who)
+        .map((d) => `athlete=${encodeURIComponent(d.diver_id)}`)
+        .join("&amp;");
+      const diveHref = `/dives/${encodeURIComponent(dv.code)}${athleteQuery && `?${athleteQuery}`}`;
       const dropped = rip
         ? new Set<number>()
         : synchro
@@ -1058,10 +1183,11 @@ export function renderDivesPage(
       const cells: Record<string, string> = {
         "dive-col-round": `<span class="dive-cell-label">${escapeHtml(t.scoreRound)} </span>${dv.round_no}`,
         "dive-col-diver": whoHtml,
-        "dive-col-code":
+        "dive-col-code": `<a class="dive-link" href="${diveHref}">${
           nameText === null
             ? escapeHtml(codeText)
-            : `${escapeHtml(codeText)}<span class="dive-name"><span class="dive-name-sep"> · </span>${escapeHtml(nameText)}</span>`,
+            : `${escapeHtml(codeText)}<span class="dive-name"><span class="dive-name-sep"> · </span>${escapeHtml(nameText)}</span>`
+        }</a>`,
         "dive-col-dd num": `<span class="dive-cell-label">${escapeHtml(t.scoreDd)} </span>${dv.dd.toFixed(1)}`,
         "dive-col-scores": `<span class="dive-cell-label">${escapeHtml(t.colScores)} </span><div class="scores-wrap">${scoresHtml}</div>`,
         "dive-col-penalty num": penaltyText
