@@ -136,7 +136,8 @@ final class AccessibilityTypeTests: XCTestCase {
     }
 
     /// A3. At AX5 the month grid of December 2026 stays inside the screen, and the Invitation's days
-    /// still open their meet.
+    /// still open their meet. They are the only days VoiceOver stops on; the 5th, a Saturday, and the
+    /// 6th, a Sunday, are in the grid's last and first columns.
     @MainActor
     func testMonthGridFitsAtAX5() throws {
         let app = launch(Self.ax5)
@@ -146,7 +147,7 @@ final class AccessibilityTypeTests: XCTestCase {
         month.tap()
         XCTAssertTrue(text(app, "décembre 2026").waitForExistence(timeout: 10), "décembre 2026")
         let days = app.buttons.matching(identifier: "calendar.day")
-        XCTAssertTrue(eventually { days.count == 31 }, "days: \(days.count)")
+        XCTAssertTrue(eventually { days.count == 3 }, "days: \(days.count)")
         let frames = days.allElementsBoundByIndex.map(\.frame)
         let minX = frames.map(\.minX).min() ?? -1
         let maxX = frames.map(\.maxX).max() ?? .infinity

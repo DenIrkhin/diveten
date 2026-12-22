@@ -367,7 +367,8 @@ private struct MonthGrid: View {
 /// cannot be tapped. The number's circle is `size` across, or the column's width less 2 pt a side
 /// when the column is narrower (the largest text sizes), so no circle runs into the next day. The
 /// number keeps 4 pt clear of its circle's sides and shrinks to fit, so neighbouring two-digit
-/// days keep a gap between them.
+/// days keep a gap between them. VoiceOver says "aujourd'hui" on today, and skips any other day
+/// without a meet.
 private struct DayCell: View {
     let t: AppText
     let day: CalendarDay
@@ -413,9 +414,15 @@ private struct DayCell: View {
         }
         .buttonStyle(.borderless)
         .disabled(day.entries.isEmpty)
-        .accessibilityLabel(Text(verbatim: "\(t.dates(day.date, day.date)), \(count)"))
+        .accessibilityHidden(day.entries.isEmpty && !isToday)
+        .accessibilityLabel(Text(verbatim: "\(spokenDate), \(count)"))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityIdentifier("calendar.day")
+    }
+
+    private var spokenDate: String {
+        let date = t.dates(day.date, day.date)
+        return isToday ? "\(date), \(t(.calendarToday))" : date
     }
 
     private var numberColour: Color {

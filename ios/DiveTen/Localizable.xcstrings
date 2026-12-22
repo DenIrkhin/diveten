@@ -613,6 +613,23 @@
         }
       }
     },
+    "calendarToday" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "today"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "aujourd'hui"
+          }
+        }
+      }
+    },
     "calendarUpcoming" : {
       "extractionState" : "manual",
       "localizations" : {

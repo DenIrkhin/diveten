@@ -892,16 +892,18 @@ final class DiveTenUITests: XCTestCase {
             XCTAssertTrue(cell.isEnabled, date)
             XCTAssertTrue(cell.label.hasSuffix("1 compétition"), cell.label)
         }
-        let empty = day(app, "3 décembre 2026")
-        XCTAssertTrue(empty.exists)
-        XCTAssertFalse(empty.isEnabled)
-        XCTAssertTrue(empty.label.hasSuffix("aucune compétition"), empty.label)
+        XCTAssertFalse(day(app, "3 décembre 2026").exists, "VoiceOver skips a day with no meet")
 
         let previous = app.buttons["calendar.prevMonth"]
         let next = app.buttons["calendar.nextMonth"]
         XCTAssertFalse(next.isEnabled)
         previous.tap()
         XCTAssertTrue(text(app, "novembre 2026").waitForExistence(timeout: 10))
+        // November has no meet, so today is its only day VoiceOver reads.
+        let today = app.buttons.matching(identifier: "calendar.day")
+        XCTAssertTrue(eventually { today.count == 1 }, "days: \(today.count)")
+        XCTAssertEqual(today.firstMatch.label, "15 novembre 2026, aujourd'hui, aucune compétition")
+        XCTAssertFalse(today.firstMatch.isEnabled)
         previous.tap()
         XCTAssertTrue(text(app, "octobre 2026").waitForExistence(timeout: 10))
         XCTAssertFalse(previous.isEnabled)
