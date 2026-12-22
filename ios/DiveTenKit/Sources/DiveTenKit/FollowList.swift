@@ -1,6 +1,6 @@
 import Foundation
 
-/// The divers a family follows, newest first, with the web's rules (`worker/app/follow.ts`).
+/// The divers or the clubs a family follows, newest first, with the web's rules (`worker/app/follow.ts`).
 public struct FollowList: Codable, Equatable, Sendable {
     public static let limit = 30
 
@@ -23,6 +23,11 @@ public struct FollowList: Codable, Equatable, Sendable {
 
     public func contains(_ id: String) -> Bool {
         ids.contains(id.lowercased())
+    }
+
+    /// The items of `all` this list follows, in the list's order; an id with no item is left out.
+    public func pick<Item>(_ all: [Item], id: (Item) -> String) -> [Item] {
+        ids.compactMap { followed in all.first { id($0).caseInsensitiveCompare(followed) == .orderedSame } }
     }
 
     public mutating func applyMerges(_ merged: [String: String]) {

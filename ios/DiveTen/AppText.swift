@@ -7,11 +7,7 @@ nonisolated enum LanguageChoice: String, CaseIterable, Sendable {
     case system, fr, en
 
     var lang: Lang {
-        switch self {
-        case .fr: .fr
-        case .en: .en
-        case .system: Locale.preferredLanguages.first?.hasPrefix("en") == true ? .en : .fr
-        }
+        Lang.chosen(rawValue)
     }
 }
 
@@ -21,7 +17,7 @@ nonisolated enum Word: String, CaseIterable, Sendable {
     // Tabs
     case meets, calendar, athletes, clubs, search, settings
     // Loading, errors and the saved copy
-    case loading, retry, savedCopy, signIn
+    case loading, retry, savedCopy, signIn, close
     // Search and sort
     case searchPlaceholder, seeAll, noResults, sortBy, sortDirection, sortAsc, sortDesc
     case colMeet, colDates, colEvents, colAthletes, colCode, colName, colMeets
@@ -32,6 +28,11 @@ nonisolated enum Word: String, CaseIterable, Sendable {
     case exhibition, exhibitionTitle, visitor, visitorTitle
     case scoreRound, scoreDd, scorePenalty, scorePoints, scoreTotal, scoreRank
     case notPerformed, carried, droppedNote, droppedScore, finalRank, standingsOnlyNote
+    // A dive code
+    case diveGroup, diveDirection, diveSomersaults, diveTwists, divePosition, diveFlying
+    case diveForward, diveBack, diveReverse, diveInward, diveTwisting, diveArmstand
+    case diveDdByBoard, diveDdNote, diveTimes, diveBest, diveAverage, diveAllBoards, diveRecordNote
+    case diveNeverDone
     // Calendrier
     case calendarEmpty, calendarSeason, calendarSourceLink, calendarUpcoming, calendarPast
     case calendarDateTba, calendarNoUpcoming, calendarSectionProvincial, calendarSectionOther
@@ -40,12 +41,23 @@ nonisolated enum Word: String, CaseIterable, Sendable {
     case calendarLinkTechnical, calendarLinkDetails
     case calendarView, calendarViewList, calendarViewMonth, calendarSortLevel, calendarPrevMonth
     case calendarNextMonth, calendarMonthEmpty, calendarDayNone, calendarDayOne, calendarDayMany
+    case addToCalendar
     // Athlètes
     case searchHint, tooMany, following, follow, unfollow, offlineSearchNote, offlineSearchMissing
     case meetCountSingle, meetCountPlural, privacyNoticeAthlete
-    case resultsView, viewByMeet, viewByBoard, bestTotals
+    case resultsView, viewByMeet, viewByBoard, bestTotals, shareResult
+    case personalBests, bestPerDive, allTime, year, board, noPersonalBests
+    case progress, placeTitle, placeClub, placeAgeGroup, placeValue, placeTied, placeScope, placeDives
+    case personalBest, personalBestOf, diveCountSingle, diveCountPlural
+    case compare, compareWith, compareNote, noResult, seasonBests, medalCounts, noMedals
+    case sharedMeets, noSharedMeets
     // Clubs
-    case noClubs, clubAthletes, clubMeets, latestMeetLine
+    case noClubs, clubAthletes, clubMeets, latestMeetLine, followedClubs
+    case clubHighlights, clubBestNote, clubAgeGroups, clubAgeGroup, clubSeasons
+    case athleteCountSingle, athleteCountPlural
+    case medals, medalGold, medalSilver, medalBronze, medalsNote
+    // Classement de la saison and the club's best results
+    case seasonRanking, seasonRankingNote, noRanking, colSeason, bestInDiveTen, bestInDiveTenNote
     // Réglages
     case language, languageSystem, followedDivers, noFollowed, offline, offlineNote
     case signedInAs, signOut, dataSources, privacy, privacyNotice, privacyPolicy, support
@@ -86,10 +98,15 @@ nonisolated struct AppText: Sendable {
         DateText.range(start, end, lang: lang) ?? self(.noDate)
     }
 
+    /// The locale of the app's language, which is not the device's when Réglages sets one.
+    var locale: Locale {
+        Locale(identifier: lang == .fr ? "fr_CA" : "en_CA")
+    }
+
     /// When a saved copy was saved: the date and the time.
     func dateTime(_ date: Date) -> String {
         let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: lang == .fr ? "fr_CA" : "en_CA")
+        formatter.locale = locale
         formatter.dateStyle = .long
         formatter.timeStyle = .short
         return formatter.string(from: date)
@@ -99,7 +116,7 @@ nonisolated struct AppText: Sendable {
     /// 2026", "November 15, 2026", in the device's time zone.
     func longDate(_ date: Date) -> String {
         let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: lang == .fr ? "fr_CA" : "en_CA")
+        formatter.locale = locale
         formatter.dateStyle = .long
         formatter.timeStyle = .none
         return formatter.string(from: date)
@@ -108,6 +125,11 @@ nonisolated struct AppText: Sendable {
     /// Points or a total with two decimals, as the web's `toFixed(2)`.
     func points(_ value: Double) -> String {
         String(format: "%.2f", value)
+    }
+
+    /// "6 dives": the number of dives a compared total is made of.
+    func diveCount(_ dives: Int) -> String {
+        self(dives == 1 ? .diveCountSingle : .diveCountPlural, ["count": "\(dives)"])
     }
 
     func event(_ event: EventDetail) -> String {

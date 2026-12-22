@@ -5,7 +5,8 @@
 import table from "../ios/DiveTenKit/Sources/DiveTenKit/dive-names.json" with { type: "json" };
 import type { Lang } from "./i18n.ts";
 
-const POSITIONS = new Map<string, Record<Lang, string>>(Object.entries(table.positions));
+/** Position letters A-D and their words. */
+export const POSITIONS = new Map<string, Record<Lang, string>>(Object.entries(table.positions));
 const DIVES = new Map<string, Record<Lang, string> & { positions: string }>(
   Object.entries(table.dives),
 );

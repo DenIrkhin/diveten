@@ -13,7 +13,7 @@ enum SearchSection: String, Hashable {
 /// most; offline, the diver list kept on the device), then the meets, clubs and calendar meets whose
 /// loaded lists match (`MeetList`, `ClubList` and `CalendarOrder` filters, each in its tab's default
 /// order). Each section shows its first 5 rows, then "Tout voir (n)" for all. An empty field shows the
-/// followed divers and the 2-letter hint. When nothing matches, "Aucun résultat" shows once the three
+/// followed divers, the followed clubs and the 2-letter hint. When nothing matches, "Aucun résultat" shows once the three
 /// lists have loaded; before that a loading row, and for a list that failed its error with Réessayer.
 /// A pull down or a return to the app reloads the followed divers and the lists.
 struct SearchTab: View {
@@ -39,7 +39,7 @@ struct SearchTab: View {
     }
 
     var body: some View {
-        NavigationStack {
+        DestinationStack {
             List {
                 if normalizeName(query).isEmpty {
                     emptyField
@@ -70,7 +70,7 @@ struct SearchTab: View {
                 .navigationTitle(title(section))
                 .navigationBarTitleDisplayMode(.inline)
             }
-            .task(id: "\(model.follows.ids.joined(separator: ","))|\(model.token ?? "")|\(followedAttempt)") {
+            .task(id: "\(model.followsStamp)|\(model.token ?? "")|\(followedAttempt)") {
                 await model.refreshFollowed()
             }
             .task(id: "\(query)|\(model.token ?? "")|\(searchAttempt)") {
@@ -99,7 +99,7 @@ struct SearchTab: View {
 
     // MARK: Empty field
 
-    /// The followed divers, as Athlètes shows them, then the hint.
+    /// The followed divers and clubs, as Athlètes shows them, then the hint.
     @ViewBuilder
     private var emptyField: some View {
         if !model.follows.ids.isEmpty && !model.followedShowsNone {
@@ -117,6 +117,7 @@ struct SearchTab: View {
             }
             .surfaceRow()
         }
+        FollowedClubsSection(t: t, rowIdentifier: "search.followedClub") { followedAttempt += 1 }
         Text(t(.searchHint))
             .foregroundStyle(Theme.Palette.textSecondary)
             .accessibilityIdentifier("search.hint")

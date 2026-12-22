@@ -1,0 +1,52 @@
+{
+  "season": "2025-2026",
+  "seasons": ["2025-2026"],
+  "lists": [
+    {
+      "sex": "F",
+      "apparatus": "1m",
+      "mixed": false,
+      "ageGroup": "13-14",
+      "dives": 3,
+      "heights": [],
+      "rows": [
+        {
+          "rank": 1,
+          "athletes": [
+            {
+              "id": "00000000-0000-4000-8000-000000000001",
+              "name": "COURVILLE, Alice"
+            }
+          ],
+          "total": 78.2,
+          "city": "Sainte-Ondine",
+          "result": {
+            "meet": {
+              "slug": "5ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad1",
+              "name": "Omnium de Sainte-Ondine 2026",
+              "startDate": "2026-02-12",
+              "endDate": "2026-02-15"
+            },
+            "event": {
+              "ordinal": 1,
+              "title": "Filles 13-14 ans 1 m Finale",
+              "sex": "F",
+              "ageGroup": "13-14",
+              "apparatus": "1m",
+              "round": "final"
+            },
+            "entry": {
+              "ordinal": 1,
+              "rank": 1,
+              "total": 78.2,
+              "status": "ranked",
+              "club": "CAVH",
+              "clubId": "00000000-0000-4000-8000-0000000000c1",
+              "hasDives": true
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

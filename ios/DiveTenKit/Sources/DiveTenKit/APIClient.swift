@@ -2,7 +2,12 @@ import Foundation
 
 enum Route: Equatable, Sendable {
     case info, meets, meet(String), event(String, Int), entry(String, Int, Int), calendar
-    case searchAthletes(String), diverIndex, latest([String]), athlete(String), clubs, club(String)
+    case searchAthletes(String), diverIndex, latest([String]), athlete(String), personalBests(String), clubs, club(String)
+    case place(String, String, Int, Int)
+    /// `nil`: the newest season.
+    case rankings(season: String?)
+    case compare(String, String)
+    case dive(String, athletes: [String])
 
     var path: String {
         switch self {
@@ -12,12 +17,18 @@ enum Route: Equatable, Sendable {
         case .event(let slug, let ordinal): "api/v1/meets/\(slug)/events/\(ordinal)"
         case .entry(let slug, let event, let entry): "api/v1/meets/\(slug)/events/\(event)/entries/\(entry)"
         case .calendar: "api/v1/calendar"
+        case .rankings: "api/v1/rankings"
         case .searchAthletes: "api/v1/athletes"
         case .diverIndex: "api/v1/athletes/index"
         case .latest: "api/v1/athletes/latest"
         case .athlete(let id): "api/v1/athletes/\(id)"
+        case .personalBests(let id): "api/v1/athletes/\(id)/personal-bests"
+        case .place(let id, let slug, let event, let entry): "api/v1/athletes/\(id)/places/\(slug)/\(event)/\(entry)"
+        case .compare(let id, let other): "api/v1/athletes/\(id)/compare/\(other)"
         case .clubs: "api/v1/clubs"
         case .club(let id): "api/v1/clubs/\(id)"
+        // A synchro pair's "401C/201B" is one segment; `fetch` keeps its escape.
+        case .dive(let code, _): "api/v1/dives/\(code.replacingOccurrences(of: "/", with: "%2F"))"
         }
     }
 
@@ -27,6 +38,10 @@ enum Route: Equatable, Sendable {
             [URLQueryItem(name: "q", value: query.trimmingCharacters(in: .whitespacesAndNewlines))]
         case .latest(let ids):
             [URLQueryItem(name: "ids", value: ids.joined(separator: ","))]
+        case .rankings(let season?):
+            [URLQueryItem(name: "season", value: season)]
+        case .dive(_, let athletes):
+            athletes.map { URLQueryItem(name: "athlete", value: $0) }
         default:
             []
         }
@@ -103,6 +118,10 @@ public struct APIClient: Sendable {
         try await load(.calendar)
     }
 
+    public func rankings(season: String?) async throws -> Loaded<RankingsReply> {
+        try await load(.rankings(season: season))
+    }
+
     /// The server's search. Its replies are not kept: offline, or with the server out of reach, the
     /// answer comes from the saved diver list (`OfflineSearch.list`), or says none is saved
     /// (`OfflineSearch.noList`); a client with no diver list store throws as for any route.
@@ -151,6 +170,23 @@ public struct APIClient: Sendable {
         try await load(.athlete(id))
     }
 
+    public func personalBests(id: String) async throws -> Loaded<PersonalBestsReply> {
+        try await load(.personalBests(id))
+    }
+
+    public func place(id: String, meet: String, event: Int, entry: Int) async throws -> Loaded<PlaceReply> {
+        try await load(.place(id, meet, event, entry))
+    }
+
+    public func compare(id: String, with other: String) async throws -> Loaded<CompareReply> {
+        try await load(.compare(id, other))
+    }
+
+    /// What a dive code means, the DDs printed for it, and each diver's record on it.
+    public func dive(code: String, athletes: [String]) async throws -> Loaded<DiveReply> {
+        try await load(.dive(code, athletes: athletes))
+    }
+
     public func clubs() async throws -> Loaded<ClubsReply> {
         try await load(.clubs)
     }
@@ -188,6 +224,10 @@ public struct APIClient: Sendable {
         guard let token else { throw APIError.signInNeeded }
         var components = URLComponents(url: baseURL.appending(path: route.path), resolvingAgainstBaseURL: false)
         components?.queryItems = route.queryItems.isEmpty ? nil : route.queryItems
+        // `appending(path:)` escapes a path's "%" again.
+        if let escaped = components?.percentEncodedPath {
+            components?.percentEncodedPath = escaped.replacingOccurrences(of: "%252F", with: "%2F")
+        }
         guard let url = components?.url else { throw APIError.unreachable }
         var request = URLRequest(url: url, timeoutInterval: route.timeout)
         request.setValue(token, forHTTPHeaderField: AccessToken.header)

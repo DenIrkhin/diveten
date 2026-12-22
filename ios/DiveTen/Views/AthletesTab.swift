@@ -2,8 +2,8 @@ import DiveTenKit
 import SwiftUI
 
 /// Athlètes (`worker/app/render.ts:982-1051`): the followed divers, each with the first result of their
-/// newest meet; with none, a screen with the sentence on how to follow one and a Rechercher button
-/// that opens Rechercher's field. A pull down or a return to the app reloads the followed divers. A
+/// newest meet, then the followed clubs; with none of either, a screen with the sentence on how to
+/// follow a diver and a Rechercher button that opens Rechercher's field. A pull down or a return to the app reloads the followed divers. A
 /// followed diver opens their page, whose first result is their newest: the three-tap path of
 /// `docs/PLAN.md` M3. Names are searched in Rechercher (`SearchTab`). Opening Athlètes also keeps the
 /// device's diver list fresh for offline name search (`AppModel.refreshDiverIndex`).
@@ -20,7 +20,7 @@ struct AthletesTab: View {
 
     var body: some View {
         let showsFollowed = !model.follows.ids.isEmpty && !model.followedShowsNone
-        NavigationStack {
+        DestinationStack {
             List {
                 if showsFollowed {
                     Section {
@@ -37,12 +37,13 @@ struct AthletesTab: View {
                     }
                     .surfaceRow()
                 }
+                FollowedClubsSection(t: t, rowIdentifier: "athletes.followedClub") { followedAttempt += 1 }
             }
             .themedList()
             .accessibilityIdentifier("athletes.list")
             .refreshable { await model.refreshFollowed(keepingLoaded: true) }
             .overlay {
-                if !showsFollowed {
+                if !showsFollowed && !model.showsFollowedClubs {
                     ContentUnavailableView {
                         Label {
                             EmptyView()
@@ -70,12 +71,39 @@ struct AthletesTab: View {
             .destinations(t)
             .settingsButton(t)
             .reloadOnReturn { await model.refreshFollowed(keepingLoaded: true) }
-            .task(id: "\(model.follows.ids.joined(separator: ","))|\(model.token ?? "")|\(followedAttempt)") {
+            .task(id: "\(model.followsStamp)|\(model.token ?? "")|\(followedAttempt)") {
                 await model.refreshFollowed()
             }
         }
         .task(id: model.token ?? "") {
             await model.refreshDiverIndex()
+        }
+    }
+}
+
+/// The followed clubs, newest follow first, as the Clubs tab shows a club; nothing with none. A row
+/// opens the club.
+struct FollowedClubsSection: View {
+    @Environment(AppModel.self) private var model
+    let t: AppText
+    let rowIdentifier: String
+    let retry: () -> Void
+
+    var body: some View {
+        if model.showsFollowedClubs {
+            Section {
+                FetchRows(t: t, fetch: model.clubList, retry: retry) { reply in
+                    ForEach(model.shownClubs(reply), id: \.id) { club in
+                        NavigationLink(value: Destination.club(id: club.id)) {
+                            ClubRow(t: t, club: club)
+                        }
+                        .accessibilityIdentifier(rowIdentifier)
+                    }
+                }
+            } header: {
+                SectionTitle(text: t(.followedClubs))
+            }
+            .surfaceRow()
         }
     }
 }

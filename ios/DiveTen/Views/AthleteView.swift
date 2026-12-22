@@ -1,9 +1,10 @@
+import Charts
 import DiveTenKit
 import SwiftUI
 
 /// A diver's page (`worker/app/render.ts:1107-1241`): the clubs, the meet count, and every result, by
-/// meet (newest meet first, so the first result is the newest) or by board (best totals, then each
-/// board's results, `render.ts:1289-1376`). The star at the top right follows or unfollows the diver
+/// meet (newest meet first, so the first result is the newest) or by board (each board's results,
+/// `renderBoardView`). A row opens the diver's Personal Bests. The star at the top right follows or unfollows the diver
 /// on this device. A result printed only in the final standings opens its event instead of its dives.
 /// A merged id answers with the kept diver; when the device follows the merged id, it follows the
 /// kept one instead.
@@ -74,6 +75,25 @@ private struct AthleteResults: View {
                     ClubLink(name: club.name, id: club.id)
                 }
                 .surfaceRow()
+                NavigationLink(value: Destination.personalBests(athlete: athlete.id)) {
+                    Text(t(.personalBests))
+                }
+                .accessibilityIdentifier("athlete.personalBests")
+                .surfaceRow()
+                NavigationLink(value: Destination.comparePick(athlete: athlete.id, name: athlete.name)) {
+                    Text(t(.compare))
+                }
+                .accessibilityIdentifier("athlete.compare")
+                .surfaceRow()
+                if let progress = reply.progress, !progress.isEmpty {
+                    DisclosureGroup(t(.progress)) {
+                        ForEach(Array(progress.enumerated()), id: \.offset) { _, series in
+                            ProgressLine(t: t, series: series)
+                        }
+                    }
+                    .accessibilityIdentifier("athlete.progress")
+                    .surfaceRow()
+                }
                 Picker(t(.resultsView), selection: $layout) {
                     Text(t(.viewByMeet)).tag(ResultsView.byMeet)
                     Text(t(.viewByBoard)).tag(ResultsView.byBoard)
@@ -108,20 +128,6 @@ private struct AthleteResults: View {
                     .surfaceRow()
                 }
             case .byBoard:
-                let best = EventText.bestTotals(reply.results, lang: t.lang)
-                if !best.isEmpty {
-                    Section {
-                        ForEach(Array(best.enumerated()), id: \.offset) { _, item in
-                            NavigationLink(value: Self.destination(item.result)) {
-                                BestTotalRow(t: t, best: item)
-                            }
-                            .accessibilityIdentifier("athlete.best")
-                        }
-                    } header: {
-                        SectionTitle(text: t(.bestTotals))
-                    }
-                    .surfaceRow()
-                }
                 ForEach(EventText.boards(reply.results), id: \.apparatus) { group in
                     Section {
                         ForEach(Array(group.results.enumerated()), id: \.offset) { _, result in
@@ -156,7 +162,7 @@ private struct AthleteResults: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                FollowButton(t: t, id: athlete.id, name: athlete.name)
+                DiverFollowButton(t: t, id: athlete.id, name: athlete.name)
             }
         }
     }
@@ -194,34 +200,101 @@ private struct AthleteResults: View {
     }
 }
 
-/// The star at the top right of a diver's page, as a Favourite button: outlined while this device
-/// does not follow the diver, filled once it does. A tap follows or unfollows at once, with a light
-/// haptic and the star filling or emptying. VoiceOver reads Follow and the diver's name in both
+/// One line of the progress chart: comparable totals over time. Each point says its meet, date and
+/// total to VoiceOver; the first and last totals are also written under the chart. At the
+/// accessibility text sizes the months do not fit under the chart, so only those two dates show.
+private struct ProgressLine: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
+    let t: AppText
+    let series: ProgressSeries
+    @ScaledMetric(relativeTo: .body) private var chartHeight: CGFloat = 140
+    /// Room for the half of an axis number that stands above the chart, or below it with no months.
+    @ScaledMetric(relativeTo: .caption2) private var axisNumberRoom: CGFloat = 6
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Space.xs) {
+            Text("\(EventText.seriesLabel(series, lang: t.lang)) · \(t.diveCount(series.dives))")
+                .font(Theme.TypeScale.rowTitle)
+            Chart(Array(series.results.enumerated()), id: \.offset) { _, result in
+                if let date = Self.day(result.meet.startDate) {
+                    LineMark(x: .value(t(.colDates), date), y: .value(t(.scoreTotal), result.entry.total))
+                        .accessibilityHidden(true)
+                    PointMark(x: .value(t(.colDates), date), y: .value(t(.scoreTotal), result.entry.total))
+                        .accessibilityLabel(
+                            "\(result.meet.name), \(t.dates(result.meet.startDate, result.meet.endDate))"
+                        )
+                        .accessibilityValue(t.points(result.entry.total))
+                }
+            }
+            .chartYScale(domain: .automatic(includesZero: false))
+            .chartXAxis {
+                if typeSize.isAccessibilitySize {
+                    AxisMarks { _ in AxisGridLine() }
+                } else {
+                    AxisMarks()
+                }
+            }
+            .environment(\.locale, t.locale)
+            .foregroundStyle(Theme.Palette.brand)
+            .frame(height: chartHeight)
+            .padding(.top, axisNumberRoom)
+            .padding(.bottom, typeSize.isAccessibilitySize ? axisNumberRoom : 0)
+            if let first = series.results.first, let last = series.results.last {
+                Text(verbatim: "\(line(first))\n\(line(last))")
+                    .font(Theme.TypeScale.meta)
+                    .foregroundStyle(Theme.Palette.textSecondary)
+            }
+        }
+    }
+
+    private func line(_ result: AthleteResult) -> String {
+        "\(t.dates(result.meet.startDate, result.meet.endDate)) · \(t.points(result.entry.total))"
+    }
+
+    /// The local day of an ISO date ("2026-02-14").
+    private static func day(_ iso: String?) -> Date? {
+        let parts = (iso ?? "").split(separator: "-").compactMap { Int($0) }
+        guard parts.count == 3 else { return nil }
+        return Calendar(identifier: .gregorian).date(
+            from: DateComponents(year: parts[0], month: parts[1], day: parts[2]))
+    }
+}
+
+/// A diver's page's star.
+private struct DiverFollowButton: View {
+    @Environment(AppModel.self) private var model
+    let t: AppText
+    let id: String
+    let name: String
+
+    var body: some View {
+        let following = model.follows.contains(id)
+        FollowButton(t: t, name: name, following: following, identifier: "athlete.follow") {
+            if following { model.unfollow(id) } else { model.follow(id) }
+        }
+    }
+}
+
+/// The star at the top right of a diver's or a club's page, as a Favourite button: outlined while
+/// this device does not follow it, filled once it does. A tap follows or unfollows at once, with a
+/// light haptic and the star filling or emptying. VoiceOver reads Follow and the name in both
 /// states, as the website's follow toggle does (`worker/app/render.ts:194-216`), and adds Selected
 /// once the device follows. The plain style keeps the bar from redrawing it as a system bar button,
 /// so its 44 pt frame holds. The star stays at the bar's default text size; at the accessibility
 /// sizes a long press shows it, with the same words, in the large content viewer, as for the bar's
 /// own buttons.
-private struct FollowButton: View {
-    @Environment(AppModel.self) private var model
-    private let t: AppText
-    private let id: String
-    private let name: String
-
-    init(t: AppText, id: String, name: String) {
-        self.t = t
-        self.id = id
-        self.name = name
-    }
+struct FollowButton: View {
+    let t: AppText
+    let name: String
+    let following: Bool
+    let identifier: String
+    let toggle: () -> Void
 
     var body: some View {
-        let following = model.follows.contains(id)
         let title = "\(t(.follow)) \(name)"
         let symbol = following ? "star.fill" : "star"
         Button {
-            withAnimation {
-                if following { model.unfollow(id) } else { model.follow(id) }
-            }
+            withAnimation { toggle() }
         } label: {
             Image(systemName: symbol)
                 .font(.body)
@@ -235,7 +308,7 @@ private struct FollowButton: View {
         .buttonStyle(.plain)
         .accessibilityLabel(Text(verbatim: title))
         .accessibilityAddTraits(following ? [.isSelected] : [])
-        .accessibilityIdentifier("athlete.follow")
+        .accessibilityIdentifier(identifier)
         .accessibilityShowsLargeContentViewer {
             Label(title, systemImage: symbol)
         }
@@ -281,56 +354,6 @@ private func eventLabel(_ t: AppText, _ result: AthleteResult) -> String {
     let event = t.event(result.event)
     guard result.event.apparatus == "team", let club = result.entry.club else { return event }
     return "\(event) · \(club)"
-}
-
-/// One best total: the board and age group, the round when it is not a final, the total, then the
-/// meet and its dates. At the accessibility text sizes the round and the total go on the line
-/// under the label.
-private struct BestTotalRow: View {
-    @Environment(\.dynamicTypeSize) private var typeSize
-    let t: AppText
-    let best: BestTotal
-
-    /// The round's name when it is not a final: "Préliminaires".
-    private var roundTag: String? {
-        let round = best.result.event.round
-        guard round != "final" else { return nil }
-        return EventText.round(round, lang: t.lang)
-    }
-
-    var body: some View {
-        let result = best.result
-        VStack(alignment: .leading, spacing: Theme.Space.xxs) {
-            if typeSize.isAccessibilitySize {
-                Text(best.label)
-                    .font(Theme.TypeScale.rowTitle)
-                HStack(alignment: .center, spacing: Theme.Space.s) {
-                    if let roundTag {
-                        CapsuleTag(text: roundTag)
-                    }
-                    Text(t.points(result.entry.total))
-                        .font(Theme.TypeScale.points)
-                }
-            } else {
-                HStack(alignment: .center, spacing: Theme.Space.s) {
-                    Text(best.label)
-                        .font(Theme.TypeScale.rowTitle)
-                    if let roundTag {
-                        CapsuleTag(text: roundTag)
-                    }
-                    Spacer()
-                    Text(t.points(result.entry.total))
-                        .font(Theme.TypeScale.points)
-                }
-            }
-            Text(result.meet.name)
-                .font(Theme.TypeScale.meta)
-            Text(t.dates(result.meet.startDate, result.meet.endDate))
-                .font(Theme.TypeScale.meta)
-                .foregroundStyle(Theme.Palette.textSecondary)
-        }
-        .accessibilityElement(children: .combine)
-    }
 }
 
 /// One result on a board: the meet and its dates, then the event, rank and total. An exhibition

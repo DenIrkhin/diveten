@@ -1,0 +1,212 @@
+{
+  "athlete": {
+    "id": "00000000-0000-4000-8000-000000000001",
+    "name": "COURVILLE, Alice"
+  },
+  "periods": [
+    {
+      "year": null,
+      "totals": [
+        {
+          "board": "1m",
+          "mixed": false,
+          "dives": 3,
+          "heights": [],
+          "ageGroup": "13-14",
+          "city": "Sainte-Ondine",
+          "result": {
+            "meet": {
+              "slug": "5ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad1",
+              "name": "Omnium de Sainte-Ondine 2026",
+              "startDate": "2026-02-12",
+              "endDate": "2026-02-15"
+            },
+            "event": {
+              "ordinal": 1,
+              "title": "Filles 13-14 ans 1 m Finale",
+              "sex": "F",
+              "ageGroup": "13-14",
+              "apparatus": "1m",
+              "round": "final"
+            },
+            "entry": {
+              "ordinal": 1,
+              "rank": 1,
+              "total": 78.2,
+              "status": "ranked",
+              "club": "CAVH",
+              "clubId": "00000000-0000-4000-8000-0000000000c1",
+              "hasDives": true
+            }
+          }
+        }
+      ],
+      "dives": [
+        {
+          "board": "1m",
+          "code": "103B",
+          "height": null,
+          "points": 32,
+          "result": {
+            "meet": {
+              "slug": "5ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad1",
+              "name": "Omnium de Sainte-Ondine 2026",
+              "startDate": "2026-02-12",
+              "endDate": "2026-02-15"
+            },
+            "event": {
+              "ordinal": 1,
+              "title": "Filles 13-14 ans 1 m Finale",
+              "sex": "F",
+              "ageGroup": "13-14",
+              "apparatus": "1m",
+              "round": "final"
+            },
+            "entry": {
+              "ordinal": 1,
+              "rank": 1,
+              "total": 78.2,
+              "status": "ranked",
+              "club": "CAVH",
+              "clubId": "00000000-0000-4000-8000-0000000000c1",
+              "hasDives": true
+            }
+          }
+        },
+        {
+          "board": "1m",
+          "code": "5132D",
+          "height": null,
+          "points": 46.2,
+          "result": {
+            "meet": {
+              "slug": "5ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad1",
+              "name": "Omnium de Sainte-Ondine 2026",
+              "startDate": "2026-02-12",
+              "endDate": "2026-02-15"
+            },
+            "event": {
+              "ordinal": 1,
+              "title": "Filles 13-14 ans 1 m Finale",
+              "sex": "F",
+              "ageGroup": "13-14",
+              "apparatus": "1m",
+              "round": "final"
+            },
+            "entry": {
+              "ordinal": 1,
+              "rank": 1,
+              "total": 78.2,
+              "status": "ranked",
+              "club": "CAVH",
+              "clubId": "00000000-0000-4000-8000-0000000000c1",
+              "hasDives": true
+            }
+          }
+        }
+      ]
+    },
+    {
+      "year": 2026,
+      "totals": [
+        {
+          "board": "1m",
+          "mixed": false,
+          "dives": 3,
+          "heights": [],
+          "ageGroup": "13-14",
+          "city": "Sainte-Ondine",
+          "result": {
+            "meet": {
+              "slug": "5ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad1",
+              "name": "Omnium de Sainte-Ondine 2026",
+              "startDate": "2026-02-12",
+              "endDate": "2026-02-15"
+            },
+            "event": {
+              "ordinal": 1,
+              "title": "Filles 13-14 ans 1 m Finale",
+              "sex": "F",
+              "ageGroup": "13-14",
+              "apparatus": "1m",
+              "round": "final"
+            },
+            "entry": {
+              "ordinal": 1,
+              "rank": 1,
+              "total": 78.2,
+              "status": "ranked",
+              "club": "CAVH",
+              "clubId": "00000000-0000-4000-8000-0000000000c1",
+              "hasDives": true
+            }
+          }
+        }
+      ],
+      "dives": [
+        {
+          "board": "1m",
+          "code": "103B",
+          "height": null,
+          "points": 32,
+          "result": {
+            "meet": {
+              "slug": "5ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad1",
+              "name": "Omnium de Sainte-Ondine 2026",
+              "startDate": "2026-02-12",
+              "endDate": "2026-02-15"
+            },
+            "event": {
+              "ordinal": 1,
+              "title": "Filles 13-14 ans 1 m Finale",
+              "sex": "F",
+              "ageGroup": "13-14",
+              "apparatus": "1m",
+              "round": "final"
+            },
+            "entry": {
+              "ordinal": 1,
+              "rank": 1,
+              "total": 78.2,
+              "status": "ranked",
+              "club": "CAVH",
+              "clubId": "00000000-0000-4000-8000-0000000000c1",
+              "hasDives": true
+            }
+          }
+        },
+        {
+          "board": "1m",
+          "code": "5132D",
+          "height": null,
+          "points": 46.2,
+          "result": {
+            "meet": {
+              "slug": "5ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad1",
+              "name": "Omnium de Sainte-Ondine 2026",
+              "startDate": "2026-02-12",
+              "endDate": "2026-02-15"
+            },
+            "event": {
+              "ordinal": 1,
+              "title": "Filles 13-14 ans 1 m Finale",
+              "sex": "F",
+              "ageGroup": "13-14",
+              "apparatus": "1m",
+              "round": "final"
+            },
+            "entry": {
+              "ordinal": 1,
+              "rank": 1,
+              "total": 78.2,
+              "status": "ranked",
+              "club": "CAVH",
+              "clubId": "00000000-0000-4000-8000-0000000000c1",
+              "hasDives": true
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

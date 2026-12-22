@@ -3,6 +3,7 @@ import DiveTenKit
 import Foundation
 import Observation
 import SwiftUI
+import WidgetKit
 
 /// One reply's state on a screen: loading, the reply (with when it was saved, when it came from
 /// the device), or the error.
@@ -21,14 +22,13 @@ enum UITestSignInOutcome {
 #endif
 
 /// What the whole app shares: the Access token, the API client built on it with the offline store,
-/// the followed divers, the signed-in reply, the sign-in state, sample-data mode, and when to ask for a rating.
+/// the followed divers and clubs, the signed-in reply, the sign-in state, sample-data mode, and when to ask for a rating.
 @Observable
 final class AppModel {
-    static let siteHost = "diveten.com"
-    static let siteURL = URL(string: "https://\(siteHost)")!
     /// The App Store's page to write a review of DiveTen, for Réglages' "Rate DiveTen".
     static let reviewPageURL = URL(string: "https://apps.apple.com/app/id6835265959?action=write-review")!
     private static let followsKey = "follows"
+    private static let clubFollowsKey = "followedClubs"
     private static let reviewPromptKey = "reviewPrompt"
     /// This build's version (`MARKETING_VERSION`): the rating prompt asks at most once per version.
     private static let appVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
@@ -55,7 +55,7 @@ final class AppModel {
     nonisolated static let uiTestRejectedCode = "ui-test-rejected-code"
     nonisolated static let uiTestExchangedToken = "ui-test-exchanged-token"
     private static func uiTestCallback(code: String, state: String) -> URL {
-        URL(string: "https://\(siteHost)/api/v1/app-sign-in/callback#code=\(code)&state=\(state)")!
+        URL(string: "https://\(Site.host)/api/v1/app-sign-in/callback#code=\(code)&state=\(state)")!
     }
     /// What the sign-in UI tests observe: every request the test network got, whether the run
     /// started without a token, and the `-AppleLanguages` argument it launched with.
@@ -71,6 +71,9 @@ final class AppModel {
     /// `-ui-testing-review-prompt`: this run shows Apple's rating prompt; other `-ui-testing` runs only
     /// count that `RootView` reached it.
     private(set) var uiTestShowsReviewPrompt = false
+    /// `-ui-testing-widget`: the fixtures folder the home-screen widget reads in this run
+    /// (`Keychain.widgetFixturesPrefix`); nil in other runs, which leave the widget and the Keychain alone.
+    private var uiTestWidgetFixtures: String? = nil
     /// How many times `RootView` reached Apple's rating prompt in this run.
     var uiTestReviewPrompts = 0
     /// The URL Réglages' "Rate DiveTen" would open; a `-ui-testing` run opens nothing.
@@ -95,6 +98,8 @@ final class AppModel {
     private(set) var info: Info? = nil
     /// The divers followed on this device, kept in `UserDefaults`.
     private(set) var follows: FollowList
+    /// The clubs followed on this device, kept in `UserDefaults` beside the divers.
+    private(set) var clubFollows: FollowList
     /// When to ask for an App Store rating (`ReviewPrompt`): the days of use and the version it last
     /// asked in, kept in `UserDefaults`.
     private var reviewPrompt: ReviewPrompt
@@ -104,6 +109,9 @@ final class AppModel {
     private var signedInAt: Date? = nil
     /// The newest result of each followed diver, for Athlètes, Rechercher and Réglages.
     private(set) var followed: Fetch<LatestResultsReply> = .loading
+    /// The club list, for the followed clubs' rows in Athlètes, Rechercher and Réglages. The request
+    /// names no club: which ones are followed stays on the device.
+    private(set) var clubList: Fetch<ClubsReply> = .loading
     /// True while `signIn(with:)` runs: every "Sign in" button is disabled.
     private(set) var isSigningIn = false
     /// The last sign-in failed for a reason other than the person closing Safari's sheet: the
@@ -122,7 +130,8 @@ final class AppModel {
         store = OfflineStore(folder: folder)
         let indexFile = URL.cachesDirectory.appending(path: "diver-index.json")
         diverIndex = DiverIndexStore(file: indexFile)
-        follows = Self.savedFollows()
+        follows = Self.savedFollows(Self.followsKey)
+        clubFollows = Self.savedFollows(Self.clubFollowsKey)
         reviewPrompt = Self.savedReviewPrompt()
         #if DEBUG
         if arguments.contains("-ui-testing") {
@@ -146,6 +155,7 @@ final class AppModel {
                 signIn: signInRequested,
                 requestLog: uiTestRequestLog)
             fixedToday = environment["DIVETEN_TODAY"]
+            if arguments.contains("-ui-testing-widget") { uiTestWidgetFixtures = environment["DIVETEN_FIXTURES"] }
             if let ids = environment["DIVETEN_FOLLOWS"] {
                 follows = FollowList(ids: ids.split(separator: ",").map(String.init))
             }
@@ -181,9 +191,9 @@ final class AppModel {
     /// sample reply is saved and no saved reply or list shows.
     var client: APIClient {
         if isSampleMode {
-            return APIClient(baseURL: Self.siteURL, token: token, transport: Self.sampleTransport)
+            return APIClient(baseURL: Site.url, token: token, transport: Self.sampleTransport)
         }
-        return APIClient(baseURL: Self.siteURL, token: token, transport: transport, store: store, diverIndex: diverIndex)
+        return APIClient(baseURL: Site.url, token: token, transport: transport, store: store, diverIndex: diverIndex)
     }
 
     /// Today in Toronto (`YYYY-MM-DD`), which splits the calendar into upcoming and past. Sample-data
@@ -229,10 +239,24 @@ final class AppModel {
         info = fresh
     }
 
-    /// Loads the newest result of each followed diver, then follows the kept diver instead of each
-    /// merged one. With `keepingLoaded` (a pull down, a return to the app), a failed load leaves a
+    /// Loads what the followed rows show: the divers' newest results and, with a club followed, the
+    /// club list. With `keepingLoaded` (a pull down, a return to the app), a failed load leaves a
     /// loaded reply on screen.
     func refreshFollowed(keepingLoaded: Bool = false) async {
+        async let clubs: Void = refreshFollowedClubs(keepingLoaded: keepingLoaded)
+        await refreshFollowedDivers(keepingLoaded: keepingLoaded)
+        await clubs
+    }
+
+    private func refreshFollowedClubs(keepingLoaded: Bool) async {
+        guard !clubFollows.ids.isEmpty, let next = await fetch({ try await $0.clubs() }) else { return }
+        if keepingLoaded, case .failed = next, case .loaded = clubList { return }
+        clubList = next
+    }
+
+    /// Loads the newest result of each followed diver, then follows the kept diver instead of each
+    /// merged one.
+    private func refreshFollowedDivers(keepingLoaded: Bool) async {
         let ids = follows.ids
         guard !ids.isEmpty, let next = await fetch({ try await $0.latestResults(for: ids) }) else { return }
         if keepingLoaded, case .failed = next, case .loaded = followed { return }
@@ -246,6 +270,23 @@ final class AppModel {
     func refreshDiverIndex() async {
         guard !isSampleMode, token != nil else { return }
         await client.refreshDiverIndex()
+    }
+
+    /// Puts the followed divers and the app's language where the home-screen widget reads them, then
+    /// reloads the widget, so a sign-in or a sign-out shows there at once. Never in a UI test or with
+    /// the sample data.
+    func updateWidget(language: LanguageChoice) {
+        #if DEBUG
+        if let uiTestWidgetFixtures {
+            Keychain.save(token: Keychain.widgetFixturesPrefix + uiTestWidgetFixtures)
+            Keychain.save(WidgetSettings(follows: follows.ids, language: language.rawValue))
+            WidgetCenter.shared.reloadAllTimelines()
+            return
+        }
+        #endif
+        guard !isUITesting, !isSampleMode else { return }
+        Keychain.save(WidgetSettings(follows: follows.ids, language: language.rawValue))
+        WidgetCenter.shared.reloadAllTimelines()
     }
 
     /// The reply's results of divers this device still follows, in the reply's order.
@@ -262,10 +303,38 @@ final class AppModel {
         return shownFollowed(reply).isEmpty
     }
 
+    /// The followed clubs the list still has, newest follow first.
+    func shownClubs(_ reply: ClubsReply) -> [ClubItem] {
+        clubFollows.pick(reply.clubs, id: \.id)
+    }
+
+    /// True while a club is followed and, once the list has loaded, the list has at least one of them.
+    var showsFollowedClubs: Bool {
+        guard !clubFollows.ids.isEmpty else { return false }
+        guard case .loaded(let reply, _) = clubList else { return true }
+        return !shownClubs(reply).isEmpty
+    }
+
+    /// Changes with each follow and unfollow of a diver or a club: part of the key of the screens'
+    /// reload tasks.
+    var followsStamp: String {
+        (follows.ids + clubFollows.ids).joined(separator: ",")
+    }
+
+    func followClub(_ id: String) {
+        clubFollows.follow(id)
+        saveFollows(clubFollows, Self.clubFollowsKey)
+    }
+
+    func unfollowClub(_ id: String) {
+        clubFollows.unfollow(id)
+        saveFollows(clubFollows, Self.clubFollowsKey)
+    }
+
     /// Follows the diver; from the 2nd day of use the follow may ask for a rating (`ReviewPrompt`).
     func follow(_ id: String) {
         follows.follow(id)
-        saveFollows()
+        saveFollows(follows, Self.followsKey)
         if reviewPrompt.asksOnFollow(at: Date(), version: Self.appVersion, signedInAt: signedInAt) {
             askForReview()
         }
@@ -273,7 +342,7 @@ final class AppModel {
 
     func unfollow(_ id: String) {
         follows.unfollow(id)
-        saveFollows()
+        saveFollows(follows, Self.followsKey)
     }
 
     /// The app came to the foreground (`RootView`): keeps the day of use and, at the first open of the
@@ -300,7 +369,7 @@ final class AppModel {
         next.applyMerges(merged)
         guard next != follows else { return }
         follows = next
-        saveFollows()
+        saveFollows(follows, Self.followsKey)
     }
 
     /// A sign-in traded its code for the Access token (`signIn(with:)`).
@@ -313,7 +382,7 @@ final class AppModel {
     /// Trades the one-time code from the HTTPS callback and the PKCE verifier for the Access token,
     /// on the model's transport (it never follows a redirect). nil for any refusal or failure.
     private func exchangeSignInCode(_ code: String, codeVerifier: String) async -> String? {
-        let request = AccessToken.exchangeRequest(site: Self.siteURL, code: code, codeVerifier: codeVerifier)
+        let request = AccessToken.exchangeRequest(site: Site.url, code: code, codeVerifier: codeVerifier)
         guard let (data, response) = try? await transport.send(request) else { return nil }
         return AccessToken.token(fromExchangeReply: data, response: response)
     }
@@ -362,7 +431,7 @@ final class AppModel {
 
     private func authenticate(_ session: WebAuthenticationSession, state: String, challenge: String) async throws -> URL {
         try await session.authenticate(
-            using: AccessToken.signInURL(site: Self.siteURL, state: state, codeChallenge: challenge),
+            using: AccessToken.signInURL(site: Site.url, state: state, codeChallenge: challenge),
             callback: .https(host: AccessToken.callbackHost, path: AccessToken.callbackPath),
             preferredBrowserSession: .ephemeral,
             additionalHeaderFields: [:])
@@ -375,7 +444,9 @@ final class AppModel {
         token = Self.sampleToken
         info = nil
         follows = FollowList()
+        clubFollows = FollowList()
         followed = .loading
+        clubList = .loading
         signInFailed = false
     }
 
@@ -385,8 +456,10 @@ final class AppModel {
         isSampleMode = false
         token = nil
         info = nil
-        follows = Self.savedFollows()
+        follows = Self.savedFollows(Self.followsKey)
+        clubFollows = Self.savedFollows(Self.clubFollowsKey)
         followed = .loading
+        clubList = .loading
     }
 
     /// Forgets the token, the kept replies and the diver list, then the welcome page shows. The login sheet is
@@ -399,6 +472,7 @@ final class AppModel {
         token = nil
         info = nil
         followed = .loading
+        clubList = .loading
         store.removeAll()
         diverIndex.remove()
     }
@@ -411,16 +485,17 @@ final class AppModel {
         token = nil
         info = nil
         followed = .loading
+        clubList = .loading
     }
 
-    /// Saves the follows on the device; never in sample-data mode.
-    private func saveFollows() {
-        guard !isSampleMode, let data = try? JSONEncoder().encode(follows) else { return }
-        UserDefaults.standard.set(data, forKey: Self.followsKey)
+    /// Saves a follow list on the device; never in sample-data mode.
+    private func saveFollows(_ list: FollowList, _ key: String) {
+        guard !isSampleMode, let data = try? JSONEncoder().encode(list) else { return }
+        UserDefaults.standard.set(data, forKey: key)
     }
 
-    private static func savedFollows() -> FollowList {
-        guard let data = UserDefaults.standard.data(forKey: followsKey),
+    private static func savedFollows(_ key: String) -> FollowList {
+        guard let data = UserDefaults.standard.data(forKey: key),
             let saved = try? JSONDecoder().decode(FollowList.self, from: data)
         else { return FollowList() }
         return saved

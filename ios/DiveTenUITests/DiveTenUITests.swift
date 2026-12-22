@@ -576,32 +576,32 @@ final class DiveTenUITests: XCTestCase {
         XCTAssertTrue(element(app, "event.standingsNote").waitForExistence(timeout: 10))
         back(app)
 
+        tapRow(app, "athlete.personalBests", "Records personnels")
+        XCTAssertTrue(element(app, "bests.list").waitForExistence(timeout: 10))
+        let total = row(app, "bests.total", "78.20")
+        XCTAssertTrue(total.waitForExistence(timeout: 10))
+        for part in ["\(m1) · 13-14", "3 plongeons", Self.omnium] {
+            XCTAssertTrue(total.label.contains(part), "\(part) in \(total.label)")
+        }
+        shot(app, "fr", "athlete-bests-alice")
+        tapRow(app, "bests.total", "78.20")
+        XCTAssertTrue(element(app, "place.ageGroup").waitForExistence(timeout: 10))
+        XCTAssertTrue(element(app, "place.ageGroup").label.contains("Rang 1 sur 1"))
+        shot(app, "fr", "athlete-place-alice")
+        element(app, "place.dives").tap()
+        let mark = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Record personnel · 3 plongeons"))
+        XCTAssertTrue(mark.firstMatch.waitForExistence(timeout: 10))
+        back(app)
+        back(app)
+        back(app)
+
         app.buttons["Par tremplin"].tap()
-        XCTAssertTrue(text(app, "Meilleurs totaux").waitForExistence(timeout: 10))
-        let best = app.descendants(matching: .any).matching(identifier: "athlete.best")
-        XCTAssertTrue(eventually { best.count == 2 }, "best totals: \(best.count)")
-        let bestOne = best.element(boundBy: 0)
-        let bestThree = best.element(boundBy: 1)
-        for part in ["\(m1) · 13-14", "78.20", Self.omnium] {
-            XCTAssertTrue(bestOne.label.contains(part), "\(part) in \(bestOne.label)")
-        }
-        for part in ["\(m3) · 13-14", "Préliminaires", "190.15", Self.valDesHerons] {
-            XCTAssertTrue(bestThree.label.contains(part), "\(part) in \(bestThree.label)")
-        }
-        assertAbove(bestOne, bestThree, "best totals in board order")
-        assertAbove(bestThree, text(app, m1), "the 1 m section is below the best totals")
-        assertAbove(text(app, m1), text(app, m3), "the 1 m section is above the 3 m section")
+        XCTAssertTrue(app.buttons["Par tremplin"].isSelected)
         shot(app, "fr", "athlete-board-alice")
         let boardRows = app.descendants(matching: .any).matching(identifier: "athlete.boardResult")
         for _ in 0..<4 where boardRows.count < 2 { app.swipeUp() }
         XCTAssertEqual(boardRows.count, 2)
 
-        tapRow(app, "athlete.best", "78.20")
-        XCTAssertTrue(row(app, "entry.dive", "103B").waitForExistence(timeout: 10))
-        back(app)
-        tapRow(app, "athlete.best", "190.15")
-        XCTAssertTrue(app.navigationBars[event3].waitForExistence(timeout: 10))
-        back(app)
         tapRow(app, "athlete.boardResult", "78.20")
         XCTAssertTrue(row(app, "entry.dive", "103B").waitForExistence(timeout: 10))
         back(app)
@@ -613,12 +613,12 @@ final class DiveTenUITests: XCTestCase {
         openSampleAlice(english, event: "Girls 13-14 1\u{00A0}m Final")
         XCTAssertTrue(english.buttons["By meet"].isSelected)
         XCTAssertTrue(english.buttons["By board"].exists)
-        english.buttons["By board"].tap()
-        XCTAssertTrue(text(english, "Best totals").waitForExistence(timeout: 10))
-        let bestEn = row(english, "athlete.best", "190.15")
+        tapRow(english, "athlete.personalBests", "Personal Bests")
+        let bestEn = row(english, "bests.total", "78.20")
         XCTAssertTrue(bestEn.waitForExistence(timeout: 10))
-        XCTAssertTrue(bestEn.label.contains("Prelims"), bestEn.label)
-        shot(english, "en", "athlete-board-alice")
+        XCTAssertTrue(bestEn.label.contains("3 dives"), bestEn.label)
+        XCTAssertTrue(text(english, "Best per dive").exists)
+        shot(english, "en", "athlete-bests-alice")
     }
 
     /// Sample mode, Chloé: neither of her results has dives, so each opens its event, by meet and by
@@ -644,10 +644,12 @@ final class DiveTenUITests: XCTestCase {
             back(app)
         }
         check("athlete.result")
+        tapRow(app, "athlete.personalBests", "Records personnels")
+        XCTAssertTrue(element(app, "bests.empty").waitForExistence(timeout: 10))
+        shot(app, "fr", "athlete-bests-chloe")
+        back(app)
         app.buttons["Par tremplin"].tap()
-        XCTAssertTrue(text(app, "Meilleurs totaux").waitForExistence(timeout: 10))
         shot(app, "fr", "athlete-board-chloe")
-        check("athlete.best")
         check("athlete.boardResult")
     }
 

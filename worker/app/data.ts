@@ -1,7 +1,19 @@
 import type { EntryTable, EventTable } from "../db.ts";
+import { type ClubStats, type ClubStatsRow, clubStats, type FinalRow } from "./club-stats.ts";
+import { applyMerges } from "./follow.ts";
+import { type RankingList, type RankingSourceRow, rankingLists, topOfEach } from "./rankings.ts";
+import { seasonBounds } from "./season.ts";
 
 const NOT_HIDDEN =
   "NOT EXISTS (SELECT 1 FROM entry_diver hx JOIN diver hd ON hd.id = hx.diver_id WHERE hx.entry_id = en.id AND hd.hidden = 1)";
+
+// A result's `event_dives`: the most dives any entry of its event has. A dive's round number counts
+// the entry's dives from 1. The first form reads the event's other entries; the second is for a
+// query whose rows are already every visible entry of each event it selects.
+const EVENT_DIVES_SQL = `(SELECT MAX((SELECT MAX(xd.round_no) FROM dive xd WHERE xd.entry_id = x.id))
+               FROM entry x WHERE x.event_id = e.id)`;
+const SELECTED_EVENT_DIVES_SQL =
+  "MAX((SELECT MAX(xd.round_no) FROM dive xd WHERE xd.entry_id = en.id)) OVER (PARTITION BY e.id)";
 
 /** Divers search and the diver index can find: not hidden, with a visible entry in a published meet. */
 const VISIBLE_DIVER = `d.hidden = 0
@@ -128,6 +140,18 @@ export interface DiverResultRow {
   has_dives: number;
 }
 
+/** One result of one diver, with what its total is made of (`worker/app/personal-best.ts`). */
+export interface DiverHistoryRow extends DiverResultRow {
+  city: string | null;
+  /** The age group printed on the entry's own line; "" when it prints none. */
+  group_name: string;
+  carried_total: number | null;
+  /** JSON array of this entry's dives: `[round_no, running_total, points, height, code]` each. */
+  dives: string;
+  /** The most dives any entry of this result's event has. */
+  event_dives: number | null;
+}
+
 export interface ClubRow {
   id: string;
   code: string;
@@ -145,10 +169,7 @@ export interface ClubAthleteRow {
   latest_meet_end_date: string | null;
 }
 
-export type ClubMeetRow = Omit<
-  PublishedMeetRow,
-  "event_count" | "athlete_count" | "city" | "level"
->;
+export type ClubMeetRow = Omit<PublishedMeetRow, "event_count" | "athlete_count" | "level">;
 
 const PUBLISHED_MEETS_SQL = `SELECT m.slug, m.name, m.venue, m.city, m.start_date, m.end_date, m.level,
               COUNT(DISTINCT e.id) AS event_count,
@@ -334,13 +355,18 @@ interface StoredCopy<Row> {
   /** Stored in the copy's custom metadata; a copy with another format is rebuilt. */
   format: string;
   query: string;
+  /** Values for `query`'s placeholders; the copy's `key` must name them. */
+  params?: string[];
   encode: (rows: Row[]) => string;
+  /** A copy of the current format younger than this is served whatever its data version. */
+  maxStaleMs?: number;
 }
 
 /**
  * The body of `copy` and the data version it is tagged with. The copy stored in R2 under
  * `copy.key` is returned when its custom metadata `version` equals `current` and its `format`
- * equals `copy.format`. Otherwise (no stored copy, another version or format) runs `copy.query`
+ * equals `copy.format`, or when it has that format and is younger than `copy.maxStaleMs`.
+ * Otherwise (no stored copy, another version or format) runs `copy.query`
  * in one batch with the version read, so the tag always matches the rows it labels, stores
  * `copy.encode(rows)` tagged with that version and the format, and returns it. A missing version
  * row never matches a tag, so it rebuilds. A failed R2 read counts as a miss and a failed store
@@ -357,8 +383,12 @@ async function storedForDataVersion<Row>(
     const stored = await raw.get(copy.key);
     if (stored !== null) {
       const meta = stored.customMetadata;
-      if (meta?.version === String(current) && meta.format === copy.format) {
-        return { body: await stored.text(), version: String(current) };
+      if (
+        meta?.format === copy.format &&
+        (meta.version === String(current) ||
+          Date.now() - stored.uploaded.getTime() < (copy.maxStaleMs ?? 0))
+      ) {
+        return { body: await stored.text(), version: String(meta.version) };
       }
       await stored.body.cancel();
     }
@@ -366,9 +396,10 @@ async function storedForDataVersion<Row>(
     console.error(`Stored copy ${copy.key}: R2 read failed, building from D1`, error);
   }
 
+  const query = db.prepare(copy.query);
   const [versionRes, rowsRes] = await db.batch([
     db.prepare(DATA_VERSION_SQL),
-    db.prepare(copy.query),
+    copy.params ? query.bind(...copy.params) : query,
   ]);
   const version = String((versionRes as D1Result<{ version: number }>).results[0]?.version);
   const body = copy.encode((rowsRes as D1Result<Row>).results);
@@ -490,7 +521,10 @@ export async function getVisibleDiver(db: D1Database, id: string): Promise<Diver
     .first<DiverSummaryRow>();
 }
 
-export async function listDiverResults(db: D1Database, diverId: string): Promise<DiverResultRow[]> {
+export async function listDiverResults(
+  db: D1Database,
+  diverId: string,
+): Promise<DiverHistoryRow[]> {
   const res = await db
     .prepare(
       `SELECT m.slug, m.name, m.start_date, m.end_date,
@@ -498,7 +532,11 @@ export async function listDiverResults(db: D1Database, diverId: string): Promise
               en.source_ordinal AS entry_ordinal, en.rank, en.total, en.status,
               COALESCE(c.code, en.raw_club) AS club,
               c.id AS club_id,
-              EXISTS (SELECT 1 FROM dive dv WHERE dv.entry_id = en.id) AS has_dives
+              EXISTS (SELECT 1 FROM dive dv WHERE dv.entry_id = en.id) AS has_dives,
+              m.city, en.group_name, en.carried_total,
+              (SELECT json_group_array(json_array(dv.round_no, dv.running_total, dv.points, dv.height, dv.code))
+               FROM dive dv WHERE dv.entry_id = en.id) AS dives,
+              ${EVENT_DIVES_SQL} AS event_dives
        FROM entry_diver ed
        JOIN entry en ON en.id = ed.entry_id
        JOIN event e ON e.id = en.event_id
@@ -508,7 +546,52 @@ export async function listDiverResults(db: D1Database, diverId: string): Promise
        ORDER BY date(m.start_date) IS NULL, date(m.start_date) DESC, m.name, m.slug, e.source_ordinal`,
     )
     .bind(diverId)
-    .all<DiverResultRow>();
+    .all<DiverHistoryRow>();
+  return res.results;
+}
+
+/** A result in the pool a total is placed in: one row for each diver of each entry. */
+export type PoolResultRow = DiverHistoryRow & { diver_id: string; entry_id: string };
+
+/**
+ * Every visible result of published meets on one board by events of one sex, for the age groups
+ * `keep` admits (age groups are compared cleaned, which SQL cannot do).
+ */
+export async function listPoolResults(
+  db: D1Database,
+  apparatus: NonNullable<EventTable["apparatus"]>,
+  sex: EventRow["sex"],
+  keep: (ageGroup: string) => boolean,
+): Promise<PoolResultRow[]> {
+  const groups = await db
+    .prepare("SELECT DISTINCT age_group FROM event WHERE apparatus = ?1 AND sex IS ?2")
+    .bind(apparatus, sex)
+    .all<{ age_group: string }>();
+  const ageGroups = groups.results.map((g) => g.age_group).filter(keep);
+  const res = await db
+    .prepare(
+      `SELECT m.slug, m.name, m.start_date, m.end_date,
+              e.source_ordinal AS event_ordinal, e.title, e.sex, e.age_group, e.apparatus, e.round,
+              en.source_ordinal AS entry_ordinal, en.rank, en.total, en.status,
+              COALESCE(c.code, en.raw_club) AS club,
+              c.id AS club_id,
+              EXISTS (SELECT 1 FROM dive dv WHERE dv.entry_id = en.id) AS has_dives,
+              m.city, en.group_name, en.carried_total,
+              (SELECT json_group_array(json_array(dv.round_no, dv.running_total, dv.points, dv.height, dv.code))
+               FROM dive dv WHERE dv.entry_id = en.id) AS dives,
+              ${SELECTED_EVENT_DIVES_SQL} AS event_dives,
+              ed.diver_id, en.id AS entry_id
+       FROM event e
+       JOIN meet m ON m.id = e.meet_id
+       JOIN entry en ON en.event_id = e.id
+       JOIN entry_diver ed ON ed.entry_id = en.id
+       LEFT JOIN club c ON c.id = en.club_id
+       WHERE e.apparatus = ?1 AND e.sex IS ?2
+         AND e.age_group IN (SELECT value FROM json_each(?3))
+         AND m.published = 1 AND ${NOT_HIDDEN}`,
+    )
+    .bind(apparatus, sex, JSON.stringify(ageGroups))
+    .all<PoolResultRow>();
   return res.results;
 }
 
@@ -715,10 +798,161 @@ export async function listClubAthletes(db: D1Database, clubId: string): Promise<
   return res.results;
 }
 
+// The board a dive left: springboard events print no height per dive, their event names it.
+const DIVE_BOARD = "CASE e.apparatus WHEN '1m' THEN '1M' WHEN '3m' THEN '3M' ELSE d.height END";
+
+// The DDs booklets print for each code and board. Synchro, rip and team events set their own DD
+// for some dives whatever the code, so only individual events count. Driven from the events, so
+// each event, entry and dive row is read once.
+const DIVE_DD_SQL = `SELECT d.code, ${DIVE_BOARD} AS board, d.dd, COUNT(*) AS dives
+       FROM event e
+       CROSS JOIN meet m ON m.id = e.meet_id
+       CROSS JOIN entry en ON en.event_id = e.id
+       CROSS JOIN dive d ON d.entry_id = en.id
+       WHERE m.published = 1 AND e.apparatus IN ('1m', '3m', 'platform', 'handstand', 'high_diving')
+       GROUP BY d.code, board, d.dd
+       HAVING board IS NOT NULL
+       ORDER BY d.code, CAST(board AS REAL), dives DESC, d.dd`;
+
+// Raise only when the DD table's encoding (`DIVE_DDS.encode`) changes. A change to DIVE_DD_SQL
+// changes DIVE_DDS_FORMAT by itself.
+const DIVE_DDS_ENCODING = "1";
+
+export const DIVE_DDS_FORMAT = formatTag(DIVE_DDS_ENCODING, DIVE_DD_SQL);
+
+export interface BoardDds {
+  height: string;
+  /** Every DD printed for the code from this board, the most used first. */
+  values: Array<{ dd: number; count: number }>;
+}
+
+// The query reads every published dive row, and each stored booklet bumps the data version, so a
+// night of re-reads would rebuild it hundreds of times; it holds no names and changes slowly.
+const DIVE_DDS: StoredCopy<{ code: string; board: string; dd: number; dives: number }> = {
+  key: "derived/dive-dds.json",
+  format: DIVE_DDS_FORMAT,
+  query: DIVE_DD_SQL,
+  maxStaleMs: 60 * 60 * 1000,
+  encode: (rows) => {
+    const codes: Record<string, BoardDds[]> = {};
+    for (const row of rows) {
+      codes[row.code] ??= [];
+      const boards = codes[row.code];
+      let board = boards.at(-1);
+      if (board?.height !== row.board) {
+        board = { height: row.board, values: [] };
+        boards.push(board);
+      }
+      board.values.push({ dd: row.dd, count: row.dives });
+    }
+    return JSON.stringify(codes);
+  },
+};
+
+export interface DiveRecord {
+  count: number;
+  best: number;
+  average: number;
+}
+
+export interface DiverDiveRecord {
+  id: string;
+  name: string;
+  count: number;
+  /** Null when `count` is 0. */
+  best: number | null;
+  average: number | null;
+  heights: Array<DiveRecord & { height: string | null }>;
+}
+
+/**
+ * The diver's performed dives of `code` in published meets, by board. A synchro score belongs to
+ * the pair and a rip contest scores differently, so neither counts; a team dive counts for the
+ * member who did it alone (two names on one team dive are a synchro pair).
+ */
+async function diverDiveRecord(
+  db: D1Database,
+  diver: DiverSummaryRow,
+  code: string,
+): Promise<DiverDiveRecord> {
+  const res = await db
+    .prepare(
+      `SELECT ${DIVE_BOARD} AS height, COUNT(*) AS count, MAX(d.points) AS best, SUM(d.points) AS total
+       FROM entry_diver ed
+       CROSS JOIN entry en ON en.id = ed.entry_id
+       CROSS JOIN dive d ON d.entry_id = en.id
+       CROSS JOIN event e ON e.id = en.event_id
+       CROSS JOIN meet m ON m.id = e.meet_id
+       WHERE ed.diver_id = ?1 AND d.code = ?2 AND d.performed = 1 AND m.published = 1 AND ${NOT_HIDDEN}
+         AND (e.apparatus IS NULL OR e.apparatus NOT IN ('synchro_3m', 'synchro_10m', 'rip'))
+         AND (d.diver_positions IS NULL
+              OR (json_array_length(d.diver_positions) = 1
+                  AND d.diver_positions ->> 0 = ed.position))
+       GROUP BY ${DIVE_BOARD}
+       ORDER BY CAST(${DIVE_BOARD} AS REAL)`,
+    )
+    .bind(diver.id, code)
+    .all<{ height: string | null; count: number; best: number; total: number }>();
+  let count = 0;
+  let total = 0;
+  let best: number | null = null;
+  const heights = res.results.map((row) => {
+    count += row.count;
+    total += row.total;
+    best = best === null ? row.best : Math.max(best, row.best);
+    return {
+      height: row.height,
+      count: row.count,
+      best: row.best,
+      average: Math.round((row.total / row.count) * 100) / 100,
+    };
+  });
+  return {
+    id: diver.id,
+    name: diver.display_name,
+    count,
+    best,
+    average: count === 0 ? null : Math.round((total / count) * 100) / 100,
+    heights,
+  };
+}
+
+// A team entry is the most divers one dive can name.
+const DIVE_DIVERS_LIMIT = 4;
+
+/**
+ * The DDs booklets print for `code` by board, and the record on it of each diver asked for (at
+ * most 4): a merged diver answers with the diver that was kept; a hidden or unknown one, or one
+ * with no result in a published meet, is left out.
+ */
+export async function getDiveDetail(
+  db: D1Database,
+  raw: R2Bucket,
+  code: string,
+  diverIds: string[],
+): Promise<{ dd: BoardDds[]; athletes: DiverDiveRecord[] }> {
+  const [{ body }, merges] = await Promise.all([
+    readDataVersion(db).then((version) => storedForDataVersion(db, raw, DIVE_DDS, version)),
+    listDiverMerges(db, diverIds.slice(0, DIVE_DIVERS_LIMIT)),
+  ]);
+  const divers = await Promise.all(
+    applyMerges(diverIds.slice(0, DIVE_DIVERS_LIMIT), merges).map((id) =>
+      db
+        .prepare(`SELECT d.id, d.display_name FROM diver d WHERE d.id = ?1 AND ${VISIBLE_DIVER}`)
+        .bind(id)
+        .first<DiverSummaryRow>(),
+    ),
+  );
+  const athletes = await Promise.all(
+    divers.filter((d) => d !== null).map((d) => diverDiveRecord(db, d, code)),
+  );
+  return { dd: (JSON.parse(body) as Record<string, BoardDds[]>)[code] ?? [], athletes };
+}
+
 export async function listClubMeets(db: D1Database, clubId: string): Promise<ClubMeetRow[]> {
   const res = await db
     .prepare(
-      `SELECT DISTINCT m.slug, m.name, m.venue, m.start_date, m.end_date
+      `SELECT DISTINCT m.slug, m.name, m.venue, m.city, m.start_date, m.end_date
        FROM meet m
        JOIN event e ON e.meet_id = m.id
        JOIN entry en ON en.event_id = e.id
@@ -730,4 +964,136 @@ export async function listClubMeets(db: D1Database, clubId: string): Promise<Clu
     .bind(clubId)
     .all<ClubMeetRow>();
   return res.results;
+}
+
+/**
+ * One row per diver of each entry of a published meet that `where` admits, team events left out.
+ * `eventDives` is the SQL for the row's `event_dives`.
+ */
+const rankingSql = (where: string, eventDives: string) =>
+  `SELECT en.id AS entry_id, d.id AS diver_id, d.display_name,
+          m.slug, m.name, m.city, m.start_date, m.end_date,
+          e.source_ordinal AS event_ordinal, e.title, e.sex, e.age_group, e.apparatus, e.round,
+          en.source_ordinal AS entry_ordinal, en.rank, en.total, en.group_name, en.carried_total, en.status,
+          ${eventDives} AS event_dives,
+          COALESCE(c.code, en.raw_club) AS club, c.id AS club_id,
+          EXISTS (SELECT 1 FROM dive dv WHERE dv.entry_id = en.id) AS has_dives,
+          (SELECT json_group_array(json_array(dv.round_no, dv.running_total, dv.points, dv.height, dv.code))
+           FROM dive dv WHERE dv.entry_id = en.id) AS dives
+   FROM meet m
+   JOIN event e ON e.meet_id = m.id
+   JOIN entry en ON en.event_id = e.id
+   JOIN entry_diver ed ON ed.entry_id = en.id
+   JOIN diver d ON d.id = ed.diver_id
+   LEFT JOIN club c ON c.id = en.club_id
+   WHERE ${where} AND m.published = 1 AND e.apparatus IS NOT 'team' AND ${NOT_HIDDEN}
+   ORDER BY m.start_date, m.slug, e.source_ordinal, en.source_ordinal, ed.position`;
+
+const SEASON_RANKING_SQL = rankingSql(
+  "m.start_date >= ?1 AND m.start_date < ?2",
+  SELECTED_EVENT_DIVES_SQL,
+);
+const CLUB_BESTS_SQL = rankingSql("en.club_id = ?1", EVENT_DIVES_SQL);
+
+// Raise when the rankings' rule or stored shape changes (rankings.ts, `comparableTotals`): the SQL
+// hash alone does not see a change in the code that reads the rows.
+const RANKINGS_ENCODING = "2";
+
+export const SEASON_RANKING_FORMAT = formatTag(RANKINGS_ENCODING, SEASON_RANKING_SQL);
+export const CLUB_BESTS_FORMAT = formatTag(RANKINGS_ENCODING, CLUB_BESTS_SQL);
+
+/**
+ * The season's ranking lists over all its meets. Built once per data version and season, and
+ * stored in R2 (`storedForDataVersion`). `season` must be one of the published meets' seasons.
+ */
+export async function getSeasonRanking(
+  db: D1Database,
+  raw: R2Bucket,
+  season: string,
+): Promise<RankingList[]> {
+  const copy: StoredCopy<RankingSourceRow> = {
+    key: `derived/season-ranking/${season}.json`,
+    format: SEASON_RANKING_FORMAT,
+    query: SEASON_RANKING_SQL,
+    params: seasonBounds(season),
+    encode: (rows) => JSON.stringify(rankingLists(rows)),
+  };
+  const { body } = await storedForDataVersion(db, raw, copy, await readDataVersion(db));
+  return JSON.parse(body) as RankingList[];
+}
+
+/**
+ * The club's best result in each list, over every published meet ("best in DiveTen"). Built once
+ * per data version and club, and stored in R2 (`storedForDataVersion`). `clubId` must be a visible
+ * club's id.
+ */
+export async function getClubBests(
+  db: D1Database,
+  raw: R2Bucket,
+  clubId: string,
+): Promise<RankingList[]> {
+  const copy: StoredCopy<RankingSourceRow> = {
+    key: `derived/club-bests/${clubId}.json`,
+    format: CLUB_BESTS_FORMAT,
+    query: CLUB_BESTS_SQL,
+    params: [clubId],
+    encode: (rows) => JSON.stringify(topOfEach(rankingLists(rows))),
+  };
+  const { body } = await storedForDataVersion(db, raw, copy, await readDataVersion(db));
+  return JSON.parse(body) as RankingList[];
+}
+
+/** The finals of the meets `meetIds` selects, as `medalRule` reads them. */
+const finalsSql = (meetIds: string) =>
+  `SELECT DISTINCT m.slug, e.sex, e.age_group, e.apparatus, fd.diver_id
+   FROM event e
+   JOIN meet m ON m.id = e.meet_id
+   LEFT JOIN entry fe ON fe.event_id = e.id
+   LEFT JOIN entry_diver fd ON fd.entry_id = fe.id
+   WHERE e.round = 'final' AND e.meet_id IN (${meetIds})`;
+
+/** The finals of every meet either diver entered. */
+export async function listDiverFinals(
+  db: D1Database,
+  diverId: string,
+  otherId: string,
+): Promise<FinalRow[]> {
+  const res = await db
+    .prepare(
+      finalsSql(
+        "SELECT ce.meet_id FROM entry_diver cd JOIN entry cn ON cn.id = cd.entry_id JOIN event ce ON ce.id = cn.event_id WHERE cd.diver_id IN (?1, ?2)",
+      ),
+    )
+    .bind(diverId, otherId)
+    .all<FinalRow>();
+  return res.results;
+}
+
+/** The club's medals, seasons, age groups and medalists by apparatus (`clubStats`). */
+export async function getClubStats(db: D1Database, clubId: string): Promise<ClubStats> {
+  const [rows, finals] = await db.batch([
+    db
+      .prepare(
+        `SELECT en.id AS entry_id, en.rank, en.status, d.id AS diver_id, d.display_name,
+                m.slug, m.start_date, e.sex, e.age_group, e.apparatus, e.round
+         FROM entry en
+         JOIN event e ON e.id = en.event_id
+         JOIN meet m ON m.id = e.meet_id
+         JOIN entry_diver ed ON ed.entry_id = en.id
+         JOIN diver d ON d.id = ed.diver_id
+         WHERE en.club_id = ?1 AND m.published = 1 AND ${NOT_HIDDEN}`,
+      )
+      .bind(clubId),
+    db
+      .prepare(
+        finalsSql(
+          "SELECT ce.meet_id FROM entry cn JOIN event ce ON ce.id = cn.event_id WHERE cn.club_id = ?1",
+        ),
+      )
+      .bind(clubId),
+  ]);
+  return clubStats(
+    (rows as D1Result<ClubStatsRow>).results,
+    (finals as D1Result<FinalRow>).results,
+  );
 }

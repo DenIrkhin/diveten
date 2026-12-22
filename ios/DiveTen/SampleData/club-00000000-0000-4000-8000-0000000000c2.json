@@ -23,8 +23,38 @@
       "slug": "c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4c3d4",
       "name": "Championnat régional d'hiver",
       "venue": null,
+      "city": null,
       "startDate": null,
       "endDate": null
     }
-  ]
+  ],
+  "medals": {
+    "gold": 1,
+    "silver": 0,
+    "bronze": 0
+  },
+  "seasons": [],
+  "ageGroups": [
+    {
+      "ageGroup": "Open",
+      "athleteCount": 1
+    }
+  ],
+  "bestByApparatus": [
+    {
+      "apparatus": "1m",
+      "athletes": [
+        {
+          "id": "00000000-0000-4000-8000-000000000002",
+          "name": "LANCTÔT, Hugo",
+          "medals": {
+            "gold": 1,
+            "silver": 0,
+            "bronze": 0
+          }
+        }
+      ]
+    }
+  ],
+  "bestInDiveTen": []
 }
