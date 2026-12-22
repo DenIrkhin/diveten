@@ -192,8 +192,10 @@ private struct CalendarList: View {
 
 /// One meet of the calendar. Title, dates and place, section and Sportity code are one VoiceOver
 /// sentence; the links follow it, each read with the meet's title ("Invitation, Invitation de Noël de
-/// Sainte-Ondine"), then, for a dated meet, "Ajouter au calendrier".
+/// Sainte-Ondine"), then, for a dated meet, "Ajouter au calendrier". At the accessibility text
+/// sizes the Sportity code goes on the line under the section.
 struct CalendarRow: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     let t: AppText
     let entry: CalendarEntry
 
@@ -205,12 +207,11 @@ struct CalendarRow: View {
                 Text(meta)
                     .font(Theme.TypeScale.meta)
                     .foregroundStyle(Theme.Palette.textSecondary)
-                HStack(spacing: Theme.Space.s) {
-                    CapsuleTag(text: section)
-                    if let code = entry.sportityCode {
-                        Text(t(.calendarSportity, ["code": code]))
-                            .font(Theme.TypeScale.note)
-                            .foregroundStyle(Theme.Palette.textSecondary)
+                if typeSize.isAccessibilitySize {
+                    sectionAndCode
+                } else {
+                    HStack(spacing: Theme.Space.s) {
+                        sectionAndCode
                     }
                 }
             }
@@ -233,6 +234,16 @@ struct CalendarRow: View {
                         title: entry.title, days: days, place: entry.place,
                         notes: entry.sportityCode.map { t(.calendarSportity, ["code": $0]) }))
             }
+        }
+    }
+
+    /// The section's tag, then the Sportity code when the meet has one.
+    @ViewBuilder private var sectionAndCode: some View {
+        CapsuleTag(text: section)
+        if let code = entry.sportityCode {
+            Text(t(.calendarSportity, ["code": code]))
+                .font(Theme.TypeScale.note)
+                .foregroundStyle(Theme.Palette.textSecondary)
         }
     }
 

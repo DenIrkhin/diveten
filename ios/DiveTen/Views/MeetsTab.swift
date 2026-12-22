@@ -100,18 +100,20 @@ private struct MeetsList: View {
     }
 }
 
-/// One meet: name, pool, dates, then the events and athletes counts.
+/// One meet: name, pool, dates, then the events and athletes counts. At the accessibility text sizes
+/// the level tag goes on the line under the name, so the name keeps the row's whole width.
 struct MeetRow: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     let t: AppText
     let meet: MeetListItem
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Space.xs) {
-            HStack(alignment: .firstTextBaseline, spacing: Theme.Space.s) {
-                Text(meet.name)
-                    .font(Theme.TypeScale.rowTitle)
-                if let level = meet.level, let label = levelLabel(level, t) {
-                    CapsuleTag(text: label)
+            if typeSize.isAccessibilitySize {
+                nameAndLevel
+            } else {
+                HStack(alignment: .firstTextBaseline, spacing: Theme.Space.s) {
+                    nameAndLevel
                 }
             }
             if let venue = meet.venue {
@@ -129,6 +131,15 @@ struct MeetRow: View {
         }
         .padding(.vertical, Theme.Space.xs)
         .accessibilityElement(children: .combine)
+    }
+
+    /// The meet's name, then its level tag when it has a level.
+    @ViewBuilder private var nameAndLevel: some View {
+        Text(meet.name)
+            .font(Theme.TypeScale.rowTitle)
+        if let level = meet.level, let label = levelLabel(level, t) {
+            CapsuleTag(text: label)
+        }
     }
 }
 
