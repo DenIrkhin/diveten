@@ -79,7 +79,8 @@ private struct EntryDives: View {
                 }
                 ForEach(reply.personalBests ?? [], id: \.athleteId) { best in
                     NavigationLink(
-                        value: Destination.place(athlete: best.athleteId, slug: slug, event: event, entry: entry)
+                        value: Destination.place(
+                            athlete: best.athleteId, slug: slug, event: reply.event.ordinal, entry: reply.entry.ordinal)
                     ) {
                         Label(placeLinkText(best), systemImage: "list.number")
                     }

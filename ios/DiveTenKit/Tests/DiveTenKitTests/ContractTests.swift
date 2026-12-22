@@ -59,7 +59,7 @@ private let slugB = "b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a
 @Suite struct ContractTests {
     @Test func everyFixtureDecodes() throws {
         let names = try Fixture.names()
-        #expect(names.count == 18)
+        #expect(names.count == 20)
         for name in names {
             guard let decode = modelByFixture[name] else {
                 Issue.record("\(name) has no model in ContractTests: add one")
@@ -183,7 +183,7 @@ private let slugB = "b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a
 
     @Test func progressLinesDecode() throws {
         let json = #"""
-            {"athlete":{"id":"i","name":"N"},"results":[],"progress":[{"board":"1m","mixed":false,"dives":3,"heights":[],"results":[]}]}
+            {"athlete":{"id":"i","name":"N"},"results":[],"progress":[{"board":"1m","mixed":false,"dives":3,"heights":[],"ageGroup":"13-14","results":[]}]}
             """#
         let reply = try DiveTenJSON.decoder.decode(AthleteReply.self, from: Data(json.utf8))
         #expect(reply.progress?.map(\.dives) == [3])
