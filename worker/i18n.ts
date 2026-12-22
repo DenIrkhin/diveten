@@ -981,7 +981,6 @@ export type AppKey =
   | "seasonRanking"
   | "seasonRankingNote"
   | "noRanking"
-  | "noAgeGroup"
   | "bestInDiveTen"
   | "bestInDiveTenNote"
   | "clubSeasons"
@@ -1181,7 +1180,6 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     seasonRankingNote:
       "Meilleur total de chaque athlète, toutes les compétitions de la saison (1er septembre au 31 août). Seuls les totaux comparables sont classés ensemble\u00A0: même épreuve, même groupe d’âge, même nombre de plongeons et mêmes hauteurs.",
     noRanking: "Aucun total comparable pour cette saison.",
-    noAgeGroup: "Sans groupe d’âge",
     bestInDiveTen: "Meilleurs résultats dans DiveTen",
     bestInDiveTenNote:
       "Le meilleur total du club parmi les résultats publiés dans DiveTen, par groupe d’âge. Ce ne sont pas des records officiels.",
@@ -1392,7 +1390,6 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     seasonRankingNote:
       "Each athlete’s best total across all meets of the season (1 September to 31 August). Only comparable totals are ranked together: same event, age group, number of dives and heights.",
     noRanking: "No comparable total for this season.",
-    noAgeGroup: "No age group",
     bestInDiveTen: "Best in DiveTen",
     bestInDiveTenNote:
       "The club’s best total among the results published in DiveTen, by age group. These are not official records.",

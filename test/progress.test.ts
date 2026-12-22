@@ -36,6 +36,8 @@ interface Entry {
   event: Event;
   ordinal: number;
   divers: string[];
+  /** The group printed on the entry's line. */
+  group?: string;
   /** One dive for each number of points. */
   points: number[];
   club?: string | null;
@@ -55,6 +57,8 @@ const CLEO_PRELIM: Event = { meet: WINTER, ordinal: 5, round: "prelim" };
 // The C1 prelim's divers go on to the C final.
 const C1_PRELIM: Event = { meet: WINTER, ordinal: 6, round: "prelim", ageGroup: "C1" };
 const C_FINAL: Event = { meet: WINTER, ordinal: 7, ageGroup: "C" };
+const OPEN: Event = { meet: AUTUMN, ordinal: 8, ageGroup: "Open" };
+const UNTITLED: Event = { meet: WINTER, ordinal: 8, ageGroup: "" };
 
 const ENTRIES: Entry[] = [
   // Ana: 60 and 70 on two dives, 90 on three, so only the first two make a line.
@@ -70,6 +74,10 @@ const ENTRIES: Entry[] = [
   { event: C1_PRELIM, ordinal: 1, divers: [CLEO], points: [50] },
   { event: C_FINAL, ordinal: 1, divers: [CLEO], points: [45], carried: 50 },
   { event: C_FINAL, ordinal: 2, divers: [ANA], points: [20, 20] },
+  // A title with no age group: the entry's own line says Open, or nothing.
+  { event: OPEN, ordinal: 1, divers: [ANA], points: [20, 20] },
+  { event: UNTITLED, ordinal: 1, divers: [CLEO], points: [25, 25], group: "Open" },
+  { event: UNTITLED, ordinal: 2, divers: [BEA], points: [90, 90], group: "" },
   // None of these counts: exhibition, hidden diver, unpublished meet, the other sex.
   { event: WINTER_FINAL, ordinal: 3, divers: [DINA], points: [99, 99], status: "exhibition" },
   { event: WINTER_FINAL, ordinal: 4, divers: [HIDDEN], points: [98, 98] },
@@ -92,6 +100,8 @@ function seed(): string[] {
     CLEO_PRELIM,
     C1_PRELIM,
     C_FINAL,
+    OPEN,
+    UNTITLED,
   ];
   const statements = [
     ...meets.flatMap((m, i) => [
@@ -117,7 +127,7 @@ function seed(): string[] {
     });
     const club = entry.club === undefined ? `'${CLUB}'` : "NULL";
     statements.push(
-      `INSERT INTO entry (id, event_id, source_ordinal, source_line, group_name, club_id, raw_club, rank, carried_total, total, status) VALUES ('n${n}', 'e${events.indexOf(entry.event)}', ${entry.ordinal}, ${n}, 'G', ${club}, '${entry.rawClub ?? "CLUBA"}', 1, ${carried}, ${running}, '${entry.status ?? "ranked"}')`,
+      `INSERT INTO entry (id, event_id, source_ordinal, source_line, group_name, club_id, raw_club, rank, carried_total, total, status) VALUES ('n${n}', 'e${events.indexOf(entry.event)}', ${entry.ordinal}, ${n}, '${entry.group ?? "G"}', ${club}, '${entry.rawClub ?? "CLUBA"}', 1, ${carried}, ${running}, '${entry.status ?? "ranked"}')`,
       ...entry.divers.map(
         (id, position) =>
           `INSERT INTO entry_diver (entry_id, position, diver_id, alias_id, raw_name) VALUES ('n${n}', ${position}, '${id}', 'al-${id}', 'DIVER')`,
@@ -199,6 +209,13 @@ describe("progress chart and places of a personal best", () => {
     });
     expect(await places(CLEO, WINTER, 7, 1)).toEqual(clubA(1));
     expect(await places(ANA, WINTER, 7, 2)).toEqual(clubA(2));
+  });
+
+  test("the entry's printed group places a result whose title has none; with neither, no place", async () => {
+    const place = (n: number) => ({ place: n, of: 2, tied: false });
+    expect(await places(CLEO, WINTER, 8, 1)).toMatchObject({ ageGroup: place(1) });
+    expect(await places(ANA, AUTUMN, 8, 1)).toMatchObject({ ageGroup: place(2) });
+    expect(await places(BEA, WINTER, 8, 2)).toBe(404);
   });
 
   test("a synchro pair is one result, whichever diver asks", async () => {

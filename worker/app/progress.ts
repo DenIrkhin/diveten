@@ -79,13 +79,17 @@ export async function bestPlace(
   );
   if (!best) return null;
   const own = best.result;
-  const ageGroup = comparisonAgeGroup(own.age_group);
-  // The C1 and C2 prelims too for a C total: a C final's carried dives are counted from them.
+  const ageGroup = comparisonAgeGroup(best.ageGroup);
+  // The C1 and C2 prelims too for a C total: a C final's carried dives are counted from them. And
+  // events whose title names no group: their entries can print this one.
   const rows = await listPoolResults(
     db,
     own.apparatus,
     own.sex,
-    (stored) => comparisonAgeGroup(stored) === ageGroup || carryAgeGroup(stored) === ageGroup,
+    (stored) =>
+      stored.trim() === "" ||
+      comparisonAgeGroup(stored) === ageGroup ||
+      carryAgeGroup(stored) === ageGroup,
   );
 
   // What a total is made of is read from its diver's own results (a carried prelim).

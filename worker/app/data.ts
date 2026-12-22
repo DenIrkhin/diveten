@@ -134,6 +134,8 @@ export interface DiverResultRow {
 /** One result of one diver, with what its total is made of (`worker/app/personal-best.ts`). */
 export interface DiverHistoryRow extends DiverResultRow {
   city: string | null;
+  /** The age group printed on the entry's own line; "" when it prints none. */
+  group_name: string;
   carried_total: number | null;
   /** JSON array of this entry's dives: `[round_no, running_total, points, height, code]` each. */
   dives: string;
@@ -513,7 +515,7 @@ export async function listDiverResults(
               COALESCE(c.code, en.raw_club) AS club,
               c.id AS club_id,
               EXISTS (SELECT 1 FROM dive dv WHERE dv.entry_id = en.id) AS has_dives,
-              m.city, en.carried_total,
+              m.city, en.group_name, en.carried_total,
               (SELECT json_group_array(json_array(dv.round_no, dv.running_total, dv.points, dv.height, dv.code))
                FROM dive dv WHERE dv.entry_id = en.id) AS dives
        FROM entry_diver ed
@@ -555,7 +557,7 @@ export async function listPoolResults(
               COALESCE(c.code, en.raw_club) AS club,
               c.id AS club_id,
               EXISTS (SELECT 1 FROM dive dv WHERE dv.entry_id = en.id) AS has_dives,
-              m.city, en.carried_total,
+              m.city, en.group_name, en.carried_total,
               (SELECT json_group_array(json_array(dv.round_no, dv.running_total, dv.points, dv.height, dv.code))
                FROM dive dv WHERE dv.entry_id = en.id) AS dives,
               ed.diver_id, en.id AS entry_id
@@ -798,7 +800,7 @@ const rankingSql = (where: string) =>
   `SELECT en.id AS entry_id, d.id AS diver_id, d.display_name,
           m.slug, m.name, m.city, m.start_date, m.end_date,
           e.source_ordinal AS event_ordinal, e.title, e.sex, e.age_group, e.apparatus, e.round,
-          en.source_ordinal AS entry_ordinal, en.rank, en.total, en.carried_total, en.status,
+          en.source_ordinal AS entry_ordinal, en.rank, en.total, en.group_name, en.carried_total, en.status,
           COALESCE(c.code, en.raw_club) AS club, c.id AS club_id,
           EXISTS (SELECT 1 FROM dive dv WHERE dv.entry_id = en.id) AS has_dives,
           (SELECT json_group_array(json_array(dv.round_no, dv.running_total, dv.points, dv.height, dv.code))

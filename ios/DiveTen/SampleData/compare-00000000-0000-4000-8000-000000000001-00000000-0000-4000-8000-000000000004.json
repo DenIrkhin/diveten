@@ -17,6 +17,7 @@
           "mixed": false,
           "dives": 3,
           "heights": [],
+          "ageGroup": "13-14",
           "city": "Sainte-Ondine",
           "result": {
             "meet": {
@@ -59,6 +60,7 @@
               "mixed": false,
               "dives": 3,
               "heights": [],
+              "ageGroup": "13-14",
               "city": "Sainte-Ondine",
               "result": {
                 "meet": {

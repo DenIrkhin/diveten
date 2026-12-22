@@ -115,7 +115,7 @@ export function rankingLists(rows: readonly RankingSourceRow[]): RankingList[] {
       sex: top.result.sex,
       apparatus: top.result.apparatus,
       mixed: top.mixed,
-      ageGroup: top.result.age_group,
+      ageGroup: top.ageGroup,
       dives: top.dives,
       heights: top.heights,
       rows: best.map(({ result: r }, index) => {

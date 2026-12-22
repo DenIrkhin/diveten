@@ -32,6 +32,7 @@ function row(
     club: "CLUBX",
     club_id: null,
     has_dives: dives.length > 0 ? 1 : 0,
+    group_name: "",
     carried_total: null,
     dives: JSON.stringify(stored),
     ...over,
@@ -146,6 +147,28 @@ describe("personalBests", () => {
         row("rip", [[90]], { apparatus: "rip" }),
       ]),
     ).toEqual([["ten", 40, 1, []]]);
+  });
+
+  test("a title with no age group takes the entry's printed one; with neither nothing compares", () => {
+    const untitled = { age_group: "" };
+    const totals = personalBests(
+      [
+        row("titled", [[50]], { age_group: "Open" }),
+        row("entry", [[60]], { ...untitled, group_name: "Open" }),
+        row("tier", [[20]], { ...untitled, group_name: "Open T2" }),
+        row("tier-title", [[10]], { age_group: "Open Tier II" }),
+        // The title's group wins over the entry's.
+        row("junior", [[5]], { group_name: "Open" }),
+        row("none", [[90]], untitled),
+        row("kind", [[90]], { ...untitled, group_name: "Mixed" }),
+      ],
+      "en",
+    );
+    expect(totals.map((b) => [b.result.slug, b.ageGroup])).toEqual([
+      ["junior", "Junior"],
+      ["entry", "Open"],
+      ["tier", "Open Tier II"],
+    ]);
   });
 
   test("a total whose dives are not all known is not compared", () => {

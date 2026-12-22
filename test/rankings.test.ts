@@ -46,6 +46,7 @@ function row(
     club: "CLUBX",
     club_id: null,
     has_dives: 1,
+    group_name: "",
     carried_total: null,
     dives: JSON.stringify(stored),
     ...over,
@@ -102,6 +103,17 @@ describe("rankingLists", () => {
     ]);
     expect(others).toEqual([]);
     expect(summary(list)).toEqual([[1, "f", 50, "meet-1"]]);
+  });
+
+  test("an entry's printed group places it when the title names none; no group, no list", () => {
+    const lists = rankingLists([
+      row("a", [[50]], { age_group: "", group_name: "Open" }),
+      row("b", [[40]], { age_group: "Open" }),
+      row("c", [[99]], { age_group: "" }),
+    ]);
+    expect(lists.map((l) => [l.ageGroup, l.rows.map((r) => r.athletes[0].id)])).toEqual([
+      ["Open", ["a", "b"]],
+    ]);
   });
 
   test("a carried final counts its preliminary dives", () => {

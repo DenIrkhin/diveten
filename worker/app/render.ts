@@ -845,11 +845,6 @@ function renderClubMeets(ctx: AppPageContext, meets: ClubMeetRow[]): string {
 </section>`;
 }
 
-/** A list's age group as pages print it; a label that names none says so. */
-function ageGroupLabel(ageGroup: string, lang: Lang): string {
-  return cleanAgeGroup(ageGroup, lang) || APP_TEXT[lang].noAgeGroup;
-}
-
 /** What sets a ranking list apart within its age group: board, sex, dive count and heights. */
 function rankingListLabel(list: RankingList, lang: Lang, withBoard: boolean): string {
   return [
@@ -899,7 +894,7 @@ export function renderSeasonRankingPage(ctx: AppPageContext, state: SeasonRankin
   const groups = new Map<string, string>();
   for (const list of lists) {
     if (!groups.has(groupKey(list))) {
-      groups.set(groupKey(list), ageGroupLabel(list.ageGroup, ctx.lang));
+      groups.set(groupKey(list), cleanAgeGroup(list.ageGroup, ctx.lang));
     }
   }
   const askedGroup = ctx.url.searchParams.get("group");
@@ -962,7 +957,7 @@ function renderBestInDiveTen(bests: RankingList[], lang: Lang): string {
   const t = APP_TEXT[lang];
   const groups = new Map<string, string[]>();
   for (const list of sortRankingLists(bests, lang)) {
-    const group = ageGroupLabel(list.ageGroup, lang);
+    const group = cleanAgeGroup(list.ageGroup, lang);
     let rows = groups.get(group);
     if (!rows) {
       rows = [];
@@ -1682,11 +1677,11 @@ function bestRow(href: string, name: string, meta: string[], points: number): st
 }
 
 /** A compared total's event: board, mixed synchro, age group, then the dive heights. */
-function totalName({ result: r, heights, mixed }: PersonalBest, lang: Lang): string {
+function totalName({ result: r, ageGroup, heights, mixed }: PersonalBest, lang: Lang): string {
   return [
     boardLabel(r.apparatus, lang),
     mixed ? APP_TEXT[lang].mixedSynchro : "",
-    cleanAgeGroup(r.age_group, lang),
+    cleanAgeGroup(ageGroup, lang),
     heights.map(heightLabel).join(", "),
   ]
     .filter(Boolean)

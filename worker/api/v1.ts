@@ -223,6 +223,7 @@ function bestTotalItem(b: PersonalBest) {
     mixed: b.mixed,
     dives: b.dives,
     heights: b.heights,
+    ageGroup: b.ageGroup,
     city: b.result.city,
     result: athleteResult(b.result),
   };
@@ -271,6 +272,7 @@ function progressItems(results: DiverHistoryRow[]) {
     mixed: best.mixed,
     dives: best.dives,
     heights: best.heights,
+    ageGroup: best.ageGroup,
     results: totals.map((t) => athleteResult(t.result)),
   }));
 }
@@ -564,14 +566,7 @@ export async function handleApiV1(request: Request, env: Bindings): Promise<Resp
       const { best, ageGroup, club } = place;
       return reply(request, {
         athlete: athleteRef(athlete),
-        total: {
-          board: bestsBoard(best.result.apparatus),
-          mixed: best.mixed,
-          dives: best.dives,
-          heights: best.heights,
-          city: best.result.city,
-          result: athleteResult(best.result),
-        },
+        total: bestTotalItem(best),
         ageGroup,
         club,
       });

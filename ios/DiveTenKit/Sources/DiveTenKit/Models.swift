@@ -268,6 +268,8 @@ public struct ProgressSeries: Decodable, Sendable, Equatable {
     public let mixed: Bool
     public let dives: Int
     public let heights: [String]
+    /// The age group compared; the event's own can be empty.
+    public let ageGroup: String
     public let results: [AthleteResult]
 }
 
@@ -303,6 +305,8 @@ public struct BestTotal: Decodable, Sendable, Equatable {
     public let dives: Int
     /// The heights dived from ("5M"); empty on a board that prints none.
     public let heights: [String]
+    /// The age group compared; the event's own can be empty.
+    public let ageGroup: String
     public let city: String?
     public let result: AthleteResult
 }

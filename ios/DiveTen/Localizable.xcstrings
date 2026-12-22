@@ -1599,23 +1599,6 @@
         }
       }
     },
-    "noAgeGroup" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No age group"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sans groupe d’âge"
-          }
-        }
-      }
-    },
     "noClubs" : {
       "extractionState" : "manual",
       "localizations" : {

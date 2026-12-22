@@ -55,7 +55,7 @@ nonisolated enum Word: String, CaseIterable, Sendable {
     case athleteCountSingle, athleteCountPlural
     case medals, medalGold, medalSilver, medalBronze, medalsNote
     // Classement de la saison and the club's best results
-    case seasonRanking, seasonRankingNote, noRanking, noAgeGroup, colSeason, bestInDiveTen, bestInDiveTenNote
+    case seasonRanking, seasonRankingNote, noRanking, colSeason, bestInDiveTen, bestInDiveTenNote
     // Réglages
     case language, languageSystem, followedDivers, noFollowed, offline, offlineNote
     case signedInAs, signOut, dataSources, privacy, privacyNotice, privacyPolicy, support

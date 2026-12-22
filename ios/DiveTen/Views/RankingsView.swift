@@ -113,7 +113,7 @@ struct RankingGroup: Identifiable {
                 groups[index].lists.append(list)
             } else {
                 let label = EventText.cleanAgeGroup(list.ageGroup, lang: t.lang)
-                groups.append(RankingGroup(id: id, label: label.isEmpty ? t(.noAgeGroup) : label, lists: [list]))
+                groups.append(RankingGroup(id: id, label: label, lists: [list]))
             }
         }
         return groups

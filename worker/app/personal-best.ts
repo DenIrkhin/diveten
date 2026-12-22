@@ -16,6 +16,8 @@ import {
 export interface PersonalBest {
   /** The result that set the best: the highest total, and the earliest of equal ones. */
   result: DiverHistoryRow & { apparatus: NonNullable<DiverHistoryRow["apparatus"]> };
+  /** The printed age group the total is compared in (`printedAgeGroup`); never empty. */
+  ageGroup: string;
   /** The dives the total is made of, those of a carried prelim included. */
   dives: number;
   /** The heights dived from, lowest first ("5M", "7.5M"); empty where the event has one height. */
@@ -99,14 +101,14 @@ function totalMadeOf(
   if (row.carried_total !== null) {
     // The carried points are the running total of an earlier round after some number of dives. A C1
     // or C2 prelim leads to the C final, and older booklets print the prelim with no round.
-    const group = carryAgeGroup(row.age_group);
+    const group = carryAgeGroup(printedAgeGroup(row));
     let carried: StoredDive[] | null = null;
     for (const earlier of history) {
       if (
         earlier.slug !== row.slug ||
         earlier.apparatus !== row.apparatus ||
         earlier.sex !== row.sex ||
-        carryAgeGroup(earlier.age_group) !== group ||
+        carryAgeGroup(printedAgeGroup(earlier)) !== group ||
         earlier.round === "final" ||
         earlier.round === "repechage"
       ) {
@@ -211,6 +213,23 @@ export function bestsPeriods(history: readonly DiverHistoryRow[], lang: Lang): B
   ];
 }
 
+/**
+ * The age group a result prints: the event title's, else the one on the entry's own line with its
+ * short forms written as titles write them ("Open T2" is "Open Tier II"); "" when neither names one.
+ */
+export function printedAgeGroup(row: Pick<DiverHistoryRow, "age_group" | "group_name">): string {
+  const title = row.age_group.trim();
+  if (title) return title;
+  const group = row.group_name.trim();
+  // The event's kind, printed in the group's place.
+  if (/^(?:Mixed?|High Dive)\b/i.test(group)) return "";
+  return group
+    .replace(/^[MF]([A-F])$/, "$1")
+    .replace(/ T2$/, " Tier II")
+    .replace(/ ESP?$/, " Espoir")
+    .replace(/ PROV$/, " Provincial");
+}
+
 /** An age group as totals are compared by it. */
 export function comparisonAgeGroup(ageGroup: string): string {
   return normalizeName(cleanAgeGroup(ageGroup, "en"));
@@ -222,8 +241,8 @@ export function carryAgeGroup(ageGroup: string): string {
 }
 
 /** Two totals compare when their keys are equal: board, event kind, age group, dives and heights. */
-export function comparisonKey({ result, mixed, dives, heights }: PersonalBest): string {
-  return `${result.apparatus}|${mixed}|${comparisonAgeGroup(result.age_group)}|${dives}|${heights.join()}`;
+export function comparisonKey({ result, ageGroup, mixed, dives, heights }: PersonalBest): string {
+  return `${result.apparatus}|${mixed}|${comparisonAgeGroup(ageGroup)}|${dives}|${heights.join()}`;
 }
 
 /** A result whose total compares with others, and what it is made of. */
@@ -237,8 +256,8 @@ export interface ComparableTotal<Row extends DiverHistoryRow = DiverHistoryRow>
  * what it is made of, in `history`'s order. Personal bests, progress, places and the rankings
  * (`rankings.ts`) all start here. `history` is one diver's rows: a carried total's dives are counted
  * from the same diver's earlier round. Ranked and visitor entries count; exhibition entries, team
- * events (a team total is not the diver's own), events with no board and totals whose dives are not
- * known do not.
+ * events (a team total is not the diver's own), events with no board, results that print no age group
+ * and totals whose dives are not known do not.
  */
 export function comparableTotals<Row extends DiverHistoryRow>(
   history: readonly Row[],
@@ -257,9 +276,11 @@ export function comparableTotals<Row extends DiverHistoryRow>(
   for (const row of history) {
     const { apparatus } = row;
     if (row.status === "exhibition" || apparatus === null || apparatus === "team") continue;
+    const ageGroup = printedAgeGroup(row);
+    if (comparisonAgeGroup(ageGroup) === "") continue;
     const madeOf = totalMadeOf(row, history, divesOf);
     if (madeOf === null) continue;
-    totals.push({ result: { ...row, apparatus }, mixed: isMixedSynchro(row), ...madeOf });
+    totals.push({ result: { ...row, apparatus }, ageGroup, mixed: isMixedSynchro(row), ...madeOf });
   }
   return totals;
 }
@@ -295,10 +316,7 @@ export function compareTotals(lang: Lang): (a: PersonalBest, b: PersonalBest) =>
   return (a, b) =>
     APPARATUS_ORDER.indexOf(a.result.apparatus) - APPARATUS_ORDER.indexOf(b.result.apparatus) ||
     Number(a.mixed) - Number(b.mixed) ||
-    collator.compare(
-      cleanAgeGroup(a.result.age_group, lang),
-      cleanAgeGroup(b.result.age_group, lang),
-    ) ||
+    collator.compare(cleanAgeGroup(a.ageGroup, lang), cleanAgeGroup(b.ageGroup, lang)) ||
     a.dives - b.dives ||
     collator.compare(a.heights.join(), b.heights.join());
 }
