@@ -2132,13 +2132,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Results kept for offline use and the diver list will be removed from this device. Your followed divers stay."
+            "value" : "Results kept for offline use and the diver list will be removed from this device. Your followed divers and clubs stay."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Les résultats gardés hors ligne et la liste des plongeurs seront effacés de cet appareil. Vos plongeurs suivis restent."
+            "value" : "Les résultats gardés hors ligne et la liste des plongeurs seront effacés de cet appareil. Vos plongeurs et clubs suivis restent."
           }
         }
       }

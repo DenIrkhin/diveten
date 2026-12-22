@@ -153,7 +153,7 @@ back; the kept replies, the diver list and the follows stay. Réglages shows the
 email. Sign out deletes the token, the kept replies and the diver list. The login sheet is ephemeral, so no Access
 cookie stays in Safari and every sign-in asks for a passkey or an emailed code again; sign-out needs no logout call.
 From version 1.0.4 the login sheet is private and shares no cookies with Safari. Versions before 1.0.4 leave a Cloudflare Access cookie in Safari until Access expires it. The followed divers stay on the device and show again
-after the next sign-in.
+after the next sign-in, as do the followed clubs.
 
 ## Test
 
