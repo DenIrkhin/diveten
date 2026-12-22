@@ -4,6 +4,7 @@
 import type { Lang } from "../i18n.ts";
 import { type DiverHistoryRow, listPoolResults, type PoolResultRow } from "./data.ts";
 import {
+  carryAgeGroup,
   comparableTotals,
   comparisonAgeGroup,
   comparisonKey,
@@ -79,11 +80,12 @@ export async function bestPlace(
   if (!best) return null;
   const own = best.result;
   const ageGroup = comparisonAgeGroup(own.age_group);
+  // The C1 and C2 prelims too for a C total: a C final's carried dives are counted from them.
   const rows = await listPoolResults(
     db,
     own.apparatus,
     own.sex,
-    (stored) => comparisonAgeGroup(stored) === ageGroup,
+    (stored) => comparisonAgeGroup(stored) === ageGroup || carryAgeGroup(stored) === ageGroup,
   );
 
   // What a total is made of is read from its diver's own results (a carried prelim).

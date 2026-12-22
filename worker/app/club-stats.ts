@@ -87,15 +87,19 @@ export function ageGroupOf(label: string): string | null {
 }
 
 /**
- * What ties a preliminary to its final: meet, sex, board and age group, with a birth-year half
- * (`C1`, `C2`) read as its letter, since those prelims share one final.
+ * The age group of the final an event's divers go on to: a birth-year half (`C1`, `C2`) is read as
+ * its letter, since those prelims share one final.
  */
-function eventKey(row: Omit<FinalRow, "diver_id">): string {
-  const group = row.age_group
+export function finalAgeGroup(label: string): string {
+  return label
     .trim()
     .replace(/^([A-F])\d\b/i, "$1")
     .toUpperCase();
-  return `${row.slug}|${row.sex}|${row.apparatus}|${group}`;
+}
+
+/** What ties a preliminary to its final: meet, sex, board and the final's age group. */
+function eventKey(row: Omit<FinalRow, "diver_id">): string {
+  return `${row.slug}|${row.sex}|${row.apparatus}|${finalAgeGroup(row.age_group)}`;
 }
 
 /**

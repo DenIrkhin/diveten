@@ -52,6 +52,9 @@ const BOYS: Event = { meet: WINTER, ordinal: 4, sex: "M" };
 const UNSEEN: Event = { meet: DRAFT, ordinal: 1 };
 // Cleo's own prelim: a carry is read from an earlier round printed with the same age group.
 const CLEO_PRELIM: Event = { meet: WINTER, ordinal: 5, round: "prelim" };
+// The C1 prelim's divers go on to the C final.
+const C1_PRELIM: Event = { meet: WINTER, ordinal: 6, round: "prelim", ageGroup: "C1" };
+const C_FINAL: Event = { meet: WINTER, ordinal: 7, ageGroup: "C" };
 
 const ENTRIES: Entry[] = [
   // Ana: 60 and 70 on two dives, 90 on three, so only the first two make a line.
@@ -63,6 +66,10 @@ const ENTRIES: Entry[] = [
   // Cleo is above, with two carried dives counted through her prelim.
   { event: CLEO_PRELIM, ordinal: 1, divers: [CLEO], points: [50] },
   { event: WINTER_FINAL, ordinal: 2, divers: [CLEO], points: [45], carried: 50 },
+  // The same two carried dives, from a C1 prelim into the C final.
+  { event: C1_PRELIM, ordinal: 1, divers: [CLEO], points: [50] },
+  { event: C_FINAL, ordinal: 1, divers: [CLEO], points: [45], carried: 50 },
+  { event: C_FINAL, ordinal: 2, divers: [ANA], points: [20, 20] },
   // None of these counts: exhibition, hidden diver, unpublished meet, the other sex.
   { event: WINTER_FINAL, ordinal: 3, divers: [DINA], points: [99, 99], status: "exhibition" },
   { event: WINTER_FINAL, ordinal: 4, divers: [HIDDEN], points: [98, 98] },
@@ -75,7 +82,17 @@ const ENTRIES: Entry[] = [
 
 function seed(): string[] {
   const meets = [AUTUMN, WINTER, DRAFT];
-  const events = [FINAL, PRELIM, WINTER_FINAL, SYNCHRO, BOYS, UNSEEN, CLEO_PRELIM];
+  const events = [
+    FINAL,
+    PRELIM,
+    WINTER_FINAL,
+    SYNCHRO,
+    BOYS,
+    UNSEEN,
+    CLEO_PRELIM,
+    C1_PRELIM,
+    C_FINAL,
+  ];
   const statements = [
     ...meets.flatMap((m, i) => [
       `INSERT INTO source_file (id, url, sha256, fetched_at, kind, parser_version, status, raw_key, problems) VALUES ('${m.slug}', 'https://example.org/${i}.pdf', '${m.slug}', '2026-03-02T00:00:00Z', 'iss_booklet', '1.4.0', 'ingested', '${i}.pdf', '[]')`,
@@ -173,6 +190,15 @@ describe("progress chart and places of a personal best", () => {
       ageGroup: { place: 1, of: 1, tied: false },
       club: { name: "CLUBA", place: 1, of: 1, tied: false },
     });
+  });
+
+  test("a C final that carries C1 prelim dives has its place in group C", async () => {
+    const clubA = (place: number) => ({
+      ageGroup: { place, of: 2, tied: false },
+      club: { name: "CLUBA", place, of: 2, tied: false },
+    });
+    expect(await places(CLEO, WINTER, 7, 1)).toEqual(clubA(1));
+    expect(await places(ANA, WINTER, 7, 2)).toEqual(clubA(2));
   });
 
   test("a synchro pair is one result, whichever diver asks", async () => {

@@ -134,7 +134,9 @@ legacy route.
 A list in `lists` or `bestInDiveTen` holds totals that compare with each other: one `sex`,
 `apparatus`, event kind (`mixed`), `ageGroup`, number of `dives` and dive `heights`. The rule for
 which totals count is the personal bests' (published meets, no hidden diver, no exhibition entry or
-team event, no total whose dives are not known). `ageGroup` is as printed on the list's top result.
+team event, no total whose dives or dive heights are not known). A final that carries prelim points
+counts the prelim's dives; a `C1` or `C2` prelim leads to the `C` final, and that total is in `C`.
+`ageGroup` is as printed on the list's top result.
 
 `rows` come best first: `rank` (equal totals share it, the next one skips it), `athletes` (one, or
 the two divers of a synchro pair), `total`, the meet's `city` and the `result`, shaped as an

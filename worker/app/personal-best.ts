@@ -4,6 +4,7 @@
 
 import { normalizeName } from "../../src/match/names.ts";
 import { APPARATUS_ORDER, cleanAgeGroup, type Lang } from "../i18n.ts";
+import { finalAgeGroup } from "./club-stats.ts";
 import {
   type DiverHistoryRow,
   type EntryDiverRow,
@@ -17,7 +18,7 @@ export interface PersonalBest {
   result: DiverHistoryRow & { apparatus: NonNullable<DiverHistoryRow["apparatus"]> };
   /** The dives the total is made of, those of a carried prelim included. */
   dives: number;
-  /** The heights dived from, lowest first ("5M", "7.5M"); empty on a board that prints none. */
+  /** The heights dived from, lowest first ("5M", "7.5M"); empty where the event has one height. */
   heights: string[];
   /** A mixed synchro event, its own event kind. */
   mixed: boolean;
@@ -64,10 +65,26 @@ type StoredDive = [number, number, number, string | null, string];
 const ROUND_ORDER = { prelim: 0, semi: 1, repechage: 2, final: 3 } as const;
 
 /**
+ * Whether the event alone tells the height of a dive printed without one: a springboard, or a synchro
+ * event whose title names 10 m. A synchro title that says only "Platform" can be dived from any height.
+ */
+function eventGivesHeight({ apparatus, title }: DiverHistoryRow): boolean {
+  return (
+    apparatus === "1m" ||
+    apparatus === "3m" ||
+    apparatus === "synchro_3m" ||
+    (apparatus === "synchro_10m" && /\b10 ?m\b/i.test(title))
+  );
+}
+
+const pointsOf = (dives: readonly StoredDive[]): number =>
+  dives.reduce((sum, dive) => sum + dive[2], 0);
+
+/**
  * What a result's total is made of, or null when the stored dives do not tell: no dives (a row read
  * from a standings page), a total that is not the carried points plus the dives' points (a final
- * printed with an unmarked carry, a dive line not read), a platform dive with no printed height, or a carry whose dive count the prelim of
- * the same meet does not give.
+ * printed with an unmarked carry, a dive line not read), a dive whose height is not known, or a carry
+ * whose dive count the earlier round of the same meet does not give.
  */
 function totalMadeOf(
   row: DiverHistoryRow,
@@ -76,20 +93,22 @@ function totalMadeOf(
 ): { dives: number; heights: string[] } | null {
   const own = divesOf(row);
   if (own.length === 0) return null;
-  const points = own.reduce((sum, dive) => sum + dive[2], 0);
-  if (Math.abs(row.total - (row.carried_total ?? 0) - points) >= 0.05) return null;
+  if (Math.abs(row.total - (row.carried_total ?? 0) - pointsOf(own)) >= 0.05) return null;
 
   let all = own;
   if (row.carried_total !== null) {
-    // The carried points are the running total of an earlier round after some number of dives.
+    // The carried points are the running total of an earlier round after some number of dives. A C1
+    // or C2 prelim leads to the C final, and older booklets print the prelim with no round.
+    const group = carryAgeGroup(row.age_group);
     let carried: StoredDive[] | null = null;
     for (const earlier of history) {
       if (
         earlier.slug !== row.slug ||
         earlier.apparatus !== row.apparatus ||
         earlier.sex !== row.sex ||
-        earlier.age_group !== row.age_group ||
-        (earlier.round !== "prelim" && earlier.round !== "semi")
+        carryAgeGroup(earlier.age_group) !== group ||
+        earlier.round === "final" ||
+        earlier.round === "repechage"
       ) {
         continue;
       }
@@ -97,6 +116,8 @@ function totalMadeOf(
       for (const dive of dives) {
         if (Math.abs(dive[1] - row.carried_total) >= 0.005) continue;
         const upTo = dives.filter((d) => d[0] <= dive[0]);
+        // That round itself started from carried points: its dives are not all of them.
+        if (Math.abs(pointsOf(upTo) - row.carried_total) >= 0.05) continue;
         // Two possible dive counts: not known.
         if (carried !== null && carried.length !== upTo.length) return null;
         carried = upTo;
@@ -109,8 +130,7 @@ function totalMadeOf(
   const heights = new Set<string>();
   for (const dive of all) {
     if (dive[3]) heights.add(dive[3].toUpperCase());
-    // A platform dive with no printed height: the heights behind the total are not known.
-    else if (row.apparatus === "platform") return null;
+    else if (!eventGivesHeight(row)) return null;
   }
   return {
     dives: all.length,
@@ -142,7 +162,7 @@ export function bestDives(history: readonly DiverHistoryRow[]): BestDive[] {
       continue;
     }
     for (const [, , points, printed, code] of JSON.parse(row.dives) as StoredDive[]) {
-      if (points <= 0 || (board === "platform" && !printed)) continue;
+      if (points <= 0 || (!printed && !eventGivesHeight(row))) continue;
       const height = printed ? printed.toUpperCase() : null;
       const key = `${board}|${code}|${height ?? ""}`;
       const kept = best.get(key);
@@ -194,6 +214,11 @@ export function bestsPeriods(history: readonly DiverHistoryRow[], lang: Lang): B
 /** An age group as totals are compared by it. */
 export function comparisonAgeGroup(ageGroup: string): string {
   return normalizeName(cleanAgeGroup(ageGroup, "en"));
+}
+
+/** The compared age group of the final whose carried points an event's dives can be (C1 and C2 give C). */
+export function carryAgeGroup(ageGroup: string): string {
+  return comparisonAgeGroup(finalAgeGroup(ageGroup));
 }
 
 /** Two totals compare when their keys are equal: board, event kind, age group, dives and heights. */

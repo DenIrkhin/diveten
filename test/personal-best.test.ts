@@ -108,6 +108,46 @@ describe("personalBests", () => {
     ]);
   });
 
+  test("a C final carries the dives of a C1 prelim or of a prelim printed with no round", () => {
+    const final = { age_group: "C - Groupe", carried_total: 30, event_ordinal: 1 };
+    expect(
+      summary([
+        row("m", [[10], [20]], { age_group: "C1", round: "prelim" }),
+        row("m", [[40]], final),
+        row("n", [[10], [20]], { age_group: "C", round: null }),
+        row("n", [[50]], final),
+        // Another group's prelim is never the source.
+        row("o", [[10], [20]], { age_group: "B", round: "prelim" }),
+        row("o", [[90]], final),
+      ]),
+    ).toEqual([
+      ["o", 30, 2, []],
+      ["n", 30, 2, []],
+      ["n", 80, 3, []],
+      ["m", 30, 2, []],
+    ]);
+  });
+
+  test("a final carrying a semifinal that itself carried points is not compared", () => {
+    // The semifinal's running total (60) holds 30 points of prelim dives it does not list.
+    const semi = row("m", [[10], [20]], { round: "semi", carried_total: 30 });
+    const final = row("m", [[40]], { carried_total: 60, event_ordinal: 1 });
+    expect(summary([semi, final])).toEqual([]);
+  });
+
+  test("a dive with no printed height counts only where the event gives the height", () => {
+    const pair = { apparatus: "synchro_10m" as const };
+    expect(
+      summary([
+        row("ten", [[40]], { ...pair, title: "Mens-Hommes Open 10 M Synchro Finals" }),
+        row("any", [[90]], { ...pair, title: "Filles A - Groupe Plate-forme Synchro Finales" }),
+        row("high", [[90]], { apparatus: "high_diving" }),
+        row("hand", [[90]], { apparatus: "handstand" }),
+        row("rip", [[90]], { apparatus: "rip" }),
+      ]),
+    ).toEqual([["ten", 40, 1, []]]);
+  });
+
   test("a total whose dives are not all known is not compared", () => {
     expect(
       summary([
