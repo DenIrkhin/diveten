@@ -907,12 +907,12 @@ h2 {
   font-size: 0.85rem;
 }
 
-.compare-value {
+/* #main: over the rule that centres every link's content in its 44 px target. */
+#main .compare-value {
   display: flex;
   flex-direction: column;
   justify-content: center;
   align-items: flex-start;
-  min-height: 44px;
   color: var(--text);
 }
 
