@@ -1,6 +1,13 @@
 # Changelog
 
 ## Unreleased
+- A season ranking, on the web and in the iOS app, reached from the meets list: every meet from
+  1 September to 31 August together, by age group and board, with one row per athlete or synchro
+  pair showing their best total, the meet and its date. A row opens that result. Women's, men's and
+  mixed events, different numbers of dives and different dive heights are separate lists.
+- A club's page also shows "Best in DiveTen": the club's best total in each of those lists, by age
+  group. These are the results published in DiveTen, not official records.
+
 - A club's page, on the web and in the app, now shows its medal count, its best athletes by event,
   its age groups and its seasons, then its ten newest meets with their city, with the older ones one
   tap away. Medals are places 1 to 3 of the deciding round, without visitors or exhibition entries.

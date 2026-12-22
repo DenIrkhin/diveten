@@ -867,6 +867,26 @@ h2 {
   white-space: nowrap;
 }
 
+/* Season ranking and a club's best results */
+.ranking-note {
+  margin-bottom: 16px;
+}
+.best-rank {
+  min-width: 2ch;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.best-group summary {
+  min-height: 44px;
+  padding: 8px 0;
+  cursor: pointer;
+}
+
+.best-group summary h3 {
+  display: inline;
+}
+
 
 .badge-round {
   display: inline-block;

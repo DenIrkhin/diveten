@@ -6,10 +6,12 @@ import { redirectOldHostPage } from "../old-host-redirect.ts";
 import { parseCalendarState, torontoToday } from "./calendar.ts";
 import {
   diverIndexJson,
+  getClubBests,
   getClubStats,
   getEvent,
   getLatestCalendar,
   getPublishedMeet,
+  getSeasonRanking,
   getVisibleClub,
   getVisibleDiver,
   getVisibleEntry,
@@ -52,9 +54,10 @@ import {
   renderMeetsPage,
   renderNotFoundPage,
   renderPersonalBestsPage,
+  renderSeasonRankingPage,
   renderSettingsPage,
 } from "./render.ts";
-import { meetSeason } from "./season.ts";
+import { meetSeason, seasonsOf } from "./season.ts";
 
 const APP_CSP_HEADER =
   "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
@@ -474,6 +477,20 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
     );
   }
 
+  if (pathname === "/ranking") {
+    const seasons = seasonsOf(await listPublishedMeets(env.DB, env.RAW));
+    const asked = url.searchParams.get("season");
+    const season = seasons.find((s) => s === asked) ?? seasons[0] ?? null;
+    const lists = season === null ? [] : await getSeasonRanking(env.DB, env.RAW, season);
+    return htmlResponse(
+      renderSeasonRankingPage(ctx, { seasons, season, lists }),
+      200,
+      request.method,
+      setCookie,
+      lang,
+    );
+  }
+
   if (pathname === "/clubs") {
     const query = (url.searchParams.get("q") ?? "").trim();
     const sortParam = url.searchParams.get("sort");
@@ -529,13 +546,14 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
     if (!club) {
       return htmlResponse(renderNotFoundPage(ctx), 404, request.method, setCookie, lang);
     }
-    const [athletes, meets, stats] = await Promise.all([
+    const [athletes, meets, stats, bests] = await Promise.all([
       listClubAthletes(env.DB, club.id),
       listClubMeets(env.DB, club.id),
       getClubStats(env.DB, club.id),
+      getClubBests(env.DB, env.RAW, club.id),
     ]);
     return htmlResponse(
-      renderClubPage(ctx, club, athletes, meets, stats),
+      renderClubPage(ctx, club, athletes, meets, stats, bests),
       200,
       request.method,
       setCookie,

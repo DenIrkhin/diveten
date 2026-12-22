@@ -1,5 +1,7 @@
 import type { EntryTable, EventTable } from "../db.ts";
 import { type ClubFinalRow, type ClubStats, type ClubStatsRow, clubStats } from "./club-stats.ts";
+import { type RankingList, type RankingSourceRow, rankingLists, topOfEach } from "./rankings.ts";
+import { seasonBounds } from "./season.ts";
 
 const NOT_HIDDEN =
   "NOT EXISTS (SELECT 1 FROM entry_diver hx JOIN diver hd ON hd.id = hx.diver_id WHERE hx.entry_id = en.id AND hd.hidden = 1)";
@@ -340,6 +342,8 @@ interface StoredCopy<Row> {
   /** Stored in the copy's custom metadata; a copy with another format is rebuilt. */
   format: string;
   query: string;
+  /** Values for `query`'s placeholders; the copy's `key` must name them. */
+  params?: string[];
   encode: (rows: Row[]) => string;
 }
 
@@ -372,9 +376,10 @@ async function storedForDataVersion<Row>(
     console.error(`Stored copy ${copy.key}: R2 read failed, building from D1`, error);
   }
 
+  const query = db.prepare(copy.query);
   const [versionRes, rowsRes] = await db.batch([
     db.prepare(DATA_VERSION_SQL),
-    db.prepare(copy.query),
+    copy.params ? query.bind(...copy.params) : query,
   ]);
   const version = String((versionRes as D1Result<{ version: number }>).results[0]?.version);
   const body = copy.encode((rowsRes as D1Result<Row>).results);
@@ -742,6 +747,76 @@ export async function listClubMeets(db: D1Database, clubId: string): Promise<Clu
     .bind(clubId)
     .all<ClubMeetRow>();
   return res.results;
+}
+
+/** One row per diver of each entry of a published meet that `where` admits, team events left out. */
+const rankingSql = (where: string) =>
+  `SELECT en.id AS entry_id, d.id AS diver_id, d.display_name,
+          m.slug, m.name, m.city, m.start_date, m.end_date,
+          e.source_ordinal AS event_ordinal, e.title, e.sex, e.age_group, e.apparatus, e.round,
+          en.source_ordinal AS entry_ordinal, en.rank, en.total, en.carried_total, en.status,
+          COALESCE(c.code, en.raw_club) AS club, c.id AS club_id,
+          EXISTS (SELECT 1 FROM dive dv WHERE dv.entry_id = en.id) AS has_dives,
+          (SELECT json_group_array(json_array(dv.round_no, dv.running_total, dv.points, dv.height, dv.code))
+           FROM dive dv WHERE dv.entry_id = en.id) AS dives
+   FROM meet m
+   JOIN event e ON e.meet_id = m.id
+   JOIN entry en ON en.event_id = e.id
+   JOIN entry_diver ed ON ed.entry_id = en.id
+   JOIN diver d ON d.id = ed.diver_id
+   LEFT JOIN club c ON c.id = en.club_id
+   WHERE ${where} AND m.published = 1 AND e.apparatus IS NOT 'team' AND ${NOT_HIDDEN}
+   ORDER BY m.start_date, m.slug, e.source_ordinal, en.source_ordinal, ed.position`;
+
+const SEASON_RANKING_SQL = rankingSql("m.start_date >= ?1 AND m.start_date < ?2");
+const CLUB_BESTS_SQL = rankingSql("en.club_id = ?1");
+
+// Raise when the rankings' rule or stored shape changes (rankings.ts, `comparableTotals`): the SQL
+// hash alone does not see a change in the code that reads the rows.
+const RANKINGS_ENCODING = "1";
+
+export const SEASON_RANKING_FORMAT = formatTag(RANKINGS_ENCODING, SEASON_RANKING_SQL);
+export const CLUB_BESTS_FORMAT = formatTag(RANKINGS_ENCODING, CLUB_BESTS_SQL);
+
+/**
+ * The season's ranking lists over all its meets. Built once per data version and season, and
+ * stored in R2 (`storedForDataVersion`). `season` must be one of the published meets' seasons.
+ */
+export async function getSeasonRanking(
+  db: D1Database,
+  raw: R2Bucket,
+  season: string,
+): Promise<RankingList[]> {
+  const copy: StoredCopy<RankingSourceRow> = {
+    key: `derived/season-ranking/${season}.json`,
+    format: SEASON_RANKING_FORMAT,
+    query: SEASON_RANKING_SQL,
+    params: seasonBounds(season),
+    encode: (rows) => JSON.stringify(rankingLists(rows)),
+  };
+  const { body } = await storedForDataVersion(db, raw, copy, await readDataVersion(db));
+  return JSON.parse(body) as RankingList[];
+}
+
+/**
+ * The club's best result in each list, over every published meet ("best in DiveTen"). Built once
+ * per data version and club, and stored in R2 (`storedForDataVersion`). `clubId` must be a visible
+ * club's id.
+ */
+export async function getClubBests(
+  db: D1Database,
+  raw: R2Bucket,
+  clubId: string,
+): Promise<RankingList[]> {
+  const copy: StoredCopy<RankingSourceRow> = {
+    key: `derived/club-bests/${clubId}.json`,
+    format: CLUB_BESTS_FORMAT,
+    query: CLUB_BESTS_SQL,
+    params: [clubId],
+    encode: (rows) => JSON.stringify(topOfEach(rankingLists(rows))),
+  };
+  const { body } = await storedForDataVersion(db, raw, copy, await readDataVersion(db));
+  return JSON.parse(body) as RankingList[];
 }
 
 /** The club's medals, seasons, age groups and best divers by apparatus (`clubStats`). */

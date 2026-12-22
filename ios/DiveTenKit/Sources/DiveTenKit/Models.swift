@@ -361,6 +361,36 @@ public struct ClubBestBoard: Decodable, Sendable, Equatable {
     public let athletes: [ClubBestAthlete]
 }
 
+/// One ranked diver, or the two divers of a synchro pair.
+public struct RankingRow: Decodable, Sendable, Equatable {
+    /// Equal totals share a rank; the next one skips it.
+    public let rank: Int
+    public let athletes: [AthleteRef]
+    public let total: Double
+    public let city: String?
+    public let result: AthleteResult
+}
+
+/// Totals that compare with each other, best first: one sex, board, event kind, age group, number
+/// of dives and dive heights.
+public struct RankingList: Decodable, Sendable, Equatable {
+    public let sex: Sex?
+    public let apparatus: String
+    public let mixed: Bool
+    public let ageGroup: String
+    public let dives: Int
+    public let heights: [String]
+    public let rows: [RankingRow]
+}
+
+/// `GET /api/v1/rankings`: the season ranking. `season` is `nil` when no meet has a date.
+public struct RankingsReply: Decodable, Sendable, Equatable {
+    public let season: String?
+    /// Newest first.
+    public let seasons: [String]
+    public let lists: [RankingList]
+}
+
 public struct ClubReply: Decodable, Sendable, Equatable {
     public let club: ClubItem
     public let athletes: [ClubAthlete]
@@ -370,6 +400,8 @@ public struct ClubReply: Decodable, Sendable, Equatable {
     public let seasons: [ClubSeason]?
     public let ageGroups: [ClubAgeGroup]?
     public let bestByApparatus: [ClubBestBoard]?
+    /// The club's best result in each list ("best in DiveTen").
+    public let bestInDiveTen: [RankingList]?
 }
 
 public struct ErrorBody: Decodable, Sendable, Equatable {

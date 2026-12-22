@@ -136,9 +136,10 @@ private struct PersonalBests: View {
 }
 
 /// One best: its name in bold over the meet line in grey, the points on the right. At the
-/// accessibility text sizes the points go on their own line.
-private struct BestRow: View {
+/// accessibility text sizes the points go on their own line. A ranking adds the rank in front.
+struct BestRow: View {
     @Environment(\.dynamicTypeSize) private var typeSize
+    var rank: (number: Int, spoken: String)? = nil
     let name: String
     let meta: [String]
     let points: String
@@ -149,6 +150,12 @@ private struct BestRow: View {
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Space.xs))
             : AnyLayout(HStackLayout(alignment: .center, spacing: Theme.Space.m))
         layout {
+            if let rank {
+                Text(verbatim: "\(rank.number)")
+                    .font(Theme.TypeScale.points)
+                    .foregroundStyle(Theme.Palette.textSecondary)
+                    .accessibilityLabel(rank.spoken)
+            }
             VStack(alignment: .leading, spacing: Theme.Space.xxs) {
                 Text(name)
                     .font(Theme.TypeScale.rowTitle)

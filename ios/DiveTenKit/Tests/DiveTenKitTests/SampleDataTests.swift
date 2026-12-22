@@ -14,7 +14,7 @@ private let bundledFolder = URL(filePath: #filePath)
 /// One request of each route the client sends.
 private let routes: [Route] = [
     .info, .meets, .meet("s"), .event("s", 1), .entry("s", 1, 2), .calendar, .searchAthletes("le"), .diverIndex,
-    .latest(["a"]), .athlete("a"), .personalBests("a"), .clubs, .club("c"),
+    .latest(["a"]), .athlete("a"), .personalBests("a"), .clubs, .club("c"), .rankings(season: nil),
 ]
 
 /// The meets, athletes and clubs a walk of the bundled replies has seen and opened. Every reply that
@@ -99,7 +99,7 @@ private struct SampleWorld {
             names == [
                 "info.json", "meets.json", "meet.json", "event.json", "entry.json", "calendar.json",
                 "athletes-search.json", "athletes-index.json", "athletes-latest.json", "athlete.json",
-                "athlete-bests.json", "clubs.json", "club.json",
+                "athlete-bests.json", "clubs.json", "club.json", "rankings.json",
             ])
         #expect(Set(names.compactMap { $0 }) == Set(SampleData.fileNames))
         #expect(SampleData.fileName(for: "/api/v1/unknown") == nil)
@@ -142,6 +142,7 @@ private struct SampleWorld {
         #expect(try await client.athlete(id: "a").value.results.count == 2)
         #expect(try await client.clubs().value.clubs.count == 2)
         #expect(try await client.club(id: "c").value.athletes.count == 3)
+        #expect(try await client.rankings(season: nil).value.lists.count == 1)
         let (_, missing) = try await transport.send(URLRequest(url: URL(string: "https://diveten.com/api/v1/nope")!))
         #expect(missing.statusCode == 404)
     }

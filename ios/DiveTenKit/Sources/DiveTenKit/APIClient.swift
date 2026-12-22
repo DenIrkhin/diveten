@@ -3,6 +3,8 @@ import Foundation
 enum Route: Equatable, Sendable {
     case info, meets, meet(String), event(String, Int), entry(String, Int, Int), calendar
     case searchAthletes(String), diverIndex, latest([String]), athlete(String), personalBests(String), clubs, club(String)
+    /// `nil`: the newest season.
+    case rankings(season: String?)
 
     var path: String {
         switch self {
@@ -12,6 +14,7 @@ enum Route: Equatable, Sendable {
         case .event(let slug, let ordinal): "api/v1/meets/\(slug)/events/\(ordinal)"
         case .entry(let slug, let event, let entry): "api/v1/meets/\(slug)/events/\(event)/entries/\(entry)"
         case .calendar: "api/v1/calendar"
+        case .rankings: "api/v1/rankings"
         case .searchAthletes: "api/v1/athletes"
         case .diverIndex: "api/v1/athletes/index"
         case .latest: "api/v1/athletes/latest"
@@ -28,6 +31,8 @@ enum Route: Equatable, Sendable {
             [URLQueryItem(name: "q", value: query.trimmingCharacters(in: .whitespacesAndNewlines))]
         case .latest(let ids):
             [URLQueryItem(name: "ids", value: ids.joined(separator: ","))]
+        case .rankings(let season?):
+            [URLQueryItem(name: "season", value: season)]
         default:
             []
         }
@@ -102,6 +107,10 @@ public struct APIClient: Sendable {
 
     public func calendar() async throws -> Loaded<CalendarReply> {
         try await load(.calendar)
+    }
+
+    public func rankings(season: String?) async throws -> Loaded<RankingsReply> {
+        try await load(.rankings(season: season))
     }
 
     /// The server's search. Its replies are not kept: offline, or with the server out of reach, the

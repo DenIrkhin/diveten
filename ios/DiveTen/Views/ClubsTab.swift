@@ -214,6 +214,7 @@ private struct ClubDetail: View {
     }
 
     @ViewBuilder private var highlights: some View {
+        bestInDiveTen
         ForEach(reply.bestByApparatus ?? [], id: \.apparatus) { board in
             Section {
                 ForEach(board.athletes, id: \.id) { athlete in
@@ -265,6 +266,33 @@ private struct ClubDetail: View {
                 }
             } header: {
                 SectionTitle(text: t(.clubSeasons))
+            }
+            .surfaceRow()
+        }
+    }
+
+    /// The club's best result in each list, one section per age group, in the reply's order.
+    @ViewBuilder private var bestInDiveTen: some View {
+        let groups = RankingGroup.of(reply.bestInDiveTen ?? [], t: t)
+        ForEach(Array(groups.enumerated()), id: \.element.id) { index, group in
+            Section {
+                ForEach(Array(group.lists.enumerated()), id: \.offset) { _, list in
+                    ForEach(Array(list.rows.enumerated()), id: \.offset) { _, row in
+                        RankingRowLink(t: t, list: list, row: row, title: rankingLabel(list, t: t, withBoard: true))
+                            .accessibilityIdentifier("club.bestInDiveTen")
+                    }
+                }
+            } header: {
+                VStack(alignment: .leading, spacing: Theme.Space.xxs) {
+                    if index == 0 {
+                        SectionTitle(text: t(.bestInDiveTen))
+                    }
+                    SectionTitle(text: group.label)
+                }
+            } footer: {
+                if index == groups.count - 1 {
+                    Text(t(.bestInDiveTenNote))
+                }
             }
             .surfaceRow()
         }

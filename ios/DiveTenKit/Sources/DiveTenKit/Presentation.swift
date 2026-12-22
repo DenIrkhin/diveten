@@ -140,8 +140,7 @@ public enum EventText {
         title: String, sex: Sex?, ageGroup: String, apparatus: String?, round: String?, lang: Lang
     ) -> String {
         guard let apparatus, boardOrder.contains(apparatus) else { return title }
-        var sexWord = sexPrefix(title, lang: lang) ?? ""
-        if sexWord.isEmpty, let sex { sexWord = sexFallback(sex, lang: lang) }
+        let sexWord = Self.sexWord(title: title, sex: sex, lang: lang)
         let roundless = ["team", "handstand", "high_diving"].contains(apparatus)
         let roundWord = Self.round(round, lang: lang) ?? ""
         if roundWord.isEmpty && !roundless && sexWord.isEmpty { return title }
@@ -240,8 +239,11 @@ public enum EventText {
         return !(next.isLetter || next.isNumber || next == "_")
     }
 
-    /// `SEX_FALLBACK` (`worker/i18n.ts:612-616`).
-    private static func sexFallback(_ sex: Sex, lang: Lang) -> String {
+    /// The web's `sexWord`: the word the booklet's title starts with, else one from the event's sex;
+    /// "" when neither tells.
+    public static func sexWord(title: String, sex: Sex?, lang: Lang) -> String {
+        if let prefix = sexPrefix(title, lang: lang) { return prefix }
+        guard let sex else { return "" }
         let fr = lang == .fr
         switch sex {
         case .female: return fr ? "Femmes" : "Women"

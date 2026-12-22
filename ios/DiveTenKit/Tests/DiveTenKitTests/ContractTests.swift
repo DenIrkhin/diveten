@@ -48,6 +48,7 @@ let modelByFixture: [String: @Sendable (Data) throws -> Void] = [
     "athlete-bests.json": model(PersonalBestsReply.self),
     "clubs.json": model(ClubsReply.self),
     "club.json": model(ClubReply.self),
+    "rankings.json": model(RankingsReply.self),
     "error.json": model(ErrorBody.self),
 ]
 
@@ -56,7 +57,7 @@ private let slugB = "b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a
 @Suite struct ContractTests {
     @Test func everyFixtureDecodes() throws {
         let names = try Fixture.names()
-        #expect(names.count == 17)
+        #expect(names.count == 18)
         for name in names {
             guard let decode = modelByFixture[name] else {
                 Issue.record("\(name) has no model in ContractTests: add one")

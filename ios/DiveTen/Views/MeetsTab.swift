@@ -36,6 +36,11 @@ private struct MeetsList: View {
         let shown = MeetList.sort(
             MeetList.filter(meets, query: "", level: level), by: sort, direction: direction, lang: t.lang)
         List {
+            NavigationLink(value: Destination.rankings) {
+                Label(t(.seasonRanking), systemImage: "list.number")
+            }
+            .accessibilityIdentifier("meets.ranking")
+            .surfaceRow()
             LevelChips(t: t, selection: $level).surfaceRow()
             if shown.isEmpty {
                 Text(level == nil ? t(.noMeets) : t(.noMeetsFound))

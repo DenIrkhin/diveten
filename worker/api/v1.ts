@@ -14,10 +14,12 @@ import {
   type EntryDiverRow,
   type EntryRow,
   type EventRow,
+  getClubBests,
   getClubStats,
   getEvent,
   getLatestCalendar,
   getPublishedMeet,
+  getSeasonRanking,
   getVisibleClub,
   getVisibleDiver,
   getVisibleEntry,
@@ -44,6 +46,8 @@ import {
   bestsPeriods,
   entryPersonalBests,
 } from "../app/personal-best.ts";
+import { type RankingList, sortRankingLists } from "../app/rankings.ts";
+import { seasonsOf } from "../app/season.ts";
 import type { Bindings } from "../index.ts";
 import {
   handleAppSignInCallback,
@@ -227,6 +231,19 @@ function bestsPeriodItem({ year, totals, dives }: BestsPeriod) {
   };
 }
 
+function rankingListItem({ rows, ...list }: RankingList) {
+  return {
+    ...list,
+    rows: rows.map((row) => ({
+      rank: row.rank,
+      athletes: row.athletes,
+      total: row.total,
+      city: row.result.city,
+      result: athleteResult(row.result),
+    })),
+  };
+}
+
 function clubItem(c: ClubRow) {
   return {
     id: c.id,
@@ -369,6 +386,20 @@ export async function handleApiV1(request: Request, env: Bindings): Promise<Resp
     });
   }
 
+  if (pathname === "/api/v1/rankings") {
+    const seasons = seasonsOf(await listPublishedMeets(db, env.RAW));
+    // No `season`: the newest one. An unknown one is not found.
+    const asked = url.searchParams.get("season");
+    const season = asked ?? seasons[0] ?? null;
+    if (asked !== null && !seasons.includes(asked)) return notFound(request);
+    const lists = season === null ? [] : await getSeasonRanking(db, env.RAW, season);
+    return reply(request, {
+      season,
+      seasons,
+      lists: sortRankingLists(lists, "en").map(rankingListItem),
+    });
+  }
+
   if (pathname === "/api/v1/calendar") {
     const calendar = await getLatestCalendar(db);
     if (!calendar) return reply(request, { season: null, entries: [] });
@@ -461,10 +492,11 @@ export async function handleApiV1(request: Request, env: Bindings): Promise<Resp
     const clubId = parseDiverId(clubMatch[1]);
     const club = clubId === null ? null : await getVisibleClub(db, clubId);
     if (!club) return notFound(request);
-    const [athletes, meets, stats] = await Promise.all([
+    const [athletes, meets, stats, bests] = await Promise.all([
       listClubAthletes(db, club.id),
       listClubMeets(db, club.id),
       getClubStats(db, club.id),
+      getClubBests(db, env.RAW, club.id),
     ]);
     return reply(request, {
       club: clubItem(club),
@@ -487,6 +519,7 @@ export async function handleApiV1(request: Request, env: Bindings): Promise<Resp
         endDate: m.end_date,
       })),
       ...stats,
+      bestInDiveTen: sortRankingLists(bests, "en").map(rankingListItem),
     });
   }
 
