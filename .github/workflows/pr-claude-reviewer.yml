@@ -530,7 +530,8 @@ jobs:
       #
       # Pinned by commit SHA with the release in a comment. v1.0.269 locks
       # @anthropic-ai/claude-agent-sdk 0.3.319, which bundles Claude Code 2.1.319; 2.1.280 is the
-      # first CLI that knows `claude-opus-5-6`. `github_token` makes the action use the runner
+      # first CLI that knows `claude-opus-5-5`; the pinned 2.1.319 does not list `claude-opus-5-6`
+      # but accepts it. `github_token` makes the action use the runner
       # token and skip the Anthropic GitHub App OIDC exchange, which refuses to mint unless this
       # file matches `main`'s byte for byte (that would leave every PR touching this workflow
       # unreviewable); comments post as `github-actions[bot]`. `track_progress` forces tag mode, the
