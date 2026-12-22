@@ -185,6 +185,8 @@ private struct LevelChips: View {
                 .padding(.horizontal, Theme.Space.m)
                 .padding(.vertical, Theme.Space.xs)
                 .background(isSelected ? Theme.Palette.brand : Theme.Palette.surfaceRaised, in: Capsule())
+                // Keeps wrapped lines apart where a capsule is taller than the 44 pt below.
+                .padding(.vertical, Theme.Space.xxs)
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
         }
