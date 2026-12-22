@@ -1,5 +1,5 @@
 // What a club page adds up from the club's own result rows. Only published meets and entries with
-// no hidden diver reach these functions (`listClubStatsRows`).
+// no hidden diver reach these functions (`getClubStats`).
 import type { EntryTable, EventTable } from "../db.ts";
 import { meetSeason } from "./season.ts";
 

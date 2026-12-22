@@ -1149,7 +1149,7 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     medalSilver: "Argent",
     medalBronze: "Bronze",
     medalsNote:
-      "Places 1 à 3 de la ronde décisive (la finale, ou la ronde unique), sans les invités ni les inscriptions hors concours.",
+      "Places 1 à 3 de la ronde décisive (la finale, ou la ronde unique), sans les visiteurs ni les inscriptions hors concours.",
     latestMeet: "Dernière compétition",
     meetCountSingle: "1 compétition",
     meetCountPlural: "{count} compétitions",
