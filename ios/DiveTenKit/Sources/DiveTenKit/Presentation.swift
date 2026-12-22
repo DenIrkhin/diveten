@@ -349,6 +349,21 @@ public enum DateText {
     }
 }
 
+/// A meet's first and last day, for the phone's calendar: calendar days with no time zone. `nil`
+/// exactly where `DateText.range` shows "Date inconnue".
+public struct MeetDays: Equatable, Sendable {
+    public let first: DateComponents
+    public let last: DateComponents
+
+    public init?(start: String?, end: String?) {
+        guard let firstDay = DateText.day(start ?? end), let lastDay = DateText.day(end ?? start),
+            firstDay <= lastDay
+        else { return nil }
+        first = DateText.utcCalendar.dateComponents([.year, .month, .day], from: firstDay)
+        last = DateText.utcCalendar.dateComponents([.year, .month, .day], from: lastDay)
+    }
+}
+
 /// The calendar page's links, as the web shows them (`worker/i18n.ts`, `calendarLinkKind` and
 /// `calendarLinkLabel`).
 public enum CalendarLinks {

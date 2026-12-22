@@ -180,7 +180,7 @@ private struct LevelChips: View {
     }
 }
 
-/// A meet: dates and pool, the original booklet, the sex filter (when the events have two or more
+/// A meet: dates and pool, the original booklet, "Ajouter au calendrier" for a dated meet, the sex filter (when the events have two or more
 /// of girls, boys and mixed), and the events by board in the web's order
 /// (`worker/app/render.ts:571-646`). An event opens its ranking.
 struct MeetView: View {
@@ -226,6 +226,12 @@ private struct MeetEvents: View {
                         .foregroundStyle(Theme.Palette.brand)
                         .accessibilityIdentifier("meet.pdf")
                         .surfaceRow()
+                }
+                if let days = MeetDays(start: meet.startDate, end: meet.endDate) {
+                    AddToCalendarButton(
+                        t: t, draft: CalendarDraft(title: meet.name, days: days, place: place, notes: nil)
+                    )
+                    .surfaceRow()
                 }
                 if sexes.count >= 2 {
                     Picker(t(.filterEvents), selection: $sex) {
@@ -274,9 +280,14 @@ private struct MeetEvents: View {
     /// Dates, then the pool and city when the booklet names them.
     private var meta: String {
         let dates = t.dates(reply.meet.startDate, reply.meet.endDate)
+        return place.map { "\(dates) · \($0)" } ?? dates
+    }
+
+    /// The pool and city, when the booklet names them.
+    private var place: String? {
         let place = [reply.meet.venue, reply.meet.city].compactMap { $0 }.filter { !$0.isEmpty }
             .joined(separator: ", ")
-        return place.isEmpty ? dates : "\(dates) · \(place)"
+        return place.isEmpty ? nil : place
     }
 
     /// The sexes the events have, out of girls, boys and mixed; an event of unknown sex counts for none.

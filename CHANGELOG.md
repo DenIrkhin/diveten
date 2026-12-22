@@ -3,6 +3,8 @@
 ## Unreleased
 - In the iOS app, a star on a club's page follows the whole club. Followed clubs are listed with the
   followed divers and stay on the device.
+- In the iOS app, a meet with a date can be added to the phone's calendar, from the calendar or
+  from its own page. The app asks for no permission and does not read the calendar.
 - A club's page, on the web and in the app, now shows its medal count, its best athletes by event,
   its age groups and its seasons, then its ten newest meets with their city, with the older ones one
   tap away. Medals are places 1 to 3 of the deciding round, without visitors or exhibition entries.

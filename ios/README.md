@@ -55,7 +55,9 @@ and "Non exécuté" as the points.
   the choice stays on the device), with a sort menu
   (dates, name, level). The list shows upcoming meets first with undated ones after them, then past
   ones. The month grid starts weeks on Sunday, marks every day of each meet, and lists a tapped
-  day's meets, then the undated ones, under it. Links open in Safari.
+  day's meets, then the undated ones, under it. Links open in Safari. A dated meet, here and on its
+  meet page, has "Ajouter au calendrier": it opens the system's event editor with the meet as an
+  all-day event, so the app asks for no calendar permission.
 - **Athlètes:** the followed divers, each with the first result of their newest meet, or a line that
   says how to follow one. A diver's page shows the clubs and the results Par compétition or Par
   tremplin (best totals by board and age group, then each board's results); a result printed only

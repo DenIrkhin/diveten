@@ -192,7 +192,7 @@ private struct CalendarList: View {
 
 /// One meet of the calendar. Title, dates and place, section and Sportity code are one VoiceOver
 /// sentence; the links follow it, each read with the meet's title ("Invitation, Invitation de Noël de
-/// Sainte-Ondine").
+/// Sainte-Ondine"), then, for a dated meet, "Ajouter au calendrier".
 struct CalendarRow: View {
     let t: AppText
     let entry: CalendarEntry
@@ -225,6 +225,13 @@ struct CalendarRow: View {
                 .foregroundStyle(Theme.Palette.brand)
                 .accessibilityLabel(Text(verbatim: "\(link.label), \(entry.title)"))
                 .accessibilityIdentifier("calendar.link")
+            }
+            if let days = MeetDays(start: entry.startDate, end: entry.endDate) {
+                AddToCalendarButton(
+                    t: t,
+                    draft: CalendarDraft(
+                        title: entry.title, days: days, place: entry.place,
+                        notes: entry.sportityCode.map { t(.calendarSportity, ["code": $0]) }))
             }
         }
     }
