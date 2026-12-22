@@ -279,7 +279,8 @@ Migrations live in `db/migrations/*.sql` and are applied before running code:
 - **Runner split**: the `ci`, `biome` and `ios` check jobs skip Dependabot and require a pull
   request head from this repository and an author who is an owner, member or collaborator.
   Eligible pull requests, Renovate's included, run `ci`, `biome`, the review guard and the
-  review on `formik-diveten`. A Renovate pull request skips the `ios` test job even when it
+  review on `formik-diveten`. The review starts when a pull request opens, reopens or leaves draft,
+  not on a push: a `/claude-review delta-since <sha>` comment asks for the re-check. A Renovate pull request skips the `ios` test job even when it
   changes `ios.yml`. An ordinary eligible pull request that changes `ios.yml` still gets the
   Xcode checks on the self-hosted Mac mini Mixik.
   The reviewer separately checks that the pull request is from this repository and checks the
