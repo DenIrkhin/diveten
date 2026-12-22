@@ -970,6 +970,57 @@
         }
       }
     },
+    "compare" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compare"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comparer"
+          }
+        }
+      }
+    },
+    "compareNote" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only totals with the same event, heights, age group and number of dives are side by side."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seuls les totaux de même épreuve, hauteurs, groupe d'âge et nombre de plongeons sont mis côte à côte."
+          }
+        }
+      }
+    },
+    "compareWith" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compare {name} with…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comparer {name} avec…"
+          }
+        }
+      }
+    },
     "colSeason" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1412,6 +1463,23 @@
         }
       }
     },
+    "medalCounts" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gold: {gold} · Silver: {silver} · Bronze: {bronze}"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Or\u00A0: {gold} · Argent\u00A0: {silver} · Bronze\u00A0: {bronze}"
+          }
+        }
+      }
+    },
     "medalBronze" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1633,6 +1701,23 @@
         }
       }
     },
+    "noMedals" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No medals."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucune médaille."
+          }
+        }
+      }
+    },
     "noMeets" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1820,6 +1905,23 @@
         }
       }
     },
+    "noResult" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No result"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucun résultat"
+          }
+        }
+      }
+    },
     "noRanking" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1850,6 +1952,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Aucun résultat"
+          }
+        }
+      }
+    },
+    "noSharedMeets" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No meet in common."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucune compétition commune."
           }
         }
       }
@@ -2347,6 +2466,23 @@
         }
       }
     },
+    "seasonBests" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Season bests"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Meilleurs de la saison"
+          }
+        }
+      }
+    },
     "seasonRanking" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2411,6 +2547,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Réglages"
+          }
+        }
+      }
+    },
+    "sharedMeets" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Meets they both dived in"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compétitions communes"
           }
         }
       }

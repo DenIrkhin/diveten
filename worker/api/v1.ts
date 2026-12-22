@@ -5,6 +5,7 @@
 
 import { normalizeName } from "../../src/match/names.ts";
 import { ADMIN_HEADERS, verifyAccessAssertion } from "../admin/auth.ts";
+import { type Comparison, compareDivers, type TotalsPair } from "../app/compare.ts";
 import {
   type ClubRow,
   type DiveRow,
@@ -46,6 +47,7 @@ import {
   bestsBoard,
   bestsPeriods,
   entryPersonalBests,
+  type PersonalBest,
 } from "../app/personal-best.ts";
 import { bestPlace, progressSeries } from "../app/progress.ts";
 import { type RankingList, sortRankingLists } from "../app/rankings.ts";
@@ -68,6 +70,7 @@ const ENTRY_PATH = /^\/api\/v1\/meets\/([0-9a-f]{64})\/events\/(\d+)\/entries\/(
 const ATHLETE_PATH = /^\/api\/v1\/athletes\/([^/]+)$/;
 const PERSONAL_BESTS_PATH = /^\/api\/v1\/athletes\/([^/]+)\/personal-bests$/;
 const PLACE_PATH = /^\/api\/v1\/athletes\/([^/]+)\/places\/([0-9a-f]{64})\/(\d+)\/(\d+)$/;
+const COMPARE_PATH = /^\/api\/v1\/athletes\/([^/]+)\/compare\/([^/]+)$/;
 const CLUB_PATH = /^\/api\/v1\/clubs\/([^/]+)$/;
 
 // Legacy GET /api/v1/app-sign-in: the app's state, and where the reply sends the Access token
@@ -213,17 +216,43 @@ function athleteResult(r: DiverResultRow) {
   };
 }
 
+function bestTotalItem(b: PersonalBest) {
+  return {
+    board: bestsBoard(b.result.apparatus),
+    mixed: b.mixed,
+    dives: b.dives,
+    heights: b.heights,
+    city: b.result.city,
+    result: athleteResult(b.result),
+  };
+}
+
+function totalsPairItem(pair: TotalsPair) {
+  return { totals: pair.map((b) => (b === null ? null : bestTotalItem(b))) };
+}
+
+function comparisonItem({ totals, seasons, medals, meets }: Comparison) {
+  return {
+    personalBests: totals.map(totalsPairItem),
+    seasons: seasons.map((s) => ({
+      season: s.season,
+      personalBests: s.totals.map(totalsPairItem),
+    })),
+    medals,
+    meets: meets.map((m) => ({
+      meet: { slug: m.slug, name: m.name, startDate: m.start_date, endDate: m.end_date },
+      events: m.events.map(({ event, results }) => ({
+        event: athleteResult(event).event,
+        entries: results.map((rows) => rows.map((r) => athleteResult(r).entry)),
+      })),
+    })),
+  };
+}
+
 function bestsPeriodItem({ year, totals, dives }: BestsPeriod) {
   return {
     year,
-    totals: totals.map((b) => ({
-      board: bestsBoard(b.result.apparatus),
-      mixed: b.mixed,
-      dives: b.dives,
-      heights: b.heights,
-      city: b.result.city,
-      result: athleteResult(b.result),
-    })),
+    totals: totals.map(bestTotalItem),
     dives: dives.map((d) => ({
       board: d.board,
       code: d.code,
@@ -470,6 +499,31 @@ export async function handleApiV1(request: Request, env: Bindings): Promise<Resp
     return new Response(request.method === "HEAD" ? null : body, {
       status: 200,
       headers: ADMIN_HEADERS,
+    });
+  }
+
+  const compareMatch = pathname.match(COMPARE_PATH);
+  if (compareMatch) {
+    const asked = [parseDiverId(compareMatch[1]), parseDiverId(compareMatch[2])];
+    const known = asked.filter((id) => id !== null);
+    if (known.length !== 2) return notFound(request);
+    // A diver merged away in /admin answers with the diver that was kept.
+    const merges = await listDiverMerges(db, known);
+    const ids = known.map((id) => merges.get(id) ?? id);
+    if (ids[0] === ids[1]) return notFound(request);
+    const [a, b] = await Promise.all(
+      ids.map(async (id) => {
+        const [athlete, results] = await Promise.all([
+          getVisibleDiver(db, id),
+          listDiverResults(db, id),
+        ]);
+        return athlete && results.length > 0 ? { athlete, results } : null;
+      }),
+    );
+    if (!a || !b) return notFound(request);
+    return reply(request, {
+      athletes: [athleteRef(a.athlete), athleteRef(b.athlete)],
+      ...comparisonItem(compareDivers(a.results, b.results, "en")),
     });
   }
 

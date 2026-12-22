@@ -80,6 +80,11 @@ private struct AthleteResults: View {
                 }
                 .accessibilityIdentifier("athlete.personalBests")
                 .surfaceRow()
+                NavigationLink(value: Destination.comparePick(athlete: athlete.id, name: athlete.name)) {
+                    Text(t(.compare))
+                }
+                .accessibilityIdentifier("athlete.compare")
+                .surfaceRow()
                 if let progress = reply.progress, !progress.isEmpty {
                     DisclosureGroup(t(.progress)) {
                         ForEach(Array(progress.enumerated()), id: \.offset) { _, series in

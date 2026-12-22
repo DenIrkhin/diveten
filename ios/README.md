@@ -61,7 +61,9 @@ and "Non exécuté" as the points.
   Par compétition or Par tremplin; a result printed only in the final standings opens its event.
   Records personnels shows, for all time or one year and by board, the best total of each event and
   age group on the same number of dives, then the best score of each dive; a result that holds a
-  best total says so. The star at the top right follows or unfollows the diver:
+  best total says so. A Comparer row picks a second diver by name and shows both side by side:
+  personal bests and season bests on the same event and number of dives, medals by board, and the
+  meets both dived in; a tapped value opens the result. The star at the top right follows or unfollows the diver:
   VoiceOver reads Suivre and the diver's name in both states, and Selected once followed, as on the
   website.
   Athlètes, a followed diver, then the first result: three taps to a diver's newest result.

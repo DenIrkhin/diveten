@@ -67,6 +67,7 @@ describe("GET /api/v1, the iOS app's API", () => {
     [`/api/v1/athletes/${ids.alice}`, "athlete.json"],
     [`/api/v1/athletes/${ids.alice}/personal-bests`, "athlete-bests.json"],
     [`/api/v1/athletes/${ids.alice}/places/${ids.meetA}/1/1`, "athlete-place.json"],
+    [`/api/v1/athletes/${ids.alice}/compare/${ids.chloe}`, "compare.json"],
     ["/api/v1/clubs", "clubs.json"],
     [`/api/v1/clubs/${ids.clubX}`, "club.json"],
   ])("%s answers %s", async (path, name) => {
@@ -139,6 +140,60 @@ describe("GET /api/v1, the iOS app's API", () => {
       status: 200,
       body: fixture("athlete.json"),
     });
+  });
+
+  test("a comparison needs two different visible divers; a merged id is the kept diver", async () => {
+    for (const other of [ids.alice, ids.mergedAlice, ids.hidden, ids.unknown, "not-a-uuid"]) {
+      expect(await get(`/api/v1/athletes/${ids.alice}/compare/${other}`)).toEqual({
+        status: 404,
+        body: fixture("error.json"),
+      });
+    }
+    expect(await get(`/api/v1/athletes/${ids.mergedAlice}/compare/${ids.chloe}`)).toEqual({
+      status: 200,
+      body: fixture("compare.json"),
+    });
+  });
+
+  test("the compare pages: pick by name, side by side in French and English, no hidden diver", async () => {
+    const page = async (path: string) => {
+      const res = await worker.fetch(path, { headers, redirect: "manual" });
+      return {
+        status: res.status,
+        location: res.headers.get("location"),
+        html: await res.text(),
+      };
+    };
+    const base = `/athletes/${ids.alice}/compare`;
+
+    expect((await page(`/athletes/${ids.alice}`)).html).toContain(`href="${base}"`);
+    const pick = await page(`${base}?q=le`);
+    expect(pick.html).toContain(`href="${base}/${ids.chloe}"`);
+    expect(pick.html).not.toContain(`href="${base}/${ids.alice}"`);
+    expect((await page(`${base}?q=cach`)).html).not.toContain(ids.hidden);
+
+    const fr = await page(`${base}/${ids.chloe}?lang=fr`);
+    expect(fr.status).toBe(200);
+    expect(fr.html).toContain("Meilleurs de la saison · Saison 2025-2026");
+    expect(fr.html).toContain("Compétitions communes");
+    // Chloé's only total comes from the standings: no dives, so a dash beside Alice's.
+    expect(fr.html).toContain("Aucun résultat");
+    expect(fr.html).toContain(`href="/meets/${ids.meetA}/1/1"`);
+    expect(fr.html).not.toContain("CACHÉ");
+    expect(fr.html).not.toContain("Brouillon");
+    const en = await page(`${base}/${ids.chloe}?lang=en`);
+    expect(en.html).toContain("Meets they both dived in");
+    expect(en.html).toContain("Gold: 1 · Silver: 0 · Bronze: 0");
+
+    expect(await page(`${base}/${ids.alice}`)).toMatchObject({ status: 302, location: base });
+    expect(await page(`/athletes/${ids.mergedAlice}/compare/${ids.chloe}`)).toMatchObject({
+      status: 302,
+      location: `${base}/${ids.chloe}`,
+    });
+    for (const id of [ids.hidden, ids.unknown]) {
+      expect((await page(`${base}/${id}`)).status).toBe(404);
+      expect((await page(`/athletes/${id}/compare`)).status).toBe(404);
+    }
   });
 
   test("a team dive names its divers by their 1-based place in the entry", async () => {

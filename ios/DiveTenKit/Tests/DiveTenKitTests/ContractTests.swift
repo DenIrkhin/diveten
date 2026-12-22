@@ -47,6 +47,7 @@ let modelByFixture: [String: @Sendable (Data) throws -> Void] = [
     "athlete.json": model(AthleteReply.self),
     "athlete-bests.json": model(PersonalBestsReply.self),
     "athlete-place.json": model(PlaceReply.self),
+    "compare.json": model(CompareReply.self),
     "clubs.json": model(ClubsReply.self),
     "club.json": model(ClubReply.self),
     "rankings.json": model(RankingsReply.self),
@@ -188,6 +189,15 @@ private let slugB = "b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a
         #expect(reply.progress?.map(\.dives) == [3])
         let saved = Data(#"{"athlete":{"id":"i","name":"N"},"results":[]}"#.utf8)
         #expect(try DiveTenJSON.decoder.decode(AthleteReply.self, from: saved).progress == nil)
+    }
+
+    @Test func compareFields() throws {
+        let reply = try Fixture.decode(CompareReply.self, "compare.json")
+        #expect(reply.athletes.map(\.name) == ["COURVILLE, Alice", "VERVILLE, Chloé"])
+        #expect(reply.personalBests.map { $0.totals.map { $0?.dives } } == [[3, nil]])
+        #expect(reply.seasons.map(\.season) == ["2025-2026"])
+        #expect(reply.medals.map { $0.counts.map(\.gold) } == [[1, 0]])
+        #expect(reply.meets.count == 2)
     }
 
     @Test func missingHasDivesDecodesToNil() throws {

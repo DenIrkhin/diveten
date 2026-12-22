@@ -15,6 +15,9 @@
 - A club's page, on the web and in the app, now shows its medal count, its best athletes by event,
   its age groups and its seasons, then its ten newest meets with their city, with the older ones one
   tap away. Medals are places 1 to 3 of the deciding round, without visitors or exhibition entries.
+- Each diver's page has a "Compare" row, on the web and in the iOS app. Pick a second diver by name
+  to see both side by side: personal bests and season bests (September to August) on the same event,
+  age group, heights and number of dives, medals by board, and the meets they both dived in.
 - Each diver's page has a "Personal Bests" row, on the web and in the iOS app. It opens the best
   total of each event and age group, and the best score of each dive, for all time or one year and
   by board. Totals compare only on the same board, event kind, age group, number of dives and dive

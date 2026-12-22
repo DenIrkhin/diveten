@@ -6,6 +6,7 @@ enum Route: Equatable, Sendable {
     case place(String, String, Int, Int)
     /// `nil`: the newest season.
     case rankings(season: String?)
+    case compare(String, String)
 
     var path: String {
         switch self {
@@ -22,6 +23,7 @@ enum Route: Equatable, Sendable {
         case .athlete(let id): "api/v1/athletes/\(id)"
         case .personalBests(let id): "api/v1/athletes/\(id)/personal-bests"
         case .place(let id, let slug, let event, let entry): "api/v1/athletes/\(id)/places/\(slug)/\(event)/\(entry)"
+        case .compare(let id, let other): "api/v1/athletes/\(id)/compare/\(other)"
         case .clubs: "api/v1/clubs"
         case .club(let id): "api/v1/clubs/\(id)"
         }
@@ -169,6 +171,10 @@ public struct APIClient: Sendable {
 
     public func place(id: String, meet: String, event: Int, entry: Int) async throws -> Loaded<PlaceReply> {
         try await load(.place(id, meet, event, entry))
+    }
+
+    public func compare(id: String, with other: String) async throws -> Loaded<CompareReply> {
+        try await load(.compare(id, other))
     }
 
     public func clubs() async throws -> Loaded<ClubsReply> {

@@ -1095,6 +1095,17 @@ export type AppKey =
   | "placeTied"
   | "placeScope"
   | "placeDives"
+  | "compare"
+  | "compareWith"
+  | "compareOther"
+  | "compareNote"
+  | "noResult"
+  | "seasonBests"
+  | "medals"
+  | "medalCounts"
+  | "noMedals"
+  | "sharedMeets"
+  | "noSharedMeets"
   | "colEventType";
 
 export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
@@ -1297,6 +1308,18 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     placeScope:
       "Rang parmi les résultats dans DiveTen, toutes années confondues\u00A0: même tremplin, même type d'épreuve, même sexe, même groupe d'âge, même nombre de plongeons et mêmes hauteurs. Les entrées hors concours et les résultats dont les plongeons sont incomplets ne comptent pas. Chaque résultat compte, y compris plusieurs d'une même personne.",
     placeDives: "Voir les plongeons",
+    compare: "Comparer",
+    compareWith: "Comparer {name} avec…",
+    compareOther: "Choisir un autre athlète",
+    compareNote:
+      "Seuls les totaux de même épreuve, hauteurs, groupe d'âge et nombre de plongeons sont mis côte à côte.",
+    noResult: "Aucun résultat",
+    seasonBests: "Meilleurs de la saison",
+    medals: "Médailles",
+    medalCounts: "Or\u00A0: {gold} · Argent\u00A0: {silver} · Bronze\u00A0: {bronze}",
+    noMedals: "Aucune médaille.",
+    sharedMeets: "Compétitions communes",
+    noSharedMeets: "Aucune compétition commune.",
     colEventType: "Épreuve",
   },
   en: {
@@ -1495,6 +1518,18 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     placeScope:
       "Place among results in DiveTen, all years: same board, event kind, sex, age group, number of dives and dive heights. Exhibition entries and results with incomplete dives are not counted. Every result counts, including several by the same diver.",
     placeDives: "See the dives",
+    compare: "Compare",
+    compareWith: "Compare {name} with…",
+    compareOther: "Pick another athlete",
+    compareNote:
+      "Only totals with the same event, heights, age group and number of dives are side by side.",
+    noResult: "No result",
+    seasonBests: "Season bests",
+    medals: "Medals",
+    medalCounts: "Gold: {gold} · Silver: {silver} · Bronze: {bronze}",
+    noMedals: "No medals.",
+    sharedMeets: "Meets they both dived in",
+    noSharedMeets: "No meet in common.",
     colEventType: "Event",
   },
 };

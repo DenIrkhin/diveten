@@ -234,8 +234,7 @@ export function comparableTotals<Row extends DiverHistoryRow>(
     if (row.status === "exhibition" || apparatus === null || apparatus === "team") continue;
     const madeOf = totalMadeOf(row, history, divesOf);
     if (madeOf === null) continue;
-    const mixed = row.sex === "X" && apparatus.startsWith("synchro");
-    totals.push({ result: { ...row, apparatus }, mixed, ...madeOf });
+    totals.push({ result: { ...row, apparatus }, mixed: isMixedSynchro(row), ...madeOf });
   }
   return totals;
 }
@@ -257,18 +256,26 @@ export function personalBests(history: readonly DiverHistoryRow[], lang: Lang): 
     const kept = best.get(key);
     if (kept === undefined || beats(total.result, kept.result)) best.set(key, total);
   }
+  return [...best.values()].sort(compareTotals(lang));
+}
+
+/** A mixed synchro event is its own event kind. */
+export function isMixedSynchro(row: Pick<DiverHistoryRow, "sex" | "apparatus">): boolean {
+  return row.sex === "X" && (row.apparatus?.startsWith("synchro") ?? false);
+}
+
+/** The order of best totals: APPARATUS_ORDER, the age group in `lang`'s order, then the dives. */
+export function compareTotals(lang: Lang): (a: PersonalBest, b: PersonalBest) => number {
   const collator = new Intl.Collator(lang, { sensitivity: "base", numeric: true });
-  return [...best.values()].sort(
-    (a, b) =>
-      APPARATUS_ORDER.indexOf(a.result.apparatus) - APPARATUS_ORDER.indexOf(b.result.apparatus) ||
-      Number(a.mixed) - Number(b.mixed) ||
-      collator.compare(
-        cleanAgeGroup(a.result.age_group, lang),
-        cleanAgeGroup(b.result.age_group, lang),
-      ) ||
-      a.dives - b.dives ||
-      collator.compare(a.heights.join(), b.heights.join()),
-  );
+  return (a, b) =>
+    APPARATUS_ORDER.indexOf(a.result.apparatus) - APPARATUS_ORDER.indexOf(b.result.apparatus) ||
+    Number(a.mixed) - Number(b.mixed) ||
+    collator.compare(
+      cleanAgeGroup(a.result.age_group, lang),
+      cleanAgeGroup(b.result.age_group, lang),
+    ) ||
+    a.dives - b.dives ||
+    collator.compare(a.heights.join(), b.heights.join());
 }
 
 /** The divers of an entry who set a personal best with it, each with the number of dives compared. */
