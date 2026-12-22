@@ -98,10 +98,15 @@ nonisolated struct AppText: Sendable {
         DateText.range(start, end, lang: lang) ?? self(.noDate)
     }
 
+    /// The locale of the app's language, which is not the device's when Réglages sets one.
+    var locale: Locale {
+        Locale(identifier: lang == .fr ? "fr_CA" : "en_CA")
+    }
+
     /// When a saved copy was saved: the date and the time.
     func dateTime(_ date: Date) -> String {
         let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: lang == .fr ? "fr_CA" : "en_CA")
+        formatter.locale = locale
         formatter.dateStyle = .long
         formatter.timeStyle = .short
         return formatter.string(from: date)
@@ -111,7 +116,7 @@ nonisolated struct AppText: Sendable {
     /// 2026", "November 15, 2026", in the device's time zone.
     func longDate(_ date: Date) -> String {
         let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: lang == .fr ? "fr_CA" : "en_CA")
+        formatter.locale = locale
         formatter.dateStyle = .long
         formatter.timeStyle = .none
         return formatter.string(from: date)

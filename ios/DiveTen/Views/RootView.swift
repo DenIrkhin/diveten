@@ -88,7 +88,7 @@ private struct ResultSheet: View {
     let destination: Destination
 
     var body: some View {
-        NavigationStack {
+        DestinationStack {
             DestinationView(t: t, destination: destination)
                 .destinations(t)
                 .toolbar {

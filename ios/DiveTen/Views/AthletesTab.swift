@@ -20,7 +20,7 @@ struct AthletesTab: View {
 
     var body: some View {
         let showsFollowed = !model.follows.ids.isEmpty && !model.followedShowsNone
-        NavigationStack {
+        DestinationStack {
             List {
                 if showsFollowed {
                     Section {

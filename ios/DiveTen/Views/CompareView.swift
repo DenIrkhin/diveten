@@ -106,10 +106,9 @@ struct CompareView: View {
 }
 
 private struct Comparison: View {
+    @Environment(\.stackPath) private var stackPath
     let t: AppText
     let reply: CompareReply
-    /// The result a tapped value opens. A row holds two buttons, so it cannot be one link.
-    @State private var opened: Destination?
 
     var body: some View {
         List {
@@ -213,9 +212,6 @@ private struct Comparison: View {
         .accessibilityIdentifier("compare.list")
         .navigationTitle(t(.compare))
         .navigationBarTitleDisplayMode(.inline)
-        .navigationDestination(item: $opened) { destination in
-            DestinationView(t: t, destination: destination)
-        }
     }
 
     private var sharedEntries: [ResultEntry] {
@@ -297,9 +293,10 @@ private struct Comparison: View {
             : .entry(slug: meet.slug, event: event, entry: entry.ordinal)
         let shown = value()
         return Button {
-            opened = destination
+            stackPath.wrappedValue.append(destination)
         } label: {
             VStack(alignment: .leading, spacing: Theme.Space.xxs) { shown }
+                .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .contentShape(.rect)
         }

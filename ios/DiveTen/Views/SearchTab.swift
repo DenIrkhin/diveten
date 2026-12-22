@@ -39,7 +39,7 @@ struct SearchTab: View {
     }
 
     var body: some View {
-        NavigationStack {
+        DestinationStack {
             List {
                 if normalizeName(query).isEmpty {
                     emptyField

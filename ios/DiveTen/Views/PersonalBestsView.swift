@@ -43,12 +43,11 @@ private struct PersonalBests: View {
                 .accessibilityElement(children: .combine)
                 .heroRow()
                 if reply.periods.count > 1 {
-                    Picker(t(.year), selection: $year) {
+                    MenuPicker(title: t(.year), value: yearText(period?.year), selection: $year) {
                         ForEach(reply.periods, id: \.year) { period in
-                            Text(period.year.map { String($0) } ?? t(.allTime)).tag(period.year)
+                            Text(yearText(period.year)).tag(period.year)
                         }
                     }
-                    .pickerStyle(.menu)
                     .accessibilityIdentifier("bests.year")
                     .surfaceRow()
                 }
@@ -128,6 +127,10 @@ private struct PersonalBests: View {
         .accessibilityIdentifier("bests.list")
         .navigationTitle(t(.personalBests))
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func yearText(_ year: Int?) -> String {
+        year.map { String($0) } ?? t(.allTime)
     }
 
     private func destination(_ result: AthleteResult) -> Destination {
