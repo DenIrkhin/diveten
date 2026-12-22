@@ -704,8 +704,14 @@ final class DiveTenUITests: XCTestCase {
             let chips = ids.map { app.buttons["meets.level.\($0)"] }
             XCTAssertTrue(chips.allSatisfy { $0.waitForExistence(timeout: 10) }, "\(message): chips")
             XCTAssertEqual(chips.map(\.label), labels, "\(message): labels")
-            let xs = chips.map { $0.frame.minX }
-            XCTAssertEqual(xs, xs.sorted(), "\(message): left to right")
+            let frames = chips.map(\.frame)
+            let inOrder = zip(frames, frames.dropFirst()).allSatisfy { a, b in
+                b.minY > a.midY || (b.minY == a.minY && b.minX >= a.maxX)
+            }
+            XCTAssertTrue(inOrder, "\(message): left to right, line by line: \(frames)")
+            XCTAssertTrue(
+                frames.allSatisfy { $0.minX >= app.frame.minX && $0.maxX <= app.frame.maxX },
+                "\(message): every chip on screen: \(frames)")
             XCTAssertTrue(
                 eventually { chips.map(\.isSelected) == ids.map { $0 == selected } },
                 "\(message): only \(selected) selected, got \(chips.map(\.isSelected))")

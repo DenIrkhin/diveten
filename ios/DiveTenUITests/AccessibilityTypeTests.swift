@@ -135,6 +135,27 @@ final class AccessibilityTypeTests: XCTestCase {
         shot(app, "fr", "A1-athlete-board-results-ax3")
     }
 
+    /// At AX5 the five level chips of the meets list wrap: each is whole on screen with no sideways
+    /// scroll, and a tap on the last one chooses it.
+    @MainActor
+    func testLevelChipsWrapAtAX5() throws {
+        let app = launch(Self.ax5)
+        let chips = ["all", "regional", "provincial", "national", "international"]
+            .map { app.buttons["meets.level.\($0)"] }
+        XCTAssertTrue(chips[0].waitForExistence(timeout: 10), "meets.level.all")
+        let frames = chips.map(\.frame)
+        logCheck("CHIPS", "\(device) AX5 frames=\(frames) screen=\(app.frame)")
+        for frame in frames {
+            XCTAssertGreaterThanOrEqual(frame.minX, app.frame.minX)
+            XCTAssertLessThanOrEqual(frame.maxX, app.frame.maxX)
+            XCTAssertGreaterThanOrEqual(frame.height, 44, "touch target height")
+        }
+        reveal(app, chips[4])
+        chips[4].tap()
+        XCTAssertTrue(eventually { chips[4].isSelected }, "International is chosen")
+        shot(app, "fr", "level-chips-ax5")
+    }
+
     /// A3. At AX5 the month grid of December 2026 stays inside the screen, and the Invitation's days
     /// still open their meet. They are the only days VoiceOver stops on; the 5th, a Saturday, and the
     /// 6th, a Sunday, are in the grid's last and first columns.
