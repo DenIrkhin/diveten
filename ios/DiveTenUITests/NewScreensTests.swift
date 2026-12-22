@@ -41,12 +41,12 @@ final class NewScreensTests: XCTestCase {
     func testFollowClub() throws {
         let app = launch()
         openClub(app)
-        let star = app.buttons["club.follow"]
+        let star = app.switches["club.follow"]
         XCTAssertTrue(star.waitForExistence(timeout: 10), "club.follow")
         XCTAssertEqual(star.label, "Suivre \(club)")
-        XCTAssertFalse(star.isSelected, "not selected before the tap")
+        XCTAssertFalse(isOn(star), "off before the tap")
         star.tap()
-        XCTAssertTrue(eventually { star.isSelected }, "selected after the tap")
+        XCTAssertTrue(eventually { isOn(star) }, "on after the tap")
         shot(app, "fr", "follow-club-star")
         openTab(app, "tab.athletes")
         let followed = row(app, "athletes.followedClub", club)
@@ -54,9 +54,9 @@ final class NewScreensTests: XCTestCase {
         shot(app, "fr", "follow-club-athletes")
         followed.tap()
         XCTAssertTrue(star.waitForExistence(timeout: 10), "the club page from Athlètes")
-        XCTAssertTrue(eventually { star.isSelected }, "still selected")
+        XCTAssertTrue(eventually { isOn(star) }, "still on")
         star.tap()
-        XCTAssertTrue(eventually { !star.isSelected }, "not selected after the second tap")
+        XCTAssertTrue(eventually { !isOn(star) }, "off after the second tap")
         back(app)
         XCTAssertTrue(element(app, "athletes.noFollowed").waitForExistence(timeout: 10), "no club followed")
     }

@@ -817,7 +817,7 @@ final class DiveTenUITests: XCTestCase {
         XCTAssertLessThan(alice.frame.minY, chloe.frame.minY, "Alice first")
         shot(app, "fr", "search-clubs")
         alice.tap()
-        let follow = app.buttons["athlete.follow"]
+        let follow = followStar(app)
         XCTAssertTrue(follow.waitForExistence(timeout: 10), "athlete.follow")
         let header = text(app, "COURVILLE, Alice")
         logCheck(
@@ -939,7 +939,7 @@ final class DiveTenUITests: XCTestCase {
     }
 
     /// Follow on the diver's page (from her club), then unfollow in Réglages, which lists only that
-    /// diver; back on her page, the star is no longer selected and still reads Suivre and her name.
+    /// diver; back on her page, the star is off again and still reads Suivre and her name.
     @MainActor
     func testFollowThenUnfollow() throws {
         let app = launch()
@@ -953,12 +953,12 @@ final class DiveTenUITests: XCTestCase {
             alice.tap()
         }
         openAlice()
-        let follow = app.buttons["athlete.follow"]
+        let follow = followStar(app)
         XCTAssertTrue(follow.waitForExistence(timeout: 10))
         XCTAssertEqual(follow.label, "Suivre COURVILLE, Alice")
-        XCTAssertFalse(follow.isSelected, "not selected before the tap")
+        XCTAssertFalse(isOn(follow), "off before the tap")
         follow.tap()
-        XCTAssertTrue(eventually { follow.isSelected }, "selected after the tap")
+        XCTAssertTrue(eventually { isOn(follow) }, "on after the tap")
         XCTAssertEqual(follow.label, "Suivre COURVILLE, Alice")
         back(app)
         back(app)
@@ -972,12 +972,12 @@ final class DiveTenUITests: XCTestCase {
         closeSettings(app)
         openAlice()
         XCTAssertTrue(follow.waitForExistence(timeout: 10))
-        XCTAssertTrue(eventually { !follow.isSelected }, "not selected after unfollowing in Réglages")
+        XCTAssertTrue(eventually { !isOn(follow) }, "off after unfollowing in Réglages")
         XCTAssertEqual(follow.label, "Suivre COURVILLE, Alice")
     }
 
     /// The star at the top right of a diver's page, in English then in French. Its VoiceOver name is
-    /// Follow (Suivre) and the diver's name, the same in both states; a tap selects it and puts the
+    /// Follow (Suivre) and the diver's name, the same in both states; a tap turns it on and puts the
     /// diver in Athlètes' followed list; on her page opened from that list, a second tap clears it and
     /// takes her off the list. The page has one follow control, at the right above the By meet / By
     /// board switch, 44 pt or more each way. The English run saves the outlined and filled star in
@@ -1000,22 +1000,22 @@ final class DiveTenUITests: XCTestCase {
             let alice = row(app, "club.athlete", "COURVILLE, Alice")
             XCTAssertTrue(alice.waitForExistence(timeout: 10), "club.athlete")
             alice.tap()
-            let star = app.buttons["athlete.follow"]
+            let star = followStar(app)
             XCTAssertTrue(star.waitForExistence(timeout: 10), "athlete.follow")
             let layout = element(app, "athlete.view")
             XCTAssertTrue(layout.waitForExistence(timeout: 10), "athlete.view")
             let window = app.windows.firstMatch.frame
-            let controls = app.buttons.matching(identifier: "athlete.follow").count
+            let controls = app.switches.matching(identifier: "athlete.follow").count
             let first = app.navigationBars.buttons.element(boundBy: 0)
             logCheck(
                 "A4",
                 "\(language) star: label=\"\(star.label)\" size=\(Int(star.frame.width))x\(Int(star.frame.height)) "
                     + "midX=\(Int(star.frame.midX)) window=\(Int(window.width)) maxY=\(Int(star.frame.maxY)) "
-                    + "switchMinY=\(Int(layout.frame.minY)) inBar=\(app.navigationBars.buttons["athlete.follow"].exists) "
+                    + "switchMinY=\(Int(layout.frame.minY)) inBar=\(app.navigationBars.switches["athlete.follow"].exists) "
                     + "controls=\(controls) firstBarButton=\"\(first.identifier)\" \"\(first.label)\"")
-            logCheck("A1", "\(language) before the tap: label=\"\(star.label)\" selected=\(star.isSelected)")
+            logCheck("A1", "\(language) before the tap: label=\"\(star.label)\" on=\(isOn(star))")
             XCTAssertEqual(star.label, expected)
-            XCTAssertFalse(star.isSelected, "not selected before the tap")
+            XCTAssertFalse(isOn(star), "off before the tap")
             XCTAssertEqual(controls, 1, "one follow control on the page")
             XCTAssertGreaterThanOrEqual(star.frame.width, 44, "touch target width")
             XCTAssertGreaterThanOrEqual(star.frame.height, 44, "touch target height")
@@ -1025,9 +1025,9 @@ final class DiveTenUITests: XCTestCase {
             if language == "en" { shot(app, "en", "a1-not-followed-light") }
 
             star.tap()
-            let selected = eventually { star.isSelected }
-            logCheck("A1", "\(language) after the first tap: label=\"\(star.label)\" selected=\(star.isSelected)")
-            XCTAssertTrue(selected, "selected after the first tap")
+            let selected = eventually { isOn(star) }
+            logCheck("A1", "\(language) after the first tap: label=\"\(star.label)\" on=\(isOn(star))")
+            XCTAssertTrue(selected, "on after the first tap")
             XCTAssertEqual(star.label, expected, "the same name once followed")
             if language == "en" {
                 shot(app, "en", "a1-followed-light")
@@ -1052,14 +1052,14 @@ final class DiveTenUITests: XCTestCase {
             logCheck("A2", "\(language) followed list: Alice=\(followed.exists) label=\"\(followed.label)\"")
             followed.tap()
             XCTAssertTrue(star.waitForExistence(timeout: 10), "athlete.follow from the followed list")
-            let reopened = eventually { star.isSelected }
-            logCheck("A1", "\(language) from the followed list: label=\"\(star.label)\" selected=\(star.isSelected)")
-            XCTAssertTrue(reopened, "selected on the page opened from the followed list")
+            let reopened = eventually { isOn(star) }
+            logCheck("A1", "\(language) from the followed list: label=\"\(star.label)\" on=\(isOn(star))")
+            XCTAssertTrue(reopened, "on when her page opens from the followed list")
             XCTAssertEqual(star.label, expected)
             star.tap()
-            let cleared = eventually { !star.isSelected }
-            logCheck("A1", "\(language) after the second tap: label=\"\(star.label)\" selected=\(star.isSelected)")
-            XCTAssertTrue(cleared, "not selected after the second tap")
+            let cleared = eventually { !isOn(star) }
+            logCheck("A1", "\(language) after the second tap: label=\"\(star.label)\" on=\(isOn(star))")
+            XCTAssertTrue(cleared, "off after the second tap")
             XCTAssertEqual(star.label, expected, "the same name once unfollowed")
             back(app)
             let empty = element(app, "athletes.noFollowed")
@@ -1336,7 +1336,7 @@ final class DiveTenUITests: XCTestCase {
         }
 
         row(app, "athletes.result", "COURVILLE, Alice").tap()
-        let follow = app.buttons["athlete.follow"]
+        let follow = followStar(app)
         XCTAssertTrue(follow.waitForExistence(timeout: 10), "athlete.follow")
         let header = text(app, "COURVILLE, Alice")
         logCheck("A3", "\(device) Alice opens: header=\(header.exists) follow=\(follow.label)")

@@ -72,9 +72,9 @@ and "Non exécuté" as the points.
   age group on the same number of dives, then the best score of each dive; a result that holds a
   best total says so. A Comparer row picks a second diver by name and shows both side by side:
   personal bests and season bests on the same event and number of dives, medals by board, and the
-  meets both dived in; a tapped value opens the result. The star at the top right follows or unfollows the diver:
-  VoiceOver reads Suivre and the diver's name in both states, and Selected once followed, as on the
-  website.
+  meets both dived in; a tapped value opens the result. The star at the top right follows or
+  unfollows the diver: VoiceOver reads a switch named Suivre and the diver's name in both states,
+  on once followed.
   Athlètes, a followed diver, then the first result: three taps to a diver's newest result.
   Followed clubs are listed under the followed divers.
 - **Clubs:** the clubs, with a sort menu (code, name, athletes, meets). A club shows

@@ -277,12 +277,12 @@ private struct DiverFollowButton: View {
 
 /// The star at the top right of a diver's or a club's page, as a Favourite button: outlined while
 /// this device does not follow it, filled once it does. A tap follows or unfollows at once, with a
-/// light haptic and the star filling or emptying. VoiceOver reads Follow and the name in both
-/// states, as the website's follow toggle does (`worker/app/render.ts:194-216`), and adds Selected
-/// once the device follows. The plain style keeps the bar from redrawing it as a system bar button,
-/// so its 44 pt frame holds. The star stays at the bar's default text size; at the accessibility
-/// sizes a long press shows it, with the same words, in the large content viewer, as for the bar's
-/// own buttons.
+/// light haptic and the star filling or emptying. To VoiceOver it is a switch named Follow and the
+/// name in both states, as the website's follow toggle (`worker/app/render.ts:194-216`), on once the
+/// device follows. The plain style keeps the bar from redrawing it as a system bar button, so its
+/// 44 pt frame holds. The star stays at the bar's default text size; at the accessibility sizes a
+/// long press shows it, with the same words, in the large content viewer, as for the bar's own
+/// buttons.
 struct FollowButton: View {
     let t: AppText
     let name: String
@@ -306,9 +306,12 @@ struct FollowButton: View {
                 .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(Text(verbatim: title))
-        .accessibilityAddTraits(following ? [.isSelected] : [])
-        .accessibilityIdentifier(identifier)
+        .accessibilityRepresentation {
+            Toggle(isOn: Binding(get: { following }, set: { if $0 != following { withAnimation { toggle() } } })) {
+                Text(verbatim: title)
+            }
+            .accessibilityIdentifier(identifier)
+        }
         .accessibilityShowsLargeContentViewer {
             Label(title, systemImage: symbol)
         }

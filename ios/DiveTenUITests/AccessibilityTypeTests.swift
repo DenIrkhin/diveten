@@ -191,8 +191,8 @@ final class AccessibilityTypeTests: XCTestCase {
     }
 
     /// A3. At AX5, the largest text size, a diver page's bar keeps the back button and the star side
-    /// by side, both on screen, the star 44 pt or more each way; a tap still follows and selects the
-    /// star, whose name stays Suivre and the diver's name.
+    /// by side, both on screen, the star 44 pt or more each way; a tap still follows and turns the
+    /// star on, whose name stays Suivre and the diver's name.
     @MainActor
     func testFollowStarAtAX5() throws {
         let app = launch(Self.ax5)
@@ -203,7 +203,7 @@ final class AccessibilityTypeTests: XCTestCase {
         let alice = row(app, "club.athlete", "COURVILLE, Alice")
         reveal(app, alice)
         alice.tap()
-        let star = app.buttons["athlete.follow"]
+        let star = followStar(app)
         XCTAssertTrue(star.waitForExistence(timeout: 10), "athlete.follow")
         let backButton = app.navigationBars.buttons.element(boundBy: 0)
         let window = app.windows.firstMatch.frame
@@ -221,11 +221,11 @@ final class AccessibilityTypeTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(star.frame.width, 44, "touch target width")
         XCTAssertGreaterThanOrEqual(star.frame.height, 44, "touch target height")
         XCTAssertEqual(star.label, "Suivre COURVILLE, Alice")
-        XCTAssertFalse(star.isSelected, "not selected before the tap")
+        XCTAssertFalse(isOn(star), "off before the tap")
         star.tap()
-        let selected = eventually { star.isSelected }
-        logCheck("A1", "\(device) AX5 after the tap: label=\"\(star.label)\" selected=\(star.isSelected)")
-        XCTAssertTrue(selected, "selected after the tap")
+        let selected = eventually { isOn(star) }
+        logCheck("A1", "\(device) AX5 after the tap: label=\"\(star.label)\" on=\(isOn(star))")
+        XCTAssertTrue(selected, "on after the tap")
         XCTAssertEqual(star.label, "Suivre COURVILLE, Alice", "the same name once followed")
         shot(app, "fr", "a3-largest-type")
     }
