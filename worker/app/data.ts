@@ -336,12 +336,15 @@ interface StoredCopy<Row> {
   format: string;
   query: string;
   encode: (rows: Row[]) => string;
+  /** A copy of the current format younger than this is served whatever its data version. */
+  maxStaleMs?: number;
 }
 
 /**
  * The body of `copy` and the data version it is tagged with. The copy stored in R2 under
  * `copy.key` is returned when its custom metadata `version` equals `current` and its `format`
- * equals `copy.format`. Otherwise (no stored copy, another version or format) runs `copy.query`
+ * equals `copy.format`, or when it has that format and is younger than `copy.maxStaleMs`.
+ * Otherwise (no stored copy, another version or format) runs `copy.query`
  * in one batch with the version read, so the tag always matches the rows it labels, stores
  * `copy.encode(rows)` tagged with that version and the format, and returns it. A missing version
  * row never matches a tag, so it rebuilds. A failed R2 read counts as a miss and a failed store
@@ -358,8 +361,12 @@ async function storedForDataVersion<Row>(
     const stored = await raw.get(copy.key);
     if (stored !== null) {
       const meta = stored.customMetadata;
-      if (meta?.version === String(current) && meta.format === copy.format) {
-        return { body: await stored.text(), version: String(current) };
+      if (
+        meta?.format === copy.format &&
+        (meta.version === String(current) ||
+          Date.now() - stored.uploaded.getTime() < (copy.maxStaleMs ?? 0))
+      ) {
+        return { body: await stored.text(), version: String(meta.version) };
       }
       await stored.body.cancel();
     }
@@ -744,10 +751,13 @@ export interface BoardDds {
   values: Array<{ dd: number; count: number }>;
 }
 
+// The query reads every published dive row, and each stored booklet bumps the data version, so a
+// night of re-reads would rebuild it hundreds of times; it holds no names and changes slowly.
 const DIVE_DDS: StoredCopy<{ code: string; board: string; dd: number; dives: number }> = {
   key: "derived/dive-dds.json",
   format: DIVE_DDS_FORMAT,
   query: DIVE_DD_SQL,
+  maxStaleMs: 60 * 60 * 1000,
   encode: (rows) => {
     const codes: Record<string, BoardDds[]> = {};
     for (const row of rows) {
@@ -783,7 +793,7 @@ export interface DiverDiveRecord {
 /**
  * The diver's performed dives of `code` in published meets, by board. A synchro score belongs to
  * the pair and a rip contest scores differently, so neither counts; a team dive counts for the
- * members who did it.
+ * member who did it alone (two names on one team dive are a synchro pair).
  */
 async function diverDiveRecord(
   db: D1Database,
@@ -801,7 +811,8 @@ async function diverDiveRecord(
        WHERE ed.diver_id = ?1 AND d.code = ?2 AND d.performed = 1 AND m.published = 1 AND ${NOT_HIDDEN}
          AND (e.apparatus IS NULL OR e.apparatus NOT IN ('synchro_3m', 'synchro_10m', 'rip'))
          AND (d.diver_positions IS NULL
-              OR EXISTS (SELECT 1 FROM json_each(d.diver_positions) WHERE value = ed.position))
+              OR (json_array_length(d.diver_positions) = 1
+                  AND d.diver_positions ->> 0 = ed.position))
        GROUP BY ${DIVE_BOARD}
        ORDER BY CAST(${DIVE_BOARD} AS REAL)`,
     )
@@ -836,8 +847,8 @@ const DIVE_DIVERS_LIMIT = 4;
 
 /**
  * The DDs booklets print for `code` by board, and the record on it of each diver asked for (at
- * most 4): a merged diver answers with the diver that was kept, a hidden or unknown one is left
- * out.
+ * most 4): a merged diver answers with the diver that was kept; a hidden or unknown one, or one
+ * with no result in a published meet, is left out.
  */
 export async function getDiveDetail(
   db: D1Database,
@@ -850,7 +861,12 @@ export async function getDiveDetail(
     listDiverMerges(db, diverIds.slice(0, DIVE_DIVERS_LIMIT)),
   ]);
   const divers = await Promise.all(
-    applyMerges(diverIds.slice(0, DIVE_DIVERS_LIMIT), merges).map((id) => getVisibleDiver(db, id)),
+    applyMerges(diverIds.slice(0, DIVE_DIVERS_LIMIT), merges).map((id) =>
+      db
+        .prepare(`SELECT d.id, d.display_name FROM diver d WHERE d.id = ?1 AND ${VISIBLE_DIVER}`)
+        .bind(id)
+        .first<DiverSummaryRow>(),
+    ),
   );
   const athletes = await Promise.all(
     divers.filter((d) => d !== null).map((d) => diverDiveRecord(db, d, code)),
