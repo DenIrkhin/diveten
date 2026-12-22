@@ -1101,7 +1101,6 @@ export type AppKey =
   | "compareNote"
   | "noResult"
   | "seasonBests"
-  | "medals"
   | "medalCounts"
   | "noMedals"
   | "sharedMeets"
@@ -1315,7 +1314,6 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
       "Seuls les totaux de même épreuve, hauteurs, groupe d'âge et nombre de plongeons sont mis côte à côte.",
     noResult: "Aucun résultat",
     seasonBests: "Meilleurs de la saison",
-    medals: "Médailles",
     medalCounts: "Or\u00A0: {gold} · Argent\u00A0: {silver} · Bronze\u00A0: {bronze}",
     noMedals: "Aucune médaille.",
     sharedMeets: "Compétitions communes",
@@ -1525,7 +1523,6 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
       "Only totals with the same event, heights, age group and number of dives are side by side.",
     noResult: "No result",
     seasonBests: "Season bests",
-    medals: "Medals",
     medalCounts: "Gold: {gold} · Silver: {silver} · Bronze: {bronze}",
     noMedals: "No medals.",
     sharedMeets: "Meets they both dived in",

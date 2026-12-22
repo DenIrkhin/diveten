@@ -272,6 +272,8 @@ function progressItems(results: DiverHistoryRow[]) {
     heights: best.heights,
     results: totals.map((t) => athleteResult(t.result)),
   }));
+}
+
 function rankingListItem({ rows, ...list }: RankingList) {
   return {
     ...list,

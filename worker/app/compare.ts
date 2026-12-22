@@ -4,8 +4,8 @@
 import { APPARATUS_ORDER, type Lang } from "../i18n.ts";
 import type { DiverHistoryRow } from "./data.ts";
 import {
-  comparisonKey,
   compareTotals,
+  comparisonKey,
   isMixedSynchro,
   type PersonalBest,
   personalBests,
