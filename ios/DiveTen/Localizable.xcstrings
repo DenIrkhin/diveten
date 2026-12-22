@@ -2092,6 +2092,23 @@
         }
       }
     },
+    "shareResult" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Share result"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Partager le résultat"
+          }
+        }
+      }
+    },
     "signOut" : {
       "extractionState" : "manual",
       "localizations" : {

@@ -50,7 +50,9 @@ and "Non exécuté" as the points.
   the dives. An entry shows each dive's code with its plain name under it ("Avant 1½ saut
   périlleux, carpé" for `103B`; a code World Aquatics' tables lack, such as a high dive, shows
   alone), DD, judges' scores (the ones that do not count struck through), penalty, points, running
-  total and rank after it; an entry with no dives shows the same note.
+  total and rank after it; an entry with no dives shows the same note. The share button at the top
+  right of an entry, or a long press on a ranking's row, shares the result as a picture (name, event,
+  points, final rank, meet), drawn on the device.
 - **Calendrier:** the season's meets from Plongeon Québec, as a list or a month grid (Liste / Mois;
   the choice stays on the device), with a sort menu
   (dates, name, level). The list shows upcoming meets first with undated ones after them, then past

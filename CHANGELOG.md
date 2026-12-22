@@ -5,6 +5,8 @@
   followed divers and stay on the device.
 - In the iOS app, a meet with a date can be added to the phone's calendar, from the calendar or
   from its own page. The app asks for no permission and does not read the calendar.
+- In the iOS app, a result can be shared as a picture with the name, points, rank and meet: from
+  an entry's share button, or with a long press on a row of a ranking.
 - A club's page, on the web and in the app, now shows its medal count, its best athletes by event,
   its age groups and its seasons, then its ten newest meets with their city, with the older ones one
   tap away. Medals are places 1 to 3 of the deciding round, without visitors or exhibition entries.
