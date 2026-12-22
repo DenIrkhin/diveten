@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- A club's page, on the web and in the app, now shows its medal count, its best athletes by event,
+  its age groups and its seasons, then its ten newest meets with their city, with the older ones one
+  tap away. Medals are places 1 to 3 of the deciding round, without visitors or exhibition entries.
 
 - Complete meets of fall 2026 publish by themselves: after each nightly ingest, every meet that
   starts on or after 2026-08-15, is parsed, has events and passes the admin's checks is published.

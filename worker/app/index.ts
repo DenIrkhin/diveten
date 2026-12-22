@@ -6,6 +6,7 @@ import { redirectOldHostPage } from "../old-host-redirect.ts";
 import { parseCalendarState, torontoToday } from "./calendar.ts";
 import {
   diverIndexJson,
+  getClubStats,
   getEvent,
   getLatestCalendar,
   getPublishedMeet,
@@ -51,6 +52,7 @@ import {
   renderNotFoundPage,
   renderSettingsPage,
 } from "./render.ts";
+import { meetSeason } from "./season.ts";
 
 const APP_CSP_HEADER =
   "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
@@ -131,15 +133,6 @@ function compareMeetDates(
   const bTime = new Date(`${bStart}T00:00:00Z`).getTime();
   const diff = aTime - bTime;
   return dir === "desc" ? -diff : diff;
-}
-
-/** The season `YYYY-YYYY` of a meet starting on `startDate` (September opens one); null without a valid date. */
-function meetSeason(startDate: string | null): string | null {
-  const match =
-    startDate === null ? null : /^(\d{4})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])/.exec(startDate);
-  if (match === null) return null;
-  const year = Number(match[1]);
-  return Number(match[2]) >= 9 ? `${year}-${year + 1}` : `${year - 1}-${year}`;
 }
 
 export async function handleApp(request: Request, env: Bindings): Promise<Response> {
@@ -533,12 +526,13 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
     if (!club) {
       return htmlResponse(renderNotFoundPage(ctx), 404, request.method, setCookie, lang);
     }
-    const [athletes, meets] = await Promise.all([
+    const [athletes, meets, stats] = await Promise.all([
       listClubAthletes(env.DB, club.id),
       listClubMeets(env.DB, club.id),
+      getClubStats(env.DB, club.id),
     ]);
     return htmlResponse(
-      renderClubPage(ctx, club, athletes, meets),
+      renderClubPage(ctx, club, athletes, meets, stats),
       200,
       request.method,
       setCookie,

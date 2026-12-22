@@ -122,5 +122,23 @@ legacy route.
 | `GET /api/v1/athletes/index` | | `athletes-index.json` | The web's stored diver list unchanged: `generatedAt` (when it was built) and `divers`, `[id, name, club, [normalized aliases]]` by name; the app downloads it when Athlètes opens and its copy is over 24 hours old by the device's clock |
 | `GET /api/v1/athletes/{id}` | | `athlete.json` | The diver and every visible result, newest meet first; a diver with no visible result is not found |
 | `GET /api/v1/clubs` | | `clubs.json` | Clubs with at least one visible athlete, by code |
-| `GET /api/v1/clubs/{id}` | | `club.json` | The club, its athletes with their latest meet, its meets |
+| `GET /api/v1/clubs/{id}` | | `club.json` | The club, its athletes with their latest meet, its meets (newest first, with `city`), and its aggregates (Club aggregates, below) |
 | Any route, nothing found or a malformed id | | `error.json` | `404` |
+
+## Club aggregates
+
+All four come from the club's entries in published meets, without hidden divers.
+
+- `medals`: `gold`, `silver`, `bronze` are ranks 1 to 3 of `ranked` entries (no visitor, no
+  exhibition) in the round that decides the event: the `final`, or a `prelim` or unnamed round when
+  its meet has no final of the same sex, board and age group (`C1` and `C2` prelims share the `C`
+  final). A synchro or team entry is one medal for the club.
+- `seasons`: per season (`YYYY-YYYY`, September opens one), newest first, `meetCount`,
+  `athleteCount` and `medals`. An undated meet belongs to no season.
+- `ageGroups`: `ageGroup` (`Senior`, `Open`, `A` to `F`, or a range such as `12-14`; halves such as
+  `C1` and tiers count as their letter) with `athleteCount`, the divers who entered an event of
+  that group in any season.
+- `bestByApparatus`: per `apparatus` except `team`, at most three `athletes`, ranked by gold,
+  silver, bronze, then `best.total`. `medals` are the diver's own on that apparatus, one for each
+  diver of a synchro pair. `best` is their highest total without carried points or exhibition
+  entries, with its `sex`, printed `ageGroup`, `eventOrdinal` and `meet`; `null` when none counts.

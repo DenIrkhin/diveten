@@ -1357,6 +1357,54 @@ table.event-table .col-club {
   color: var(--medal-3-text);
 }
 
+/* A count in a medal's colour: a pill that grows with its digits */
+.medal-tally {
+  display: inline-flex;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.medal-tally .medal {
+  width: auto;
+  min-width: 26px;
+  padding: 0 6px;
+  border-radius: 13px;
+}
+
+/* Club page */
+.club-medals {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin-top: 10px;
+}
+
+.club-age-groups {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.club-age-groups li {
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface);
+  font-size: 0.9rem;
+}
+
+.club-more-meets summary {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--link);
+  cursor: pointer;
+}
+
 /* Event Table */
 .col-rank {
   width: 52px;

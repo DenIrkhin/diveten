@@ -29,6 +29,7 @@ import {
   sortCalendarEntries,
   splitCalendarEntries,
 } from "./calendar.ts";
+import type { ClubStats, Medals } from "./club-stats.ts";
 import type {
   CalendarEntryRow,
   CalendarSeasonRow,
@@ -707,11 +708,159 @@ ${tableOrEmpty}`;
   });
 }
 
+/** Meets a club page lists before the "show all" disclosure. */
+const CLUB_RECENT_MEETS = 10;
+
+const MEDAL_KINDS = [
+  { key: "gold", place: 1, label: "medalGold" },
+  { key: "silver", place: 2, label: "medalSilver" },
+  { key: "bronze", place: 3, label: "medalBronze" },
+] as const;
+
+/** The medals won as pills in their colours, each named; a dash when there is none. */
+function medalTally(medals: Medals, t: (typeof APP_TEXT)["fr" | "en"]): string {
+  const pills = MEDAL_KINDS.filter(({ key }) => medals[key] > 0).map(({ key, place, label }) => {
+    const name = escapeHtml(t[label]);
+    return `<span class="medal medal-${place}" title="${name}"><span class="sr-only">${name} </span>${medals[key]}</span>`;
+  });
+  return pills.length === 0 ? "—" : `<span class="medal-tally">${pills.join("")}</span>`;
+}
+
+function renderClubBest(ctx: AppPageContext, best: ClubStats["bestByApparatus"]): string {
+  const t = APP_TEXT[ctx.lang];
+  if (best.length === 0) return "";
+  const boards = best
+    .map(({ apparatus, athletes }) => {
+      const rows = athletes
+        .map((a) => {
+          let total = "—";
+          if (a.best) {
+            const { meet } = a.best;
+            const href = `/meets/${encodeURIComponent(meet.slug)}/${a.best.eventOrdinal}`;
+            const where = [cleanAgeGroup(a.best.ageGroup, ctx.lang), meet.name]
+              .filter(Boolean)
+              .join(" · ");
+            total = `<a href="${href}">${escapeHtml(a.best.total.toFixed(2))}</a><div class="meta">${escapeHtml(where)}</div>`;
+          }
+          return `<tr>
+  <td><a href="/athletes/${encodeURIComponent(a.id)}">${escapeHtml(a.name)}</a></td>
+  <td>${medalTally(a.medals, t)}</td>
+  <td>${total}</td>
+</tr>`;
+        })
+        .join("");
+      return `<h3>${escapeHtml(boardLabel(apparatus, ctx.lang))}</h3>
+  <div class="table-wrap">
+    <table class="board-table club-best-table">
+      <thead>
+        <tr>
+          <th>${escapeHtml(t.colAthlete)}</th>
+          <th>${escapeHtml(t.medals)}</th>
+          <th>${escapeHtml(t.clubBestTotal)}</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${rows}
+      </tbody>
+    </table>
+  </div>`;
+    })
+    .join("\n  ");
+  return `<section class="content-section">
+  <h2>${escapeHtml(t.clubBest)}</h2>
+  <p class="meta">${escapeHtml(t.clubBestNote)}</p>
+  ${boards}
+</section>`;
+}
+
+function renderClubAgeGroups(
+  ageGroups: ClubStats["ageGroups"],
+  t: (typeof APP_TEXT)["fr" | "en"],
+): string {
+  if (ageGroups.length === 0) return "";
+  const items = ageGroups
+    .map(({ ageGroup, athleteCount }) => {
+      const name = ageGroup.length === 1 ? fmt(t.clubAgeGroup, { group: ageGroup }) : ageGroup;
+      const count = countText(athleteCount, t.athleteCountSingle, t.athleteCountPlural);
+      return `<li><strong>${escapeHtml(name)}</strong> · ${escapeHtml(count)}</li>`;
+    })
+    .join("");
+  return `<section class="content-section">
+  <h2>${escapeHtml(t.clubAgeGroups)}</h2>
+  <ul class="club-age-groups">${items}</ul>
+</section>`;
+}
+
+function renderClubSeasons(
+  seasons: ClubStats["seasons"],
+  t: (typeof APP_TEXT)["fr" | "en"],
+): string {
+  if (seasons.length === 0) return "";
+  const rows = seasons
+    .map(
+      (s) => `<tr>
+  <td>${escapeHtml(s.season)}</td>
+  <td class="num">${s.meetCount}</td>
+  <td class="num">${s.athleteCount}</td>
+  <td>${medalTally(s.medals, t)}</td>
+</tr>`,
+    )
+    .join("");
+  return `<section class="content-section">
+  <h2>${escapeHtml(t.clubSeasons)}</h2>
+  <div class="table-wrap">
+    <table class="board-table">
+      <thead>
+        <tr>
+          <th>${escapeHtml(t.colSeason)}</th>
+          <th class="num">${escapeHtml(t.colMeets)}</th>
+          <th class="num">${escapeHtml(t.colAthletes)}</th>
+          <th>${escapeHtml(t.medals)}</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${rows}
+      </tbody>
+    </table>
+  </div>
+</section>`;
+}
+
+function renderClubMeets(ctx: AppPageContext, meets: ClubMeetRow[]): string {
+  const t = APP_TEXT[ctx.lang];
+  const list = (items: ClubMeetRow[]) => `<ul class="meet-list club-meet-list">
+    ${items
+      .map((m) => {
+        const dates = formatDateRange(m.start_date, m.end_date, ctx.lang);
+        // A venue often names its city already.
+        const city = m.city && !m.venue?.includes(m.city) ? m.city : null;
+        const place = [m.venue, city].filter(Boolean).join(", ");
+        const meta = place ? `${dates} · ${place}` : dates;
+        return `<li><a href="/meets/${encodeURIComponent(m.slug)}">${escapeHtml(m.name)}</a><div class="meta">${escapeHtml(meta)}</div></li>`;
+      })
+      .join("")}
+  </ul>`;
+  const earlier = meets.slice(CLUB_RECENT_MEETS);
+  const more =
+    earlier.length === 0
+      ? ""
+      : `<details class="club-more-meets">
+    <summary>${escapeHtml(fmt(t.clubAllMeets, { count: meets.length }))}</summary>
+    ${list(earlier)}
+  </details>`;
+  return `<section class="content-section">
+  <h2>${escapeHtml(t.clubMeets)}</h2>
+  ${list(meets.slice(0, CLUB_RECENT_MEETS))}
+  ${more}
+</section>`;
+}
+
 export function renderClubPage(
   ctx: AppPageContext,
   club: ClubRow,
   athletes: ClubAthleteRow[],
   meets: ClubMeetRow[],
+  stats: ClubStats,
 ): string {
   const t = APP_TEXT[ctx.lang];
 
@@ -727,13 +876,10 @@ export function renderClubPage(
     )
     .join("");
 
-  const meetsItems = meets
-    .map((m) => {
-      const dates = formatDateRange(m.start_date, m.end_date, ctx.lang);
-      const meta = m.venue ? `${dates} · ${m.venue}` : dates;
-      return `<li><a href="/meets/${encodeURIComponent(m.slug)}">${escapeHtml(m.name)}</a><div class="meta">${escapeHtml(meta)}</div></li>`;
-    })
-    .join("");
+  const medalCounts = MEDAL_KINDS.map(
+    ({ key, place, label }) =>
+      `<span><span class="medal-tally"><span class="medal medal-${place}">${stats.medals[key]}</span></span> ${escapeHtml(t[label])}</span>`,
+  ).join("\n    ");
 
   // A club whose code is its name is named once: no code badge, and the title as in `layout`.
   const showCode = club.code !== club.name;
@@ -747,7 +893,16 @@ export function renderClubPage(
     ${codeBadge}<span>${escapeHtml(countText(club.athlete_count, t.athleteCountSingle, t.athleteCountPlural))}</span> · 
     <span>${escapeHtml(countText(club.meet_count, t.meetCountSingle, t.meetCountPlural))}</span>
   </div>
+  <div class="club-medals">
+    <strong>${escapeHtml(t.medals)}</strong>
+    ${medalCounts}
+  </div>
+  <p class="meta">${escapeHtml(t.medalsNote)}</p>
 </div>
+${renderClubBest(ctx, stats.bestByApparatus)}
+${renderClubMeets(ctx, meets)}
+${renderClubAgeGroups(stats.ageGroups, t)}
+${renderClubSeasons(stats.seasons, t)}
 <section class="content-section">
   <h2>${escapeHtml(t.clubAthletes)}</h2>
   <div class="table-wrap">
@@ -763,12 +918,6 @@ export function renderClubPage(
       </tbody>
     </table>
   </div>
-</section>
-<section class="content-section">
-  <h2>${escapeHtml(t.clubMeets)}</h2>
-  <ul class="meet-list club-meet-list">
-    ${meetsItems}
-  </ul>
 </section>`;
 
   return layout(ctx, {

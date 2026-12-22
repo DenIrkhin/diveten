@@ -14,6 +14,7 @@ import {
   type EntryDiverRow,
   type EntryRow,
   type EventRow,
+  getClubStats,
   getEvent,
   getLatestCalendar,
   getPublishedMeet,
@@ -423,9 +424,10 @@ export async function handleApiV1(request: Request, env: Bindings): Promise<Resp
     const clubId = parseDiverId(clubMatch[1]);
     const club = clubId === null ? null : await getVisibleClub(db, clubId);
     if (!club) return notFound(request);
-    const [athletes, meets] = await Promise.all([
+    const [athletes, meets, stats] = await Promise.all([
       listClubAthletes(db, club.id),
       listClubMeets(db, club.id),
+      getClubStats(db, club.id),
     ]);
     return reply(request, {
       club: clubItem(club),
@@ -443,9 +445,11 @@ export async function handleApiV1(request: Request, env: Bindings): Promise<Resp
         slug: m.slug,
         name: m.name,
         venue: m.venue,
+        city: m.city,
         startDate: m.start_date,
         endDate: m.end_date,
       })),
+      ...stats,
     });
   }
 
