@@ -210,7 +210,7 @@ final class AccessibilityTypeTests: XCTestCase {
 
     /// A4. At the default size a row's label starts with the rank: "Rang 1" for Alice, "Rang 2" with
     /// "Visiteur" for Chloé, "Hors concours" for Zoé, "Rang 1" on Alice's newest result, and
-    /// "Rank 1" in English.
+    /// "Rank 1" in English. Each ends with its total, named: "Total 78.20".
     @MainActor
     func testRanksReadAsRang() throws {
         let app = launch()
@@ -224,6 +224,8 @@ final class AccessibilityTypeTests: XCTestCase {
         logCheck("A4", "\(device) fr chloe=\"\(chloe.label)\"")
         logCheck("A4", "\(device) fr zoe=\"\(zoe.label)\"")
         XCTAssertTrue(alice.label.hasPrefix("Rang 1, COURVILLE, Alice"), alice.label)
+        XCTAssertTrue(alice.label.hasSuffix(", Total 78.20"), alice.label)
+        XCTAssertTrue(zoe.label.hasSuffix(", Total 55.00"), zoe.label)
         XCTAssertTrue(chloe.label.contains("Rang 2") && chloe.label.contains("Visiteur"), chloe.label)
         XCTAssertTrue(zoe.label.hasPrefix("Hors concours"), zoe.label)
 
@@ -235,6 +237,7 @@ final class AccessibilityTypeTests: XCTestCase {
         XCTAssertTrue(newest.waitForExistence(timeout: 10), "athlete.result")
         logCheck("A4", "\(device) fr athlete.result=\"\(newest.label)\"")
         XCTAssertTrue(newest.label.contains("Rang 1"), newest.label)
+        XCTAssertTrue(newest.label.hasSuffix(", Total 78.20"), newest.label)
         app.terminate()
 
         let english = launch(language: "en")
@@ -243,6 +246,20 @@ final class AccessibilityTypeTests: XCTestCase {
         XCTAssertTrue(aliceEn.waitForExistence(timeout: 10), "Alice in English")
         logCheck("A4", "\(device) en alice=\"\(aliceEn.label)\"")
         XCTAssertTrue(aliceEn.label.hasPrefix("Rank 1, COURVILLE, Alice"), aliceEn.label)
+        XCTAssertTrue(aliceEn.label.hasSuffix(", Total 78.20"), aliceEn.label)
+    }
+
+    /// An event's row ends with its number of entries and what they are: divers, or a synchro's pairs.
+    @MainActor
+    func testEventCountsAreNamed() throws {
+        for (language, counts) in [("fr", ["3 plongeurs", "1 duo"]), ("en", ["3 divers", "1 pair"])] {
+            let app = launch(language: language)
+            openOmnium(app)
+            for count in counts {
+                XCTAssertTrue(row(app, "meet.event", ", \(count)").waitForExistence(timeout: 10), count)
+            }
+            app.terminate()
+        }
     }
 
     /// A5. The ranking with one visitor and one exhibition entry ends with the legend, HC first, in

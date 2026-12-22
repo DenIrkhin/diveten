@@ -342,8 +342,7 @@ private struct ResultRow: View {
                 Text(eventLabel(t, result))
                 Spacer()
                 RankText(t: t, rank: result.entry.rank, status: result.entry.status)
-                Text(t.points(result.entry.total))
-                    .font(Theme.TypeScale.points)
+                TotalText(t: t, total: result.entry.total)
             }
         }
     }
@@ -379,8 +378,7 @@ private struct BoardResultRow: View {
                     Text(eventLabel(t, result))
                     Spacer()
                     RankText(t: t, rank: result.entry.rank, status: result.entry.status)
-                    Text(t.points(result.entry.total))
-                        .font(Theme.TypeScale.points)
+                    TotalText(t: t, total: result.entry.total)
                 }
             }
         }

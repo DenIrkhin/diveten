@@ -107,8 +107,7 @@ private struct EntryRow: View {
                     .frame(width: rankWidth, alignment: .leading)
                 names
                 Spacer()
-                Text(t.points(entry.total))
-                    .font(Theme.TypeScale.points)
+                TotalText(t: t, total: entry.total)
             }
         }
     }

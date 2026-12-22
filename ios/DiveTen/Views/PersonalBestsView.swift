@@ -78,7 +78,8 @@ private struct PersonalBests: View {
                                         best.city ?? "",
                                         t.diveCount(best.dives),
                                     ],
-                                    points: t.points(best.result.entry.total))
+                                    points: t.points(best.result.entry.total),
+                                    spokenPoints: "\(t(.colTotal)) \(t.points(best.result.entry.total))")
                             }
                             .accessibilityIdentifier("bests.total")
                         }
@@ -192,7 +193,8 @@ private struct Places: View {
                         t.dates(result.meet.startDate, result.meet.endDate),
                         t.diveCount(total.dives),
                     ],
-                    points: t.points(result.entry.total)
+                    points: t.points(result.entry.total),
+                    spokenPoints: "\(t(.colTotal)) \(t.points(result.entry.total))"
                 )
                 .surfaceRow()
             }
@@ -250,6 +252,8 @@ struct BestRow: View {
     let name: String
     let meta: [String]
     let points: String
+    /// What VoiceOver reads for the points when the bare number is not enough: "Total 78.20".
+    var spokenPoints: String? = nil
 
     var body: some View {
         let layout =
@@ -273,6 +277,7 @@ struct BestRow: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             Text(points)
                 .font(Theme.TypeScale.points)
+                .accessibilityLabel(Text(verbatim: spokenPoints ?? points))
         }
         .accessibilityElement(children: .combine)
     }

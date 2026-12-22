@@ -315,7 +315,7 @@ private struct MeetEvents: View {
     }
 }
 
-/// One event: its name, then its number of entries.
+/// One event: its name, then its number of entries, read by VoiceOver as "3 plongeurs".
 private struct EventItemRow: View {
     let t: AppText
     let event: EventItem
@@ -325,6 +325,7 @@ private struct EventItemRow: View {
             Text(t.event(event))
             Spacer()
             CapsuleTag(text: "\(event.entryCount)")
+                .accessibilityLabel(Text(verbatim: t.entryCount(event)))
         }
         .accessibilityElement(children: .combine)
     }

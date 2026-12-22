@@ -167,6 +167,18 @@ struct RankText: View {
     }
 }
 
+/// A row's total: the number alone on screen, read by VoiceOver as "Total 78.20".
+struct TotalText: View {
+    let t: AppText
+    let total: Double
+
+    var body: some View {
+        Text(t.points(total))
+            .font(Theme.TypeScale.points)
+            .accessibilityLabel(Text(verbatim: "\(t(.colTotal)) \(t.points(total))"))
+    }
+}
+
 /// The rank badge, then the total: the line under a row's name or event label at the
 /// accessibility text sizes, where they no longer fit beside it. The total keeps one line and
 /// shrinks to fit, so it never breaks inside the number.
@@ -179,8 +191,7 @@ struct RankAndTotal: View {
     var body: some View {
         HStack(alignment: .center, spacing: Theme.Space.m) {
             RankText(t: t, rank: rank, status: status)
-            Text(t.points(total))
-                .font(Theme.TypeScale.points)
+            TotalText(t: t, total: total)
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)
         }

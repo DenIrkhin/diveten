@@ -134,8 +134,7 @@ struct FollowedRow: View {
                 names
                 Spacer()
                 RankText(t: t, rank: entry.rank, status: entry.status)
-                Text(t.points(entry.total))
-                    .font(Theme.TypeScale.points)
+                TotalText(t: t, total: entry.total)
             }
         }
     }
