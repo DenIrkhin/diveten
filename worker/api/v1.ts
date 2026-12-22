@@ -17,7 +17,7 @@ import {
   type EntryRow,
   type EventRow,
   getClubBests,
-  getClubStats,
+  getClubPage,
   getDiveDetail,
   getEvent,
   getLatestCalendar,
@@ -26,8 +26,6 @@ import {
   getVisibleClub,
   getVisibleDiver,
   getVisibleEntry,
-  listClubAthletes,
-  listClubMeets,
   listDiverFinals,
   listDiverMerges,
   listDiverResults,
@@ -560,6 +558,7 @@ export async function handleApiV1(request: Request, env: Bindings): Promise<Resp
     if (placeMatch) {
       const place = await bestPlace(
         db,
+        env.RAW,
         results,
         placeMatch[2],
         Number(placeMatch[3]),
@@ -603,12 +602,10 @@ export async function handleApiV1(request: Request, env: Bindings): Promise<Resp
   const clubMatch = pathname.match(CLUB_PATH);
   if (clubMatch) {
     const clubId = parseDiverId(clubMatch[1]);
-    const club = clubId === null ? null : await getVisibleClub(db, clubId);
+    const club = clubId === null ? null : await getVisibleClub(db, env.RAW, clubId);
     if (!club) return notFound(request);
-    const [athletes, meets, stats, bests] = await Promise.all([
-      listClubAthletes(db, club.id),
-      listClubMeets(db, club.id),
-      getClubStats(db, club.id),
+    const [{ athletes, meets, stats }, bests] = await Promise.all([
+      getClubPage(db, env.RAW, club.id),
       getClubBests(db, env.RAW, club.id),
     ]);
     return reply(request, {

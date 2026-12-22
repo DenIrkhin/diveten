@@ -355,9 +355,11 @@ interface StoredCopy<Row> {
   /** Stored in the copy's custom metadata; a copy with another format is rebuilt. */
   format: string;
   query: string;
-  /** Values for `query`'s placeholders; the copy's `key` must name them. */
+  /** Further queries read in `query`'s batch with the same `params`; their rows reach `encode`. */
+  also?: string[];
+  /** Values for the queries' placeholders; the copy's `key` must name them. */
   params?: string[];
-  encode: (rows: Row[]) => string;
+  encode: (rows: Row[], also: unknown[][]) => string;
   /** A copy of the current format younger than this is served whatever its data version. */
   maxStaleMs?: number;
 }
@@ -366,18 +368,16 @@ interface StoredCopy<Row> {
  * The body of `copy` and the data version it is tagged with. The copy stored in R2 under
  * `copy.key` is returned when its custom metadata `version` equals `current` and its `format`
  * equals `copy.format`, or when it has that format and is younger than `copy.maxStaleMs`.
- * Otherwise (no stored copy, another version or format) runs `copy.query`
- * in one batch with the version read, so the tag always matches the rows it labels, stores
- * `copy.encode(rows)` tagged with that version and the format, and returns it. A missing version
- * row never matches a tag, so it rebuilds. A failed R2 read counts as a miss and a failed store
- * is skipped; both log the R2 error, so the body still comes from D1 when R2 fails and the log
- * says why.
+ * Otherwise (no stored copy, another version or format) stores what `build` returns, tagged with
+ * its version and the format, and returns it. A failed R2 read counts as a miss and a failed
+ * store is skipped; both log the R2 error, so the body still comes from D1 when R2 fails and the
+ * log says why.
  */
-async function storedForDataVersion<Row>(
-  db: D1Database,
+async function storedCopy(
   raw: R2Bucket,
-  copy: StoredCopy<Row>,
+  copy: Pick<StoredCopy<never>, "key" | "format" | "maxStaleMs">,
   current: number | null,
+  build: () => Promise<{ body: string; version: string }>,
 ): Promise<{ body: string; version: string }> {
   try {
     const stored = await raw.get(copy.key);
@@ -396,13 +396,7 @@ async function storedForDataVersion<Row>(
     console.error(`Stored copy ${copy.key}: R2 read failed, building from D1`, error);
   }
 
-  const query = db.prepare(copy.query);
-  const [versionRes, rowsRes] = await db.batch([
-    db.prepare(DATA_VERSION_SQL),
-    copy.params ? query.bind(...copy.params) : query,
-  ]);
-  const version = String((versionRes as D1Result<{ version: number }>).results[0]?.version);
-  const body = copy.encode((rowsRes as D1Result<Row>).results);
+  const { body, version } = await build();
   try {
     await raw.put(copy.key, body, {
       httpMetadata: { contentType: "application/json; charset=utf-8" },
@@ -412,6 +406,34 @@ async function storedForDataVersion<Row>(
     console.error(`Stored copy ${copy.key}: R2 write failed, serving the built copy`, error);
   }
   return { body, version };
+}
+
+/**
+ * `storedCopy` built from `copy`'s queries, run in one batch with the version read, so the tag
+ * always matches the rows it labels. A missing version row never matches a tag, so it rebuilds.
+ */
+function storedForDataVersion<Row>(
+  db: D1Database,
+  raw: R2Bucket,
+  copy: StoredCopy<Row>,
+  current: number | null,
+): Promise<{ body: string; version: string }> {
+  return storedCopy(raw, copy, current, async () => {
+    const statements = [copy.query, ...(copy.also ?? [])].map((sql) => {
+      const query = db.prepare(sql);
+      return copy.params ? query.bind(...copy.params) : query;
+    });
+    const [versionRes, rowsRes, ...alsoRes] = await db.batch([
+      db.prepare(DATA_VERSION_SQL),
+      ...statements,
+    ]);
+    const version = String((versionRes as D1Result<{ version: number }>).results[0]?.version);
+    const body = copy.encode(
+      (rowsRes as D1Result<Row>).results,
+      alsoRes.map((res) => res.results),
+    );
+    return { body, version };
+  });
 }
 
 // Raise only when the diver index's encoding (`DIVER_INDEX.encode`) changes. A change to
@@ -553,24 +575,10 @@ export async function listDiverResults(
 /** A result in the pool a total is placed in: one row for each diver of each entry. */
 export type PoolResultRow = DiverHistoryRow & { diver_id: string; entry_id: string };
 
-/**
- * Every visible result of published meets on one board by events of one sex, for the age groups
- * `keep` admits (age groups are compared cleaned, which SQL cannot do).
- */
-export async function listPoolResults(
-  db: D1Database,
-  apparatus: NonNullable<EventTable["apparatus"]>,
-  sex: EventRow["sex"],
-  keep: (ageGroup: string) => boolean,
-): Promise<PoolResultRow[]> {
-  const groups = await db
-    .prepare("SELECT DISTINCT age_group FROM event WHERE apparatus = ?1 AND sex IS ?2")
-    .bind(apparatus, sex)
-    .all<{ age_group: string }>();
-  const ageGroups = groups.results.map((g) => g.age_group).filter(keep);
-  const res = await db
-    .prepare(
-      `SELECT m.slug, m.name, m.start_date, m.end_date,
+const POOL_AGE_GROUPS_SQL =
+  "SELECT DISTINCT age_group FROM event WHERE apparatus = ?1 AND sex IS ?2";
+
+const POOL_RESULTS_SQL = `SELECT m.slug, m.name, m.start_date, m.end_date,
               e.source_ordinal AS event_ordinal, e.title, e.sex, e.age_group, e.apparatus, e.round,
               en.source_ordinal AS entry_ordinal, en.rank, en.total, en.status,
               COALESCE(c.code, en.raw_club) AS club,
@@ -588,11 +596,46 @@ export async function listPoolResults(
        LEFT JOIN club c ON c.id = en.club_id
        WHERE e.apparatus = ?1 AND e.sex IS ?2
          AND e.age_group IN (SELECT value FROM json_each(?3))
-         AND m.published = 1 AND ${NOT_HIDDEN}`,
-    )
-    .bind(apparatus, sex, JSON.stringify(ageGroups))
-    .all<PoolResultRow>();
-  return res.results;
+         AND m.published = 1 AND ${NOT_HIDDEN}`;
+
+/**
+ * `encode` of every visible result of published meets on one board by events of one sex, for the
+ * age groups `keep` admits (age groups are compared cleaned, which SQL cannot do). Built once per
+ * data version and pool, and stored in R2 (`storedCopy`): `ageGroup` names what `keep` and
+ * `encode` select, so it must determine both.
+ */
+export async function getPlacePool(
+  db: D1Database,
+  raw: R2Bucket,
+  pool: {
+    apparatus: NonNullable<EventTable["apparatus"]>;
+    sex: EventRow["sex"];
+    ageGroup: string;
+  },
+  keep: (ageGroup: string) => boolean,
+  encode: (rows: PoolResultRow[]) => string,
+): Promise<string> {
+  const { apparatus, sex, ageGroup } = pool;
+  const copy = {
+    key: `derived/place-pool/${apparatus}/${sex}/${encodeURIComponent(ageGroup)}.json`,
+    format: PLACE_POOL_FORMAT,
+  };
+  // The version is read before the rows, so a write between them leaves an older tag (rebuilt on
+  // the next read), never newer rows' tag on older rows.
+  const current = await readDataVersion(db);
+  const { body } = await storedCopy(raw, copy, current, async () => {
+    const groups = await db
+      .prepare(POOL_AGE_GROUPS_SQL)
+      .bind(apparatus, sex)
+      .all<{ age_group: string }>();
+    const ageGroups = groups.results.map((g) => g.age_group).filter(keep);
+    const res = await db
+      .prepare(POOL_RESULTS_SQL)
+      .bind(apparatus, sex, JSON.stringify(ageGroups))
+      .all<PoolResultRow>();
+    return { body: encode(res.results), version: String(current ?? "missing") };
+  });
+  return body;
 }
 
 export interface FollowedResultRow extends DiverResultRow {
@@ -745,28 +788,16 @@ export async function listVisibleClubs(db: D1Database, raw: R2Bucket): Promise<C
   return JSON.parse(body) as ClubRow[];
 }
 
-export async function getVisibleClub(db: D1Database, id: string): Promise<ClubRow | null> {
-  return db
-    .prepare(
-      `SELECT c.id, c.code, c.name,
-              COUNT(DISTINCT ed.diver_id) AS athlete_count,
-              COUNT(DISTINCT m.id) AS meet_count
-       FROM club c
-       JOIN entry en ON en.club_id = c.id
-       JOIN event e ON e.id = en.event_id
-       JOIN meet m ON m.id = e.meet_id
-       JOIN entry_diver ed ON ed.entry_id = en.id
-       WHERE c.id = ?1 AND m.published = 1 AND ${NOT_HIDDEN}
-       GROUP BY c.id, c.code, c.name`,
-    )
-    .bind(id)
-    .first<ClubRow>();
+/** The club of the clubs list (`listVisibleClubs`) with this id; null when it lists none. */
+export async function getVisibleClub(
+  db: D1Database,
+  raw: R2Bucket,
+  id: string,
+): Promise<ClubRow | null> {
+  return (await listVisibleClubs(db, raw)).find((club) => club.id === id) ?? null;
 }
 
-export async function listClubAthletes(db: D1Database, clubId: string): Promise<ClubAthleteRow[]> {
-  const res = await db
-    .prepare(
-      `WITH ranked_entries AS (
+const CLUB_ATHLETES_SQL = `WITH ranked_entries AS (
          SELECT
            d.id AS diver_id,
            d.display_name,
@@ -791,12 +822,7 @@ export async function listClubAthletes(db: D1Database, clubId: string): Promise<
        SELECT diver_id AS id, display_name, latest_meet_slug, latest_meet_name, latest_meet_start_date, latest_meet_end_date
        FROM ranked_entries
        WHERE rn = 1
-       ORDER BY display_name ASC`,
-    )
-    .bind(clubId)
-    .all<ClubAthleteRow>();
-  return res.results;
-}
+       ORDER BY display_name ASC`;
 
 // The board a dive left: springboard events print no height per dive, their event names it.
 const DIVE_BOARD = "CASE e.apparatus WHEN '1m' THEN '1M' WHEN '3m' THEN '3M' ELSE d.height END";
@@ -949,22 +975,14 @@ export async function getDiveDetail(
   return { dd: (JSON.parse(body) as Record<string, BoardDds[]>)[code] ?? [], athletes };
 }
 
-export async function listClubMeets(db: D1Database, clubId: string): Promise<ClubMeetRow[]> {
-  const res = await db
-    .prepare(
-      `SELECT DISTINCT m.slug, m.name, m.venue, m.city, m.start_date, m.end_date
+const CLUB_MEETS_SQL = `SELECT DISTINCT m.slug, m.name, m.venue, m.city, m.start_date, m.end_date
        FROM meet m
        JOIN event e ON e.meet_id = m.id
        JOIN entry en ON en.event_id = e.id
        WHERE en.club_id = ?1
          AND m.published = 1
          AND ${NOT_HIDDEN}
-       ORDER BY date(m.start_date) IS NULL, date(m.start_date) DESC, m.name, m.slug`,
-    )
-    .bind(clubId)
-    .all<ClubMeetRow>();
-  return res.results;
-}
+       ORDER BY date(m.start_date) IS NULL, date(m.start_date) DESC, m.name, m.slug`;
 
 /**
  * One row per diver of each entry of a published meet that `where` admits, team events left out.
@@ -1001,6 +1019,15 @@ const RANKINGS_ENCODING = "2";
 
 export const SEASON_RANKING_FORMAT = formatTag(RANKINGS_ENCODING, SEASON_RANKING_SQL);
 export const CLUB_BESTS_FORMAT = formatTag(RANKINGS_ENCODING, CLUB_BESTS_SQL);
+
+// Raise only when the pool copy's stored shape changes (progress.ts `poolTotals`); a change to how
+// totals compare raises RANKINGS_ENCODING, which is part of this format too.
+const PLACE_POOL_ENCODING = "1";
+
+export const PLACE_POOL_FORMAT = formatTag(
+  `${RANKINGS_ENCODING}.${PLACE_POOL_ENCODING}`,
+  POOL_AGE_GROUPS_SQL + POOL_RESULTS_SQL,
+);
 
 /**
  * The season's ranking lists over all its meets. Built once per data version and season, and
@@ -1069,31 +1096,56 @@ export async function listDiverFinals(
   return res.results;
 }
 
-/** The club's medals, seasons, age groups and medalists by apparatus (`clubStats`). */
-export async function getClubStats(db: D1Database, clubId: string): Promise<ClubStats> {
-  const [rows, finals] = await db.batch([
-    db
-      .prepare(
-        `SELECT en.id AS entry_id, en.rank, en.status, d.id AS diver_id, d.display_name,
+const CLUB_STATS_SQL = `SELECT en.id AS entry_id, en.rank, en.status, d.id AS diver_id, d.display_name,
                 m.slug, m.start_date, e.sex, e.age_group, e.apparatus, e.round
          FROM entry en
          JOIN event e ON e.id = en.event_id
          JOIN meet m ON m.id = e.meet_id
          JOIN entry_diver ed ON ed.entry_id = en.id
          JOIN diver d ON d.id = ed.diver_id
-         WHERE en.club_id = ?1 AND m.published = 1 AND ${NOT_HIDDEN}`,
-      )
-      .bind(clubId),
-    db
-      .prepare(
-        finalsSql(
-          "SELECT ce.meet_id FROM entry cn JOIN event ce ON ce.id = cn.event_id WHERE cn.club_id = ?1",
-        ),
-      )
-      .bind(clubId),
-  ]);
-  return clubStats(
-    (rows as D1Result<ClubStatsRow>).results,
-    (finals as D1Result<FinalRow>).results,
-  );
+         WHERE en.club_id = ?1 AND m.published = 1 AND ${NOT_HIDDEN}`;
+
+const CLUB_FINALS_SQL = finalsSql(
+  "SELECT ce.meet_id FROM entry cn JOIN event ce ON ce.id = cn.event_id WHERE cn.club_id = ?1",
+);
+
+// Raise when the club page's stored shape or a rule that computes it changes (club-stats.ts
+// `clubStats`): the SQL hash alone does not see a change in the code that reads the rows.
+const CLUB_PAGE_ENCODING = "1";
+
+export const CLUB_PAGE_FORMAT = formatTag(
+  CLUB_PAGE_ENCODING,
+  CLUB_ATHLETES_SQL + CLUB_MEETS_SQL + CLUB_STATS_SQL + CLUB_FINALS_SQL,
+);
+
+export interface ClubPage {
+  athletes: ClubAthleteRow[];
+  meets: ClubMeetRow[];
+  stats: ClubStats;
+}
+
+/**
+ * The club's athletes, meets and stats. Built once per data version and club, and stored in R2
+ * (`storedForDataVersion`). `clubId` must be a visible club's id.
+ */
+export async function getClubPage(
+  db: D1Database,
+  raw: R2Bucket,
+  clubId: string,
+): Promise<ClubPage> {
+  const copy: StoredCopy<ClubAthleteRow> = {
+    key: `derived/club-page/${clubId}.json`,
+    format: CLUB_PAGE_FORMAT,
+    query: CLUB_ATHLETES_SQL,
+    also: [CLUB_MEETS_SQL, CLUB_STATS_SQL, CLUB_FINALS_SQL],
+    params: [clubId],
+    encode: (athletes, [meets, rows, finals]) =>
+      JSON.stringify({
+        athletes,
+        meets: meets as ClubMeetRow[],
+        stats: clubStats(rows as ClubStatsRow[], finals as FinalRow[]),
+      } satisfies ClubPage),
+  };
+  const { body } = await storedForDataVersion(db, raw, copy, await readDataVersion(db));
+  return JSON.parse(body) as ClubPage;
 }

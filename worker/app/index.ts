@@ -9,7 +9,7 @@ import { compareDivers } from "./compare.ts";
 import {
   diverIndexJson,
   getClubBests,
-  getClubStats,
+  getClubPage,
   getDiveDetail,
   getEvent,
   getLatestCalendar,
@@ -18,8 +18,6 @@ import {
   getVisibleClub,
   getVisibleDiver,
   getVisibleEntry,
-  listClubAthletes,
-  listClubMeets,
   listDiverFinals,
   listDiverMerges,
   listDiverResults,
@@ -565,14 +563,12 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
   );
   if (clubMatch) {
     const clubId = clubMatch[1];
-    const club = await getVisibleClub(env.DB, clubId);
+    const club = await getVisibleClub(env.DB, env.RAW, clubId);
     if (!club) {
       return htmlResponse(renderNotFoundPage(ctx), 404, request.method, setCookie, lang);
     }
-    const [athletes, meets, stats, bests] = await Promise.all([
-      listClubAthletes(env.DB, club.id),
-      listClubMeets(env.DB, club.id),
-      getClubStats(env.DB, club.id),
+    const [{ athletes, meets, stats }, bests] = await Promise.all([
+      getClubPage(env.DB, env.RAW, club.id),
       getClubBests(env.DB, env.RAW, club.id),
     ]);
     return htmlResponse(
@@ -707,6 +703,7 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
     if (placeSlug !== undefined) {
       const place = await bestPlace(
         env.DB,
+        env.RAW,
         results,
         placeSlug,
         Number(athleteMatch[4]),

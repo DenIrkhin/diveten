@@ -179,6 +179,7 @@ describe("progress chart and places of a personal best", () => {
     worker = await createTestWorker({
       accessIssuer: jwtIssuer.issuer,
       accessAud: jwtIssuer.audience,
+      ownerEmail: "owner@example.com",
     });
     for (const statement of seed()) await worker.db.prepare(statement).run();
     headers = {
@@ -265,5 +266,62 @@ describe("progress chart and places of a personal best", () => {
     expect(page).toContain("<strong>Rang 2 sur 4 · égalité</strong>");
     expect(page).toContain("parmi les résultats dans DiveTen");
     expect((await get(`/athletes/${DINA}/bests/${WINTER.slug}/2/3`)).status).toBe(404);
+  });
+
+  // Last: it hides a diver and publishes the draft meet.
+  test("places and the club page are served from stored copies until a hide or publish", async () => {
+    const adminPost = async (path: string, body: unknown) => {
+      const res = await worker.fetch(path, {
+        method: "POST",
+        headers: {
+          "cf-access-jwt-assertion": await jwtIssuer.signToken({ email: "owner@example.com" }),
+          "content-type": "application/json",
+          origin: worker.url.origin,
+        },
+        body: JSON.stringify(body),
+      });
+      expect(res.status).toBe(200);
+    };
+    const athletes = async (): Promise<string[]> =>
+      JSON.parse((await get(`/api/v1/clubs/${CLUB}`)).text).athletes.map(
+        (a: { name: string }) => a.name,
+      );
+    const anaPlaces = () => places(ANA, WINTER, 2, 1);
+    // Replaces a stored copy's body under its own tag, so only a rebuild restores the rows.
+    const tamper = async (key: string, body: string) => {
+      const meta = (await worker.raw.head(key))?.customMetadata;
+      expect(meta).toBeDefined();
+      await worker.raw.put(key, body, { customMetadata: meta });
+    };
+    const clubKey = `derived/club-page/${CLUB}.json`;
+
+    const before = await athletes();
+    expect(before).toContain("DIVER, 2");
+    await anaPlaces();
+    const [pool] = (await worker.raw.list({ prefix: "derived/place-pool/1m/F/13" })).objects;
+    expect(pool).toBeDefined();
+    const poolKey = pool?.key ?? "";
+
+    const stored = JSON.parse((await (await worker.raw.get(clubKey))?.text()) ?? "{}");
+    await tamper(clubKey, JSON.stringify({ ...stored, athletes: [] }));
+    await tamper(poolKey, "{}");
+    expect(await athletes()).toEqual([]);
+    expect(await anaPlaces()).toMatchObject({ ageGroup: { place: 1, of: 0 } });
+
+    await adminPost(`/admin/api/divers/${CLEO}/hide`, {});
+    expect(await athletes()).toEqual(before.filter((name) => name !== "DIVER, 2"));
+    expect(await (await worker.raw.get(clubKey))?.text()).not.toContain("DIVER, 2");
+    expect(await anaPlaces()).toEqual({
+      ageGroup: { place: 1, of: 3, tied: true },
+      club: { name: "CLUBA", place: 1, of: 2, tied: false },
+    });
+
+    // The draft meet holds a higher two-dive total.
+    await adminPost(`/admin/api/meets/${DRAFT.slug}/publish`, { published: true });
+    expect(await athletes()).toContain("DIVER, 4");
+    expect(await anaPlaces()).toEqual({
+      ageGroup: { place: 2, of: 4, tied: true },
+      club: { name: "CLUBA", place: 2, of: 3, tied: false },
+    });
   });
 });

@@ -2,7 +2,7 @@
 // only as worker/app/personal-best.ts keys them.
 
 import type { Lang } from "../i18n.ts";
-import { type DiverHistoryRow, listPoolResults, type PoolResultRow } from "./data.ts";
+import { type DiverHistoryRow, getPlacePool, type PoolResultRow } from "./data.ts";
 import {
   carryAgeGroup,
   comparableTotals,
@@ -61,6 +61,35 @@ function placeOf(total: number, totals: readonly number[]): Place {
   };
 }
 
+/** One result of a pool: its total, linked club id and printed club. */
+type PoolTotal = [number, string | null, string | null];
+
+/** The comparable results among a pool's rows by `comparisonKey`, one for each entry. */
+function poolTotals(rows: PoolResultRow[]): Record<string, PoolTotal[]> {
+  // What a total is made of is read from its diver's own results (a carried prelim).
+  const byDiver = new Map<string, PoolResultRow[]>();
+  for (const row of rows) {
+    const theirs = byDiver.get(row.diver_id);
+    if (theirs) theirs.push(row);
+    else byDiver.set(row.diver_id, [row]);
+  }
+  // By entry, so a synchro pair counts once.
+  const byKey = new Map<string, Map<string, PoolTotal>>();
+  for (const theirs of byDiver.values()) {
+    for (const total of comparableTotals(theirs)) {
+      const key = comparisonKey(total);
+      let entries = byKey.get(key);
+      if (!entries) {
+        entries = new Map();
+        byKey.set(key, entries);
+      }
+      const { entry_id, total: points, club_id, club } = total.result;
+      entries.set(entry_id, [points, club_id, club]);
+    }
+  }
+  return Object.fromEntries([...byKey].map(([key, entries]) => [key, [...entries.values()]]));
+}
+
 /**
  * The places of the result of `history` in one meet, event and entry, among the stored results that
  * compare with it from events of the same sex: in the age group, and among those in the club the
@@ -68,6 +97,7 @@ function placeOf(total: number, totals: readonly number[]): Place {
  */
 export async function bestPlace(
   db: D1Database,
+  raw: R2Bucket,
   history: readonly DiverHistoryRow[],
   slug: string,
   eventOrdinal: number,
@@ -82,49 +112,33 @@ export async function bestPlace(
   const ageGroup = comparisonAgeGroup(best.ageGroup);
   // The C1 and C2 prelims too for a C total: a C final's carried dives are counted from them. And
   // events whose title names no group: their entries can print this one.
-  const rows = await listPoolResults(
+  const body = await getPlacePool(
     db,
-    own.apparatus,
-    own.sex,
+    raw,
+    { apparatus: own.apparatus, sex: own.sex, ageGroup },
     (stored) =>
       stored.trim() === "" ||
       comparisonAgeGroup(stored) === ageGroup ||
       carryAgeGroup(stored) === ageGroup,
+    (rows) => JSON.stringify(poolTotals(rows)),
   );
-
-  // What a total is made of is read from its diver's own results (a carried prelim).
-  const byDiver = new Map<string, PoolResultRow[]>();
-  for (const row of rows) {
-    const theirs = byDiver.get(row.diver_id);
-    if (theirs) theirs.push(row);
-    else byDiver.set(row.diver_id, [row]);
-  }
-  const key = comparisonKey(best);
-  // One result for each entry, so a synchro pair counts once.
-  const pool = new Map<string, PoolResultRow>();
-  for (const theirs of byDiver.values()) {
-    for (const total of comparableTotals(theirs)) {
-      if (comparisonKey(total) !== key) continue;
-      pool.set(total.result.entry_id, total.result);
-    }
-  }
-  const results = [...pool.values()];
+  const results = (JSON.parse(body) as Record<string, PoolTotal[]>)[comparisonKey(best)] ?? [];
 
   // A linked club is the same club by id, a club only printed by its printed name.
-  const inClub = (r: PoolResultRow) =>
-    own.club_id !== null ? r.club_id === own.club_id : r.club_id === null && r.club === own.club;
+  const inClub = ([, clubId, club]: PoolTotal) =>
+    own.club_id !== null ? clubId === own.club_id : clubId === null && club === own.club;
   return {
     best,
     ageGroup: placeOf(
       own.total,
-      results.map((r) => r.total),
+      results.map(([total]) => total),
     ),
     club: own.club
       ? {
           name: own.club,
           ...placeOf(
             own.total,
-            results.filter(inClub).map((r) => r.total),
+            results.filter(inClub).map(([total]) => total),
           ),
         }
       : null,
