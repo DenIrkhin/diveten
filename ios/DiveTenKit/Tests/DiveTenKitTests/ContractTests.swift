@@ -46,6 +46,7 @@ let modelByFixture: [String: @Sendable (Data) throws -> Void] = [
     "athletes-latest.json": model(LatestResultsReply.self),
     "athlete.json": model(AthleteReply.self),
     "athlete-bests.json": model(PersonalBestsReply.self),
+    "compare.json": model(CompareReply.self),
     "clubs.json": model(ClubsReply.self),
     "club.json": model(ClubReply.self),
     "error.json": model(ErrorBody.self),
@@ -56,7 +57,7 @@ private let slugB = "b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a
 @Suite struct ContractTests {
     @Test func everyFixtureDecodes() throws {
         let names = try Fixture.names()
-        #expect(names.count == 17)
+        #expect(names.count == 18)
         for name in names {
             guard let decode = modelByFixture[name] else {
                 Issue.record("\(name) has no model in ContractTests: add one")
@@ -169,6 +170,15 @@ private let slugB = "b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a
         #expect(reply.periods[0].dives.map(\.code) == ["103B", "5132D"])
         let entry = try Fixture.decode(EntryReply.self, "entry.json")
         #expect(entry.personalBests?.map(\.dives) == [3])
+    }
+
+    @Test func compareFields() throws {
+        let reply = try Fixture.decode(CompareReply.self, "compare.json")
+        #expect(reply.athletes.map(\.name) == ["COURVILLE, Alice", "VERVILLE, Chloé"])
+        #expect(reply.personalBests.map { $0.totals.map { $0?.dives } } == [[3, nil]])
+        #expect(reply.seasons.map(\.season) == ["2025-2026"])
+        #expect(reply.medals.map { $0.counts.map(\.gold) } == [[1, 0]])
+        #expect(reply.meets.count == 2)
     }
 
     @Test func missingHasDivesDecodesToNil() throws {

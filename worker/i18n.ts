@@ -1066,6 +1066,17 @@ export type AppKey =
   | "year"
   | "board"
   | "noPersonalBests"
+  | "compare"
+  | "compareWith"
+  | "compareOther"
+  | "compareNote"
+  | "noResult"
+  | "seasonBests"
+  | "medals"
+  | "medalCounts"
+  | "noMedals"
+  | "sharedMeets"
+  | "noSharedMeets"
   | "colEventType";
 
 export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
@@ -1234,6 +1245,18 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     year: "Année",
     board: "Tremplin",
     noPersonalBests: "Aucun total ni plongeon compté pour le moment.",
+    compare: "Comparer",
+    compareWith: "Comparer {name} avec…",
+    compareOther: "Choisir un autre athlète",
+    compareNote:
+      "Seuls les totaux de même épreuve, hauteurs, groupe d'âge et nombre de plongeons sont mis côte à côte.",
+    noResult: "Aucun résultat",
+    seasonBests: "Meilleurs de la saison",
+    medals: "Médailles",
+    medalCounts: "Or\u00A0: {gold} · Argent\u00A0: {silver} · Bronze\u00A0: {bronze}",
+    noMedals: "Aucune médaille.",
+    sharedMeets: "Compétitions communes",
+    noSharedMeets: "Aucune compétition commune.",
     colEventType: "Épreuve",
   },
   en: {
@@ -1398,6 +1421,18 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     year: "Year",
     board: "Board",
     noPersonalBests: "No counted total or dive yet.",
+    compare: "Compare",
+    compareWith: "Compare {name} with…",
+    compareOther: "Pick another athlete",
+    compareNote:
+      "Only totals with the same event, heights, age group and number of dives are side by side.",
+    noResult: "No result",
+    seasonBests: "Season bests",
+    medals: "Medals",
+    medalCounts: "Gold: {gold} · Silver: {silver} · Bronze: {bronze}",
+    noMedals: "No medals.",
+    sharedMeets: "Meets they both dived in",
+    noSharedMeets: "No meet in common.",
     colEventType: "Event",
   },
 };

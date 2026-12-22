@@ -14,7 +14,7 @@ private let bundledFolder = URL(filePath: #filePath)
 /// One request of each route the client sends.
 private let routes: [Route] = [
     .info, .meets, .meet("s"), .event("s", 1), .entry("s", 1, 2), .calendar, .searchAthletes("le"), .diverIndex,
-    .latest(["a"]), .athlete("a"), .personalBests("a"), .clubs, .club("c"),
+    .latest(["a"]), .athlete("a"), .personalBests("a"), .compare("a", "b"), .clubs, .club("c"),
 ]
 
 /// The meets, athletes and clubs a walk of the bundled replies has seen and opened. Every reply that
@@ -99,7 +99,7 @@ private struct SampleWorld {
             names == [
                 "info.json", "meets.json", "meet.json", "event.json", "entry.json", "calendar.json",
                 "athletes-search.json", "athletes-index.json", "athletes-latest.json", "athlete.json",
-                "athlete-bests.json", "clubs.json", "club.json",
+                "athlete-bests.json", "compare.json", "clubs.json", "club.json",
             ])
         #expect(Set(names.compactMap { $0 }) == Set(SampleData.fileNames))
         #expect(SampleData.fileName(for: "/api/v1/unknown") == nil)
@@ -113,6 +113,7 @@ private struct SampleWorld {
         #expect(SampleData.appFileName(for: "/api/v1/athletes/latest") == "athletes-latest-all.json")
         #expect(SampleData.appFileName(for: "/api/v1/athletes/index") == nil)
         #expect(SampleData.appFileName(for: "/api/v1/athletes/a/personal-bests") == "athlete-bests-a.json")
+        #expect(SampleData.appFileName(for: "/api/v1/athletes/a/compare/b") == "compare-a-b.json")
     }
 
     /// The app bundles every route's file, byte for byte the API fixture of the same name.
@@ -213,7 +214,17 @@ private struct SampleWorld {
 
         let counts = Dictionary(grouping: world.opened, by: \.kind).mapValues(\.count)
         #expect(counts == [.meet: 3, .athlete: 4, .club: 2])
-        let asked = world.opened.map(\.path) + eventPaths + bestsPaths + ["/" + Route.latest(["a"]).path]
+        var comparePaths: [String] = []
+        let divers = world.opened.filter { $0.kind == .athlete }.map(\.id)
+        for first in divers {
+            for second in divers where second != first {
+                comparePaths.append("/" + Route.compare(first, second).path)
+                let reply = try await client.compare(id: first, with: second).value
+                #expect(reply.athletes.map(\.id) == [first, second], "comparing \(first) and \(second)")
+            }
+        }
+        let asked = world.opened.map(\.path) + eventPaths + bestsPaths + comparePaths
+            + ["/" + Route.latest(["a"]).path]
         let appFiles = Set(asked.compactMap { SampleData.appFileName(for: $0) })
         let bundled = try FileManager.default.contentsOfDirectory(atPath: bundledFolder.path(percentEncoded: false))
             .filter { !$0.hasPrefix(".") }

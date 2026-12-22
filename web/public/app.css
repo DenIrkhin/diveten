@@ -867,6 +867,62 @@ h2 {
   white-space: nowrap;
 }
 
+/* Two divers side by side; the columns stack when large text leaves no room for both. */
+.compare-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.compare-row {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border);
+  overflow-wrap: break-word;
+}
+
+.compare-row:last-child {
+  border-bottom: none;
+}
+
+.compare-row h3 {
+  margin: 0 0 6px;
+  font-size: 1rem;
+}
+
+.compare-sides {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  gap: 8px 12px;
+}
+
+.compare-side {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.compare-name {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.compare-value {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
+  min-height: 44px;
+  color: var(--text);
+}
+
+.compare-value .meta {
+  margin: 0;
+}
+
+.compare-none {
+  color: var(--muted);
+}
 
 .badge-round {
   display: inline-block;

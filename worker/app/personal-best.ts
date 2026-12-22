@@ -215,30 +215,43 @@ export function personalBests(history: readonly DiverHistoryRow[], lang: Lang): 
     if (row.status === "exhibition" || apparatus === null || apparatus === "team") continue;
     const madeOf = totalMadeOf(row, history, divesOf);
     if (madeOf === null) continue;
-    const mixed = row.sex === "X" && apparatus.startsWith("synchro");
-    const ageGroup = normalizeName(cleanAgeGroup(row.age_group, "en"));
-    const key = `${apparatus}|${mixed}|${ageGroup}|${madeOf.dives}|${madeOf.heights.join()}`;
+    const found = { result: { ...row, apparatus }, mixed: isMixedSynchro(row), ...madeOf };
+    const key = totalKey(found);
     const kept = best.get(key);
     if (
       kept === undefined ||
       row.total > kept.result.total ||
       (row.total === kept.result.total && divedBefore(row, kept.result) < 0)
     ) {
-      best.set(key, { result: { ...row, apparatus }, mixed, ...madeOf });
+      best.set(key, found);
     }
   }
+  return [...best.values()].sort(compareTotals(lang));
+}
+
+/** A mixed synchro event is its own event kind. */
+export function isMixedSynchro(row: Pick<DiverHistoryRow, "sex" | "apparatus">): boolean {
+  return row.sex === "X" && (row.apparatus?.startsWith("synchro") ?? false);
+}
+
+/** What two totals must share to compare. */
+export function totalKey({ result, mixed, dives, heights }: PersonalBest): string {
+  const ageGroup = normalizeName(cleanAgeGroup(result.age_group, "en"));
+  return `${result.apparatus}|${mixed}|${ageGroup}|${dives}|${heights.join()}`;
+}
+
+/** The order of best totals: APPARATUS_ORDER, the age group in `lang`'s order, then the dives. */
+export function compareTotals(lang: Lang): (a: PersonalBest, b: PersonalBest) => number {
   const collator = new Intl.Collator(lang, { sensitivity: "base", numeric: true });
-  return [...best.values()].sort(
-    (a, b) =>
-      APPARATUS_ORDER.indexOf(a.result.apparatus) - APPARATUS_ORDER.indexOf(b.result.apparatus) ||
-      Number(a.mixed) - Number(b.mixed) ||
-      collator.compare(
-        cleanAgeGroup(a.result.age_group, lang),
-        cleanAgeGroup(b.result.age_group, lang),
-      ) ||
-      a.dives - b.dives ||
-      collator.compare(a.heights.join(), b.heights.join()),
-  );
+  return (a, b) =>
+    APPARATUS_ORDER.indexOf(a.result.apparatus) - APPARATUS_ORDER.indexOf(b.result.apparatus) ||
+    Number(a.mixed) - Number(b.mixed) ||
+    collator.compare(
+      cleanAgeGroup(a.result.age_group, lang),
+      cleanAgeGroup(b.result.age_group, lang),
+    ) ||
+    a.dives - b.dives ||
+    collator.compare(a.heights.join(), b.heights.join());
 }
 
 /** The divers of an entry who set a personal best with it, each with the number of dives compared. */

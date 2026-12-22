@@ -4,6 +4,7 @@ import { type Lang, resolveLang } from "../i18n.ts";
 import type { Bindings } from "../index.ts";
 import { redirectOldHostPage } from "../old-host-redirect.ts";
 import { parseCalendarState, torontoToday } from "./calendar.ts";
+import { compareDivers, meetSeason } from "./compare.ts";
 import {
   diverIndexJson,
   getEvent,
@@ -45,6 +46,8 @@ import {
   renderCalendarPage,
   renderClubPage,
   renderClubsPage,
+  renderComparePage,
+  renderComparePickPage,
   renderDivesPage,
   renderEventPage,
   renderMeetPage,
@@ -133,15 +136,6 @@ function compareMeetDates(
   const bTime = new Date(`${bStart}T00:00:00Z`).getTime();
   const diff = aTime - bTime;
   return dir === "desc" ? -diff : diff;
-}
-
-/** The season `YYYY-YYYY` of a meet starting on `startDate` (September opens one); null without a valid date. */
-function meetSeason(startDate: string | null): string | null {
-  const match =
-    startDate === null ? null : /^(\d{4})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])/.exec(startDate);
-  if (match === null) return null;
-  const year = Number(match[1]);
-  return Number(match[2]) >= 9 ? `${year}-${year + 1}` : `${year - 1}-${year}`;
 }
 
 export async function handleApp(request: Request, env: Bindings): Promise<Response> {
@@ -567,6 +561,71 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
     const athletes = rows.slice(0, 50);
     return htmlResponse(
       renderAthletesPage(ctx, followed, query, false, athletes, hasMore),
+      200,
+      request.method,
+      setCookie,
+      lang,
+    );
+  }
+
+  // The second diver of a comparison is picked by name, then both are side by side.
+  const compareMatch = pathname.match(
+    /^\/athletes\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/compare(?:\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}))?$/i,
+  );
+  if (compareMatch) {
+    const asked = compareMatch.slice(1).flatMap((id) => (id ? [id.toLowerCase()] : []));
+    // A diver merged away in /admin: the old link opens the diver that was kept.
+    const merges = await listDiverMerges(env.DB, asked);
+    const ids = asked.map((id) => merges.get(id) ?? id);
+    const [first, second] = ids;
+    const redirect = (location: string): Response => {
+      const headers = new Headers({
+        location: `${location}${url.search}`,
+        "cache-control": "no-store",
+        "x-robots-tag": "noindex",
+      });
+      if (setCookie) headers.append("set-cookie", setCookie);
+      return new Response(null, { status: 302, headers });
+    };
+    if (first === second) return redirect(`/athletes/${first}/compare`);
+    if (ids.some((id, i) => id !== asked[i])) {
+      return redirect(`/athletes/${first}/compare${second ? `/${second}` : ""}`);
+    }
+    const divers = await Promise.all(
+      ids.map(async (id) => {
+        const [athlete, results] = await Promise.all([
+          getVisibleDiver(env.DB, id),
+          listDiverResults(env.DB, id),
+        ]);
+        return athlete && results.length > 0 ? { athlete, results } : null;
+      }),
+    );
+    const [a, b] = divers;
+    if (!a || b === null) {
+      return htmlResponse(renderNotFoundPage(ctx), 404, request.method, setCookie, lang);
+    }
+    if (b) {
+      const comparison = compareDivers(a.results, b.results, lang);
+      return htmlResponse(
+        renderComparePage(ctx, [a.athlete, b.athlete], comparison),
+        200,
+        request.method,
+        setCookie,
+        lang,
+      );
+    }
+    const query = (url.searchParams.get("q") ?? "").trim();
+    const normalized = normalizeName(query);
+    const rows =
+      normalized.length < 2 ? null : await searchVisibleDivers(env.DB, env.RAW, normalized);
+    return htmlResponse(
+      renderComparePickPage(
+        ctx,
+        a.athlete,
+        query,
+        rows?.slice(0, 50).filter((d) => d.id !== a.athlete.id) ?? null,
+        (rows?.length ?? 0) > 50,
+      ),
       200,
       request.method,
       setCookie,

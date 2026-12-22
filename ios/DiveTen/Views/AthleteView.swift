@@ -79,6 +79,11 @@ private struct AthleteResults: View {
                 }
                 .accessibilityIdentifier("athlete.personalBests")
                 .surfaceRow()
+                NavigationLink(value: Destination.comparePick(athlete: athlete.id, name: athlete.name)) {
+                    Text(t(.compare))
+                }
+                .accessibilityIdentifier("athlete.compare")
+                .surfaceRow()
                 Picker(t(.resultsView), selection: $layout) {
                     Text(t(.viewByMeet)).tag(ResultsView.byMeet)
                     Text(t(.viewByBoard)).tag(ResultsView.byBoard)

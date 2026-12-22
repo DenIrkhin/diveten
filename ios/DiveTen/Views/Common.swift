@@ -9,6 +9,8 @@ enum Destination: Hashable {
     case entry(slug: String, event: Int, entry: Int)
     case athlete(id: String)
     case personalBests(athlete: String)
+    case comparePick(athlete: String, name: String)
+    case compare(athlete: String, other: String)
     case club(id: String)
 }
 
@@ -16,20 +18,34 @@ extension View {
     /// The screens a row of any tab can open.
     func destinations(_ t: AppText) -> some View {
         navigationDestination(for: Destination.self) { destination in
-            switch destination {
-            case .meet(let slug):
-                MeetView(t: t, slug: slug)
-            case .event(let slug, let event):
-                EventView(t: t, slug: slug, ordinal: event)
-            case .entry(let slug, let event, let entry):
-                EntryView(t: t, slug: slug, event: event, entry: entry)
-            case .athlete(let id):
-                AthleteView(t: t, id: id)
-            case .personalBests(let id):
-                PersonalBestsView(t: t, id: id)
-            case .club(let id):
-                ClubView(t: t, id: id)
-            }
+            DestinationView(t: t, destination: destination)
+        }
+    }
+}
+
+/// The screen of a destination.
+struct DestinationView: View {
+    let t: AppText
+    let destination: Destination
+
+    var body: some View {
+        switch destination {
+        case .meet(let slug):
+            MeetView(t: t, slug: slug)
+        case .event(let slug, let event):
+            EventView(t: t, slug: slug, ordinal: event)
+        case .entry(let slug, let event, let entry):
+            EntryView(t: t, slug: slug, event: event, entry: entry)
+        case .athlete(let id):
+            AthleteView(t: t, id: id)
+        case .personalBests(let id):
+            PersonalBestsView(t: t, id: id)
+        case .comparePick(let id, let name):
+            ComparePickView(t: t, id: id, name: name)
+        case .compare(let id, let other):
+            CompareView(t: t, id: id, other: other)
+        case .club(let id):
+            ClubView(t: t, id: id)
         }
     }
 }

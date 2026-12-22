@@ -3,6 +3,7 @@ import Foundation
 enum Route: Equatable, Sendable {
     case info, meets, meet(String), event(String, Int), entry(String, Int, Int), calendar
     case searchAthletes(String), diverIndex, latest([String]), athlete(String), personalBests(String), clubs, club(String)
+    case compare(String, String)
 
     var path: String {
         switch self {
@@ -17,6 +18,7 @@ enum Route: Equatable, Sendable {
         case .latest: "api/v1/athletes/latest"
         case .athlete(let id): "api/v1/athletes/\(id)"
         case .personalBests(let id): "api/v1/athletes/\(id)/personal-bests"
+        case .compare(let id, let other): "api/v1/athletes/\(id)/compare/\(other)"
         case .clubs: "api/v1/clubs"
         case .club(let id): "api/v1/clubs/\(id)"
         }
@@ -154,6 +156,10 @@ public struct APIClient: Sendable {
 
     public func personalBests(id: String) async throws -> Loaded<PersonalBestsReply> {
         try await load(.personalBests(id))
+    }
+
+    public func compare(id: String, with other: String) async throws -> Loaded<CompareReply> {
+        try await load(.compare(id, other))
     }
 
     public func clubs() async throws -> Loaded<ClubsReply> {
