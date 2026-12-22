@@ -57,9 +57,11 @@ and "Non exécuté" as the points.
   ones. The month grid starts weeks on Sunday, marks every day of each meet, and lists a tapped
   day's meets, then the undated ones, under it. Links open in Safari.
 - **Athlètes:** the followed divers, each with the first result of their newest meet, or a line that
-  says how to follow one. A diver's page shows the clubs and the results Par compétition or Par
-  tremplin (best totals by board and age group, then each board's results); a result printed only
-  in the final standings opens its event. The star at the top right follows or unfollows the diver:
+  says how to follow one. A diver's page shows the clubs, a Records personnels row and the results
+  Par compétition or Par tremplin; a result printed only in the final standings opens its event.
+  Records personnels shows, for all time or one year and by board, the best total of each event and
+  age group on the same number of dives, then the best score of each dive; a result that holds a
+  best total says so. The star at the top right follows or unfollows the diver:
   VoiceOver reads Suivre and the diver's name in both states, and Selected once followed, as on the
   website.
   Athlètes, a followed diver, then the first result: three taps to a diver's newest result.

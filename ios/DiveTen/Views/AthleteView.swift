@@ -2,8 +2,8 @@ import DiveTenKit
 import SwiftUI
 
 /// A diver's page (`worker/app/render.ts:1107-1241`): the clubs, the meet count, and every result, by
-/// meet (newest meet first, so the first result is the newest) or by board (best totals, then each
-/// board's results, `render.ts:1289-1376`). The star at the top right follows or unfollows the diver
+/// meet (newest meet first, so the first result is the newest) or by board (each board's results,
+/// `renderBoardView`). A row opens the diver's Personal Bests. The star at the top right follows or unfollows the diver
 /// on this device. A result printed only in the final standings opens its event instead of its dives.
 /// A merged id answers with the kept diver; when the device follows the merged id, it follows the
 /// kept one instead.
@@ -74,6 +74,11 @@ private struct AthleteResults: View {
                     ClubLink(name: club.name, id: club.id)
                 }
                 .surfaceRow()
+                NavigationLink(value: Destination.personalBests(athlete: athlete.id)) {
+                    Text(t(.personalBests))
+                }
+                .accessibilityIdentifier("athlete.personalBests")
+                .surfaceRow()
                 Picker(t(.resultsView), selection: $layout) {
                     Text(t(.viewByMeet)).tag(ResultsView.byMeet)
                     Text(t(.viewByBoard)).tag(ResultsView.byBoard)
@@ -108,20 +113,6 @@ private struct AthleteResults: View {
                     .surfaceRow()
                 }
             case .byBoard:
-                let best = EventText.bestTotals(reply.results, lang: t.lang)
-                if !best.isEmpty {
-                    Section {
-                        ForEach(Array(best.enumerated()), id: \.offset) { _, item in
-                            NavigationLink(value: Self.destination(item.result)) {
-                                BestTotalRow(t: t, best: item)
-                            }
-                            .accessibilityIdentifier("athlete.best")
-                        }
-                    } header: {
-                        SectionTitle(text: t(.bestTotals))
-                    }
-                    .surfaceRow()
-                }
                 ForEach(EventText.boards(reply.results), id: \.apparatus) { group in
                     Section {
                         ForEach(Array(group.results.enumerated()), id: \.offset) { _, result in
@@ -281,56 +272,6 @@ private func eventLabel(_ t: AppText, _ result: AthleteResult) -> String {
     let event = t.event(result.event)
     guard result.event.apparatus == "team", let club = result.entry.club else { return event }
     return "\(event) · \(club)"
-}
-
-/// One best total: the board and age group, the round when it is not a final, the total, then the
-/// meet and its dates. At the accessibility text sizes the round and the total go on the line
-/// under the label.
-private struct BestTotalRow: View {
-    @Environment(\.dynamicTypeSize) private var typeSize
-    let t: AppText
-    let best: BestTotal
-
-    /// The round's name when it is not a final: "Préliminaires".
-    private var roundTag: String? {
-        let round = best.result.event.round
-        guard round != "final" else { return nil }
-        return EventText.round(round, lang: t.lang)
-    }
-
-    var body: some View {
-        let result = best.result
-        VStack(alignment: .leading, spacing: Theme.Space.xxs) {
-            if typeSize.isAccessibilitySize {
-                Text(best.label)
-                    .font(Theme.TypeScale.rowTitle)
-                HStack(alignment: .center, spacing: Theme.Space.s) {
-                    if let roundTag {
-                        CapsuleTag(text: roundTag)
-                    }
-                    Text(t.points(result.entry.total))
-                        .font(Theme.TypeScale.points)
-                }
-            } else {
-                HStack(alignment: .center, spacing: Theme.Space.s) {
-                    Text(best.label)
-                        .font(Theme.TypeScale.rowTitle)
-                    if let roundTag {
-                        CapsuleTag(text: roundTag)
-                    }
-                    Spacer()
-                    Text(t.points(result.entry.total))
-                        .font(Theme.TypeScale.points)
-                }
-            }
-            Text(result.meet.name)
-                .font(Theme.TypeScale.meta)
-            Text(t.dates(result.meet.startDate, result.meet.endDate))
-                .font(Theme.TypeScale.meta)
-                .foregroundStyle(Theme.Palette.textSecondary)
-        }
-        .accessibilityElement(children: .combine)
-    }
 }
 
 /// One result on a board: the meet and its dates, then the event, rank and total. An exhibition

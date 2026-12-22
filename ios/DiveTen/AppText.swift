@@ -44,6 +44,8 @@ nonisolated enum Word: String, CaseIterable, Sendable {
     case searchHint, tooMany, following, follow, unfollow, offlineSearchNote, offlineSearchMissing
     case meetCountSingle, meetCountPlural, privacyNoticeAthlete
     case resultsView, viewByMeet, viewByBoard, bestTotals
+    case personalBests, bestPerDive, allTime, year, board, noPersonalBests
+    case personalBest, personalBestOf, diveCountSingle, diveCountPlural
     // Clubs
     case noClubs, clubAthletes, clubMeets, latestMeetLine
     // Réglages
@@ -108,6 +110,11 @@ nonisolated struct AppText: Sendable {
     /// Points or a total with two decimals, as the web's `toFixed(2)`.
     func points(_ value: Double) -> String {
         String(format: "%.2f", value)
+    }
+
+    /// "6 dives": the number of dives a compared total is made of.
+    func diveCount(_ dives: Int) -> String {
+        self(dives == 1 ? .diveCountSingle : .diveCountPlural, ["count": "\(dives)"])
     }
 
     func event(_ event: EventDetail) -> String {

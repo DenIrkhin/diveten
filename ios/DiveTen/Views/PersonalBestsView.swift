@@ -1,0 +1,165 @@
+import DiveTenKit
+import SwiftUI
+
+/// A diver's Personal Bests (`renderPersonalBestsPage` in `worker/app/render.ts`): for all time or
+/// one year and one board, the best total of each event and age group on the same number of dives,
+/// then the best score of each dive. Each row opens the result it was set in.
+struct PersonalBestsView: View {
+    let t: AppText
+    let id: String
+
+    var body: some View {
+        RemoteContent(
+            t: t, key: "\(id)/personal-bests",
+            load: { [id] client in try await client.personalBests(id: id) }
+        ) { reply in
+            PersonalBests(t: t, reply: reply)
+        }
+    }
+}
+
+private struct PersonalBests: View {
+    let t: AppText
+    let reply: PersonalBestsReply
+    /// `nil`: all time.
+    @State private var year: Int?
+    /// `nil`: the period's first board.
+    @State private var board: String?
+
+    var body: some View {
+        let period = reply.periods.first { $0.year == year } ?? reply.periods.first
+        let boards = period?.boards ?? []
+        let selected = board.flatMap { boards.contains($0) ? $0 : nil } ?? boards.first
+        List {
+            Section {
+                VStack(alignment: .leading, spacing: Theme.Space.xs) {
+                    Text(t(.personalBests))
+                        .font(Theme.TypeScale.screenTitle)
+                    Text(reply.athlete.name)
+                        .font(Theme.TypeScale.meta)
+                        .foregroundStyle(Theme.Palette.onHeroSecondary)
+                }
+                .padding(.vertical, Theme.Space.s)
+                .accessibilityElement(children: .combine)
+                .heroRow()
+                if reply.periods.count > 1 {
+                    Picker(t(.year), selection: $year) {
+                        ForEach(reply.periods, id: \.year) { period in
+                            Text(period.year.map { String($0) } ?? t(.allTime)).tag(period.year)
+                        }
+                    }
+                    .pickerStyle(.menu)
+                    .accessibilityIdentifier("bests.year")
+                    .surfaceRow()
+                }
+                if let selected {
+                    Picker(t(.board), selection: Binding(get: { selected }, set: { board = $0 })) {
+                        ForEach(boards, id: \.self) { board in
+                            Text(EventText.board(board, lang: t.lang)).tag(board)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .controlSize(.large)
+                    .accessibilityIdentifier("bests.board")
+                    .surfaceRow()
+                }
+            }
+            if let period, let selected {
+                let totals = period.totals.filter { $0.board == selected }
+                let dives = period.dives.filter { $0.board == selected }
+                if !totals.isEmpty {
+                    Section {
+                        ForEach(Array(totals.enumerated()), id: \.offset) { _, best in
+                            NavigationLink(value: destination(best.result)) {
+                                BestRow(
+                                    name: EventText.bestLabel(best, lang: t.lang),
+                                    meta: [
+                                        best.result.meet.name,
+                                        t.dates(best.result.meet.startDate, best.result.meet.endDate),
+                                        best.city ?? "",
+                                        t.diveCount(best.dives),
+                                    ],
+                                    points: t.points(best.result.entry.total))
+                            }
+                            .accessibilityIdentifier("bests.total")
+                        }
+                    } header: {
+                        SectionTitle(text: t(.bestTotals))
+                    }
+                    .surfaceRow()
+                }
+                if !dives.isEmpty {
+                    Section {
+                        ForEach(Array(dives.enumerated()), id: \.offset) { _, best in
+                            NavigationLink(value: destination(best.result)) {
+                                BestRow(
+                                    name: [best.code, best.height.map(EventText.height) ?? ""]
+                                        .filter { !$0.isEmpty }.joined(separator: " · "),
+                                    meta: [
+                                        best.result.meet.name,
+                                        t.dates(best.result.meet.startDate, best.result.meet.endDate),
+                                    ],
+                                    points: t.points(best.points))
+                            }
+                            .accessibilityIdentifier("bests.dive")
+                        }
+                    } header: {
+                        SectionTitle(text: t(.bestPerDive))
+                    }
+                    .surfaceRow()
+                }
+            } else {
+                Section {
+                    Text(t(.noPersonalBests))
+                        .font(Theme.TypeScale.note)
+                        .foregroundStyle(Theme.Palette.textSecondary)
+                        .accessibilityIdentifier("bests.empty")
+                }
+                .surfaceRow()
+            }
+            Section {
+                Text(t(.privacyNoticeAthlete))
+                    .font(Theme.TypeScale.note)
+                    .foregroundStyle(Theme.Palette.textSecondary)
+            }
+            .surfaceRow()
+        }
+        .themedList()
+        .accessibilityIdentifier("bests.list")
+        .navigationTitle(t(.personalBests))
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func destination(_ result: AthleteResult) -> Destination {
+        .entry(slug: result.meet.slug, event: result.event.ordinal, entry: result.entry.ordinal)
+    }
+}
+
+/// One best: its name in bold over the meet line in grey, the points on the right. At the
+/// accessibility text sizes the points go on their own line.
+private struct BestRow: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
+    let name: String
+    let meta: [String]
+    let points: String
+
+    var body: some View {
+        let layout =
+            typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Space.xs))
+            : AnyLayout(HStackLayout(alignment: .center, spacing: Theme.Space.m))
+        layout {
+            VStack(alignment: .leading, spacing: Theme.Space.xxs) {
+                Text(name)
+                    .font(Theme.TypeScale.rowTitle)
+                Text(meta.filter { !$0.isEmpty }.joined(separator: " · "))
+                    .font(Theme.TypeScale.meta)
+                    .foregroundStyle(Theme.Palette.textSecondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Text(points)
+                .font(Theme.TypeScale.points)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}

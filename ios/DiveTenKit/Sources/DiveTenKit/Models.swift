@@ -130,6 +130,14 @@ public struct EntryReply: Decodable, Sendable, Equatable {
     public let event: EventDetail
     public let entry: EntryItem
     public let dives: [Dive]
+    /// The divers whose best total this entry holds. `nil` in a reply saved before the key existed.
+    public let personalBests: [EntryPersonalBest]?
+}
+
+public struct EntryPersonalBest: Decodable, Sendable, Equatable {
+    public let athleteId: String
+    /// The number of dives of the totals compared.
+    public let dives: Int
 }
 
 public struct CalendarSeason: Decodable, Sendable, Equatable {
@@ -249,6 +257,41 @@ public struct LatestResultsReply: Decodable, Sendable, Equatable {
 public struct AthleteReply: Decodable, Sendable, Equatable {
     public let athlete: AthleteRef
     public let results: [AthleteResult]
+}
+
+/// The best total of one board, event kind, age group, number of dives and dive heights.
+public struct BestTotal: Decodable, Sendable, Equatable {
+    /// The board it is listed under: synchro with the height it is dived from.
+    public let board: String
+    /// A mixed synchro event, its own event kind.
+    public let mixed: Bool
+    public let dives: Int
+    /// The heights dived from ("5M"); empty on a board that prints none.
+    public let heights: [String]
+    public let city: String?
+    public let result: AthleteResult
+}
+
+/// The best score of one dive code on one board and height.
+public struct BestDive: Decodable, Sendable, Equatable {
+    public let board: String
+    public let code: String
+    public let height: String?
+    public let points: Double
+    public let result: AthleteResult
+}
+
+public struct BestsPeriod: Decodable, Sendable, Equatable {
+    /// `nil`: all time.
+    public let year: Int?
+    public let totals: [BestTotal]
+    public let dives: [BestDive]
+}
+
+/// `GET /api/v1/athletes/{id}/personal-bests`: all time first, then each year, newest first.
+public struct PersonalBestsReply: Decodable, Sendable, Equatable {
+    public let athlete: AthleteRef
+    public let periods: [BestsPeriod]
 }
 
 public struct ClubItem: Decodable, Sendable, Equatable {

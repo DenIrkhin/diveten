@@ -50,6 +50,10 @@ private struct EntryDives: View {
                         Text(t(.carried, ["points": t.points(carried)]))
                             .font(Theme.TypeScale.meta)
                     }
+                    ForEach(reply.personalBests ?? [], id: \.athleteId) { best in
+                        Label(personalBestText(best), systemImage: "trophy")
+                            .font(Theme.TypeScale.meta)
+                    }
                     if dropped.contains(where: { !$0.isEmpty }) {
                         Text(t(.droppedNote))
                             .font(Theme.TypeScale.note)
@@ -90,6 +94,16 @@ private struct EntryDives: View {
         .accessibilityIdentifier("entry.list")
         .navigationTitle(team ? (reply.entry.club ?? "") : names)
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    /// Who set a personal best with this entry, and on how many dives. A pair names the diver.
+    private func personalBestText(_ best: EntryPersonalBest) -> String {
+        let divers = reply.entry.divers
+        let mark =
+            divers.count == 1
+            ? t(.personalBest)
+            : t(.personalBestOf, ["name": divers.first { $0.id == best.athleteId }?.name ?? ""])
+        return "\(mark) · \(t.diveCount(best.dives))"
     }
 
     /// The web's final rank (`render.ts:749-756`): HC for an exhibition entry, `-` with no rank, the
