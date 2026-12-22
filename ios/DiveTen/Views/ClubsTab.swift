@@ -92,8 +92,9 @@ struct ClubRow: View {
     }
 }
 
-/// A club: code and counts, its athletes with their latest meet, and its meets
-/// (`worker/app/render.ts:504-569`).
+/// A club: code, counts and medals, then one of its athletes with their latest meet, its highlights
+/// (best athletes by event, age groups, seasons), or its meets (`renderClubPage`,
+/// `worker/app/render.ts`).
 struct ClubView: View {
     let t: AppText
     let id: String
@@ -108,6 +109,11 @@ struct ClubView: View {
 private struct ClubDetail: View {
     let t: AppText
     let reply: ClubReply
+    @State private var part: ClubPart = .athletes
+
+    private enum ClubPart: Hashable {
+        case athletes, highlights, meets
+    }
 
     var body: some View {
         let club = reply.club
@@ -126,45 +132,36 @@ private struct ClubDetail: View {
                 .padding(.vertical, Theme.Space.s)
                 .accessibilityElement(children: .combine)
                 .heroRow()
-            }
-            Section {
-                ForEach(reply.athletes, id: \.id) { athlete in
-                    NavigationLink(value: Destination.athlete(id: athlete.id)) {
-                        VStack(alignment: .leading, spacing: Theme.Space.xxs) {
-                            Text(athlete.name)
-                                .font(Theme.TypeScale.rowTitle)
-                            Text(t(.latestMeetLine, ["meet": athlete.latestMeet.name]))
-                                .font(Theme.TypeScale.meta)
-                            Text(t.dates(athlete.latestMeet.startDate, athlete.latestMeet.endDate))
-                                .font(Theme.TypeScale.note)
-                                .foregroundStyle(Theme.Palette.textSecondary)
-                        }
-                        .accessibilityElement(children: .combine)
+                if let medals = reply.medals {
+                    VStack(alignment: .leading, spacing: Theme.Space.xs) {
+                        Text(t(.medals))
+                            .font(Theme.TypeScale.rowTitle)
+                        MedalTally(t: t, medals: medals)
+                        Text(t(.medalsNote))
+                            .font(Theme.TypeScale.note)
+                            .foregroundStyle(Theme.Palette.textSecondary)
                     }
-                    .accessibilityIdentifier("club.athlete")
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("club.medals")
+                    .surfaceRow()
                 }
-            } header: {
-                SectionTitle(text: t(.clubAthletes))
-            }
-            .surfaceRow()
-            Section {
-                ForEach(reply.meets, id: \.slug) { meet in
-                    NavigationLink(value: Destination.meet(slug: meet.slug)) {
-                        VStack(alignment: .leading, spacing: Theme.Space.xxs) {
-                            Text(meet.name)
-                                .font(Theme.TypeScale.rowTitle)
-                            Text(meta(meet))
-                                .font(Theme.TypeScale.meta)
-                                .foregroundStyle(Theme.Palette.textSecondary)
-                        }
-                        .accessibilityElement(children: .combine)
+                Picker(t(.resultsView), selection: $part) {
+                    Text(t(.clubAthletes)).tag(ClubPart.athletes)
+                    if reply.bestByApparatus != nil {
+                        Text(t(.clubHighlights)).tag(ClubPart.highlights)
                     }
-                    .accessibilityIdentifier("club.meet")
+                    Text(t(.clubMeets)).tag(ClubPart.meets)
                 }
-            } header: {
-                SectionTitle(text: t(.clubMeets))
+                .pickerStyle(.segmented)
+                .controlSize(.large)
+                .accessibilityIdentifier("club.view")
+                .surfaceRow()
             }
-            .surfaceRow()
+            switch part {
+            case .athletes: athletes
+            case .highlights: highlights
+            case .meets: meets
+            }
         }
         .themedList()
         .accessibilityIdentifier("club.list")
@@ -172,9 +169,194 @@ private struct ClubDetail: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
+    private var athletes: some View {
+        Section {
+            ForEach(reply.athletes, id: \.id) { athlete in
+                NavigationLink(value: Destination.athlete(id: athlete.id)) {
+                    VStack(alignment: .leading, spacing: Theme.Space.xxs) {
+                        Text(athlete.name)
+                            .font(Theme.TypeScale.rowTitle)
+                        Text(t(.latestMeetLine, ["meet": athlete.latestMeet.name]))
+                            .font(Theme.TypeScale.meta)
+                        Text(t.dates(athlete.latestMeet.startDate, athlete.latestMeet.endDate))
+                            .font(Theme.TypeScale.note)
+                            .foregroundStyle(Theme.Palette.textSecondary)
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+                .accessibilityIdentifier("club.athlete")
+            }
+        } header: {
+            SectionTitle(text: t(.clubAthletes))
+        }
+        .surfaceRow()
+    }
+
+    private var meets: some View {
+        Section {
+            ForEach(reply.meets, id: \.slug) { meet in
+                NavigationLink(value: Destination.meet(slug: meet.slug)) {
+                    VStack(alignment: .leading, spacing: Theme.Space.xxs) {
+                        Text(meet.name)
+                            .font(Theme.TypeScale.rowTitle)
+                        Text(meta(meet))
+                            .font(Theme.TypeScale.meta)
+                            .foregroundStyle(Theme.Palette.textSecondary)
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+                .accessibilityIdentifier("club.meet")
+            }
+        } header: {
+            SectionTitle(text: t(.clubMeets))
+        }
+        .surfaceRow()
+    }
+
+    @ViewBuilder private var highlights: some View {
+        bestInDiveTen
+        ForEach(reply.bestByApparatus ?? [], id: \.apparatus) { board in
+            Section {
+                ForEach(board.athletes, id: \.id) { athlete in
+                    NavigationLink(value: Destination.athlete(id: athlete.id)) {
+                        VStack(alignment: .leading, spacing: Theme.Space.xxs) {
+                            Text(athlete.name)
+                                .font(Theme.TypeScale.rowTitle)
+                            MedalTally(t: t, medals: athlete.medals)
+                            if let best = athlete.best {
+                                Text(bestLine(best))
+                                    .font(Theme.TypeScale.meta)
+                                    .foregroundStyle(Theme.Palette.textSecondary)
+                            }
+                        }
+                        .accessibilityElement(children: .combine)
+                    }
+                    .accessibilityIdentifier("club.best")
+                }
+            } header: {
+                SectionTitle(text: EventText.board(board.apparatus, lang: t.lang))
+            } footer: {
+                Text(t(.clubBestNote))
+            }
+            .surfaceRow()
+        }
+        if let ageGroups = reply.ageGroups, !ageGroups.isEmpty {
+            Section {
+                ForEach(ageGroups, id: \.ageGroup) { group in
+                    LabeledContent(
+                        group.ageGroup.count == 1 ? t(.clubAgeGroup, ["group": group.ageGroup]) : group.ageGroup,
+                        value: athleteCount(group.athleteCount))
+                }
+            } header: {
+                SectionTitle(text: t(.clubAgeGroups))
+            }
+            .surfaceRow()
+        }
+        if let seasons = reply.seasons, !seasons.isEmpty {
+            Section {
+                ForEach(seasons, id: \.season) { season in
+                    VStack(alignment: .leading, spacing: Theme.Space.xxs) {
+                        Text(season.season)
+                            .font(Theme.TypeScale.rowTitle)
+                        Text(verbatim: "\(meetCount(season.meetCount)) · \(athleteCount(season.athleteCount))")
+                            .font(Theme.TypeScale.meta)
+                        MedalTally(t: t, medals: season.medals)
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+            } header: {
+                SectionTitle(text: t(.clubSeasons))
+            }
+            .surfaceRow()
+        }
+    }
+
+    /// The club's best result in each list, one section per age group, in the reply's order.
+    @ViewBuilder private var bestInDiveTen: some View {
+        let groups = RankingGroup.of(reply.bestInDiveTen ?? [], t: t)
+        ForEach(Array(groups.enumerated()), id: \.element.id) { index, group in
+            Section {
+                ForEach(Array(group.lists.enumerated()), id: \.offset) { _, list in
+                    ForEach(Array(list.rows.enumerated()), id: \.offset) { _, row in
+                        RankingRowLink(t: t, list: list, row: row, title: rankingLabel(list, t: t, withBoard: true))
+                            .accessibilityIdentifier("club.bestInDiveTen")
+                    }
+                }
+            } header: {
+                VStack(alignment: .leading, spacing: Theme.Space.xxs) {
+                    if index == 0 {
+                        SectionTitle(text: t(.bestInDiveTen))
+                    }
+                    SectionTitle(text: group.label)
+                }
+            } footer: {
+                if index == groups.count - 1 {
+                    Text(t(.bestInDiveTenNote))
+                }
+            }
+            .surfaceRow()
+        }
+    }
+
+    private func athleteCount(_ count: Int) -> String {
+        count == 1 ? t(.athleteCountSingle) : t(.athleteCountPlural, ["count": "\(count)"])
+    }
+
+    private func meetCount(_ count: Int) -> String {
+        count == 1 ? t(.meetCountSingle) : t(.meetCountPlural, ["count": "\(count)"])
+    }
+
+    /// "Meilleur total 364.10 · B · " and the meet's name.
+    private func bestLine(_ best: ClubBestTotal) -> String {
+        [
+            t(.clubBestLine, ["total": t.points(best.total)]),
+            EventText.cleanAgeGroup(best.ageGroup, lang: t.lang),
+            best.meet.name,
+        ]
+        .filter { !$0.isEmpty }
+        .joined(separator: " · ")
+    }
+
     private func meta(_ meet: ClubMeet) -> String {
         let dates = t.dates(meet.startDate, meet.endDate)
-        guard let venue = meet.venue else { return dates }
-        return "\(dates) · \(venue)"
+        // A venue often names its city already.
+        let city = meet.city.flatMap { city in meet.venue?.contains(city) == true ? nil : city }
+        let place = [meet.venue, city].compactMap { $0 }.joined(separator: ", ")
+        return place.isEmpty ? dates : "\(dates) · \(place)"
+    }
+}
+
+/// The medals won as discs in their colours; a dash when there is none. VoiceOver hears
+/// "Or 5, Argent 3".
+private struct MedalTally: View {
+    let t: AppText
+    let medals: Medals
+    @ScaledMetric(relativeTo: .subheadline) var badgeSize: CGFloat = 30
+
+    var body: some View {
+        let won = [
+            (rank: 1, count: medals.gold, name: t(.medalGold)),
+            (rank: 2, count: medals.silver, name: t(.medalSilver)),
+            (rank: 3, count: medals.bronze, name: t(.medalBronze)),
+        ]
+        .filter { $0.count > 0 }
+        HStack(spacing: Theme.Space.xs) {
+            if won.isEmpty {
+                Text(verbatim: "—")
+                    .foregroundStyle(Theme.Palette.textSecondary)
+            }
+            ForEach(won, id: \.rank) { item in
+                let medal = Theme.Palette.medal(item.rank)
+                Text(verbatim: "\(item.count)")
+                    .font(Theme.TypeScale.badge)
+                    .foregroundStyle(Theme.Palette.onMedal)
+                    .padding(.horizontal, Theme.Space.xs)
+                    .frame(minWidth: badgeSize, minHeight: badgeSize)
+                    .background(medal.fill, in: Capsule())
+                    .overlay(Capsule().strokeBorder(medal.ring, lineWidth: 1.5))
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: won.map { "\($0.name) \($0.count)" }.joined(separator: ", ")))
     }
 }

@@ -17,6 +17,7 @@ public enum SampleData {
     public static let fileNames = [
         "athlete.json", "athlete-bests.json", "athletes-index.json", "athletes-latest.json",
         "athletes-search.json", "athlete-place.json", "calendar.json", "club.json", "clubs.json", "entry.json", "event.json", "info.json", "meet.json", "meets.json",
+        "rankings.json",
     ]
 
     /// The file of a `/api/v1` path, by the path's shape (`api/v1/README.md`, "Routes"), whatever
@@ -32,6 +33,7 @@ public enum SampleData {
         case ("meets", 4) where rest[2] == "events": return "event.json"
         case ("meets", 6) where rest[2] == "events" && rest[4] == "entries": return "entry.json"
         case ("calendar", 1): return "calendar.json"
+        case ("rankings", 1): return "rankings.json"
         case ("athletes", 1): return "athletes-search.json"
         case ("athletes", 2):
             switch rest[1] {

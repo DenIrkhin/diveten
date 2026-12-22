@@ -116,6 +116,7 @@ legacy route.
 | `GET /api/v1/meets/{slug}` | | `meet.json` | The meet and its events in booklet order |
 | `GET /api/v1/meets/{slug}/events/{ordinal}` | | `event.json`, `event-standings.json` | The event and its visible entries, ranked and visitor by rank, then exhibition |
 | `GET /api/v1/meets/{slug}/events/{ordinal}/entries/{ordinal}` | | `entry.json`, `entry-standings.json` | The event, the entry and its dives by round; `dives` is `[]` for an entry the booklet prints only in the final standings; `personalBests` lists the divers whose best total this entry holds (`athleteId`, `dives`) |
+| `GET /api/v1/rankings` | `season`, `YYYY-YYYY`, optional | `rankings.json` | The season ranking (Rankings, below) of `season`, else of the newest one; `seasons` lists those with a dated published meet, newest first; `season: null` and no lists when there is none; an unknown season is not found |
 | `GET /api/v1/calendar` | | `calendar.json`, `calendar-empty.json` | The newest season's calendar in page order; `season: null` and no entries before the first calendar ingest |
 | `GET /api/v1/athletes` | `q` | `athletes-search.json` | At most 50 divers whose name contains `q` after normalizing (accents dropped, upper case); `hasMore` when there are more; `q` under 2 letters gives an empty list; each with `club`, the code of the diver's newest visible result outside team events that names a club, or `null`, as the web's search shows |
 | `GET /api/v1/athletes/latest` | `ids`, comma-separated, at most 30 | `athletes-latest.json` | Merged ids mapped to the kept diver (listed in `merged`), then each diver's first result in their newest published meet, in the asked order; divers with no visible result are left out; ids that are not UUIDs are ignored |
@@ -124,5 +125,39 @@ legacy route.
 | `GET /api/v1/athletes/{id}/places/{slug}/{event}/{entry}` | | `athlete-place.json` | `total` (as in `totals` below) and its places among all stored results that compare with it (same board, event kind, sex, age group, number of dives and dive heights): `ageGroup`, and `club` with the club's `name` (`null` when the result names no club), each `place`, `of`, `tied`; `404` when the total cannot be compared |
 | `GET /api/v1/athletes/{id}/personal-bests` | | `athlete-bests.json` | `periods`: all time (`year: null`), then each year with a counted total or dive, newest first. `totals`: the best total of each board, event kind (`mixed` synchro apart), age group, number of dives (`dives`, those of a carried prelim included) and dive heights (`heights`), with the meet's `city` and the `result` that set it. `dives`: the best score of each dive `code` and `height` from individual events. `board` is `1m`, `3m` (synchro 3 m too), `platform` (synchro 10 m too) or another board. Both lists can be empty; an unknown or hidden diver is not found |
 | `GET /api/v1/clubs` | | `clubs.json` | Clubs with at least one visible athlete, by code |
-| `GET /api/v1/clubs/{id}` | | `club.json` | The club, its athletes with their latest meet, its meets |
+| `GET /api/v1/clubs/{id}` | | `club.json` | The club, its athletes with their latest meet, its meets (newest first, with `city`), its aggregates (Club aggregates, below) and `bestInDiveTen` (Rankings, below) |
 | Any route, nothing found or a malformed id | | `error.json` | `404` |
+
+## Rankings
+
+A list in `lists` or `bestInDiveTen` holds totals that compare with each other: one `sex`,
+`apparatus`, event kind (`mixed`), `ageGroup`, number of `dives` and dive `heights`. The rule for
+which totals count is the personal bests' (published meets, no hidden diver, no exhibition entry or
+team event, no total whose dives are not known). `ageGroup` is as printed on the list's top result.
+
+`rows` come best first: `rank` (equal totals share it, the next one skips it), `athletes` (one, or
+the two divers of a synchro pair), `total`, the meet's `city` and the `result`, shaped as an
+athlete result. Each athlete or pair is in a list once, with their best total, the earliest of
+equal ones. A season runs from 1 September to 31 August.
+
+`bestInDiveTen` is the same over every result of the club's entries in all seasons, cut to each
+list's first place (every holder of an equal total).
+
+## Club aggregates
+
+All four come from the club's entries in published meets, without hidden divers.
+
+- `medals`: `gold`, `silver`, `bronze` are ranks 1 to 3 of `ranked` entries (no visitor, no
+  exhibition) in the round that decides the event: the `final`, or a `prelim` or unnamed round when
+  its meet has no final of the same sex, board and age group (`C1` and `C2` prelims share the `C`
+  final) and the diver did not go on to a final of that sex, board and age letter. A synchro or
+  team entry is one medal for the club.
+- `seasons`: per season (`YYYY-YYYY`, September opens one), newest first, `meetCount`,
+  `athleteCount` and `medals`. An undated meet belongs to no season.
+- `ageGroups`: `ageGroup` (`Senior`, `Open`, `A` to `F`, or a range such as `12-14`; halves such as
+  `C1` and tiers count as their letter) with `athleteCount`, the divers who entered an event of
+  that group in any season.
+- `bestByApparatus`: per `apparatus` except `team`, at most three `athletes`, ranked by gold,
+  silver, bronze, then `best.total`. `medals` are the diver's own on that apparatus, one for each
+  diver of a synchro pair. `best` is their highest total without carried points or exhibition
+  entries, with its `sex`, printed `ageGroup`, `eventOrdinal` and `meet`; `null` when none counts.

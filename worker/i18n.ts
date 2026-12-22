@@ -973,6 +973,25 @@ export type AppKey =
   | "results"
   | "clubAthletes"
   | "clubMeets"
+  | "clubAllMeets"
+  | "clubBest"
+  | "clubBestNote"
+  | "clubBestTotal"
+  | "clubAgeGroups"
+  | "clubAgeGroup"
+  | "seasonRanking"
+  | "seasonRankingNote"
+  | "noRanking"
+  | "noAgeGroup"
+  | "bestInDiveTen"
+  | "bestInDiveTenNote"
+  | "clubSeasons"
+  | "colSeason"
+  | "medals"
+  | "medalGold"
+  | "medalSilver"
+  | "medalBronze"
+  | "medalsNote"
   | "latestMeet"
   | "meetCountSingle"
   | "meetCountPlural"
@@ -1144,6 +1163,28 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     results: "Résultats",
     clubAthletes: "Athlètes",
     clubMeets: "Compétitions",
+    clubAllMeets: "Voir les {count} compétitions",
+    clubBest: "Meilleurs athlètes par épreuve",
+    clubBestNote: "Classés selon les médailles, puis le meilleur total.",
+    clubBestTotal: "Meilleur total",
+    clubAgeGroups: "Groupes d’âge",
+    clubAgeGroup: "Groupe {group}",
+    seasonRanking: "Classement de la saison",
+    seasonRankingNote:
+      "Meilleur total de chaque athlète, toutes les compétitions de la saison (1er septembre au 31 août). Seuls les totaux comparables sont classés ensemble\u00A0: même épreuve, même groupe d’âge, même nombre de plongeons et mêmes hauteurs.",
+    noRanking: "Aucun total comparable pour cette saison.",
+    noAgeGroup: "Sans groupe d’âge",
+    bestInDiveTen: "Meilleurs résultats dans DiveTen",
+    bestInDiveTenNote:
+      "Le meilleur total du club parmi les résultats publiés dans DiveTen, par groupe d’âge. Ce ne sont pas des records officiels.",
+    clubSeasons: "Saisons",
+    colSeason: "Saison",
+    medals: "Médailles",
+    medalGold: "Or",
+    medalSilver: "Argent",
+    medalBronze: "Bronze",
+    medalsNote:
+      "Places 1 à 3 de la ronde décisive (la finale, ou la ronde unique), sans les visiteurs ni les inscriptions hors concours.",
     latestMeet: "Dernière compétition",
     meetCountSingle: "1 compétition",
     meetCountPlural: "{count} compétitions",
@@ -1323,6 +1364,28 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     results: "Results",
     clubAthletes: "Athletes",
     clubMeets: "Meets",
+    clubAllMeets: "Show all {count} meets",
+    clubBest: "Best athletes by event",
+    clubBestNote: "Ranked by medals, then best total.",
+    clubBestTotal: "Best total",
+    clubAgeGroups: "Age groups",
+    clubAgeGroup: "Group {group}",
+    seasonRanking: "Season ranking",
+    seasonRankingNote:
+      "Each athlete’s best total across all meets of the season (1 September to 31 August). Only comparable totals are ranked together: same event, age group, number of dives and heights.",
+    noRanking: "No comparable total for this season.",
+    noAgeGroup: "No age group",
+    bestInDiveTen: "Best in DiveTen",
+    bestInDiveTenNote:
+      "The club’s best total among the results published in DiveTen, by age group. These are not official records.",
+    clubSeasons: "Seasons",
+    colSeason: "Season",
+    medals: "Medals",
+    medalGold: "Gold",
+    medalSilver: "Silver",
+    medalBronze: "Bronze",
+    medalsNote:
+      "Places 1 to 3 in the deciding round (the final, or the only round), without visitors or exhibition entries.",
     latestMeet: "Latest meet",
     meetCountSingle: "1 meet",
     meetCountPlural: "{count} meets",
@@ -1458,6 +1521,17 @@ const ROUND_LABELS: Record<NonNullable<EventTable["round"]>, { fr: string; en: s
   repechage: { fr: "Repêchage", en: "Repechage" },
 };
 
+/**
+ * An event's sex word: the one its booklet title starts with ("Filles", "Hommes"), else "Femmes",
+ * "Hommes" or "Mixte" from its sex; "" when neither tells.
+ */
+export function sexWord(title: string, sex: "F" | "M" | "X" | null, lang: Lang): string {
+  const trimmed = title.trimStart();
+  const prefix = SEX_PREFIXES.find((entry) => entry.re.test(trimmed));
+  if (prefix) return prefix[lang];
+  return sex === null ? "" : SEX_FALLBACK[sex][lang];
+}
+
 export function roundLabel(round: EventTable["round"], lang: Lang): string | null {
   if (!round) return null;
   return ROUND_LABELS[round]?.[lang] ?? null;
@@ -1570,22 +1644,12 @@ export function eventLabel(
 ): string {
   if (e.apparatus === null) return e.title;
 
-  const trimmedTitle = e.title.trimStart();
-  let sexWord = "";
-  for (const entry of SEX_PREFIXES) {
-    if (entry.re.test(trimmedTitle)) {
-      sexWord = entry[lang];
-      break;
-    }
-  }
-  if (!sexWord && e.sex !== null) {
-    sexWord = SEX_FALLBACK[e.sex][lang];
-  }
+  const word = sexWord(e.title, e.sex, lang);
   // A team, the handstand event and high diving print no round. Another event without a round
   // gets a composed label only when its sex is known; otherwise the booklet title stays.
   const roundless =
     e.apparatus === "team" || e.apparatus === "handstand" || e.apparatus === "high_diving";
-  if (e.round === null && !roundless && !sexWord) return e.title;
+  if (e.round === null && !roundless && !word) return e.title;
 
   const ageGroup = cleanAgeGroup(e.age_group, lang);
 
@@ -1594,9 +1658,9 @@ export function eventLabel(
 
   // French puts the sex after the noun: `Équipe mixte`, `Mixed Team`.
   if (e.apparatus === "team" && lang === "fr") {
-    return [board, sexWord.toLowerCase(), ageGroup, roundWord].filter(Boolean).join(" ");
+    return [board, word.toLowerCase(), ageGroup, roundWord].filter(Boolean).join(" ");
   }
-  return [sexWord, ageGroup, board, roundWord].filter(Boolean).join(" ");
+  return [word, ageGroup, board, roundWord].filter(Boolean).join(" ");
 }
 
 function parseUtcDate(s: string): Date | null {

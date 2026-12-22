@@ -6,6 +6,15 @@
 - A tap on a personal best total shows its place in the diver's club and in the age group, among
   results in DiveTen with the same board, event kind, sex, age group, number of dives and dive
   heights. The result's dives are one tap further.
+- A season ranking, on the web and in the iOS app, reached from the meets list: every meet from
+  1 September to 31 August together, by age group and board, with one row per athlete or synchro
+  pair showing their best total, the meet and its date. A row opens that result. Women's, men's and
+  mixed events, different numbers of dives and different dive heights are separate lists.
+- A club's page also shows "Best in DiveTen": the club's best total in each of those lists, by age
+  group. These are the results published in DiveTen, not official records.
+- A club's page, on the web and in the app, now shows its medal count, its best athletes by event,
+  its age groups and its seasons, then its ten newest meets with their city, with the older ones one
+  tap away. Medals are places 1 to 3 of the deciding round, without visitors or exhibition entries.
 - Each diver's page has a "Personal Bests" row, on the web and in the iOS app. It opens the best
   total of each event and age group, and the best score of each dive, for all time or one year and
   by board. Totals compare only on the same board, event kind, age group, number of dives and dive

@@ -6,9 +6,12 @@ import { redirectOldHostPage } from "../old-host-redirect.ts";
 import { parseCalendarState, torontoToday } from "./calendar.ts";
 import {
   diverIndexJson,
+  getClubBests,
+  getClubStats,
   getEvent,
   getLatestCalendar,
   getPublishedMeet,
+  getSeasonRanking,
   getVisibleClub,
   getVisibleDiver,
   getVisibleEntry,
@@ -53,8 +56,10 @@ import {
   renderNotFoundPage,
   renderPersonalBestsPage,
   renderPlacePage,
+  renderSeasonRankingPage,
   renderSettingsPage,
 } from "./render.ts";
+import { meetSeason, seasonsOf } from "./season.ts";
 
 const APP_CSP_HEADER =
   "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
@@ -135,15 +140,6 @@ function compareMeetDates(
   const bTime = new Date(`${bStart}T00:00:00Z`).getTime();
   const diff = aTime - bTime;
   return dir === "desc" ? -diff : diff;
-}
-
-/** The season `YYYY-YYYY` of a meet starting on `startDate` (September opens one); null without a valid date. */
-function meetSeason(startDate: string | null): string | null {
-  const match =
-    startDate === null ? null : /^(\d{4})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])/.exec(startDate);
-  if (match === null) return null;
-  const year = Number(match[1]);
-  return Number(match[2]) >= 9 ? `${year}-${year + 1}` : `${year - 1}-${year}`;
 }
 
 export async function handleApp(request: Request, env: Bindings): Promise<Response> {
@@ -483,6 +479,20 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
     );
   }
 
+  if (pathname === "/ranking") {
+    const seasons = seasonsOf(await listPublishedMeets(env.DB, env.RAW));
+    const asked = url.searchParams.get("season");
+    const season = seasons.find((s) => s === asked) ?? seasons[0] ?? null;
+    const lists = season === null ? [] : await getSeasonRanking(env.DB, env.RAW, season);
+    return htmlResponse(
+      renderSeasonRankingPage(ctx, { seasons, season, lists }),
+      200,
+      request.method,
+      setCookie,
+      lang,
+    );
+  }
+
   if (pathname === "/clubs") {
     const query = (url.searchParams.get("q") ?? "").trim();
     const sortParam = url.searchParams.get("sort");
@@ -538,12 +548,14 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
     if (!club) {
       return htmlResponse(renderNotFoundPage(ctx), 404, request.method, setCookie, lang);
     }
-    const [athletes, meets] = await Promise.all([
+    const [athletes, meets, stats, bests] = await Promise.all([
       listClubAthletes(env.DB, club.id),
       listClubMeets(env.DB, club.id),
+      getClubStats(env.DB, club.id),
+      getClubBests(env.DB, env.RAW, club.id),
     ]);
     return htmlResponse(
-      renderClubPage(ctx, club, athletes, meets),
+      renderClubPage(ctx, club, athletes, meets, stats, bests),
       200,
       request.method,
       setCookie,

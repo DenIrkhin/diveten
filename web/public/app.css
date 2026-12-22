@@ -867,6 +867,26 @@ h2 {
   white-space: nowrap;
 }
 
+/* Season ranking and a club's best results */
+.ranking-note {
+  margin-bottom: 16px;
+}
+.best-rank {
+  min-width: 2ch;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.best-group summary {
+  min-height: 44px;
+  padding: 8px 0;
+  cursor: pointer;
+}
+
+.best-group summary h3 {
+  display: inline;
+}
+
 
 /* The progress chart on a diver's page and the places of one total. */
 .progress > summary,
@@ -1434,6 +1454,67 @@ table.event-table .col-club {
 .medal-3 {
   background: var(--medal-3-bg);
   color: var(--medal-3-text);
+}
+
+/* A count in a medal's colour: a pill that grows with its digits */
+.medal-tally {
+  display: inline-flex;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.medal-tally .medal {
+  width: auto;
+  min-width: 26px;
+  padding: 0 6px;
+  border-radius: 13px;
+}
+
+/* Club page */
+.club-medals {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin-top: 10px;
+}
+
+.club-age-groups {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.club-age-groups li {
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface);
+  font-size: 0.9rem;
+}
+
+/* One table per apparatus: the same columns in each */
+table.club-best-table {
+  table-layout: fixed;
+}
+
+table.club-best-table th:first-child {
+  width: 36%;
+}
+
+table.club-best-table th:nth-child(2) {
+  width: 26%;
+}
+
+.club-more-meets summary {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--link);
+  cursor: pointer;
 }
 
 /* Event Table */

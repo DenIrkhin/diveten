@@ -99,8 +99,7 @@ export async function bestPlace(
   for (const theirs of byDiver.values()) {
     for (const total of comparableTotals(theirs)) {
       if (comparisonKey(total) !== key) continue;
-      const row = total.result as PoolResultRow;
-      pool.set(row.entry_id, row);
+      pool.set(total.result.entry_id, total.result);
     }
   }
   const results = [...pool.values()];

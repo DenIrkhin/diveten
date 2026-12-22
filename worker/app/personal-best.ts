@@ -196,17 +196,28 @@ export function comparisonAgeGroup(ageGroup: string): string {
   return normalizeName(cleanAgeGroup(ageGroup, "en"));
 }
 
-/** Two totals compare when their keys are equal. */
+/** Two totals compare when their keys are equal: board, event kind, age group, dives and heights. */
 export function comparisonKey({ result, mixed, dives, heights }: PersonalBest): string {
   return `${result.apparatus}|${mixed}|${comparisonAgeGroup(result.age_group)}|${dives}|${heights.join()}`;
 }
 
+/** A result whose total compares with others, and what it is made of. */
+export interface ComparableTotal<Row extends DiverHistoryRow = DiverHistoryRow>
+  extends PersonalBest {
+  result: Row & PersonalBest["result"];
+}
+
 /**
- * Every result of one diver whose total can be compared, with what it is made of, in `history`'s
- * order. Ranked and visitor entries count; exhibition entries, team events (a team total is not
- * the diver's own), events with no board and totals whose dives are not known do not.
+ * The one rule for which totals count: every result of one diver whose total can be compared, with
+ * what it is made of, in `history`'s order. Personal bests, progress, places and the rankings
+ * (`rankings.ts`) all start here. `history` is one diver's rows: a carried total's dives are counted
+ * from the same diver's earlier round. Ranked and visitor entries count; exhibition entries, team
+ * events (a team total is not the diver's own), events with no board and totals whose dives are not
+ * known do not.
  */
-export function comparableTotals(history: readonly DiverHistoryRow[]): PersonalBest[] {
+export function comparableTotals<Row extends DiverHistoryRow>(
+  history: readonly Row[],
+): ComparableTotal<Row>[] {
   const parsed = new Map<DiverHistoryRow, StoredDive[]>();
   const divesOf = (row: DiverHistoryRow): StoredDive[] => {
     let dives = parsed.get(row);
@@ -217,7 +228,7 @@ export function comparableTotals(history: readonly DiverHistoryRow[]): PersonalB
     return dives;
   };
 
-  const totals: PersonalBest[] = [];
+  const totals: ComparableTotal<Row>[] = [];
   for (const row of history) {
     const { apparatus } = row;
     if (row.status === "exhibition" || apparatus === null || apparatus === "team") continue;
@@ -229,25 +240,22 @@ export function comparableTotals(history: readonly DiverHistoryRow[]): PersonalB
   return totals;
 }
 
+/** True when `a` is the better of two comparable totals: higher, or as high and dived earlier. */
+export function beats(a: DiverHistoryRow, b: DiverHistoryRow): boolean {
+  return a.total > b.total || (a.total === b.total && divedBefore(a, b) < 0);
+}
+
 /**
- * The diver's best total for each board, event kind, age group (cleaned as event labels clean it),
- * number of dives and dive heights, of the totals `comparableTotals` admits. A first result is a
- * best; a later total that only equals it does not replace it. Rows follow APPARATUS_ORDER, then
- * the age group in `lang`'s order, then the number of dives.
+ * The diver's best total for each `comparisonKey`, of the totals `comparableTotals` admits. A first
+ * result is a best; a later total that only equals it does not replace it. Rows follow
+ * APPARATUS_ORDER, then the age group in `lang`'s order, then the number of dives.
  */
 export function personalBests(history: readonly DiverHistoryRow[], lang: Lang): PersonalBest[] {
   const best = new Map<string, PersonalBest>();
   for (const total of comparableTotals(history)) {
     const key = comparisonKey(total);
-    const row = total.result;
     const kept = best.get(key);
-    if (
-      kept === undefined ||
-      row.total > kept.result.total ||
-      (row.total === kept.result.total && divedBefore(row, kept.result) < 0)
-    ) {
-      best.set(key, total);
-    }
+    if (kept === undefined || beats(total.result, kept.result)) best.set(key, total);
   }
   const collator = new Intl.Collator(lang, { sensitivity: "base", numeric: true });
   return [...best.values()].sort(

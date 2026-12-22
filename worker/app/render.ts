@@ -1,5 +1,6 @@
 import { droppedScoreIndexes, droppedSynchroScoreIndexes } from "../../src/domain/scoring.ts";
 import { DEFAULT_SOURCE_PAGES } from "../../src/ingest/source-pages.ts";
+import { normalizeName } from "../../src/match/names.ts";
 import type { EventTable } from "../db.ts";
 import { diveName } from "../dive-names.ts";
 import {
@@ -14,6 +15,7 @@ import {
   formatMonth,
   type Lang,
   langSwitchHref,
+  sexWord,
 } from "../i18n.ts";
 import { APP_STORE_BANNER_META, APP_STORE_URL, type PublicPagePath } from "../public-pages.ts";
 import {
@@ -28,6 +30,7 @@ import {
   sortCalendarEntries,
   splitCalendarEntries,
 } from "./calendar.ts";
+import type { ClubStats, Medals } from "./club-stats.ts";
 import type {
   CalendarEntryRow,
   CalendarSeasonRow,
@@ -58,6 +61,7 @@ import {
   type PersonalBest,
 } from "./personal-best.ts";
 import { type BestPlace, type Place, type ProgressSeries, progressSeries } from "./progress.ts";
+import { type RankingList, type RankingRow, sortRankingLists } from "./rankings.ts";
 
 export interface AppPageContext {
   lang: Lang;
@@ -586,6 +590,7 @@ export function renderMeetsPage(
   );
 
   const body = `<h1>${escapeHtml(t.navMeets)}</h1>
+<p class="ranking-link"><a href="/ranking" class="chip">${escapeHtml(t.seasonRanking)}</a></p>
 <form method="get" action="/meets" class="search-form">
   <input type="hidden" name="lang" value="${escapeHtml(ctx.lang)}">
   ${levelInput}
@@ -703,11 +708,303 @@ ${tableOrEmpty}`;
   });
 }
 
+/** Meets a club page lists before the "show all" disclosure. */
+const CLUB_RECENT_MEETS = 10;
+
+const MEDAL_KINDS = [
+  { key: "gold", place: 1, label: "medalGold" },
+  { key: "silver", place: 2, label: "medalSilver" },
+  { key: "bronze", place: 3, label: "medalBronze" },
+] as const;
+
+/** The medals won as pills in their colours, each named; a dash when there is none. */
+function medalTally(medals: Medals, t: (typeof APP_TEXT)["fr" | "en"]): string {
+  const pills = MEDAL_KINDS.filter(({ key }) => medals[key] > 0).map(({ key, place, label }) => {
+    const name = escapeHtml(t[label]);
+    return `<span class="medal medal-${place}" title="${name}"><span class="sr-only">${name} </span>${medals[key]}</span>`;
+  });
+  return pills.length === 0 ? "—" : `<span class="medal-tally">${pills.join("")}</span>`;
+}
+
+function renderClubBest(ctx: AppPageContext, best: ClubStats["bestByApparatus"]): string {
+  const t = APP_TEXT[ctx.lang];
+  if (best.length === 0) return "";
+  const boards = best
+    .map(({ apparatus, athletes }) => {
+      const rows = athletes
+        .map((a) => {
+          let total = "—";
+          if (a.best) {
+            const { meet } = a.best;
+            const href = `/meets/${encodeURIComponent(meet.slug)}/${a.best.eventOrdinal}`;
+            const where = [cleanAgeGroup(a.best.ageGroup, ctx.lang), meet.name]
+              .filter(Boolean)
+              .join(" · ");
+            total = `<a href="${href}">${escapeHtml(a.best.total.toFixed(2))}</a><div class="meta">${escapeHtml(where)}</div>`;
+          }
+          return `<tr>
+  <td><a href="/athletes/${encodeURIComponent(a.id)}">${escapeHtml(a.name)}</a></td>
+  <td>${medalTally(a.medals, t)}</td>
+  <td>${total}</td>
+</tr>`;
+        })
+        .join("");
+      return `<h3>${escapeHtml(boardLabel(apparatus, ctx.lang))}</h3>
+  <div class="table-wrap">
+    <table class="board-table club-best-table">
+      <thead>
+        <tr>
+          <th>${escapeHtml(t.colAthlete)}</th>
+          <th>${escapeHtml(t.medals)}</th>
+          <th>${escapeHtml(t.clubBestTotal)}</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${rows}
+      </tbody>
+    </table>
+  </div>`;
+    })
+    .join("\n  ");
+  return `<section class="content-section">
+  <h2>${escapeHtml(t.clubBest)}</h2>
+  <p class="meta">${escapeHtml(t.clubBestNote)}</p>
+  ${boards}
+</section>`;
+}
+
+function renderClubAgeGroups(
+  ageGroups: ClubStats["ageGroups"],
+  t: (typeof APP_TEXT)["fr" | "en"],
+): string {
+  if (ageGroups.length === 0) return "";
+  const items = ageGroups
+    .map(({ ageGroup, athleteCount }) => {
+      const name = ageGroup.length === 1 ? fmt(t.clubAgeGroup, { group: ageGroup }) : ageGroup;
+      const count = countText(athleteCount, t.athleteCountSingle, t.athleteCountPlural);
+      return `<li><strong>${escapeHtml(name)}</strong> · ${escapeHtml(count)}</li>`;
+    })
+    .join("");
+  return `<section class="content-section">
+  <h2>${escapeHtml(t.clubAgeGroups)}</h2>
+  <ul class="club-age-groups">${items}</ul>
+</section>`;
+}
+
+function renderClubSeasons(
+  seasons: ClubStats["seasons"],
+  t: (typeof APP_TEXT)["fr" | "en"],
+): string {
+  if (seasons.length === 0) return "";
+  const rows = seasons
+    .map(
+      (s) => `<tr>
+  <td>${escapeHtml(s.season)}</td>
+  <td class="num">${s.meetCount}</td>
+  <td class="num">${s.athleteCount}</td>
+  <td>${medalTally(s.medals, t)}</td>
+</tr>`,
+    )
+    .join("");
+  return `<section class="content-section">
+  <h2>${escapeHtml(t.clubSeasons)}</h2>
+  <div class="table-wrap">
+    <table class="board-table">
+      <thead>
+        <tr>
+          <th>${escapeHtml(t.colSeason)}</th>
+          <th class="num">${escapeHtml(t.colMeets)}</th>
+          <th class="num">${escapeHtml(t.colAthletes)}</th>
+          <th>${escapeHtml(t.medals)}</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${rows}
+      </tbody>
+    </table>
+  </div>
+</section>`;
+}
+
+function renderClubMeets(ctx: AppPageContext, meets: ClubMeetRow[]): string {
+  const t = APP_TEXT[ctx.lang];
+  const list = (items: ClubMeetRow[]) => `<ul class="meet-list club-meet-list">
+    ${items
+      .map((m) => {
+        const dates = formatDateRange(m.start_date, m.end_date, ctx.lang);
+        // A venue often names its city already.
+        const city = m.city && !m.venue?.includes(m.city) ? m.city : null;
+        const place = [m.venue, city].filter(Boolean).join(", ");
+        const meta = place ? `${dates} · ${place}` : dates;
+        return `<li><a href="/meets/${encodeURIComponent(m.slug)}">${escapeHtml(m.name)}</a><div class="meta">${escapeHtml(meta)}</div></li>`;
+      })
+      .join("")}
+  </ul>`;
+  const earlier = meets.slice(CLUB_RECENT_MEETS);
+  const more =
+    earlier.length === 0
+      ? ""
+      : `<details class="club-more-meets">
+    <summary>${escapeHtml(fmt(t.clubAllMeets, { count: meets.length }))}</summary>
+    ${list(earlier)}
+  </details>`;
+  return `<section class="content-section">
+  <h2>${escapeHtml(t.clubMeets)}</h2>
+  ${list(meets.slice(0, CLUB_RECENT_MEETS))}
+  ${more}
+</section>`;
+}
+
+/** A list's age group as pages print it; a label that names none says so. */
+function ageGroupLabel(ageGroup: string, lang: Lang): string {
+  return cleanAgeGroup(ageGroup, lang) || APP_TEXT[lang].noAgeGroup;
+}
+
+/** What sets a ranking list apart within its age group: board, sex, dive count and heights. */
+function rankingListLabel(list: RankingList, lang: Lang, withBoard: boolean): string {
+  return [
+    withBoard ? boardLabel(list.apparatus, lang) : "",
+    // As the top result's booklet calls them ("Filles", "Femmes"); names mixed synchro too.
+    sexWord(list.rows[0].result.title, list.sex, lang),
+    diveCount(list.dives, APP_TEXT[lang]),
+    list.heights.map(heightLabel).join(", "),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+/** One ranked athlete or pair: the whole row opens the result. */
+function rankingRow(row: RankingRow, lang: Lang, label: string | null): string {
+  const t = APP_TEXT[lang];
+  const r = row.result;
+  const names = row.athletes.map((a) => a.name).join(" / ");
+  const date = formatDateRange(r.start_date, r.end_date, lang);
+  const meta = [label === null ? "" : names, r.club ?? "", r.name, date].filter(Boolean);
+  const rank =
+    label === null
+      ? `<span class="best-rank"><span class="sr-only">${escapeHtml(t.colRank)} </span>${row.rank}</span>`
+      : "";
+  return `<li><a class="best-row" href="/meets/${encodeURIComponent(r.slug)}/${r.event_ordinal}/${r.entry_ordinal}">
+  ${rank}<span class="best-main"><strong>${escapeHtml(label ?? names)}</strong> <span class="meta">${escapeHtml(meta.join(" · "))}</span></span>
+  <span class="best-points">${escapeHtml(row.total.toFixed(2))} <span aria-hidden="true">›</span></span>
+</a></li>`;
+}
+
+export interface SeasonRankingState {
+  /** The seasons with a published dated meet, newest first. */
+  seasons: string[];
+  /** null when there is none. */
+  season: string | null;
+  lists: RankingList[];
+}
+
+/**
+ * The season ranking: one age group and board at a time (`?season=&group=&board=`), with a list per
+ * sex, number of dives and dive heights.
+ */
+export function renderSeasonRankingPage(ctx: AppPageContext, state: SeasonRankingState): string {
+  const t = APP_TEXT[ctx.lang];
+  const lists = sortRankingLists(state.lists, ctx.lang);
+  const groupKey = (list: RankingList) => normalizeName(cleanAgeGroup(list.ageGroup, "en"));
+  const groups = new Map<string, string>();
+  for (const list of lists) {
+    if (!groups.has(groupKey(list))) {
+      groups.set(groupKey(list), ageGroupLabel(list.ageGroup, ctx.lang));
+    }
+  }
+  const askedGroup = ctx.url.searchParams.get("group");
+  const group =
+    askedGroup !== null && groups.has(askedGroup) ? askedGroup : groups.keys().next().value;
+  const inGroup = lists.filter((list) => groupKey(list) === group);
+  const boards = APPARATUS_ORDER.filter((b) => inGroup.some((list) => list.apparatus === b));
+  const askedBoard = ctx.url.searchParams.get("board");
+  const board = boards.find((b) => b === askedBoard) ?? boards[0];
+
+  const chip = (updates: Record<string, string | null>, label: string, current: boolean) =>
+    `<a href="${escapeHtml(buildQueryHref(ctx.url, updates))}" class="chip"${current ? ' aria-current="true"' : ""}>${escapeHtml(label)}</a>`;
+  const chips = (label: string, items: string[]) =>
+    items.length === 0
+      ? ""
+      : `<nav class="filter-chips" aria-label="${escapeHtml(label)}">
+  ${items.join("\n  ")}
+</nav>`;
+
+  const cards = inGroup
+    .filter((list) => list.apparatus === board)
+    .map((list, index) => {
+      const id = `ranking-list-${index}`;
+      return `<section class="board-card" aria-labelledby="${id}">
+  <h2 id="${id}">${escapeHtml(rankingListLabel(list, ctx.lang, false))}</h2>
+  <ol class="event-list">
+    ${list.rows.map((row) => rankingRow(row, ctx.lang, null)).join("\n")}
+  </ol>
+</section>`;
+    })
+    .join("\n");
+
+  const body = `<h1>${escapeHtml(t.seasonRanking)}</h1>
+<p class="meta ranking-note">${escapeHtml(t.seasonRankingNote)}</p>
+${chips(
+  t.colSeason,
+  state.seasons.map((s) => chip({ season: s, group: null, board: null }, s, s === state.season)),
+)}
+${chips(
+  t.clubAgeGroups,
+  [...groups].map(([key, label]) => chip({ group: key, board: null }, label, key === group)),
+)}
+${chips(
+  t.board,
+  boards.map((b) => chip({ board: b }, boardLabel(b, ctx.lang), b === board)),
+)}
+${cards || `<p class="empty">${escapeHtml(t.noRanking)}</p>`}`;
+
+  return layout(ctx, {
+    title: t.seasonRanking,
+    activeNav: "meets",
+    breadcrumbs: [{ label: t.navMeets, href: "/meets" }, { label: t.seasonRanking }],
+    body,
+  });
+}
+
+/** The club's best result in each list, age group by age group ("best in DiveTen"). */
+function renderBestInDiveTen(bests: RankingList[], lang: Lang): string {
+  if (bests.length === 0) return "";
+  const t = APP_TEXT[lang];
+  const groups = new Map<string, string[]>();
+  for (const list of sortRankingLists(bests, lang)) {
+    const group = ageGroupLabel(list.ageGroup, lang);
+    let rows = groups.get(group);
+    if (!rows) {
+      rows = [];
+      groups.set(group, rows);
+    }
+    const label = rankingListLabel(list, lang, true);
+    rows.push(...list.rows.map((row) => rankingRow(row, lang, label)));
+  }
+  const sections = [...groups]
+    .map(
+      ([group, rows], index) => `<details class="best-group"${index === 0 ? " open" : ""}>
+    <summary><h3>${escapeHtml(group)}</h3></summary>
+    <ul class="event-list">
+      ${rows.join("\n")}
+    </ul>
+  </details>`,
+    )
+    .join("\n  ");
+  return `<section class="content-section">
+  <h2>${escapeHtml(t.bestInDiveTen)}</h2>
+  <p class="meta">${escapeHtml(t.bestInDiveTenNote)}</p>
+  ${sections}
+</section>`;
+}
+
 export function renderClubPage(
   ctx: AppPageContext,
   club: ClubRow,
   athletes: ClubAthleteRow[],
   meets: ClubMeetRow[],
+  stats: ClubStats,
+  bests: RankingList[],
 ): string {
   const t = APP_TEXT[ctx.lang];
 
@@ -723,13 +1020,10 @@ export function renderClubPage(
     )
     .join("");
 
-  const meetsItems = meets
-    .map((m) => {
-      const dates = formatDateRange(m.start_date, m.end_date, ctx.lang);
-      const meta = m.venue ? `${dates} · ${m.venue}` : dates;
-      return `<li><a href="/meets/${encodeURIComponent(m.slug)}">${escapeHtml(m.name)}</a><div class="meta">${escapeHtml(meta)}</div></li>`;
-    })
-    .join("");
+  const medalCounts = MEDAL_KINDS.map(
+    ({ key, place, label }) =>
+      `<span><span class="medal-tally"><span class="medal medal-${place}">${stats.medals[key]}</span></span> ${escapeHtml(t[label])}</span>`,
+  ).join("\n    ");
 
   // A club whose code is its name is named once: no code badge, and the title as in `layout`.
   const showCode = club.code !== club.name;
@@ -743,7 +1037,17 @@ export function renderClubPage(
     ${codeBadge}<span>${escapeHtml(countText(club.athlete_count, t.athleteCountSingle, t.athleteCountPlural))}</span> · 
     <span>${escapeHtml(countText(club.meet_count, t.meetCountSingle, t.meetCountPlural))}</span>
   </div>
+  <div class="club-medals">
+    <strong>${escapeHtml(t.medals)}</strong>
+    ${medalCounts}
+  </div>
+  <p class="meta">${escapeHtml(t.medalsNote)}</p>
 </div>
+${renderClubBest(ctx, stats.bestByApparatus)}
+${renderBestInDiveTen(bests, ctx.lang)}
+${renderClubMeets(ctx, meets)}
+${renderClubAgeGroups(stats.ageGroups, t)}
+${renderClubSeasons(stats.seasons, t)}
 <section class="content-section">
   <h2>${escapeHtml(t.clubAthletes)}</h2>
   <div class="table-wrap">
@@ -759,12 +1063,6 @@ export function renderClubPage(
       </tbody>
     </table>
   </div>
-</section>
-<section class="content-section">
-  <h2>${escapeHtml(t.clubMeets)}</h2>
-  <ul class="meet-list club-meet-list">
-    ${meetsItems}
-  </ul>
 </section>`;
 
   return layout(ctx, {

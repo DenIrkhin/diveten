@@ -43,6 +43,7 @@
       "slug": "5ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad1",
       "name": "Omnium de Sainte-Ondine 2026",
       "venue": "Centre aquatique de Sainte-Ondine",
+      "city": "Sainte-Ondine",
       "startDate": "2026-02-12",
       "endDate": "2026-02-15"
     },
@@ -50,8 +51,155 @@
       "slug": "b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2",
       "name": "Invitation d'automne de Val-des-Hérons 2025",
       "venue": "Piscine régionale de Val-des-Hérons",
+      "city": "Val-des-Hérons",
       "startDate": "2025-11-21",
       "endDate": "2025-11-23"
+    }
+  ],
+  "medals": {
+    "gold": 1,
+    "silver": 1,
+    "bronze": 1
+  },
+  "seasons": [
+    {
+      "season": "2025-2026",
+      "meetCount": 2,
+      "athleteCount": 3,
+      "medals": {
+        "gold": 1,
+        "silver": 1,
+        "bronze": 1
+      }
+    }
+  ],
+  "ageGroups": [
+    {
+      "ageGroup": "13-14",
+      "athleteCount": 3
+    }
+  ],
+  "bestByApparatus": [
+    {
+      "apparatus": "1m",
+      "athletes": [
+        {
+          "id": "00000000-0000-4000-8000-000000000001",
+          "name": "COURVILLE, Alice",
+          "medals": {
+            "gold": 1,
+            "silver": 0,
+            "bronze": 0
+          },
+          "best": {
+            "total": 78.2,
+            "sex": "F",
+            "ageGroup": "13-14",
+            "eventOrdinal": 1,
+            "meet": {
+              "slug": "5ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad1",
+              "name": "Omnium de Sainte-Ondine 2026",
+              "startDate": "2026-02-12",
+              "endDate": "2026-02-15"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "apparatus": "3m",
+      "athletes": [
+        {
+          "id": "00000000-0000-4000-8000-000000000003",
+          "name": "VERVILLE, Chloé",
+          "medals": {
+            "gold": 0,
+            "silver": 1,
+            "bronze": 0
+          },
+          "best": {
+            "total": 200.5,
+            "sex": "F",
+            "ageGroup": "13-14",
+            "eventOrdinal": 4,
+            "meet": {
+              "slug": "b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2",
+              "name": "Invitation d'automne de Val-des-Hérons 2025",
+              "startDate": "2025-11-21",
+              "endDate": "2025-11-23"
+            }
+          }
+        },
+        {
+          "id": "00000000-0000-4000-8000-000000000001",
+          "name": "COURVILLE, Alice",
+          "medals": {
+            "gold": 0,
+            "silver": 0,
+            "bronze": 1
+          },
+          "best": {
+            "total": 190.15,
+            "sex": "F",
+            "ageGroup": "13-14",
+            "eventOrdinal": 4,
+            "meet": {
+              "slug": "b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2b0a2",
+              "name": "Invitation d'automne de Val-des-Hérons 2025",
+              "startDate": "2025-11-21",
+              "endDate": "2025-11-23"
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "bestInDiveTen": [
+    {
+      "sex": "F",
+      "apparatus": "1m",
+      "mixed": false,
+      "ageGroup": "13-14",
+      "dives": 3,
+      "heights": [],
+      "rows": [
+        {
+          "rank": 1,
+          "athletes": [
+            {
+              "id": "00000000-0000-4000-8000-000000000001",
+              "name": "COURVILLE, Alice"
+            }
+          ],
+          "total": 78.2,
+          "city": "Sainte-Ondine",
+          "result": {
+            "meet": {
+              "slug": "5ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad1",
+              "name": "Omnium de Sainte-Ondine 2026",
+              "startDate": "2026-02-12",
+              "endDate": "2026-02-15"
+            },
+            "event": {
+              "ordinal": 1,
+              "title": "Filles 13-14 ans 1 m Finale",
+              "sex": "F",
+              "ageGroup": "13-14",
+              "apparatus": "1m",
+              "round": "final"
+            },
+            "entry": {
+              "ordinal": 1,
+              "rank": 1,
+              "total": 78.2,
+              "status": "ranked",
+              "club": "CAVH",
+              "clubId": "00000000-0000-4000-8000-0000000000c1",
+              "hasDives": true
+            }
+          }
+        }
+      ]
     }
   ]
 }
