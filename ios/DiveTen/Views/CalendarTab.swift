@@ -226,7 +226,7 @@ struct CalendarRow: View {
                 .accessibilityLabel(Text(verbatim: "\(link.label), \(entry.title)"))
                 .accessibilityIdentifier("calendar.link")
             }
-            if let days = MeetDays(start: entry.startDate, end: entry.endDate) {
+            if entry.startDate != nil, let days = MeetDays(start: entry.startDate, end: entry.endDate) {
                 AddToCalendarButton(
                     t: t,
                     draft: CalendarDraft(
