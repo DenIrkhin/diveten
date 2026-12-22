@@ -40,17 +40,18 @@ nonisolated enum Word: String, CaseIterable, Sendable {
     case calendarLinkTechnical, calendarLinkDetails
     case calendarView, calendarViewList, calendarViewMonth, calendarSortLevel, calendarPrevMonth
     case calendarNextMonth, calendarMonthEmpty, calendarDayNone, calendarDayOne, calendarDayMany
+    case addToCalendar
     // Athlètes
     case searchHint, tooMany, following, follow, unfollow, offlineSearchNote, offlineSearchMissing
     case meetCountSingle, meetCountPlural, privacyNoticeAthlete
-    case resultsView, viewByMeet, viewByBoard, bestTotals
+    case resultsView, viewByMeet, viewByBoard, bestTotals, shareResult
     case personalBests, bestPerDive, allTime, year, board, noPersonalBests
     case progress, placeTitle, placeClub, placeAgeGroup, placeValue, placeTied, placeScope, placeDives
     case personalBest, personalBestOf, diveCountSingle, diveCountPlural
     case compare, compareWith, compareNote, noResult, seasonBests, medalCounts, noMedals
     case sharedMeets, noSharedMeets
     // Clubs
-    case noClubs, clubAthletes, clubMeets, latestMeetLine
+    case noClubs, clubAthletes, clubMeets, latestMeetLine, followedClubs
     case clubHighlights, clubBestNote, clubAgeGroups, clubAgeGroup, clubSeasons
     case athleteCountSingle, athleteCountPlural
     case medals, medalGold, medalSilver, medalBronze, medalsNote

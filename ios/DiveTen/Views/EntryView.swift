@@ -5,7 +5,8 @@ import SwiftUI
 /// team), the event, the final rank and total, the carried points and the struck-score note.
 /// Below it: links to the divers and the club, then each dive with its code, its plain name under
 /// it (`DiveNames`; none for a code World Aquatics' tables lack), DD, judges' scores (struck
-/// through when they do not count), penalty, points, running total and rank after it.
+/// through when they do not count), penalty, points, running total and rank after it. The share
+/// button at the top right shares the result as a picture (`ResultPicture`).
 struct EntryView: View {
     let t: AppText
     let slug: String
@@ -19,14 +20,16 @@ struct EntryView: View {
                 try await client.entry(meet: slug, event: event, entry: entry)
             }
         ) { reply in
-            EntryDives(t: t, reply: reply)
+            EntryDives(t: t, slug: slug, reply: reply)
         }
     }
 }
 
 private struct EntryDives: View {
     let t: AppText
+    let slug: String
     let reply: EntryReply
+    @State private var meet: MeetDetail? = nil
 
     var body: some View {
         let apparatus = reply.event.apparatus
@@ -103,6 +106,14 @@ private struct EntryDives: View {
         .accessibilityIdentifier("entry.list")
         .navigationTitle(team ? (reply.entry.club ?? "") : names)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if let meet {
+                ToolbarItem(placement: .topBarTrailing) {
+                    ShareResultLink(picture: ResultPicture(t: t, event: reply.event, entry: reply.entry, meet: meet))
+                }
+            }
+        }
+        .loadsMeet(slug, into: $meet)
     }
 
     /// Who set a personal best with this entry, and on how many dives. A pair names the diver.

@@ -3,6 +3,26 @@ import Testing
 
 @testable import DiveTenKit
 
+@Suite struct MeetDaysTests {
+    @Test func daysAreTheBookletDays() throws {
+        let days = try #require(MeetDays(start: "2026-11-30", end: "2026-12-02"))
+        #expect([days.first.year, days.first.month, days.first.day] == [2026, 11, 30])
+        #expect([days.last.year, days.last.month, days.last.day] == [2026, 12, 2])
+    }
+
+    @Test func oneDateIsOneDay() throws {
+        let days = try #require(MeetDays(start: nil, end: "2026-12-02"))
+        #expect(days.first == days.last)
+    }
+
+    @Test func noUsableDateIsNil() {
+        #expect(MeetDays(start: nil, end: nil) == nil)
+        #expect(MeetDays(start: "2026-02-30", end: nil) == nil)
+        #expect(MeetDays(start: "2026-12-02", end: "bientôt") == nil)
+        #expect(MeetDays(start: "2026-12-02", end: "2026-12-01") == nil)
+    }
+}
+
 @Suite struct PresentationTests {
     @Test func droppedScoresFollowThePanelRule() throws {
         let entry = try Fixture.decode(EntryReply.self, "entry.json")

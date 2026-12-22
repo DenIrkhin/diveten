@@ -24,7 +24,7 @@
     périlleux, carpé" for `103B`), from `dive-names.json`, World Aquatics' tables of degrees of
     difficulty; the website reads the same file (`worker/dive-names.ts`), so a change to it changes
     both;
-  - `FollowList`, the divers a family follows;
+  - `FollowList`, the divers or the clubs a family follows;
   - `OfflineStore`, the last good replies on disk.
 - `scripts/`: `make-app-icon.swift` draws the app icon, and `check-archive.sh` checks an archived
   app before it can go to App Store Connect.
@@ -50,12 +50,16 @@ and "Non exécuté" as the points.
   the dives. An entry shows each dive's code with its plain name under it ("Avant 1½ saut
   périlleux, carpé" for `103B`; a code World Aquatics' tables lack, such as a high dive, shows
   alone), DD, judges' scores (the ones that do not count struck through), penalty, points, running
-  total and rank after it; an entry with no dives shows the same note.
+  total and rank after it; an entry with no dives shows the same note. The share button at the top
+  right of an entry, or a long press on a ranking's row, shares the result as a picture (name, event,
+  points, final rank, meet), drawn on the device.
 - **Calendrier:** the season's meets from Plongeon Québec, as a list or a month grid (Liste / Mois;
   the choice stays on the device), with a sort menu
   (dates, name, level). The list shows upcoming meets first with undated ones after them, then past
   ones. The month grid starts weeks on Sunday, marks every day of each meet, and lists a tapped
-  day's meets, then the undated ones, under it. Links open in Safari.
+  day's meets, then the undated ones, under it. Links open in Safari. A dated meet, here and on its
+  meet page, has "Ajouter au calendrier": it opens the system's event editor with the meet as an
+  all-day event, so the app asks for no calendar permission.
 - **Athlètes:** the followed divers, each with the first result of their newest meet, or a line that
   says how to follow one. A diver's page shows the clubs, a Records personnels row and the results
   Par compétition or Par tremplin; a result printed only in the final standings opens its event.
@@ -67,8 +71,10 @@ and "Non exécuté" as the points.
   VoiceOver reads Suivre and the diver's name in both states, and Selected once followed, as on the
   website.
   Athlètes, a followed diver, then the first result: three taps to a diver's newest result.
+  Followed clubs are listed under the followed divers.
 - **Clubs:** the clubs, with a sort menu (code, name, athletes, meets). A club shows
-  its athletes with their latest meet, and its meets.
+  its athletes with their latest meet, and its meets. The star at the top right follows or unfollows
+  the club.
 - **Rechercher:** on iPhone the round magnifier at the right end of the tab bar; one tap opens the
   field at the bottom of the screen, right above the keyboard. On iPad it is a row of the sidebar,
   and the magnifier at the top right of its page opens the field. Typing shows the athletes (the name search: 2
@@ -83,7 +89,8 @@ and "Non exécuté" as the points.
   privacy note, the support link and Rate DiveTen (Évaluer DiveTen), which opens the App Store's page
   to write a review.
 
-Follows stay on the device (`UserDefaults`, 30 at most, newest first). When the server says a
+Follows stay on the device (`UserDefaults`, 30 divers and 30 clubs at most, newest first). Followed
+clubs are picked on the device out of the club list, so no request names them. When the server says a
 followed diver was merged into another, the app follows the kept diver instead.
 
 The app asks for an App Store rating with Apple's prompt, 2 seconds after the moment that asks: a
@@ -150,7 +157,7 @@ back; the kept replies, the diver list and the follows stay. Réglages shows the
 email. Sign out deletes the token, the kept replies and the diver list. The login sheet is ephemeral, so no Access
 cookie stays in Safari and every sign-in asks for a passkey or an emailed code again; sign-out needs no logout call.
 From version 1.0.4 the login sheet is private and shares no cookies with Safari. Versions before 1.0.4 leave a Cloudflare Access cookie in Safari until Access expires it. The followed divers stay on the device and show again
-after the next sign-in.
+after the next sign-in, as do the followed clubs.
 
 ## Test
 

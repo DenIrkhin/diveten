@@ -5,7 +5,7 @@ import SwiftUI
 /// Réglages, in a sheet from the gear at the top right of each tab (`SettingsButton`), in the web
 /// Settings page's order with the account after the language (`worker/app/render.ts:1584-1628`):
 /// language, the signed-in email with Sign out (in sample-data mode, Quitter les données d'exemple
-/// instead), the followed divers with Unfollow, the offline note, the data sources, the privacy note
+/// instead), the followed divers and clubs with Unfollow, the offline note, the data sources, the privacy note
 /// with the privacy policy link, the support link, and Rate DiveTen, which opens the App Store's
 /// page to write a review. Close returns to the tab. Sign out asks first,
 /// in a dialog that says what the device forgets.
@@ -95,7 +95,9 @@ struct SettingsView: View {
                     } else {
                         FetchRows(t: t, fetch: model.followed, retry: { attempt += 1 }) { reply in
                             ForEach(model.shownFollowed(reply), id: \.athlete.id) { item in
-                                FollowedDiverRow(t: t, athlete: item.athlete)
+                                FollowedNameRow(t: t, name: item.athlete.name, identifier: "settings.unfollow") {
+                                    model.unfollow(item.athlete.id)
+                                }
                             }
                         }
                     }
@@ -103,6 +105,20 @@ struct SettingsView: View {
                     SectionTitle(text: t(.followedDivers))
                 }
                 .surfaceRow()
+                if model.showsFollowedClubs {
+                    Section {
+                        FetchRows(t: t, fetch: model.clubList, retry: { attempt += 1 }) { reply in
+                            ForEach(model.shownClubs(reply), id: \.id) { club in
+                                FollowedNameRow(t: t, name: club.name, identifier: "settings.unfollowClub") {
+                                    model.unfollowClub(club.id)
+                                }
+                            }
+                        }
+                    } header: {
+                        SectionTitle(text: t(.followedClubs))
+                    }
+                    .surfaceRow()
+                }
                 Section {
                     Text(t(.offlineNote))
                 } header: {
@@ -146,7 +162,7 @@ struct SettingsView: View {
                         .accessibilityIdentifier("settings.close")
                 }
             }
-            .task(id: "\(model.follows.ids.joined(separator: ","))|\(model.token ?? "")|\(attempt)") {
+            .task(id: "\(model.followsStamp)|\(model.token ?? "")|\(attempt)") {
                 await model.refreshFollowed()
             }
         }
@@ -160,27 +176,23 @@ struct SettingsView: View {
     }
 }
 
-/// A followed diver's name and Unfollow.
-private struct FollowedDiverRow: View {
-    @Environment(AppModel.self) private var model
-    private let t: AppText
-    private let athlete: AthleteRef
-
-    init(t: AppText, athlete: AthleteRef) {
-        self.t = t
-        self.athlete = athlete
-    }
+/// A followed diver's or club's name and Unfollow.
+private struct FollowedNameRow: View {
+    let t: AppText
+    let name: String
+    let identifier: String
+    let unfollow: () -> Void
 
     var body: some View {
         HStack {
-            Text(athlete.name)
+            Text(name)
             Spacer()
-            Button(t(.unfollow)) { model.unfollow(athlete.id) }
+            Button(t(.unfollow), action: unfollow)
                 .buttonStyle(.borderless)
                 .frame(minHeight: 44)
-                .accessibilityLabel(Text(verbatim: "\(t(.unfollow)) \(athlete.name)"))
+                .accessibilityLabel(Text(verbatim: "\(t(.unfollow)) \(name)"))
                 .foregroundStyle(Theme.Palette.brand)
-                .accessibilityIdentifier("settings.unfollow")
+                .accessibilityIdentifier(identifier)
         }
     }
 }
