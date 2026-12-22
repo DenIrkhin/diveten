@@ -316,14 +316,60 @@ public struct ClubMeet: Decodable, Sendable, Equatable {
     public let slug: String
     public let name: String
     public let venue: String?
+    /// `nil` also in a reply saved before the key existed.
+    public let city: String?
     public let startDate: String?
     public let endDate: String?
+}
+
+/// Places 1 to 3 in deciding rounds.
+public struct Medals: Decodable, Sendable, Equatable {
+    public let gold: Int
+    public let silver: Int
+    public let bronze: Int
+}
+
+public struct ClubSeason: Decodable, Sendable, Equatable {
+    public let season: String
+    public let meetCount: Int
+    public let athleteCount: Int
+    public let medals: Medals
+}
+
+public struct ClubAgeGroup: Decodable, Sendable, Equatable {
+    public let ageGroup: String
+    public let athleteCount: Int
+}
+
+public struct ClubBestTotal: Decodable, Sendable, Equatable {
+    public let total: Double
+    public let sex: Sex?
+    public let ageGroup: String
+    public let eventOrdinal: Int
+    public let meet: MeetRef
+}
+
+public struct ClubBestAthlete: Decodable, Sendable, Equatable {
+    public let id: String
+    public let name: String
+    public let medals: Medals
+    public let best: ClubBestTotal?
+}
+
+public struct ClubBestBoard: Decodable, Sendable, Equatable {
+    public let apparatus: String
+    public let athletes: [ClubBestAthlete]
 }
 
 public struct ClubReply: Decodable, Sendable, Equatable {
     public let club: ClubItem
     public let athletes: [ClubAthlete]
     public let meets: [ClubMeet]
+    // The aggregates: `nil` in a reply saved before the keys existed.
+    public let medals: Medals?
+    public let seasons: [ClubSeason]?
+    public let ageGroups: [ClubAgeGroup]?
+    public let bestByApparatus: [ClubBestBoard]?
 }
 
 public struct ErrorBody: Decodable, Sendable, Equatable {

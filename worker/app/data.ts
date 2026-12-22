@@ -1,4 +1,5 @@
 import type { EntryTable, EventTable } from "../db.ts";
+import { type ClubFinalRow, type ClubStats, type ClubStatsRow, clubStats } from "./club-stats.ts";
 
 const NOT_HIDDEN =
   "NOT EXISTS (SELECT 1 FROM entry_diver hx JOIN diver hd ON hd.id = hx.diver_id WHERE hx.entry_id = en.id AND hd.hidden = 1)";
@@ -153,10 +154,7 @@ export interface ClubAthleteRow {
   latest_meet_end_date: string | null;
 }
 
-export type ClubMeetRow = Omit<
-  PublishedMeetRow,
-  "event_count" | "athlete_count" | "city" | "level"
->;
+export type ClubMeetRow = Omit<PublishedMeetRow, "event_count" | "athlete_count" | "level">;
 
 const PUBLISHED_MEETS_SQL = `SELECT m.slug, m.name, m.venue, m.city, m.start_date, m.end_date, m.level,
               COUNT(DISTINCT e.id) AS event_count,
@@ -732,7 +730,7 @@ export async function listClubAthletes(db: D1Database, clubId: string): Promise<
 export async function listClubMeets(db: D1Database, clubId: string): Promise<ClubMeetRow[]> {
   const res = await db
     .prepare(
-      `SELECT DISTINCT m.slug, m.name, m.venue, m.start_date, m.end_date
+      `SELECT DISTINCT m.slug, m.name, m.venue, m.city, m.start_date, m.end_date
        FROM meet m
        JOIN event e ON e.meet_id = m.id
        JOIN entry en ON en.event_id = e.id
@@ -744,4 +742,40 @@ export async function listClubMeets(db: D1Database, clubId: string): Promise<Clu
     .bind(clubId)
     .all<ClubMeetRow>();
   return res.results;
+}
+
+/** The club's medals, seasons, age groups and best divers by apparatus (`clubStats`). */
+export async function getClubStats(db: D1Database, clubId: string): Promise<ClubStats> {
+  const [rows, finals] = await db.batch([
+    db
+      .prepare(
+        `SELECT en.id AS entry_id, en.rank, en.total, en.carried_total, en.status,
+                d.id AS diver_id, d.display_name,
+                m.id AS meet_id, m.slug, m.name, m.start_date, m.end_date,
+                e.source_ordinal AS event_ordinal, en.source_ordinal AS entry_ordinal,
+                e.sex, e.age_group, e.apparatus, e.round
+         FROM entry en
+         JOIN event e ON e.id = en.event_id
+         JOIN meet m ON m.id = e.meet_id
+         JOIN entry_diver ed ON ed.entry_id = en.id
+         JOIN diver d ON d.id = ed.diver_id
+         WHERE en.club_id = ?1 AND m.published = 1 AND ${NOT_HIDDEN}
+         ORDER BY date(m.start_date) IS NULL, date(m.start_date) DESC, m.name, m.slug, e.source_ordinal, en.source_ordinal, ed.position`,
+      )
+      .bind(clubId),
+    db
+      .prepare(
+        `SELECT DISTINCT e.meet_id, e.sex, e.age_group, e.apparatus, fd.diver_id
+         FROM event e
+         LEFT JOIN entry fe ON fe.event_id = e.id
+         LEFT JOIN entry_diver fd ON fd.entry_id = fe.id
+         WHERE e.round = 'final'
+           AND e.meet_id IN (SELECT ce.meet_id FROM entry cn JOIN event ce ON ce.id = cn.event_id WHERE cn.club_id = ?1)`,
+      )
+      .bind(clubId),
+  ]);
+  return clubStats(
+    (rows as D1Result<ClubStatsRow>).results,
+    (finals as D1Result<ClubFinalRow>).results,
+  );
 }

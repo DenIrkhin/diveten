@@ -253,7 +253,7 @@ public enum EventText {
 
     /// The age group without `- Groupe`, with `Other`/`Autre` in the page's language, one space
     /// between words (`worker/i18n.ts:684-688`).
-    private static func cleanAgeGroup(_ ageGroup: String, lang: Lang) -> String {
+    public static func cleanAgeGroup(_ ageGroup: String, lang: Lang) -> String {
         ageGroup
             .replacing(/\s*-\s*Groupe?\b/.ignoresCase(), with: "", maxReplacements: 1)
             .replacing(/\b(?:Other|Autre)\b/.ignoresCase(), with: lang == .fr ? "Autre" : "Other")

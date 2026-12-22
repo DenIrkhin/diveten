@@ -973,6 +973,19 @@ export type AppKey =
   | "results"
   | "clubAthletes"
   | "clubMeets"
+  | "clubAllMeets"
+  | "clubBest"
+  | "clubBestNote"
+  | "clubBestTotal"
+  | "clubAgeGroups"
+  | "clubAgeGroup"
+  | "clubSeasons"
+  | "colSeason"
+  | "medals"
+  | "medalGold"
+  | "medalSilver"
+  | "medalBronze"
+  | "medalsNote"
   | "latestMeet"
   | "meetCountSingle"
   | "meetCountPlural"
@@ -1134,6 +1147,20 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     results: "Résultats",
     clubAthletes: "Athlètes",
     clubMeets: "Compétitions",
+    clubAllMeets: "Voir les {count} compétitions",
+    clubBest: "Meilleurs athlètes par épreuve",
+    clubBestNote: "Classés selon les médailles, puis le meilleur total.",
+    clubBestTotal: "Meilleur total",
+    clubAgeGroups: "Groupes d’âge",
+    clubAgeGroup: "Groupe {group}",
+    clubSeasons: "Saisons",
+    colSeason: "Saison",
+    medals: "Médailles",
+    medalGold: "Or",
+    medalSilver: "Argent",
+    medalBronze: "Bronze",
+    medalsNote:
+      "Places 1 à 3 de la ronde décisive (la finale, ou la ronde unique), sans les visiteurs ni les inscriptions hors concours.",
     latestMeet: "Dernière compétition",
     meetCountSingle: "1 compétition",
     meetCountPlural: "{count} compétitions",
@@ -1301,6 +1328,20 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     results: "Results",
     clubAthletes: "Athletes",
     clubMeets: "Meets",
+    clubAllMeets: "Show all {count} meets",
+    clubBest: "Best athletes by event",
+    clubBestNote: "Ranked by medals, then best total.",
+    clubBestTotal: "Best total",
+    clubAgeGroups: "Age groups",
+    clubAgeGroup: "Group {group}",
+    clubSeasons: "Seasons",
+    colSeason: "Season",
+    medals: "Medals",
+    medalGold: "Gold",
+    medalSilver: "Silver",
+    medalBronze: "Bronze",
+    medalsNote:
+      "Places 1 to 3 in the deciding round (the final, or the only round), without visitors or exhibition entries.",
     latestMeet: "Latest meet",
     meetCountSingle: "1 meet",
     meetCountPlural: "{count} meets",
