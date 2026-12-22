@@ -56,9 +56,12 @@ on:
         type: string
         default: "0"
 
-# The one effort of every review, full and delta alike. To change the level, change this line.
+# Review effort, set in the prompt step, which also exports it as REVIEW_EFFORT for the rungs: the
+# first review of a pull request is full; a delta review, and any review after a completed one, is
+# a re-check after a fix.
 env:
-  REVIEW_EFFORT: xhigh
+  FULL_REVIEW_EFFORT: xhigh
+  RECHECK_EFFORT: high
 
 jobs:
   # Own job, no concurrency group: a refused run must not join `claude-review-<pr>` (that group
@@ -521,7 +524,7 @@ jobs:
             echo "checklist_path=$CHECKLIST"
           } >> "$GITHUB_OUTPUT"
 
-      # Human-visible cycle number for the comment heading. Count completed reviews (bot comments
+      # Cycle number for the comment heading and the effort. Count completed reviews (bot comments
       # with a MODE: footer), then +1 for this run. Rate-guard markers carry no MODE: line.
       - name: Resolve review cycle
         id: cycle
@@ -543,7 +546,6 @@ jobs:
         env:
           PROVIDER_NAME: "anthropic-opus-5-6"
           PROVIDER_MODEL: "claude-opus-5-6"
-          PROVIDER_EFFORT: ${{ env.REVIEW_EFFORT }}
           REVIEW_MODE: ${{ steps.scope.outputs.mode }}
           REVIEW_BASE_SHA: ${{ steps.scope.outputs.base_sha }}
           REVIEW_HEAD_SHA: ${{ steps.scope.outputs.head_sha }}
@@ -555,6 +557,14 @@ jobs:
           REVIEW_CYCLE: ${{ steps.cycle.outputs.number }}
         run: |
           set -euo pipefail
+
+          # A cycle count that could not be read is empty and counts as the first review.
+          if [ "$REVIEW_MODE" = "delta" ] || [ "${REVIEW_CYCLE:-1}" -gt 1 ]; then
+            PROVIDER_EFFORT="$RECHECK_EFFORT"
+          else
+            PROVIDER_EFFORT="$FULL_REVIEW_EFFORT"
+          fi
+          echo "REVIEW_EFFORT=$PROVIDER_EFFORT" >> "$GITHUB_ENV"
 
           CHECKLIST="$REVIEW_CHECKLIST"
           if [ ! -s "$CHECKLIST" ]; then
