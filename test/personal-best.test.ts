@@ -34,6 +34,7 @@ function row(
     has_dives: dives.length > 0 ? 1 : 0,
     group_name: "",
     carried_total: null,
+    event_dives: dives.length,
     dives: JSON.stringify(stored),
     ...over,
   };
@@ -45,6 +46,17 @@ const summary = (history: DiverHistoryRow[]) =>
 describe("personalBests", () => {
   test("a first result is a personal best", () => {
     expect(summary([row("a", [[30], [40]])])).toEqual([["a", 70, 2, []]]);
+  });
+
+  test("a total with fewer dives than the event's others is not compared", () => {
+    // A six-dive list with one slot printed with no dive code: five dives are stored.
+    const blank = row("m", [[10], [10], [10], [10], [10]], { event_dives: 6 });
+    const five = row("x", [[8], [8], [8], [8], [8]]);
+    expect(summary([blank, five])).toEqual([["x", 40, 5, []]]);
+    // Nor is a final that carries the dives of such a prelim.
+    const prelim = row("p", [[10], [20]], { round: "prelim", event_dives: 3 });
+    const final = row("p", [[40]], { carried_total: 30, event_ordinal: 1 });
+    expect(summary([prelim, final])).toEqual([]);
   });
 
   test("totals on different numbers of dives are not compared", () => {

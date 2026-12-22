@@ -59,6 +59,11 @@ const C1_PRELIM: Event = { meet: WINTER, ordinal: 6, round: "prelim", ageGroup: 
 const C_FINAL: Event = { meet: WINTER, ordinal: 7, ageGroup: "C" };
 const OPEN: Event = { meet: AUTUMN, ordinal: 8, ageGroup: "Open" };
 const UNTITLED: Event = { meet: WINTER, ordinal: 8, ageGroup: "" };
+// Every entry of an event has the same number of dives, so carried and shorter lists are events of
+// their own.
+const CARRY_FINAL: Event = { meet: WINTER, ordinal: 9 };
+const C_DIRECT_FINAL: Event = { meet: WINTER, ordinal: 10, ageGroup: "C" };
+const SHORT_PRELIM: Event = { ...PRELIM, ordinal: 11 };
 
 const ENTRIES: Entry[] = [
   // Ana: 60 and 70 on two dives, 90 on three, so only the first two make a line.
@@ -66,14 +71,23 @@ const ENTRIES: Entry[] = [
   { event: WINTER_FINAL, ordinal: 1, divers: [ANA], points: [35, 35] },
   { event: PRELIM, ordinal: 1, divers: [ANA], points: [30, 30, 30] },
   // Bea ties Ana's 70 in another club, from a "- Groupe" event of the same age group.
-  { event: PRELIM, ordinal: 2, divers: [BEA], points: [40, 30], club: null, rawClub: "PRINTED" },
+  {
+    event: SHORT_PRELIM,
+    ordinal: 1,
+    divers: [BEA],
+    points: [40, 30],
+    club: null,
+    rawClub: "PRINTED",
+  },
   // Cleo is above, with two carried dives counted through her prelim.
   { event: CLEO_PRELIM, ordinal: 1, divers: [CLEO], points: [50] },
-  { event: WINTER_FINAL, ordinal: 2, divers: [CLEO], points: [45], carried: 50 },
+  { event: CARRY_FINAL, ordinal: 1, divers: [CLEO], points: [45], carried: 50 },
   // The same two carried dives, from a C1 prelim into the C final.
   { event: C1_PRELIM, ordinal: 1, divers: [CLEO], points: [50] },
   { event: C_FINAL, ordinal: 1, divers: [CLEO], points: [45], carried: 50 },
-  { event: C_FINAL, ordinal: 2, divers: [ANA], points: [20, 20] },
+  { event: C_DIRECT_FINAL, ordinal: 1, divers: [ANA], points: [20, 20] },
+  // One dive where the event's others have two: a slot printed with no dive code.
+  { event: WINTER_FINAL, ordinal: 5, divers: [QUIN], points: [100] },
   // A title with no age group: the entry's own line says Open, or nothing.
   { event: OPEN, ordinal: 1, divers: [ANA], points: [20, 20] },
   { event: UNTITLED, ordinal: 1, divers: [CLEO], points: [25, 25], group: "Open" },
@@ -102,6 +116,9 @@ function seed(): string[] {
     C_FINAL,
     OPEN,
     UNTITLED,
+    CARRY_FINAL,
+    C_DIRECT_FINAL,
+    SHORT_PRELIM,
   ];
   const statements = [
     ...meets.flatMap((m, i) => [
@@ -191,7 +208,7 @@ describe("progress chart and places of a personal best", () => {
       club: { name: "CLUBA", place: 2, of: 3, tied: false },
     });
     // A club only printed by name is its own club.
-    expect(await places(BEA, WINTER, 1, 2)).toEqual({
+    expect(await places(BEA, WINTER, 11, 1)).toEqual({
       ageGroup: { place: 2, of: 4, tied: true },
       club: { name: "PRINTED", place: 1, of: 1, tied: false },
     });
@@ -208,7 +225,7 @@ describe("progress chart and places of a personal best", () => {
       club: { name: "CLUBA", place, of: 2, tied: false },
     });
     expect(await places(CLEO, WINTER, 7, 1)).toEqual(clubA(1));
-    expect(await places(ANA, WINTER, 7, 2)).toEqual(clubA(2));
+    expect(await places(ANA, WINTER, 10, 1)).toEqual(clubA(2));
   });
 
   test("the entry's printed group places a result whose title has none; with neither, no place", async () => {
@@ -232,7 +249,9 @@ describe("progress chart and places of a personal best", () => {
     expect(await places(HIDDEN, WINTER, 2, 4)).toBe(404);
     expect(await places(EVA, DRAFT, 1, 1)).toBe(404);
     // Another diver's result.
-    expect(await places(ANA, WINTER, 2, 2)).toBe(404);
+    expect(await places(ANA, WINTER, 9, 1)).toBe(404);
+    // Fewer dives than the event's others.
+    expect(await places(QUIN, WINTER, 2, 5)).toBe(404);
   });
 
   test("the web pages: chart, a tap on a best, and the places", async () => {

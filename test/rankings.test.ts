@@ -48,6 +48,7 @@ function row(
     has_dives: 1,
     group_name: "",
     carried_total: null,
+    event_dives: dives.length,
     dives: JSON.stringify(stored),
     ...over,
   };

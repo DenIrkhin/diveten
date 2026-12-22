@@ -27,6 +27,7 @@ function row(slug: string, dives: number, over: Partial<DiverHistoryRow> = {}): 
     has_dives: dives > 0 ? 1 : 0,
     group_name: "",
     carried_total: null,
+    event_dives: dives,
     dives: JSON.stringify(stored),
     ...over,
   };

@@ -27,9 +27,9 @@
 - Each diver's page has a "Personal Bests" row, on the web and in the iOS app. It opens the best
   total of each event and age group, and the best score of each dive, for all time or one year and
   by board. Totals compare only on the same board, event kind, age group, number of dives and dive
-  heights, and the number of dives is shown. A result's page says when it holds the diver's
-  personal best. These replace "Best totals" in the view by board, which compared totals made of
-  different numbers of dives.
+  heights, and the number of dives is shown. A total made of fewer dives than others in its event
+  is left out. A result's page says when it holds the diver's personal best. These replace "Best
+  totals" in the view by board, which compared totals made of different numbers of dives.
 - Tapping a dive code on a diver's dives, on the website and in the iOS app, shows what the code
   means (group, take-off direction, somersaults, twists, position), the DDs booklets print for it
   from each board, and how often the diver did it with their best and average points.

@@ -85,8 +85,10 @@ const pointsOf = (dives: readonly StoredDive[]): number =>
 /**
  * What a result's total is made of, or null when the stored dives do not tell: no dives (a row read
  * from a standings page), a total that is not the carried points plus the dives' points (a final
- * printed with an unmarked carry, a dive line not read), a dive whose height is not known, or a carry
- * whose dive count the earlier round of the same meet does not give.
+ * printed with an unmarked carry, a dive line not read), fewer dives than another entry of the event
+ * has (a slot printed with no dive code adds no dive, so the count would be another list's), a dive
+ * whose height is not known, or a carry whose dive count the earlier round of the same meet does not
+ * give.
  */
 function totalMadeOf(
   row: DiverHistoryRow,
@@ -94,7 +96,7 @@ function totalMadeOf(
   divesOf: (row: DiverHistoryRow) => StoredDive[],
 ): { dives: number; heights: string[] } | null {
   const own = divesOf(row);
-  if (own.length === 0) return null;
+  if (own.length === 0 || own.length < (row.event_dives ?? 0)) return null;
   if (Math.abs(row.total - (row.carried_total ?? 0) - pointsOf(own)) >= 0.05) return null;
 
   let all = own;
@@ -120,6 +122,8 @@ function totalMadeOf(
         const upTo = dives.filter((d) => d[0] <= dive[0]);
         // That round itself started from carried points: its dives are not all of them.
         if (Math.abs(pointsOf(upTo) - row.carried_total) >= 0.05) continue;
+        // Fewer dives than others of that round: how many the carry holds is not known.
+        if (dives.length < (earlier.event_dives ?? 0)) return null;
         // Two possible dive counts: not known.
         if (carried !== null && carried.length !== upTo.length) return null;
         carried = upTo;

@@ -7,6 +7,14 @@ import { seasonBounds } from "./season.ts";
 const NOT_HIDDEN =
   "NOT EXISTS (SELECT 1 FROM entry_diver hx JOIN diver hd ON hd.id = hx.diver_id WHERE hx.entry_id = en.id AND hd.hidden = 1)";
 
+// A result's `event_dives`: the most dives any entry of its event has. A dive's round number counts
+// the entry's dives from 1. The first form reads the event's other entries; the second is for a
+// query whose rows are already every visible entry of each event it selects.
+const EVENT_DIVES_SQL = `(SELECT MAX((SELECT MAX(xd.round_no) FROM dive xd WHERE xd.entry_id = x.id))
+               FROM entry x WHERE x.event_id = e.id)`;
+const SELECTED_EVENT_DIVES_SQL =
+  "MAX((SELECT MAX(xd.round_no) FROM dive xd WHERE xd.entry_id = en.id)) OVER (PARTITION BY e.id)";
+
 /** Divers search and the diver index can find: not hidden, with a visible entry in a published meet. */
 const VISIBLE_DIVER = `d.hidden = 0
   AND EXISTS (SELECT 1 FROM entry_diver px JOIN entry en ON en.id = px.entry_id
@@ -140,6 +148,8 @@ export interface DiverHistoryRow extends DiverResultRow {
   carried_total: number | null;
   /** JSON array of this entry's dives: `[round_no, running_total, points, height, code]` each. */
   dives: string;
+  /** The most dives any entry of this result's event has. */
+  event_dives: number | null;
 }
 
 export interface ClubRow {
@@ -525,7 +535,8 @@ export async function listDiverResults(
               EXISTS (SELECT 1 FROM dive dv WHERE dv.entry_id = en.id) AS has_dives,
               m.city, en.group_name, en.carried_total,
               (SELECT json_group_array(json_array(dv.round_no, dv.running_total, dv.points, dv.height, dv.code))
-               FROM dive dv WHERE dv.entry_id = en.id) AS dives
+               FROM dive dv WHERE dv.entry_id = en.id) AS dives,
+              ${EVENT_DIVES_SQL} AS event_dives
        FROM entry_diver ed
        JOIN entry en ON en.id = ed.entry_id
        JOIN event e ON e.id = en.event_id
@@ -568,6 +579,7 @@ export async function listPoolResults(
               m.city, en.group_name, en.carried_total,
               (SELECT json_group_array(json_array(dv.round_no, dv.running_total, dv.points, dv.height, dv.code))
                FROM dive dv WHERE dv.entry_id = en.id) AS dives,
+              ${SELECTED_EVENT_DIVES_SQL} AS event_dives,
               ed.diver_id, en.id AS entry_id
        FROM event e
        JOIN meet m ON m.id = e.meet_id
@@ -954,12 +966,16 @@ export async function listClubMeets(db: D1Database, clubId: string): Promise<Clu
   return res.results;
 }
 
-/** One row per diver of each entry of a published meet that `where` admits, team events left out. */
-const rankingSql = (where: string) =>
+/**
+ * One row per diver of each entry of a published meet that `where` admits, team events left out.
+ * `eventDives` is the SQL for the row's `event_dives`.
+ */
+const rankingSql = (where: string, eventDives: string) =>
   `SELECT en.id AS entry_id, d.id AS diver_id, d.display_name,
           m.slug, m.name, m.city, m.start_date, m.end_date,
           e.source_ordinal AS event_ordinal, e.title, e.sex, e.age_group, e.apparatus, e.round,
           en.source_ordinal AS entry_ordinal, en.rank, en.total, en.group_name, en.carried_total, en.status,
+          ${eventDives} AS event_dives,
           COALESCE(c.code, en.raw_club) AS club, c.id AS club_id,
           EXISTS (SELECT 1 FROM dive dv WHERE dv.entry_id = en.id) AS has_dives,
           (SELECT json_group_array(json_array(dv.round_no, dv.running_total, dv.points, dv.height, dv.code))
@@ -973,12 +989,15 @@ const rankingSql = (where: string) =>
    WHERE ${where} AND m.published = 1 AND e.apparatus IS NOT 'team' AND ${NOT_HIDDEN}
    ORDER BY m.start_date, m.slug, e.source_ordinal, en.source_ordinal, ed.position`;
 
-const SEASON_RANKING_SQL = rankingSql("m.start_date >= ?1 AND m.start_date < ?2");
-const CLUB_BESTS_SQL = rankingSql("en.club_id = ?1");
+const SEASON_RANKING_SQL = rankingSql(
+  "m.start_date >= ?1 AND m.start_date < ?2",
+  SELECTED_EVENT_DIVES_SQL,
+);
+const CLUB_BESTS_SQL = rankingSql("en.club_id = ?1", EVENT_DIVES_SQL);
 
 // Raise when the rankings' rule or stored shape changes (rankings.ts, `comparableTotals`): the SQL
 // hash alone does not see a change in the code that reads the rows.
-const RANKINGS_ENCODING = "1";
+const RANKINGS_ENCODING = "2";
 
 export const SEASON_RANKING_FORMAT = formatTag(RANKINGS_ENCODING, SEASON_RANKING_SQL);
 export const CLUB_BESTS_FORMAT = formatTag(RANKINGS_ENCODING, CLUB_BESTS_SQL);
