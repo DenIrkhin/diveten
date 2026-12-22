@@ -8,7 +8,7 @@ struct MeetsTab: View {
     let t: AppText
 
     var body: some View {
-        NavigationStack {
+        DestinationStack {
             RemoteContent(t: t, load: { try await $0.meets() }) { reply in
                 MeetsList(t: t, meets: reply.meets)
             }

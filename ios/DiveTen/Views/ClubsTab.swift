@@ -7,7 +7,7 @@ struct ClubsTab: View {
     let t: AppText
 
     var body: some View {
-        NavigationStack {
+        DestinationStack {
             RemoteContent(t: t, load: { try await $0.clubs() }) { reply in
                 ClubsList(t: t, clubs: reply.clubs)
             }

@@ -45,32 +45,38 @@ private struct Rankings: View {
                     .foregroundStyle(Theme.Palette.textSecondary)
                     .surfaceRow()
                 if let shown = reply.season, reply.seasons.count > 1 {
-                    Picker(t(.colSeason), selection: Binding(get: { shown }, set: { season = $0 })) {
+                    MenuPicker(
+                        title: t(.colSeason), value: shown,
+                        selection: Binding(get: { shown }, set: { season = $0 })
+                    ) {
                         ForEach(reply.seasons, id: \.self) { season in
                             Text(season).tag(season)
                         }
                     }
-                    .pickerStyle(.menu)
                     .accessibilityIdentifier("rankings.season")
                     .surfaceRow()
                 }
                 if let selectedGroup {
-                    Picker(t(.clubAgeGroups), selection: Binding(get: { selectedGroup.id }, set: { group = $0 })) {
+                    MenuPicker(
+                        title: t(.clubAgeGroups), value: selectedGroup.label,
+                        selection: Binding(get: { selectedGroup.id }, set: { group = $0 })
+                    ) {
                         ForEach(groups) { group in
                             Text(group.label).tag(group.id)
                         }
                     }
-                    .pickerStyle(.menu)
                     .accessibilityIdentifier("rankings.group")
                     .surfaceRow()
                 }
                 if let selectedBoard {
-                    Picker(t(.board), selection: Binding(get: { selectedBoard }, set: { board = $0 })) {
+                    MenuPicker(
+                        title: t(.board), value: EventText.board(selectedBoard, lang: t.lang),
+                        selection: Binding(get: { selectedBoard }, set: { board = $0 })
+                    ) {
                         ForEach(boards, id: \.self) { board in
                             Text(EventText.board(board, lang: t.lang)).tag(board)
                         }
                     }
-                    .pickerStyle(.menu)
                     .accessibilityIdentifier("rankings.board")
                     .surfaceRow()
                 }

@@ -201,11 +201,15 @@ private struct AthleteResults: View {
 }
 
 /// One line of the progress chart: comparable totals over time. Each point says its meet, date and
-/// total to VoiceOver; the first and last totals are also written under the chart.
+/// total to VoiceOver; the first and last totals are also written under the chart. At the
+/// accessibility text sizes the months do not fit under the chart, so only those two dates show.
 private struct ProgressLine: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     let t: AppText
     let series: ProgressSeries
     @ScaledMetric(relativeTo: .body) private var chartHeight: CGFloat = 140
+    /// Room for the half of an axis number that stands above the chart, or below it with no months.
+    @ScaledMetric(relativeTo: .caption2) private var axisNumberRoom: CGFloat = 6
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Space.xs) {
@@ -223,8 +227,18 @@ private struct ProgressLine: View {
                 }
             }
             .chartYScale(domain: .automatic(includesZero: false))
+            .chartXAxis {
+                if typeSize.isAccessibilitySize {
+                    AxisMarks { _ in AxisGridLine() }
+                } else {
+                    AxisMarks()
+                }
+            }
+            .environment(\.locale, t.locale)
             .foregroundStyle(Theme.Palette.brand)
             .frame(height: chartHeight)
+            .padding(.top, axisNumberRoom)
+            .padding(.bottom, typeSize.isAccessibilitySize ? axisNumberRoom : 0)
             if let first = series.results.first, let last = series.results.last {
                 Text(verbatim: "\(line(first))\n\(line(last))")
                     .font(Theme.TypeScale.meta)
