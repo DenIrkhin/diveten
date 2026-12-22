@@ -1,0 +1,27 @@
+{
+  "code": "5132D",
+  "parts": [
+    {
+      "code": "5132D",
+      "decoded": {
+        "group": "twisting",
+        "direction": "forward",
+        "flying": false,
+        "somersaults": 1.5,
+        "twists": 1,
+        "position": "free"
+      }
+    }
+  ],
+  "dd": [{ "height": "1M", "values": [{ "dd": 2.2, "count": 1 }] }],
+  "athletes": [
+    {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "name": "COURVILLE, Alice",
+      "count": 1,
+      "best": 46.2,
+      "average": 46.2,
+      "heights": [{ "height": "1M", "count": 1, "best": 46.2, "average": 46.2 }]
+    }
+  ]
+}

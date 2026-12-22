@@ -1667,6 +1667,48 @@ table.board-table .num {
   font-weight: 400;
 }
 
+/* A dive code opens its dive's page. */
+.dive-facts {
+  margin: 8px 0 0;
+}
+
+.dive-facts div {
+  display: flex;
+  gap: 8px;
+  padding: 2px 0;
+}
+
+.dive-facts dt {
+  flex: 0 0 11rem;
+  color: var(--muted);
+}
+
+.dive-facts dd {
+  margin: 0;
+  font-weight: 600;
+}
+
+.dive-dd-table th:first-child {
+  width: 5.5rem;
+}
+
+.dive-dd-value {
+  display: inline-block;
+  margin-right: 12px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.dive-dd-count,
+.dive-note {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.dive-record-table .num {
+  white-space: normal;
+}
+
 .score {
   display: inline-block;
   padding: 0 4px;

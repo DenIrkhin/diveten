@@ -7,6 +7,7 @@ enum Route: Equatable, Sendable {
     /// `nil`: the newest season.
     case rankings(season: String?)
     case compare(String, String)
+    case dive(String, athletes: [String])
 
     var path: String {
         switch self {
@@ -26,6 +27,8 @@ enum Route: Equatable, Sendable {
         case .compare(let id, let other): "api/v1/athletes/\(id)/compare/\(other)"
         case .clubs: "api/v1/clubs"
         case .club(let id): "api/v1/clubs/\(id)"
+        // A synchro pair's "401C/201B" is one segment; `fetch` keeps its escape.
+        case .dive(let code, _): "api/v1/dives/\(code.replacingOccurrences(of: "/", with: "%2F"))"
         }
     }
 
@@ -37,6 +40,8 @@ enum Route: Equatable, Sendable {
             [URLQueryItem(name: "ids", value: ids.joined(separator: ","))]
         case .rankings(let season?):
             [URLQueryItem(name: "season", value: season)]
+        case .dive(_, let athletes):
+            athletes.map { URLQueryItem(name: "athlete", value: $0) }
         default:
             []
         }
@@ -177,6 +182,11 @@ public struct APIClient: Sendable {
         try await load(.compare(id, other))
     }
 
+    /// What a dive code means, the DDs printed for it, and each diver's record on it.
+    public func dive(code: String, athletes: [String]) async throws -> Loaded<DiveReply> {
+        try await load(.dive(code, athletes: athletes))
+    }
+
     public func clubs() async throws -> Loaded<ClubsReply> {
         try await load(.clubs)
     }
@@ -214,6 +224,10 @@ public struct APIClient: Sendable {
         guard let token else { throw APIError.signInNeeded }
         var components = URLComponents(url: baseURL.appending(path: route.path), resolvingAgainstBaseURL: false)
         components?.queryItems = route.queryItems.isEmpty ? nil : route.queryItems
+        // `appending(path:)` escapes a path's "%" again.
+        if let escaped = components?.percentEncodedPath {
+            components?.percentEncodedPath = escaped.replacingOccurrences(of: "%252F", with: "%2F")
+        }
         guard let url = components?.url else { throw APIError.unreachable }
         var request = URLRequest(url: url, timeoutInterval: route.timeout)
         request.setValue(token, forHTTPHeaderField: AccessToken.header)

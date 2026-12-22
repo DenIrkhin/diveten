@@ -7,6 +7,7 @@ enum Destination: Hashable {
     case meet(slug: String)
     case event(slug: String, event: Int)
     case entry(slug: String, event: Int, entry: Int)
+    case dive(code: String, athletes: [String])
     case athlete(id: String)
     case personalBests(athlete: String)
     case place(athlete: String, slug: String, event: Int, entry: Int)
@@ -38,6 +39,8 @@ struct DestinationView: View {
             EventView(t: t, slug: slug, ordinal: event)
         case .entry(let slug, let event, let entry):
             EntryView(t: t, slug: slug, event: event, entry: entry)
+        case .dive(let code, let athletes):
+            DiveView(t: t, code: code, athletes: athletes)
         case .athlete(let id):
             AthleteView(t: t, id: id)
         case .personalBests(let id):

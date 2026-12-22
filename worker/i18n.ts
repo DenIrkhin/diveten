@@ -1103,7 +1103,28 @@ export type AppKey =
   | "noMedals"
   | "sharedMeets"
   | "noSharedMeets"
-  | "colEventType";
+  | "colEventType"
+  | "diveGroup"
+  | "diveDirection"
+  | "diveSomersaults"
+  | "diveTwists"
+  | "divePosition"
+  | "diveFlying"
+  | "diveForward"
+  | "diveBack"
+  | "diveReverse"
+  | "diveInward"
+  | "diveTwisting"
+  | "diveArmstand"
+  | "diveDdByBoard"
+  | "diveBoard"
+  | "diveDdNote"
+  | "diveTimes"
+  | "diveBest"
+  | "diveAverage"
+  | "diveAllBoards"
+  | "diveRecordNote"
+  | "diveNeverDone";
 
 export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
   fr: {
@@ -1204,6 +1225,30 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     pairCountPlural: "{count} duos",
     teamCountSingle: "1 équipe",
     teamCountPlural: "{count} équipes",
+    diveGroup: "Groupe",
+    diveDirection: "Direction du départ",
+    diveSomersaults: "Sauts périlleux",
+    diveTwists: "Vrilles",
+    divePosition: "Position",
+    diveFlying: "pris au vol",
+    diveForward: "Avant",
+    diveBack: "Arrière",
+    diveReverse: "Renversé",
+    diveInward: "Retourné",
+    diveTwisting: "Vrille",
+    diveArmstand: "Équilibre",
+    diveDdByBoard: "DD par hauteur",
+    diveBoard: "Hauteur",
+    diveDdNote:
+      "DD imprimés dans les épreuves individuelles, chacun avec le nombre de plongeons. Une compétition peut fixer un autre DD pour un groupe d’âge.",
+    diveTimes: "Fois",
+    diveBest: "Meilleurs points",
+    diveAverage: "Points moyens",
+    diveAllBoards: "Toutes les hauteurs",
+    diveRecordNote:
+      "Plongeons individuels et par équipe des compétitions publiées. Les plongeons synchro et du concours de rip ne comptent pas.",
+    diveNeverDone:
+      "Aucun plongeon individuel ou par équipe avec ce code dans les compétitions publiées.",
     scoreRound: "Tour",
     scoreDd: "DD",
     scorePenalty: "Pén.",
@@ -1414,6 +1459,29 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     pairCountPlural: "{count} pairs",
     teamCountSingle: "1 team",
     teamCountPlural: "{count} teams",
+    diveGroup: "Group",
+    diveDirection: "Take-off direction",
+    diveSomersaults: "Somersaults",
+    diveTwists: "Twists",
+    divePosition: "Position",
+    diveFlying: "flying",
+    diveForward: "Forward",
+    diveBack: "Back",
+    diveReverse: "Reverse",
+    diveInward: "Inward",
+    diveTwisting: "Twisting",
+    diveArmstand: "Armstand",
+    diveDdByBoard: "DD by board",
+    diveBoard: "Board",
+    diveDdNote:
+      "DDs as printed in individual events, each with the number of dives. A meet may set another DD for an age group.",
+    diveTimes: "Times",
+    diveBest: "Best points",
+    diveAverage: "Average points",
+    diveAllBoards: "All boards",
+    diveRecordNote:
+      "Individual and team dives in published meets. Synchro and rip contest dives are left out.",
+    diveNeverDone: "No individual or team dive with this code in published meets.",
     scoreRound: "Round",
     scoreDd: "DD",
     scorePenalty: "Pen.",

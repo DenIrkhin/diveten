@@ -1,5 +1,6 @@
 import { normalizeName } from "../../src/match/names.ts";
 import { ADMIN_HEADERS, fromOtherSite, verifyAccessAssertion } from "../admin/auth.ts";
+import { diveCodeFromPath } from "../dive-code.ts";
 import { type Lang, resolveLang } from "../i18n.ts";
 import type { Bindings } from "../index.ts";
 import { redirectOldHostPage } from "../old-host-redirect.ts";
@@ -9,6 +10,7 @@ import {
   diverIndexJson,
   getClubBests,
   getClubStats,
+  getDiveDetail,
   getEvent,
   getLatestCalendar,
   getPublishedMeet,
@@ -53,6 +55,7 @@ import {
   renderClubsPage,
   renderComparePage,
   renderComparePickPage,
+  renderDivePage,
   renderDivesPage,
   renderEventPage,
   renderMeetPage,
@@ -495,6 +498,20 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
       setCookie,
       lang,
     );
+  }
+
+  const diveMatch = pathname.match(/^\/dives\/([^/]+)$/);
+  if (diveMatch) {
+    const code = diveCodeFromPath(diveMatch[1]);
+    if (code === null) {
+      return htmlResponse(renderNotFoundPage(ctx), 404, request.method, setCookie, lang);
+    }
+    const athleteIds = url.searchParams
+      .getAll("athlete")
+      .map(parseDiverId)
+      .filter((id) => id !== null);
+    const detail = await getDiveDetail(env.DB, env.RAW, code, athleteIds);
+    return htmlResponse(renderDivePage(ctx, code, detail), 200, request.method, setCookie, lang);
   }
 
   if (pathname === "/clubs") {

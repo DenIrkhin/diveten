@@ -17,8 +17,8 @@ public enum SampleData {
     /// Every file `fileName(for:)` returns.
     public static let fileNames = [
         "athlete.json", "athlete-bests.json", "athletes-index.json", "athletes-latest.json",
-        "athletes-search.json", "athlete-place.json", "calendar.json", "club.json", "clubs.json", "compare.json", "entry.json",
-        "event.json", "info.json", "meet.json", "meets.json", "rankings.json",
+        "athletes-search.json", "athlete-place.json", "calendar.json", "club.json", "clubs.json", "compare.json",
+        "dive.json", "entry.json", "event.json", "info.json", "meet.json", "meets.json", "rankings.json",
     ]
 
     /// The file of a `/api/v1` path, by the path's shape (`api/v1/README.md`, "Routes"), whatever
@@ -47,13 +47,14 @@ public enum SampleData {
         case ("athletes", 4) where rest[2] == "compare": return "compare.json"
         case ("clubs", 1): return "clubs.json"
         case ("clubs", 2): return "club.json"
+        case ("dives", 2): return "dive.json"
         default: return nil
         }
     }
 
     /// The file only the app's copies hold for a path, which the transport reads before the route's
-    /// file: a meet, athlete or club's own page (`meet-<slug>.json`, `athlete-<id>.json`,
-    /// `club-<id>.json`), an event's own ranking (`event-<slug>-<ordinal>.json`), or every sample
+    /// file: a meet, athlete, club or dive's own page (`meet-<slug>.json`, `athlete-<id>.json`,
+    /// `club-<id>.json`, `dive-<code>.json`), an event's own ranking (`event-<slug>-<ordinal>.json`), or every sample
     /// diver's latest result for `athletes/latest` (`athletes-latest-all.json`); none for
     /// `athletes/index`; `nil` for every other path.
     static func appFileName(for path: String) -> String? {
@@ -71,6 +72,7 @@ public enum SampleData {
         case ("athletes", 5) where parts[4] == "personal-bests": return "athlete-bests-\(parts[3]).json"
         case ("athletes", 6) where parts[4] == "compare": return "compare-\(parts[3])-\(parts[5]).json"
         case ("clubs", 4): return "club-\(parts[3]).json"
+        case ("dives", 4): return "dive-\(parts[3]).json"
         default: return nil
         }
     }

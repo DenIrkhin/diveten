@@ -70,6 +70,11 @@ describe("GET /api/v1, the iOS app's API", () => {
     [`/api/v1/athletes/${ids.alice}/compare/${ids.chloe}`, "compare.json"],
     ["/api/v1/clubs", "clubs.json"],
     [`/api/v1/clubs/${ids.clubX}`, "club.json"],
+    // A merged id answers with the kept diver, once; a hidden diver is left out.
+    [
+      `/api/v1/dives/103B?athlete=${ids.mergedAlice}&athlete=${ids.alice}&athlete=${ids.hidden}`,
+      "dive.json",
+    ],
   ])("%s answers %s", async (path, name) => {
     const body = fixture(name);
     for (const host of HOSTS) {
@@ -207,6 +212,51 @@ describe("GET /api/v1, the iOS app's API", () => {
     expect(reply.dives.map((d) => d.diverPositions)).toEqual([[2]]);
   });
 
+  test("a diver's record on a dive leaves out synchro dives and dives not performed", async () => {
+    for (const [code, athlete] of [
+      // Hugo and Zoé's synchro dive; Alice's dive marked not performed.
+      ["5231D", ids.zoe],
+      ["201C", ids.alice],
+    ]) {
+      const { body } = await get(`/api/v1/dives/${code}?athlete=${athlete}`);
+      expect(body).toMatchObject({
+        athletes: [{ count: 0, best: null, average: null, heights: [] }],
+      });
+    }
+  });
+
+  test("a diver's record on a dive leaves out a team dive done in synchro", async () => {
+    await worker.db
+      .prepare(
+        `INSERT INTO dive (entry_id, round_no, code, height, diver_positions, dd, scores, penalty, points, running_total, rank_after, performed, check_status)
+         VALUES ('en-a2-1', 9, '405C', NULL, '[0,1]', 2.7, '[6,6,6]', NULL, 48.6, 84.6, 1, 1, 'ok')`,
+      )
+      .run();
+    // The same rows under a team event, where two names on a dive are a pair.
+    await worker.db.prepare("UPDATE event SET apparatus = 'team' WHERE id = 'ev-a2'").run();
+    try {
+      const { body } = await get(`/api/v1/dives/405C?athlete=${ids.zoe}`);
+      expect(body).toMatchObject({ athletes: [{ count: 0 }] });
+    } finally {
+      await worker.db.prepare("UPDATE event SET apparatus = 'synchro_3m' WHERE id = 'ev-a2'").run();
+      await worker.db.prepare("DELETE FROM dive WHERE code = '405C'").run();
+    }
+  });
+
+  test("a diver with no result in a published meet is not named on a dive", async () => {
+    await worker.db.prepare("UPDATE meet SET published = 0 WHERE id = 'meet-b'").run();
+    await worker.db.prepare("UPDATE meet SET published = 0 WHERE id = 'meet-a'").run();
+    try {
+      // Alice's results are all in those two meets.
+      const { body } = await get(`/api/v1/dives/103B?athlete=${ids.alice}`);
+      expect(body).toMatchObject({ athletes: [] });
+    } finally {
+      await worker.db
+        .prepare("UPDATE meet SET published = 1 WHERE id IN ('meet-a','meet-b')")
+        .run();
+    }
+  });
+
   test("unpublished meets, hidden divers, unknown ids and unknown paths answer not_found", async () => {
     const paths = [
       `/api/v1/meets/${ids.unpublishedMeet}`,
@@ -216,6 +266,8 @@ describe("GET /api/v1, the iOS app's API", () => {
       `/api/v1/athletes/${ids.hidden}`,
       `/api/v1/athletes/${ids.unknown}`,
       "/api/v1/athletes/not-a-uuid",
+      "/api/v1/dives/abc",
+      "/api/v1/dives/%E0",
       `/api/v1/clubs/${ids.unknown}`,
       "/api/v1/meets/not-a-slug",
       "/api/v1/meets/",

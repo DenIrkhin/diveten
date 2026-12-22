@@ -18,6 +18,7 @@ import {
   type EventRow,
   getClubBests,
   getClubStats,
+  getDiveDetail,
   getEvent,
   getLatestCalendar,
   getPublishedMeet,
@@ -53,6 +54,7 @@ import {
 import { bestPlace, progressSeries } from "../app/progress.ts";
 import { type RankingList, sortRankingLists } from "../app/rankings.ts";
 import { seasonsOf } from "../app/season.ts";
+import { decodeDiveCode, diveCodeFromPath } from "../dive-code.ts";
 import type { Bindings } from "../index.ts";
 import {
   handleAppSignInCallback,
@@ -73,6 +75,7 @@ const PERSONAL_BESTS_PATH = /^\/api\/v1\/athletes\/([^/]+)\/personal-bests$/;
 const PLACE_PATH = /^\/api\/v1\/athletes\/([^/]+)\/places\/([0-9a-f]{64})\/(\d+)\/(\d+)$/;
 const COMPARE_PATH = /^\/api\/v1\/athletes\/([^/]+)\/compare\/([^/]+)$/;
 const CLUB_PATH = /^\/api\/v1\/clubs\/([^/]+)$/;
+const DIVE_PATH = /^\/api\/v1\/dives\/([^/]+)$/;
 
 // Legacy GET /api/v1/app-sign-in: the app's state, and where the reply sends the Access token
 // (api/v1/README.md, App sign-in).
@@ -575,6 +578,21 @@ export async function handleApiV1(request: Request, env: Bindings): Promise<Resp
       athlete: athleteRef(athlete),
       results: results.map(athleteResult),
       progress: progressItems(results),
+    });
+  }
+
+  const diveMatch = pathname.match(DIVE_PATH);
+  if (diveMatch) {
+    const code = diveCodeFromPath(diveMatch[1]);
+    if (code === null) return notFound(request);
+    const athleteIds = url.searchParams
+      .getAll("athlete")
+      .map(parseDiverId)
+      .filter((id) => id !== null);
+    return reply(request, {
+      code,
+      parts: decodeDiveCode(code),
+      ...(await getDiveDetail(db, env.RAW, code, athleteIds)),
     });
   }
 

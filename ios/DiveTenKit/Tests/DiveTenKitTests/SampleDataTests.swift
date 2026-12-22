@@ -15,7 +15,7 @@ private let bundledFolder = URL(filePath: #filePath)
 private let routes: [Route] = [
     .info, .meets, .meet("s"), .event("s", 1), .entry("s", 1, 2), .calendar, .searchAthletes("le"), .diverIndex,
     .latest(["a"]), .athlete("a"), .personalBests("a"), .place("a", "s", 1, 2), .compare("a", "b"), .clubs, .club("c"),
-    .rankings(season: nil),
+    .rankings(season: nil), .dive("103B", athletes: ["a"]),
 ]
 
 /// The meets, athletes and clubs a walk of the bundled replies has seen and opened. Every reply that
@@ -101,7 +101,7 @@ private struct SampleWorld {
                 "info.json", "meets.json", "meet.json", "event.json", "entry.json", "calendar.json",
                 "athletes-search.json", "athletes-index.json", "athletes-latest.json", "athlete.json",
                 "athlete-bests.json", "athlete-place.json", "compare.json", "clubs.json", "club.json",
-                "rankings.json",
+                "rankings.json", "dive.json",
             ])
         #expect(Set(names.compactMap { $0 }) == Set(SampleData.fileNames))
         #expect(SampleData.fileName(for: "/api/v1/unknown") == nil)
@@ -161,6 +161,7 @@ private struct SampleWorld {
         var world = SampleWorld()
         var eventPaths: [String] = []
         var bestsPaths: [String] = []
+        var divePaths: [String] = []
         for meet in try await client.meets().value.meets { world.see(.meet, meet.slug, meet.name) }
         for athlete in try await client.searchAthletes("le").value.reply.athletes {
             world.see(.athlete, athlete.id, athlete.name)
@@ -184,6 +185,10 @@ private struct SampleWorld {
                         world.see(entry)
                         let shown = try await client.entry(meet: row.id, event: event.ordinal, entry: entry.ordinal)
                         world.see(shown.value.entry)
+                        for dive in shown.value.dives {
+                            divePaths.append("/" + Route.dive(dive.code, athletes: []).path)
+                            #expect(try await client.dive(code: dive.code, athletes: []).value.code == dive.code)
+                        }
                     }
                 }
             case .athlete:
@@ -226,7 +231,7 @@ private struct SampleWorld {
                 #expect(reply.athletes.map(\.id) == [first, second], "comparing \(first) and \(second)")
             }
         }
-        let asked = world.opened.map(\.path) + eventPaths + bestsPaths + comparePaths
+        let asked = world.opened.map(\.path) + eventPaths + bestsPaths + comparePaths + divePaths
             + ["/" + Route.latest(["a"]).path]
         let appFiles = Set(asked.compactMap { SampleData.appFileName(for: $0) })
         let bundled = try FileManager.default.contentsOfDirectory(atPath: bundledFolder.path(percentEncoded: false))
