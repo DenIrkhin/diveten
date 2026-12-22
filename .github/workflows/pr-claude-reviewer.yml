@@ -56,6 +56,10 @@ on:
         type: string
         default: "0"
 
+# The one effort of every review, full and delta alike. To change the level, change this line.
+env:
+  REVIEW_EFFORT: xhigh
+
 jobs:
   # Own job, no concurrency group: a refused run must not join `claude-review-<pr>` (that group
   # cancels in progress) or it would kill a review in flight and then fail itself. The review job
@@ -358,8 +362,8 @@ jobs:
 
       # A pull_request run is a full review. A trigger comment's first line picks the mode (a
       # bare trigger followed by notes is normal usage, so later lines never count):
-      #   "/claude-review"                        -> full  (xhigh)
-      #   "/claude-review delta-since <hex sha>"  -> delta (high)
+      #   "/claude-review"                        -> full
+      #   "/claude-review delta-since <hex sha>"  -> delta
       # A malformed suffix falls back to FULL: more coverage, never less. "Resolve review scope"
       # can still turn a delta into a full review once it sees the git history.
       - name: Resolve review mode
@@ -369,18 +373,17 @@ jobs:
           COMMENT_BODY: ${{ github.event.comment.body }}
         run: |
           set -euo pipefail
-          MODE=full EFFORT=xhigh BASE_SHA=""
+          MODE=full BASE_SHA=""
           if [ "$EVENT_NAME" = "issue_comment" ]; then
             FIRST_LINE="${COMMENT_BODY%%$'\n'*}"
             if [[ "$FIRST_LINE" =~ ^/claude-review[[:space:]]+delta-since[[:space:]]+([0-9a-f]{7,40})([^0-9a-f]|$) ]]; then
-              MODE=delta EFFORT=high BASE_SHA="${BASH_REMATCH[1]}"
+              MODE=delta BASE_SHA="${BASH_REMATCH[1]}"
             elif [[ ! "$FIRST_LINE" =~ ^/claude-review[[:space:]]*$ ]]; then
               echo "::warning::Trigger suffix did not parse as 'delta-since <7-40 lowercase hex sha>'; running a FULL review."
             fi
           fi
           {
             echo "mode=$MODE"
-            echo "effort=$EFFORT"
             echo "base_sha=$BASE_SHA"
           } >> "$GITHUB_OUTPUT"
 
@@ -398,7 +401,7 @@ jobs:
       # `--name-status` list, and the commit log in between (fix commits carry rebuttals). The patch
       # covers REVIEW_PATHS, the whole repository. A delta whose base sha is missing, not an
       # ancestor of HEAD (force push, rebase), or more than MAX_DELTA_LINES of patch turns back
-      # into a full `xhigh` review.
+      # into a full review.
       - name: Resolve review scope
         id: scope
         env:
@@ -407,7 +410,6 @@ jobs:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           PR_NUMBER: ${{ steps.pr_info.outputs.number }}
           REQUESTED_MODE: ${{ steps.review_mode.outputs.mode }}
-          REQUESTED_EFFORT: ${{ steps.review_mode.outputs.effort }}
           BASE_SHA: ${{ steps.review_mode.outputs.base_sha }}
           MAX_DELTA_LINES: "2000"
         run: |
@@ -451,7 +453,6 @@ jobs:
           # The whole repository; same scope as `paths` at the top of this file.
           REVIEW_PATHS=(.)
           MODE="$REQUESTED_MODE"
-          EFFORT="$REQUESTED_EFFORT"
           PATCH="" FILES="" LOG="" DIFF_SPEC=""
           HEAD_SHA=$(git rev-parse HEAD)
           OUT_DIR="${RUNNER_TEMP:?}/claude-review"
@@ -471,17 +472,17 @@ jobs:
           if [ "$MODE" = "delta" ]; then
             if ! git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
               echo "::warning::delta-since ${BASE_SHA} is not a commit in this clone; running a FULL review."
-              MODE=full EFFORT=xhigh BASE_SHA=""
+              MODE=full BASE_SHA=""
             elif ! git merge-base --is-ancestor "$BASE_SHA" "$HEAD_SHA"; then
               echo "::warning::delta-since ${BASE_SHA} is not an ancestor of ${HEAD_SHA} (force push or rebase?); running a FULL review."
-              MODE=full EFFORT=xhigh BASE_SHA=""
+              MODE=full BASE_SHA=""
             else
               git diff "$BASE_SHA" "$HEAD_SHA" -- "${REVIEW_PATHS[@]}" > "$OUT_DIR/delta.patch"
               PATCH_LINES=$(wc -l < "$OUT_DIR/delta.patch")
               if [ "$PATCH_LINES" -gt "$MAX_DELTA_LINES" ]; then
                 echo "::warning::Delta since ${BASE_SHA} is ${PATCH_LINES} patch lines (> ${MAX_DELTA_LINES}); that is no longer a delta. Running a FULL review."
                 rm -f "$OUT_DIR/delta.patch"
-                MODE=full EFFORT=xhigh BASE_SHA=""
+                MODE=full BASE_SHA=""
               elif ! grep -q '<!-- PR-AGENT-REREVIEW-START -->' "$CHECKLIST"; then
                 echo "::error::Default-branch checklist $CHECKLIST has no PR-AGENT-REREVIEW section."
                 exit 1
@@ -511,7 +512,6 @@ jobs:
 
           {
             echo "mode=$MODE"
-            echo "effort=$EFFORT"
             echo "base_sha=$BASE_SHA"
             echo "head_sha=$HEAD_SHA"
             echo "patch_path=$PATCH"
@@ -543,7 +543,7 @@ jobs:
         env:
           PROVIDER_NAME: "anthropic-opus-5-6"
           PROVIDER_MODEL: "claude-opus-5-6"
-          PROVIDER_EFFORT: ${{ steps.scope.outputs.effort }}
+          PROVIDER_EFFORT: ${{ env.REVIEW_EFFORT }}
           REVIEW_MODE: ${{ steps.scope.outputs.mode }}
           REVIEW_BASE_SHA: ${{ steps.scope.outputs.base_sha }}
           REVIEW_HEAD_SHA: ${{ steps.scope.outputs.head_sha }}
@@ -810,7 +810,7 @@ jobs:
           echo "home=${HOME_DIR}" >> "$GITHUB_OUTPUT"
           echo "Trying rung 1: ${RUNG}"
 
-      - name: PR Reviewer rung 1 (${{ steps.plan.outputs.slot1 == 'key' && 'API key' || steps.plan.outputs.slot1 }}, Claude opus-5-6, ${{ steps.scope.outputs.effort }} effort)
+      - name: PR Reviewer rung 1 (${{ steps.plan.outputs.slot1 == 'key' && 'API key' || steps.plan.outputs.slot1 }}, Claude opus-5-6, ${{ env.REVIEW_EFFORT }} effort)
         id: review1
         if: steps.prep1.outcome == 'success'
         continue-on-error: true
@@ -829,7 +829,7 @@ jobs:
           prompt: ${{ env.CLAUDE_REVIEW_PROMPT }}
           claude_args: |
             --model claude-opus-5-6
-            --effort ${{ steps.scope.outputs.effort }}
+            --effort ${{ env.REVIEW_EFFORT }}
             --disallowedTools "Edit,MultiEdit,Write,NotebookEdit,Bash"
             --settings '{"permissions":{"blockReadsOutsideWorkingDirectories":true,"blockWritesOutsideWorkingDirectories":true}}'
             --add-dir ${{ runner.temp }}/claude-review
@@ -898,7 +898,7 @@ jobs:
           echo "home=${HOME_DIR}" >> "$GITHUB_OUTPUT"
           echo "Trying rung 2: ${RUNG}"
 
-      - name: PR Reviewer rung 2 (${{ steps.plan.outputs.slot2 == 'key' && 'API key' || steps.plan.outputs.slot2 }}, Claude opus-5-6, ${{ steps.scope.outputs.effort }} effort)
+      - name: PR Reviewer rung 2 (${{ steps.plan.outputs.slot2 == 'key' && 'API key' || steps.plan.outputs.slot2 }}, Claude opus-5-6, ${{ env.REVIEW_EFFORT }} effort)
         id: review2
         if: steps.prep2.outcome == 'success'
         continue-on-error: true
@@ -917,7 +917,7 @@ jobs:
           prompt: ${{ env.CLAUDE_REVIEW_PROMPT }}
           claude_args: |
             --model claude-opus-5-6
-            --effort ${{ steps.scope.outputs.effort }}
+            --effort ${{ env.REVIEW_EFFORT }}
             --disallowedTools "Edit,MultiEdit,Write,NotebookEdit,Bash"
             --settings '{"permissions":{"blockReadsOutsideWorkingDirectories":true,"blockWritesOutsideWorkingDirectories":true}}'
             --add-dir ${{ runner.temp }}/claude-review
@@ -986,7 +986,7 @@ jobs:
           echo "home=${HOME_DIR}" >> "$GITHUB_OUTPUT"
           echo "Trying rung 3: ${RUNG}"
 
-      - name: PR Reviewer rung 3 (${{ steps.plan.outputs.slot3 == 'key' && 'API key' || steps.plan.outputs.slot3 }}, Claude opus-5-6, ${{ steps.scope.outputs.effort }} effort)
+      - name: PR Reviewer rung 3 (${{ steps.plan.outputs.slot3 == 'key' && 'API key' || steps.plan.outputs.slot3 }}, Claude opus-5-6, ${{ env.REVIEW_EFFORT }} effort)
         id: review3
         if: steps.prep3.outcome == 'success'
         continue-on-error: true
@@ -1005,7 +1005,7 @@ jobs:
           prompt: ${{ env.CLAUDE_REVIEW_PROMPT }}
           claude_args: |
             --model claude-opus-5-6
-            --effort ${{ steps.scope.outputs.effort }}
+            --effort ${{ env.REVIEW_EFFORT }}
             --disallowedTools "Edit,MultiEdit,Write,NotebookEdit,Bash"
             --settings '{"permissions":{"blockReadsOutsideWorkingDirectories":true,"blockWritesOutsideWorkingDirectories":true}}'
             --add-dir ${{ runner.temp }}/claude-review
@@ -1074,7 +1074,7 @@ jobs:
           echo "home=${HOME_DIR}" >> "$GITHUB_OUTPUT"
           echo "Trying rung 4: ${RUNG}"
 
-      - name: PR Reviewer rung 4 (${{ steps.plan.outputs.slot4 == 'key' && 'API key' || steps.plan.outputs.slot4 }}, Claude opus-5-6, ${{ steps.scope.outputs.effort }} effort)
+      - name: PR Reviewer rung 4 (${{ steps.plan.outputs.slot4 == 'key' && 'API key' || steps.plan.outputs.slot4 }}, Claude opus-5-6, ${{ env.REVIEW_EFFORT }} effort)
         id: review4
         if: steps.prep4.outcome == 'success'
         continue-on-error: true
@@ -1093,7 +1093,7 @@ jobs:
           prompt: ${{ env.CLAUDE_REVIEW_PROMPT }}
           claude_args: |
             --model claude-opus-5-6
-            --effort ${{ steps.scope.outputs.effort }}
+            --effort ${{ env.REVIEW_EFFORT }}
             --disallowedTools "Edit,MultiEdit,Write,NotebookEdit,Bash"
             --settings '{"permissions":{"blockReadsOutsideWorkingDirectories":true,"blockWritesOutsideWorkingDirectories":true}}'
             --add-dir ${{ runner.temp }}/claude-review
