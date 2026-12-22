@@ -134,7 +134,7 @@ jobs:
                   if [ "${after:-99}" -le 10 ]; then why="HTTP 429"; fi
                   ;;
                 "")
-                  if grep -Eq 'error connecting to|^(Get|Post|Patch) "https:|unexpected EOF|stream error|connection reset|i/o timeout|unexpected end of JSON' "$err"; then
+                  if grep -Eq 'error connecting to|^(Get|Post|Patch) "https:|unexpected EOF|stream error|connection reset|i/o timeout|unexpected end of JSON|invalid character .<. looking for beginning of value' "$err"; then
                     why="connection error"
                   fi
                   ;;
@@ -193,7 +193,7 @@ jobs:
                   if [ "${after:-99}" -le 10 ]; then why="HTTP 429"; fi
                   ;;
                 "")
-                  if grep -Eq 'error connecting to|^(Get|Post|Patch) "https:|unexpected EOF|stream error|connection reset|i/o timeout|unexpected end of JSON' "$err"; then
+                  if grep -Eq 'error connecting to|^(Get|Post|Patch) "https:|unexpected EOF|stream error|connection reset|i/o timeout|unexpected end of JSON|invalid character .<. looking for beginning of value' "$err"; then
                     why="connection error"
                   fi
                   ;;
@@ -264,7 +264,7 @@ jobs:
                   if [ "${after:-99}" -le 10 ]; then why="HTTP 429"; fi
                   ;;
                 "")
-                  if grep -Eq 'error connecting to|^(Get|Post|Patch) "https:|unexpected EOF|stream error|connection reset|i/o timeout|unexpected end of JSON' "$err"; then
+                  if grep -Eq 'error connecting to|^(Get|Post|Patch) "https:|unexpected EOF|stream error|connection reset|i/o timeout|unexpected end of JSON|invalid character .<. looking for beginning of value' "$err"; then
                     why="connection error"
                   fi
                   ;;
@@ -435,7 +435,7 @@ jobs:
                   if [ "${after:-99}" -le 10 ]; then why="HTTP 429"; fi
                   ;;
                 "")
-                  if grep -Eq 'error connecting to|^(Get|Post|Patch) "https:|unexpected EOF|stream error|connection reset|i/o timeout|unexpected end of JSON' "$err"; then
+                  if grep -Eq 'error connecting to|^(Get|Post|Patch) "https:|unexpected EOF|stream error|connection reset|i/o timeout|unexpected end of JSON|invalid character .<. looking for beginning of value' "$err"; then
                     why="connection error"
                   fi
                   ;;
