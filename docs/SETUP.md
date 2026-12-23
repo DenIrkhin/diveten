@@ -308,6 +308,10 @@ Migrations live in `db/migrations/*.sql` and are applied before running code:
   the reviewer workflow gets no automatic review; it takes a trusted `/claude-review` comment.
   The reviewer reads its checklist from the default branch. Its file tools are scoped to the
   checkout and the generated review files in the runner's temporary directory.
+  When a review finishes, the `Post claude-review for the reviewed head` job posts a `claude-review`
+  commit status on the head the review read: green for `red=0 yellow=0`, red otherwise. That puts a
+  comment-triggered review on the pull request, which its own check run (on `main`) never does. A
+  review with no finished footer posts no status.
   The scheduled Renovate job (`.github/workflows/renovate.yml`) runs on `formik-diveten`: npm
   installs Renovate with install scripts off in a step with no secrets, and the next step runs it
   with the token (no Docker).

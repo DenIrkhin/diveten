@@ -356,6 +356,9 @@ jobs:
       id-token: write
       issues: write
       pull-requests: write
+    # The head this review read, for `post_status`. A fixed 40-hex sha from `git rev-parse`.
+    outputs:
+      head_sha: ${{ steps.scope.outputs.head_sha }}
 
     steps:
       - name: Resolve PR number
@@ -1209,6 +1212,72 @@ jobs:
           fi
           echo "::error::The review failed on rung ${RUNGS[$LAST]} without the out-of-usage or 401 signature; \"Classify rung\" logs why."
           exit 1
+
+  # The `claude-review` commit status for the head this review read. A comment-triggered run is
+  # checked out at the default branch, so its own check run never lands on the pull request head;
+  # this status does. It is its own job, so the job where Claude reads PR code never gets
+  # `statuses: write`, and it checks out nothing. It reads the review's tracking comment (the bot
+  # comment that links this run) and its MODE / REVIEWED-HEAD / VERDICT footer: green when the
+  # footer is for the reviewed head and has 0 red and 0 yellow, red otherwise. A round with no
+  # finished footer (every rung out of usage, a cancelled review) posts nothing, and the head keeps
+  # whatever status it had.
+  post_status:
+    name: Post claude-review for the reviewed head
+    needs: pr_claude_reviewer_job
+    # A review cancelled by a newer one posts no status for its head.
+    if: >-
+      ${{
+        !cancelled() &&
+        needs.pr_claude_reviewer_job.result != 'cancelled' &&
+        needs.pr_claude_reviewer_job.outputs.head_sha != ''
+      }}
+    runs-on: formik-diveten
+    timeout-minutes: 5
+    permissions:
+      issues: read
+      pull-requests: read
+      statuses: write
+    steps:
+      - name: Post the status
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          REVIEWED_HEAD: ${{ needs.pr_claude_reviewer_job.outputs.head_sha }}
+        run: |
+          set -euo pipefail
+          COMMENTS=$(gh api --paginate "repos/${REPO}/issues/${PR_NUMBER}/comments?per_page=100" | jq -s 'add // []')
+          # The last bot comment that links this run and ends in a finished footer.
+          BODY=$(jq -r --arg run "$RUN_ID" '
+            [.[]
+              | select(.user.login == "github-actions[bot]")
+              | select((.body // "") | test("/actions/runs/" + $run + "([^0-9]|$)"))
+              | select((.body // "") | test("(^|\\n)VERDICT: red=[0-9]+ yellow=[0-9]+"))]
+            | last | .body // empty' <<< "$COMMENTS")
+          if [ -z "$BODY" ]; then
+            echo "::notice::No finished review comment for run ${RUN_ID}; no status posted."
+            exit 0
+          fi
+          FOOTER_HEAD=$(sed -n 's/^REVIEWED-HEAD: \([0-9a-f]\{40\}\)[[:space:]]*$/\1/p' <<< "$BODY" | tail -n 1)
+          VERDICT=$(sed -n 's/^VERDICT: red=\([0-9]*\) yellow=\([0-9]*\).*/\1 \2/p' <<< "$BODY" | tail -n 1)
+          if [ "$FOOTER_HEAD" != "$REVIEWED_HEAD" ] || [ -z "$VERDICT" ]; then
+            echo "::notice::The review footer is not for ${REVIEWED_HEAD}; no status posted."
+            exit 0
+          fi
+          read -r RED YELLOW <<< "$VERDICT"
+          SHA7="${REVIEWED_HEAD:0:7}"
+          if [ "$RED" -eq 0 ] && [ "$YELLOW" -eq 0 ]; then
+            STATE=success
+            DESCRIPTION="Claude review clean (red=0 yellow=0) on ${SHA7}"
+          else
+            STATE=failure
+            DESCRIPTION="red=${RED} yellow=${YELLOW} on ${SHA7}: fix, or reply with path:line evidence, then /claude-review delta-since ${SHA7}"
+          fi
+          gh api -X POST "repos/${REPO}/statuses/${REVIEWED_HEAD}" \
+            -f state="$STATE" -f context=claude-review -f description="$DESCRIPTION" -f target_url="$RUN_URL" > /dev/null
+          echo "::notice::Posted claude-review ${STATE} on ${REVIEWED_HEAD}."
 
   # Manual probe of the credential rungs. It runs only from "Run workflow" (workflow_dispatch) and
   # posts nothing: no comment, review, check run, status, issue or artifact; its log is the only
