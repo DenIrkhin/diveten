@@ -21,6 +21,7 @@ export interface Bindings extends Env {
   OWNER_EMAIL?: string;
   ACCESS_ADMIN_MODE?: string;
   ACCESS_ADMIN_AUD?: string;
+  ACCESS_MLDSA_ALG?: string;
   LEGACY_APP_SIGNIN?: string;
 }
 

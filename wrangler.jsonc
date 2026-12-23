@@ -3,6 +3,8 @@
   "name": "diveten",
   "main": "worker/index.ts",
   "compatibility_date": "2026-10-01",
+  // Lets Web Crypto verify ML-DSA signatures (worker/admin/auth.ts, ACCESS_MLDSA_ALG).
+  "compatibility_flags": ["webcrypto_modern_algorithms"],
   "workers_dev": false,
   "preview_urls": false,
   // The Worker runs first for every path: it checks the Access token before any page or asset
