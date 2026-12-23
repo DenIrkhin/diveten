@@ -1,5 +1,5 @@
 // What a club page adds up from the club's own result rows. Only published meets and entries with
-// no hidden diver reach these functions (`getClubStats`). The medal rule (`medalRule`) is also the
+// no hidden diver reach these functions (`getClubPage`). The medal rule (`medalRule`) is also the
 // compare page's.
 import type { EntryTable, EventTable } from "../db.ts";
 import { meetSeason } from "./season.ts";

@@ -179,6 +179,7 @@ describe("progress chart and places of a personal best", () => {
     worker = await createTestWorker({
       accessIssuer: jwtIssuer.issuer,
       accessAud: jwtIssuer.audience,
+      ownerEmail: "owner@example.com",
     });
     for (const statement of seed()) await worker.db.prepare(statement).run();
     headers = {
@@ -265,5 +266,127 @@ describe("progress chart and places of a personal best", () => {
     expect(page).toContain("<strong>Rang 2 sur 4 · égalité</strong>");
     expect(page).toContain("parmi les résultats dans DiveTen");
     expect((await get(`/athletes/${DINA}/bests/${WINTER.slug}/2/3`)).status).toBe(404);
+  });
+
+  // Last: it merges divers, hides one and publishes the draft meet.
+  test("the club and place pages are served from stored copies until a merge undo, hide or publish", async () => {
+    // One diver stored twice: a final that carries a prelim dive under one id, the prelim under the
+    // other. Its two-dive 96 counts only while the two are merged.
+    const [FINAL_ID, PRELIM_ID] = [uuid(10), uuid(11)];
+    const extra = [
+      [FINAL_ID, "DIVER, 10", "x1", CARRY_FINAL, 50, 46],
+      [PRELIM_ID, "DIVER, 11", "x2", CLEO_PRELIM, null, 50],
+    ] as const;
+    for (const [diver, name, entry, event, carried, points] of extra) {
+      const eventId = await worker.db
+        .prepare("SELECT id FROM event WHERE meet_id = 'm1' AND source_ordinal = ?")
+        .bind(event.ordinal)
+        .first<string>("id");
+      const total = (carried ?? 0) + points;
+      for (const statement of [
+        `INSERT INTO diver (id, display_name, sex, hidden) VALUES ('${diver}', '${name}', 'F', 0)`,
+        `INSERT INTO diver_alias (id, diver_id, raw_name, normalized) VALUES ('al-${diver}', '${diver}', '${name}', '${name}')`,
+        `INSERT INTO entry (id, event_id, source_ordinal, source_line, group_name, club_id, raw_club, rank, carried_total, total, status) VALUES ('${entry}', '${eventId}', 9, 90, 'G', '${CLUB}', 'CLUBA', 2, ${carried}, ${total}, 'ranked')`,
+        `INSERT INTO entry_diver (entry_id, position, diver_id, alias_id, raw_name) VALUES ('${entry}', 0, '${diver}', 'al-${diver}', 'DIVER')`,
+        `INSERT INTO dive (entry_id, round_no, code, height, diver_positions, dd, scores, penalty, points, running_total, rank_after, performed, check_status) VALUES ('${entry}', 1, '101C', NULL, NULL, 1.5, '[6,6,6]', NULL, ${points}, ${total}, 1, 1, 'ok')`,
+      ]) {
+        await worker.db.prepare(statement).run();
+      }
+    }
+    await worker.db.prepare("UPDATE data_version SET version = version + 1 WHERE id = 1").run();
+
+    const adminPost = async (path: string, body: unknown) => {
+      const res = await worker.fetch(path, {
+        method: "POST",
+        headers: {
+          "cf-access-jwt-assertion": await jwtIssuer.signToken({ email: "owner@example.com" }),
+          "content-type": "application/json",
+          origin: worker.url.origin,
+        },
+        body: JSON.stringify(body),
+      });
+      expect(res.status).toBe(200);
+    };
+    const athletes = async (): Promise<string[]> =>
+      JSON.parse((await get(`/api/v1/clubs/${CLUB}`)).text).athletes.map(
+        (a: { name: string }) => a.name,
+      );
+    const clubPage = async () => (await get(`/clubs/${CLUB}`)).text;
+    const anaPlaces = () => places(ANA, WINTER, 2, 1);
+    const placePage = async () =>
+      (await get(`/athletes/${ANA}/bests/${WINTER.slug}/2/1?lang=fr`)).text;
+    // Every view of Ana's place and of the club, web and API.
+    const expectViews = async (
+      names: { listed: string[]; absent: string[] },
+      ageGroup: [number, number],
+      club: [number, number],
+    ) => {
+      const listed = await athletes();
+      const html = await clubPage();
+      for (const name of names.listed) {
+        expect(listed).toContain(name);
+        expect(html).toContain(name);
+      }
+      for (const name of names.absent) {
+        expect(listed).not.toContain(name);
+        expect(html).not.toContain(name);
+      }
+      expect(await anaPlaces()).toMatchObject({
+        ageGroup: { place: ageGroup[0], of: ageGroup[1] },
+        club: { place: club[0], of: club[1] },
+      });
+      const page = await placePage();
+      expect(page).toContain(`Rang ${ageGroup[0]} sur ${ageGroup[1]}`);
+      expect(page).toContain(
+        `<span>Dans le club CLUBA</span> <strong>Rang ${club[0]} sur ${club[1]}`,
+      );
+    };
+    // Replaces a stored copy's body under its own tag, so only a rebuild restores the rows.
+    const tamper = async (key: string, body: string) => {
+      const meta = (await worker.raw.head(key))?.customMetadata;
+      expect(meta).toBeDefined();
+      await worker.raw.put(key, body, { customMetadata: meta });
+    };
+    const clubKey = `derived/club-page/${CLUB}.json`;
+
+    // Stored apart: the carried final counts nowhere.
+    const split = { listed: ["DIVER, 2", "DIVER, 10", "DIVER, 11"], absent: ["DIVER, 4"] };
+    await expectViews(split, [2, 4], [2, 3]);
+
+    await adminPost(`/admin/api/divers/${PRELIM_ID}/merge`, { keepDiverId: FINAL_ID });
+    await expectViews(
+      { listed: ["DIVER, 2", "DIVER, 10"], absent: ["DIVER, 4", "DIVER, 11"] },
+      [3, 5],
+      [3, 4],
+    );
+
+    const undoId = await worker.db.prepare("SELECT id FROM diver_merge_undo").first<number>("id");
+    await adminPost(`/admin/api/merges/${undoId}/undo`, {});
+    await expectViews(split, [2, 4], [2, 3]);
+
+    // Both copies are what the next view reads: altered ones show until the data changes.
+    const [pool] = (await worker.raw.list({ prefix: "derived/place-pool/1m/F/13" })).objects;
+    expect(pool).toBeDefined();
+    const stored = JSON.parse((await (await worker.raw.get(clubKey))?.text()) ?? "{}");
+    await tamper(clubKey, JSON.stringify({ ...stored, athletes: [] }));
+    await tamper(pool?.key ?? "", "{}");
+    expect(await athletes()).toEqual([]);
+    expect(await anaPlaces()).toMatchObject({ ageGroup: { place: 1, of: 0 } });
+
+    await adminPost(`/admin/api/divers/${CLEO}/hide`, {});
+    await expectViews(
+      { listed: ["DIVER, 10", "DIVER, 11"], absent: ["DIVER, 2", "DIVER, 4"] },
+      [1, 3],
+      [1, 2],
+    );
+    expect(await (await worker.raw.get(clubKey))?.text()).not.toContain("DIVER, 2");
+
+    // The draft meet holds a higher two-dive total.
+    await adminPost(`/admin/api/meets/${DRAFT.slug}/publish`, { published: true });
+    await expectViews(
+      { listed: ["DIVER, 4", "DIVER, 10", "DIVER, 11"], absent: ["DIVER, 2"] },
+      [2, 4],
+      [2, 3],
+    );
   });
 });

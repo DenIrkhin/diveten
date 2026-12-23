@@ -6065,7 +6065,7 @@ describe("Worker results pages behind Cloudflare Access", () => {
     expect(clubsHtml).not.toContain("CLUBHID");
 
     // Detail for clubVis: distinct counts = 2 athletes, 2 meets
-    const clubBefore = await getVisibleClub(worker.db, clubVisId);
+    const clubBefore = await getVisibleClub(worker.db, worker.raw, clubVisId);
     expect(clubBefore?.athlete_count).toBe(2);
     expect(clubBefore?.meet_count).toBe(2);
     const clubVisHtml = await (await worker.fetch(`/clubs/${clubVisId}`, { headers })).text();
@@ -6097,7 +6097,7 @@ describe("Worker results pages behind Cloudflare Access", () => {
 
     // Re-check clubVis: athlete count shrinks to 1, Boris is gone
     const clubVisAfterHide = await (await worker.fetch(`/clubs/${clubVisId}`, { headers })).text();
-    const clubAfter = await getVisibleClub(worker.db, clubVisId);
+    const clubAfter = await getVisibleClub(worker.db, worker.raw, clubVisId);
     expect(clubAfter?.athlete_count).toBe(1);
     expect(clubAfter?.meet_count).toBe(2);
     expect(clubVisAfterHide).toContain("ALPHA, Arthur");
