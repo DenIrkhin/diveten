@@ -1,5 +1,12 @@
 export function normalizeClub(raw: string): string {
-  return raw.normalize("NFKD").replace(/\p{M}/gu, "").toUpperCase().trim().replace(/\s+/g, " ");
+  const name = raw
+    .normalize("NFKD")
+    .replace(/\p{M}/gu, "")
+    .toUpperCase()
+    .trim()
+    .replace(/\s+/g, " ");
+  // A tier event prints its tier before the club (`T1 CAMO`): the club is what follows.
+  return name.replace(/^T\d (?=\S)/, "");
 }
 
 /**
@@ -12,16 +19,17 @@ export function isCategoryCountClub(
   diveCount: number | null,
 ): boolean {
   if (!rawClub || !group) return false;
-  const match = rawClub.trim().match(/^([FMG])([A-F]|Open)\s*(\d+)$/i);
+  // Sex, age group (`C2`, `Open`, `Mixe`), an optional second tier, then the dive count.
+  const match = rawClub.trim().match(/^([FMGO])([A-F]\d?|Open|Mixe?)(?:T2)?\s*(\d+)$/i);
   if (!match) return false;
 
-  const clubGroupToken = match[2].toUpperCase();
+  const clubGroupToken = match[2].toUpperCase().replace(/\d$/, "");
   const count = Number.parseInt(match[3], 10);
   if (diveCount !== null && count !== diveCount) return false;
 
   const trimmedGroup = group.trim();
-  if (clubGroupToken === "OPEN") {
-    return /^(?:Senior|Open)\b/i.test(trimmedGroup);
+  if (clubGroupToken === "OPEN" || clubGroupToken.startsWith("MIX")) {
+    return /^(?:Senior|Open|Other|Autre|Mixed?)\b/i.test(trimmedGroup);
   }
 
   const groupLetterMatch = trimmedGroup.match(/^([A-F])\b/i);

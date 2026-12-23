@@ -79,8 +79,15 @@ const JUDGE_NUMBER = /Judge (\d+):/g;
 // blank on a not-performed line, whose first 0.0 is then read as the DD. The position letter can be
 // `E` (a high-diving position). Older booklets print a balk as the word after the points
 // (`401C   1.3   6.0 5.5 5.0 5.0 5.0   12.35 Balk`).
+// A code can be printed without its position letter (`5221`).
 const DIVE =
-  /^\s*(?:(\d+(?:\.\d)?M)\s+)?[.`]?(H?[\dO]{3,4}[A-F](?:\s+[\dO]{3,4}[A-F])?)\s+(\d\.\d?)\s+(\d{1,2}\.\d(?:\s*\d{1,2}\.\d)*?)\s+(\d{1,3}\.\d{2})(?:\s+(-\d+(?:\.\d+)?|Balk))?(?:\s+(\d{1,4}\.\d{2})\s+\((\d+)\))?$/;
+  /^\s*(?:(\d+(?:\.\d)?M)\s+)?[.`]?(H?[\dO]{3,4}[A-F]?(?:\s+[\dO]{3,4}[A-F])?)\s+(\d\.\d?)\s+(\d{1,2}\.\d(?:\s*\d{1,2}\.\d)*?)\s+(\d{1,3}\.\d{2})(?:\s+(-\d+(?:\.\d+)?|Balk))?(?:\s+(\d{1,4}\.\d{2})\s+\((\d+)\))?$/;
+// A failed dive whose DD is printed as a lone dot (`5132A .   10.0 … 0.00`). The code can have
+// lost a digit (`31B`). Read only when it scored nothing, with DD 0.
+const UNRATED_DIVE =
+  /^\s*(?:(\d+(?:\.\d)?M)\s+)?[.`]?([\dO]{2,4}[A-F]?)\s+\.\s+(\d{1,2}\.\d(?:\s*\d{1,2}\.\d)*?)\s+(0\.00)(?:\s+(\d{1,4}\.\d{2})\s+\((\d+)\))?$/;
+// pdftotext can glue the first score to the DD before it: `105B 2.65.5 …` is DD 2.6, score 5.5.
+const GLUED_DD_SCORE = /^(.*[\dO]{3,4}[A-F]?\s+\d\.\d)(\d{1,2}\.\d.*)$/;
 // A balk takes 2 points off each counted score; the printed points already have it off.
 const BALK_PENALTY = 2;
 // pdftotext can glue the DD to the code after it: `1.6401C   5.0 4.5 …` is DD 1.6, code 401C.
@@ -852,9 +859,11 @@ export function parseIssBooklet(text: string): ParsedBooklet {
         }
         emptySlot = false;
         const glued = GLUED_DD_CODE.exec(line.text);
+        const gluedScore = GLUED_DD_SCORE.exec(line.text);
         const dive =
           DIVE.exec(line.text) ??
-          (glued === null ? null : DIVE.exec(`${glued[1]}${glued[3]} ${glued[2]}${glued[4]}`));
+          (glued === null ? null : DIVE.exec(`${glued[1]}${glued[3]} ${glued[2]}${glued[4]}`)) ??
+          (gluedScore === null ? null : DIVE.exec(`${gluedScore[1]} ${gluedScore[2]}`));
         if (dive !== null) {
           firstDive ??= line.no;
           if (entry === null)
@@ -865,6 +874,31 @@ export function parseIssBooklet(text: string): ParsedBooklet {
           } else {
             entry.dives.push(readDive(dive, line.no, event, entry, problems, synchroMisses));
           }
+          continue;
+        }
+        const unrated = entry === null ? null : UNRATED_DIVE.exec(line.text);
+        if (entry !== null && unrated !== null) {
+          firstDive ??= line.no;
+          const [, height, code, scoresText, points, runningTotal, rankAfter] = unrated;
+          const scores = (scoresText.match(SCORE) ?? []).map(Number);
+          entry.dives.push({
+            line: line.no,
+            roundNo: entry.dives.length + 1,
+            height: height ?? null,
+            diverIndexes: [],
+            code: code.replaceAll("O", "0"),
+            dd: 0,
+            scores,
+            penalty: 0,
+            points: Number(points),
+            runningTotal:
+              runningTotal === undefined
+                ? (entry.dives.at(-1)?.runningTotal ?? 0)
+                : Number(runningTotal),
+            rankAfter: rankAfter === undefined ? null : Number(rankAfter),
+            performed: scores.some((score) => score !== 0),
+            check: "skipped",
+          });
           continue;
         }
         // A slot with no dive code adds no dive; a printed running total must not move.
