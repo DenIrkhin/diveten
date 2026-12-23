@@ -66,6 +66,11 @@ export interface IngestCliOptions {
   /** Re-read stored booklets with an older parser version from the Worker's R2 (the nightly's first pass). */
   reread: boolean;
   /**
+   * Also merge a new name form (`GIVEN, FAMILY`, a broken accent) between two records stored before
+   * this run. Only by hand, once a person has read the dry-run list; the nightly never sets it.
+   */
+  mergeExistingNames: boolean;
+  /**
    * D1 rows this run may write: before each booklet the run stops (counting it `deferred`) when
    * the rows used so far plus `BOOKLET_ROW_CEILING` would exceed it.
    */
@@ -140,6 +145,7 @@ export function parseCliArgs(
 ): IngestCliOptions {
   let local = false;
   let reread = false;
+  let mergeExistingNames = false;
   let maxRows = DAILY_INGEST_ROW_BUDGET;
   let apiUrl: string | undefined;
   const sourcePages: string[] = [];
@@ -156,6 +162,8 @@ export function parseCliArgs(
       apiUrl = args[++i];
     } else if (arg === "--reread") {
       reread = true;
+    } else if (arg === "--merge-existing-names") {
+      mergeExistingNames = true;
     } else if (arg === "--max-rows") {
       if (i + 1 >= args.length) {
         throw new Error("--max-rows requires a value");
@@ -271,6 +279,7 @@ export function parseCliArgs(
     seasonIndex,
     token,
     reread,
+    mergeExistingNames,
     maxRows,
     accessHeaders,
   };
@@ -1325,6 +1334,9 @@ export async function runIngest(
         let frenchResult: FrenchPassResult | null;
         try {
           frenchResult = await runFrenchPass(freshState, {
+            settledAliases: opts.mergeExistingNames
+              ? new Set()
+              : new Set(state.observations.map((observation) => observation.aliasId)),
             apiUrl: opts.apiUrl,
             token: opts.token,
             accessHeaders: opts.accessHeaders,

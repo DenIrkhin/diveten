@@ -1,5 +1,7 @@
 import { CANDIDATE_PAIR_CEILING, MERGE_PAIR_CEILING } from "../src/ingest/budget.ts";
 import type {
+  AliasPair,
+  CandidatePairInput,
   CandidatesRequestBody,
   CandidatesResponse,
   IngestStateResponse,
@@ -7,6 +9,7 @@ import type {
   MergesResponse,
 } from "../src/ingest/types.ts";
 import { frenchNearCandidates, planFrenchMerges } from "../src/match/french.ts";
+import { planNameVariantPairs } from "../src/match/same-athlete.ts";
 import {
   type HttpRetryOptions,
   IngestDailyBudgetError,
@@ -14,6 +17,9 @@ import {
   parseJsonObject,
   requestWithRetry,
 } from "./http.ts";
+
+/** Score of a candidate whose names match but whose results may be two people's. */
+const DOUBT_SCORE = 0.7;
 
 export interface FrenchPassContext {
   apiUrl: string;
@@ -23,6 +29,8 @@ export interface FrenchPassContext {
   /** True when the Worker sits behind Access, so a refusal is explained. */
   accessProtected: boolean;
   http: HttpRetryOptions;
+  /** Aliases stored before this pass: two of them are never merged for a new name form. */
+  settledAliases: ReadonlySet<string>;
 }
 
 export interface FrenchPassResult {
@@ -88,7 +96,10 @@ function validateCandidates(parsed: Record<string, unknown>): CandidatesResponse
   return parsed as unknown as CandidatesResponse;
 }
 
-/** The French-name pass of the reconcile step: same-key merges, then near candidates. */
+/**
+ * The French-name pass of the reconcile step: same-key merges, then merges of a new name form into
+ * the record it belongs to (a doubtful one becomes a candidate), then near candidates.
+ */
 export async function runFrenchPass(
   state: IngestStateResponse,
   ctx: FrenchPassContext,
@@ -105,11 +116,10 @@ export async function runFrenchPass(
   };
   const keptOf = new Map<string, string>();
 
-  try {
-    for (let start = 0; start < plan.pairs.length; start += MERGE_PAIR_CEILING) {
-      const request: MergesRequestBody = {
-        pairs: plan.pairs.slice(start, start + MERGE_PAIR_CEILING),
-      };
+  const merge = async (pairs: AliasPair[]): Promise<CandidatePairInput[]> => {
+    const doubtful: CandidatePairInput[] = [];
+    for (let start = 0; start < pairs.length; start += MERGE_PAIR_CEILING) {
+      const request: MergesRequestBody = { pairs: pairs.slice(start, start + MERGE_PAIR_CEILING) };
       const response = await postJson(ctx, "/api/ingest/merges", request, "Merge", validateMerges);
       result.rowsWritten += response.rowsWritten;
       for (const item of response.results) {
@@ -118,16 +128,35 @@ export async function runFrenchPass(
           keptOf.set(item.discardedDiverId, item.keptDiverId);
         } else {
           result.skipped += 1;
+          if (item.reason === "doubt") {
+            doubtful.push({ aliasA: item.aliasA, aliasB: item.aliasB, score: DOUBT_SCORE });
+          }
         }
       }
     }
+    return doubtful;
+  };
 
-    const near = frenchNearCandidates({
-      observations: state.observations,
-      divers: state.divers,
-      candidatePairs: state.candidatePairs,
-      keptOf,
-    });
+  try {
+    await merge(plan.pairs);
+    const doubtful = await merge(
+      planNameVariantPairs({
+        observations: state.observations,
+        candidatePairs: state.candidatePairs,
+        settledAliases: ctx.settledAliases,
+        keptOf,
+      }),
+    );
+
+    const near = [
+      ...doubtful,
+      ...frenchNearCandidates({
+        observations: state.observations,
+        divers: state.divers,
+        candidatePairs: [...state.candidatePairs, ...doubtful],
+        keptOf,
+      }),
+    ];
     for (let start = 0; start < near.length; start += CANDIDATE_PAIR_CEILING) {
       const request: CandidatesRequestBody = {
         candidates: near.slice(start, start + CANDIDATE_PAIR_CEILING),

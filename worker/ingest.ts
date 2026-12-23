@@ -807,6 +807,7 @@ async function routeIngest(request: Request, env: Bindings): Promise<Response> {
         "d.sex as sex",
         "e.club_id as clubId",
       ])
+      .$if(url.searchParams.get("dedup") === "1", (qb) => qb.select("da.raw_name as rawName"))
       .distinct()
       .orderBy("sourceFileId")
       .orderBy("aliasId")

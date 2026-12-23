@@ -73,6 +73,8 @@ export interface DiverObservation {
   diverId: string;
   sex: Sex;
   clubId: string | null;
+  /** The alias as first printed, accents kept. Present only on `?dedup=1`. */
+  rawName?: string;
 }
 
 /** First and last meet date (YYYY-MM-DD) of one diver's entries; null when the meets carry no date. */
@@ -132,6 +134,7 @@ export type MergeSkipReason =
   | "sex"
   | "same_event"
   | "decided"
+  | "doubt"
   | "changed";
 export type MergePairResult =
   | (AliasPair & { status: "merged"; keptDiverId: string; discardedDiverId: string })
