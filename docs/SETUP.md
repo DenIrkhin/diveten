@@ -205,12 +205,18 @@ expired`.
 `test@diveten.com` lets an agent sign in through Access with a one-time PIN without anyone's inbox.
 In the Cloudflare dashboard → `diveten.com` → Email → Email Routing, enable Email Routing (it adds its
 MX, SPF and DKIM records) and create the custom address `test@diveten.com` with the action "Send to a
-Worker" → `diveten`. Add no other address and leave the catch-all off. The Worker rejects mail to any
-other address and any message over 256 KiB, keeps the newest five in D1 for one hour, and returns the
-newest at `GET /api/ingest/test-mail` (`sender`, `subject`, `text`, `receivedAt`; `404` when there is
-none), behind the same Access service token and ingest token as the other `/api/ingest*` routes.
-Anyone can mail the address, so the reader checks `sender` and `receivedAt`. The address can sign in
-only while an Access `Allow` policy includes it.
+Worker" → `diveten`. Add no other address and leave the catch-all off. The address can sign in only
+while an Access `Allow` policy includes it.
+
+The Worker keeps only Access mail (from `noreply@notify.cloudflare.com`) sent to that address: it
+rejects other recipients, other senders and any message over 256 KiB. It returns the newest message
+at `GET /api/ingest/test-mail` (`sender`, `subject`, `text`, `receivedAt`; `404` when there is none).
+It keeps at most five in D1; after one hour a message is no longer returned, and it is deleted at the
+next mail or read.
+
+Reading takes the same Access service token and ingest token as the other `/api/ingest*` routes.
+Those can write production data, and cycle agents never read them (`AGENTS.md`): only the owner, or a
+run the owner has given the two keys to, reads this route.
 
 ### Admin cutover
 
@@ -370,7 +376,8 @@ Migrations live in `db/migrations/*.sql` and are applied before running code:
 - **Order**: `0001_booklet_store`, `0002_meet_published`, `0003_results_fingerprint`,
   `0004_visitor_team_handstand`, `0005_reload_results`, `0006_calendar_diver_merge`,
   `0007_admin_edits`, `0008_ingest_log`, `0009_data_version`, `0010_hand_merge_undo`, `0011_results_version`, `0012_dates_from_print`, `0013_results_change`, then
-  `0014_hidden_by_reread`, `0015_app_signin_code`, `0016_ingest_write_budget`, `0017_club_merge_undo`. `0003` adds
+  `0014_hidden_by_reread`, `0015_app_signin_code`, `0016_ingest_write_budget`, `0017_club_merge_undo`,
+  `0018_test_mail` (only adds the `test_mail` table). `0003` adds
   `meet.results_fingerprint` (NULL until a real parse supplies it) and the `meet_source` table, and
   links every existing meet to its file. `0004` rebuilds `event`, `entry`, `entry_diver` and `dive` to
   allow the `handstand` event kind, the `visitor` entry status and team members past position 1, and

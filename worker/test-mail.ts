@@ -5,6 +5,8 @@
 import PostalMime from "postal-mime";
 
 const TEST_MAIL_ADDRESS = "test@diveten.com";
+/** The `From` address of Access one-time PIN mail; its domain publishes DMARC `p=reject`. */
+const ACCESS_SENDER = "noreply@notify.cloudflare.com";
 const MAX_RAW_BYTES = 256 * 1024;
 const KEPT_MESSAGES = 5;
 const TTL_MS = 60 * 60 * 1000;
@@ -29,17 +31,18 @@ export async function receiveTestMail(
     return;
   }
   const mail = await PostalMime.parse(message.raw);
+  // Only Access mail is kept, so nothing a stranger sends can hide the code or reach the reader.
+  const sender = mail.from?.address?.toLowerCase();
+  if (sender !== ACCESS_SENDER) {
+    message.setReject("Sender not accepted");
+    return;
+  }
   const now = Date.now();
   await d1.batch([
     d1
       .prepare("INSERT INTO test_mail (sender, subject, text, received_at) VALUES (?1, ?2, ?3, ?4)")
       // A message with only an HTML part has no `text`; its markup is kept, code and links included.
-      .bind(
-        mail.from?.address ?? message.from,
-        mail.subject ?? "",
-        mail.text || mail.html || "",
-        now,
-      ),
+      .bind(sender, mail.subject ?? "", mail.text || mail.html || "", now),
     d1
       .prepare(
         "DELETE FROM test_mail WHERE received_at <= ?1 OR id NOT IN (SELECT id FROM test_mail ORDER BY id DESC LIMIT ?2)",
