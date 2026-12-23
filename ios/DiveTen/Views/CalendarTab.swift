@@ -450,6 +450,18 @@ private struct DayCell: View {
     private var markSize: CGFloat { min(scaledMark, 12) }
 
     var body: some View {
+        if day.entries.isEmpty && !isToday {
+            // Drawn but not there for VoiceOver: `accessibilityHidden` leaves a disabled button in the tree.
+            button.accessibilityRepresentation { EmptyView() }
+        } else {
+            button
+                .accessibilityLabel(Text(verbatim: "\(spokenDate), \(count)"))
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
+                .accessibilityIdentifier("calendar.day")
+        }
+    }
+
+    private var button: some View {
         Button {
             select(day.date)
         } label: {
@@ -483,10 +495,6 @@ private struct DayCell: View {
         }
         .buttonStyle(.borderless)
         .disabled(day.entries.isEmpty)
-        .accessibilityHidden(day.entries.isEmpty && !isToday)
-        .accessibilityLabel(Text(verbatim: "\(spokenDate), \(count)"))
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
-        .accessibilityIdentifier("calendar.day")
     }
 
     private var spokenDate: String {
