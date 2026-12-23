@@ -200,6 +200,18 @@ with the two commands above (`-U` replaces them). An expired or wrong token make
 its health wait with `Cloudflare Access refused the request … the service token is missing, wrong or
 expired`.
 
+### Test mail address
+
+`test@diveten.com` lets an agent sign in through Access with a one-time PIN without anyone's inbox.
+In the Cloudflare dashboard → `diveten.com` → Email → Email Routing, enable Email Routing (it adds its
+MX, SPF and DKIM records) and create the custom address `test@diveten.com` with the action "Send to a
+Worker" → `diveten`. Add no other address and leave the catch-all off. The Worker rejects mail to any
+other address and any message over 256 KiB, keeps the newest five in D1 for one hour, and returns the
+newest at `GET /api/ingest/test-mail` (`sender`, `subject`, `text`, `receivedAt`; `404` when there is
+none), behind the same Access service token and ingest token as the other `/api/ingest*` routes.
+Anyone can mail the address, so the reader checks `sender` and `receivedAt`. The address can sign in
+only while an Access `Allow` policy includes it.
+
 ### Admin cutover
 
 The first deploy keeps `ACCESS_ADMIN_MODE=shared` and `LEGACY_APP_SIGNIN=on`: nothing changes for the site, the app or `/admin`, except that the admin stylesheet and script now live at `/admin/admin.css` and `/admin/admin.js`. Then, in this order:

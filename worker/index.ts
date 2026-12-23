@@ -5,6 +5,7 @@
 // read-only JSON API behind Access, and every other path checks Access and serves published
 // results or static assets through handleApp.
 // Eligible old-host pages redirect to diveten.com, after auth for private pages.
+// email() takes the mail Email Routing sends for the test address (test-mail.ts).
 
 import { handleAdmin } from "./admin/index.ts";
 import { handleApiV1, OLD_HOST } from "./api/v1.ts";
@@ -12,6 +13,7 @@ import { handleApp } from "./app/index.ts";
 import { handleIngest } from "./ingest.ts";
 import { redirectOldHostPage } from "./old-host-redirect.ts";
 import { handlePublicPage } from "./public-pages.ts";
+import { receiveTestMail } from "./test-mail.ts";
 export interface Bindings extends Env {
   INGEST_TOKEN?: string;
   ACCESS_ISSUER?: string;
@@ -169,5 +171,9 @@ export default {
         { status: 500, headers: PRIVATE_ERROR_HEADERS },
       );
     }
+  },
+
+  async email(message, env: Bindings): Promise<void> {
+    await receiveTestMail(message, env.DB);
   },
 } satisfies ExportedHandler<Bindings>;
