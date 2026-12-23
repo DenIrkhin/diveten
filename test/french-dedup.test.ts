@@ -57,7 +57,6 @@ describe("French-name pass", () => {
   };
   const runPass = async () =>
     runFrenchPass(await fetchState(), {
-      settledAliases: new Set(),
       apiUrl: worker.url.href,
       token: TOKEN,
       accessHeaders: {},

@@ -97,6 +97,18 @@ export interface IngestStateResponse {
   divers?: DiverDates[];
   /** Every merge candidate's alias pair, whatever its status. Present only on `?dedup=1`. */
   candidatePairs?: AliasPair[];
+  /** Aliases no pass has matched yet (`diver_alias.unmatched`). Present only on `?dedup=1`. */
+  unmatchedAliases?: string[];
+}
+
+/** `POST /api/ingest/matched`: the pass has matched these aliases' names. */
+export interface MatchedRequestBody {
+  aliasIds: string[];
+}
+
+export interface MatchedResponse {
+  matched: number;
+  rowsWritten: number;
 }
 
 /**

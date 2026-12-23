@@ -1,9 +1,9 @@
 # Changelog
 
 ## Unreleased
-- One athlete, one record: a new booklet that prints a name as first name then family name, with a
-  broken French accent or with "19+" after it now joins the athlete it belongs to (same club, ages
-  that fit), and a doubtful one waits in admin > Duplicates. Records already stored stay as they are
+- One athlete, one record: a new booklet that prints a name as first name then family name, or with
+  "19+" after it, now joins the athlete it belongs to (same club, ages that fit). A broken French
+  accent and any other doubt wait in admin > Duplicates. Records already stored stay as they are
   until the owner has read the list.
 - A diver's page has a "Progress" chart, on the web and in the iOS app: the totals over time, one
   line for each set of totals that compare (two results or more).

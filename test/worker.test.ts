@@ -9124,7 +9124,9 @@ describe("Worker re-read of stored booklets and one meet per set of results", ()
     // every ingest request writes ingest_log. 0011 only adds `data_version.results_version` and 0012
     // `meet.dates_from_print`, which every ingest and merge writes. 0013 only adds the
     // `results_change` table, which every ingest and merge fills. 0017 only adds
-    // `club_merge_undo`, which the club merge below writes.
+    // `club_merge_undo`, which the club merge below writes. 0018 only adds
+    // `diver_alias.unmatched`, which every ingest writes.
+    await applyMigration(worker.db, "0018_diver_alias_unmatched.sql");
     await applyMigration(worker.db, "0006_calendar_diver_merge.sql");
     await applyMigration(worker.db, "0007_admin_edits.sql");
     await applyMigration(worker.db, "0008_ingest_log.sql");
@@ -9284,7 +9286,8 @@ describe("Worker re-read of stored booklets and one meet per set of results", ()
     });
     // 0011 only adds a column to data_version, 0012 one to meet and 0013 the `results_change` table;
     // the ingest and merge below write all three. 0017 only adds `club_merge_undo`, which the
-    // state list below reads.
+    // state list below reads. 0018 only adds `diver_alias.unmatched`, which every ingest writes.
+    await applyMigration(worker.db, "0018_diver_alias_unmatched.sql");
     await applyMigration(worker.db, "0011_results_version.sql");
     await applyMigration(worker.db, "0012_dates_from_print.sql");
     await applyMigration(worker.db, "0013_results_change.sql");

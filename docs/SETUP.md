@@ -551,9 +551,12 @@ On desktop screens (`1280 px` and wider), a sticky `240 px` left sidebar lists t
   A second rule, across all files and clubs, pairs a name printed without a comma with another
   diver's `LAST, First` name at any word break (in place or turned around), score 1, unless one
   diver is F and the other M; a pair both rules find keeps its one-edit score.
-  Name variants (a reversed `GIVEN, FAMILY`, a broken accent, `19+` in the name) merge on their own
-  only when one record is new in that pass. To merge the ones already stored, first read the list
-  from `bun scripts/one-athlete-dry-run.ts <copy of the D1 database> <report.md>`, note a restore
+  Name variants (a reversed `GIVEN, FAMILY`, `19+` in the name) merge on their own only when one of
+  the two names is new; a broken accent always waits in Duplicates. To merge the ones already
+  stored, first read the list. Make it from a copy of the database, under the ignored `temp/`
+  folder because it names athletes: `bunx wrangler d1 export diveten --remote --output
+  temp/diveten.sql`, `sqlite3 temp/diveten.sqlite < temp/diveten.sql`, then
+  `bun scripts/one-athlete-dry-run.ts temp/diveten.sqlite temp/merge-dry-run.md`. Note a restore
   point (`bunx wrangler d1 time-travel info diveten`), then run the ingest once with
   `--merge-existing-names`.
   A third rule, French names, merges two divers with the same French name on its own (undoable in

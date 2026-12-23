@@ -3,7 +3,7 @@
 //   bun scripts/one-athlete-dry-run.ts <d1.sqlite> <report.md>
 
 import { Database } from "bun:sqlite";
-import type { AliasPair, DiverObservation } from "../src/ingest/types.ts";
+import type { DiverObservation } from "../src/ingest/types.ts";
 import { pickKeptDiver } from "../src/match/french.ts";
 import { normalizeName } from "../src/match/names.ts";
 import {
@@ -12,7 +12,6 @@ import {
   type AthleteEntry,
   athleteDoubt,
   athleteNameRelation,
-  birthYearConflict,
   cleanName,
   type NameRelation,
   pickAthleteName,
@@ -37,9 +36,11 @@ const observations = db
      ORDER BY sourceFileId, aliasId`,
   )
   .all();
-const candidatePairs = db
-  .query<AliasPair & { status: string }, []>(
-    "SELECT alias_a AS aliasA, alias_b AS aliasB, status FROM merge_candidate",
+// The Worker blocks a merge on any decision between the two athletes, whichever spelling it names.
+const candidates = db
+  .query<{ diverA: string; diverB: string; status: string }, []>(
+    `SELECT a.diver_id AS diverA, b.diver_id AS diverB, mc.status FROM merge_candidate mc
+       JOIN diver_alias a ON a.id = mc.alias_a JOIN diver_alias b ON b.id = mc.alias_b`,
   )
   .all();
 
@@ -95,7 +96,6 @@ const rootOf = (id: string): Diver => {
   }
   return divers.get(current) as Diver;
 };
-const decided = new Set(candidatePairs.map((p) => `${p.aliasA}::${p.aliasB}`));
 
 /** `NAME` (club, years, results). */
 function describe(diver: Diver): string {
@@ -118,6 +118,7 @@ const DOUBT: Record<AthleteDoubt, string> = {
   sex: "one is a woman, one a man",
   "same-event": "both dived in one event, so two people",
   age: "age groups do not fit one birth year",
+  accent: "an accent may be printed as another letter, or two real first names",
   club: "no club in common",
   "same-meet": "both were at one meet (could be two club mates)",
 };
@@ -147,9 +148,9 @@ const seenPair = new Set<string>();
 for (const pair of planNameVariantPairs({
   observations,
   candidatePairs: [],
-  settledAliases: new Set(),
+  newAliases: null,
   keptOf,
-})) {
+}).pairs) {
   const x = aliases.get(pair.aliasA) as DiverObservation;
   const y = aliases.get(pair.aliasB) as DiverObservation;
   const a = rootOf(x.diverId);
@@ -162,9 +163,16 @@ for (const pair of planNameVariantPairs({
   if (relation === null || relation === "same") continue;
   seenPair.add(id);
   const doubt = athleteDoubt(relation, a, b);
-  if (decided.has(`${pair.aliasA}::${pair.aliasB}`)) {
-    const verdict = doubt === null ? "looks like one person" : DOUBT[doubt];
-    waitingInAdmin.push(`| ${describe(a)} | ${describe(b)} | ${verdict} |`);
+  const earlier = candidates.filter((c) => {
+    const ids = [rootOf(c.diverA).id, rootOf(c.diverB).id];
+    return ids.includes(a.id) && ids.includes(b.id);
+  });
+  if (earlier.length > 0) {
+    // A rejected pair stays apart and is not listed.
+    if (earlier.some((c) => c.status === "open")) {
+      const verdict = doubt === null ? "looks like one person" : DOUBT[doubt];
+      waitingInAdmin.push(`| ${describe(a)} | ${describe(b)} | ${verdict} |`);
+    }
     continue;
   }
   if (doubt !== null) {
@@ -217,7 +225,6 @@ for (const list of byFamilyWord.values()) {
       const given = subset(a.given, b.given) || subset(b.given, a.given);
       if (!family || !given || a.given.length === 0 || b.given.length === 0) continue;
       if (athleteDoubt("junk", a.diver, b.diver) !== null) continue;
-      if (birthYearConflict([...a.diver.entries, ...b.diver.entries])) continue;
       seenPair.add(id);
       lookalikes.push(
         `| ${describe(a.diver)} | ${describe(b.diver)} | ${sharedClub(a.diver, b.diver)} |`,
@@ -227,7 +234,7 @@ for (const list of byFamilyWord.values()) {
 }
 
 const total = Object.values(merged).reduce((sum, list) => sum + list.length, 0);
-const open = candidatePairs.filter((p) => p.status === "open").length;
+const open = candidates.filter((c) => c.status === "open").length;
 const table = (head: string, rows: string[]) =>
   rows.length === 0 ? ["None.", ""] : [head, "| --- | --- | --- |", ...rows.sort(), ""];
 const lines = [

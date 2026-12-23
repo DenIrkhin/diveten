@@ -812,7 +812,7 @@ const PROTECTED_TABLES: ProtectedTable[] = [
   {
     table: "diver_alias",
     assertion: "rawDiverAliasRecordsKept",
-    select: () => "SELECT * FROM diver_alias ORDER BY id",
+    select: () => "SELECT id, diver_id, raw_name, normalized FROM diver_alias ORDER BY id",
     key: byId,
   },
   {

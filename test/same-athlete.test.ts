@@ -62,12 +62,14 @@ describe("one name printed two ways", () => {
       clubName: "Cercle nautique",
     });
     expect(athleteDoubt("reversed", first, elsewhere)).toBe("club");
-    expect(athleteDoubt("broken-accent", first, athlete({ eventId: "e2" }))).toBe("same-meet");
+    expect(athleteDoubt("reversed", first, athlete({ eventId: "e2" }))).toBe("same-meet");
+    // LÉNA and LINA of one club are two sisters as often as one name printed badly.
+    expect(athleteDoubt("broken-accent", first, later)).toBe("accent");
   });
 
   test("counts one club under its spellings", () => {
     const a = athlete({ clubId: "x", clubName: "L`Envol" });
-    const b = athlete({ eventId: "e2", clubId: "y", clubName: "ENVOL (CAN)" });
+    const b = athlete({ eventId: "e2", meetId: "m2", clubId: "y", clubName: "ENVOL (CAN)" });
     expect(athleteDoubt("reversed", a, b)).toBeNull();
   });
 });
@@ -89,6 +91,9 @@ const DIVERS: SeedDiver[] = [
   diver(4, "VERCHERES, NOELLE", "M2021", "B"),
   diver(5, "LAMBRY, OCTAVIE", "M2021", "A"),
   diver(6, "OCTAVIE, LAMBRY", "M2026", "C"),
+  diver(7, "VERCHERES, NOELLE 19+", "M2026", "B"),
+  diver(8, "DUVAL-ROY, ZOE", "M2005", "A"),
+  diver(9, "DUVAL ROY, ZOE", "M2026", "A"),
 ];
 
 describe("name variants in the ingest pass", () => {
@@ -104,7 +109,6 @@ describe("name variants in the ingest pass", () => {
       accessAud: jwtIssuer.audience,
       ownerEmail: "owner@example.com",
     });
-    for (const statement of seedStatements(DIVERS)) await worker.db.prepare(statement).run();
   });
 
   afterEach(async () => {
@@ -112,12 +116,22 @@ describe("name variants in the ingest pass", () => {
     await worker.dispose();
   });
 
-  const runPass = async (settled: number[]) => {
+  /** Stores these seed divers; `fresh` ones as a booklet leaves a name no pass has matched. */
+  const seed = async (stored: number[], fresh: number[]) => {
+    const divers = DIVERS.filter((d) => stored.includes(d.n) || fresh.includes(d.n));
+    for (const statement of seedStatements(divers)) await worker.db.prepare(statement).run();
+    for (const n of fresh) {
+      await worker.db
+        .prepare("UPDATE diver_alias SET unmatched = 1 WHERE id = ?")
+        .bind(aliasIdOf(n))
+        .run();
+    }
+  };
+  const runPass = async () => {
     const res = await worker.fetch("/api/ingest/state?dedup=1", {
       headers: { authorization: `Bearer ${TOKEN}` },
     });
     return runFrenchPass((await res.json()) as IngestStateResponse, {
-      settledAliases: new Set(settled.map(aliasIdOf)),
       apiUrl: worker.url.href,
       token: TOKEN,
       accessHeaders: {},
@@ -125,6 +139,18 @@ describe("name variants in the ingest pass", () => {
       http: { dailyBudgetCode: INGEST_DAILY_WRITE_BUDGET_CODE },
     });
   };
+  const candidates = async () =>
+    (
+      await worker.db
+        .prepare("SELECT alias_a, alias_b, score, status FROM merge_candidate ORDER BY 1, 2")
+        .all()
+    ).results;
+  const doubtful = (a: number, b: number) => ({
+    alias_a: aliasIdOf(a),
+    alias_b: aliasIdOf(b),
+    score: 0.7,
+    status: "open",
+  });
   const names = async () =>
     (
       await worker.db
@@ -133,21 +159,21 @@ describe("name variants in the ingest pass", () => {
     ).results.map((row) => row.display_name);
 
   test("leaves two records stored before the pass alone", async () => {
+    await seed([1, 2, 3, 4, 5, 6], []);
     const before = await names();
-    expect(await runPass([1, 2, 3, 4, 5, 6])).toMatchObject({ merged: 0 });
+    expect(await runPass()).toMatchObject({ merged: 0, candidates: 0 });
     expect(await names()).toEqual(before);
   });
 
   test("merges a new reversed name under the usual order, asks about a doubtful one, and undoes", async () => {
-    const before = await names();
     // 2 and 4 share club B. 5 and 6 share no club.
-    expect(await runPass([1, 3, 4, 5])).toMatchObject({ merged: 1 });
+    await seed([1, 3, 4, 5], [2, 6]);
+    const before = await names();
+    expect(await runPass()).toMatchObject({ merged: 1 });
     expect(await names()).toEqual(before.filter((name) => name !== "NOËLLE, VERCHÈRES"));
-    const doubt = await worker.db
-      .prepare("SELECT score, status FROM merge_candidate WHERE alias_a = ? AND alias_b = ?")
-      .bind(aliasIdOf(5), aliasIdOf(6))
-      .first();
-    expect(doubt).toEqual({ score: 0.7, status: "open" });
+    expect(await candidates()).toContainEqual(doubtful(5, 6));
+    const left = await worker.db.prepare("SELECT id FROM diver_alias WHERE unmatched = 1").all();
+    expect(left.results).toEqual([]);
 
     const token = await jwtIssuer.signToken();
     const state = await worker.fetch("/admin/api/state", {
@@ -166,7 +192,25 @@ describe("name variants in the ingest pass", () => {
     expect(undo.status).toBe(200);
     expect(await names()).toEqual(before);
 
-    expect(await runPass([])).toMatchObject({ merged: 0 });
+    await worker.db.prepare("UPDATE diver_alias SET unmatched = 1").run();
+    expect(await runPass()).toMatchObject({ merged: 0 });
     expect(await names()).toEqual(before);
+  });
+
+  test("a new spelling that fits two stored records merges neither and asks about both", async () => {
+    await seed([1, 2, 3, 4], [7]);
+    const before = await names();
+    expect(await runPass()).toMatchObject({ merged: 0, candidates: 2 });
+    expect(await names()).toEqual(before);
+    expect(await candidates()).toEqual([doubtful(2, 7), doubtful(4, 7)]);
+  });
+
+  test("asks about one French name whose age groups fit no one birth year", async () => {
+    await seed([8], [9]);
+    // 16 to 18 in 2005 and nine or younger in 2026.
+    await worker.db.prepare("UPDATE entry SET group_name = 'A - Group' WHERE id = 'en-8-0'").run();
+    await worker.db.prepare("UPDATE entry SET group_name = 'E - Group' WHERE id = 'en-9-0'").run();
+    expect(await runPass()).toMatchObject({ merged: 0, candidates: 1 });
+    expect(await candidates()).toEqual([doubtful(8, 9)]);
   });
 });

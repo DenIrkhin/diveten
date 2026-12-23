@@ -5,6 +5,8 @@ import type {
   CandidatesRequestBody,
   CandidatesResponse,
   IngestStateResponse,
+  MatchedRequestBody,
+  MatchedResponse,
   MergesRequestBody,
   MergesResponse,
 } from "../src/ingest/types.ts";
@@ -29,8 +31,8 @@ export interface FrenchPassContext {
   /** True when the Worker sits behind Access, so a refusal is explained. */
   accessProtected: boolean;
   http: HttpRetryOptions;
-  /** Aliases stored before this pass: two of them are never merged for a new name form. */
-  settledAliases: ReadonlySet<string>;
+  /** Plan new name forms between stored records too, not only for aliases no pass has matched. */
+  mergeExistingNames?: boolean;
 }
 
 export interface FrenchPassResult {
@@ -96,9 +98,19 @@ function validateCandidates(parsed: Record<string, unknown>): CandidatesResponse
   return parsed as unknown as CandidatesResponse;
 }
 
+function validateMatched(parsed: Record<string, unknown>): MatchedResponse {
+  if (typeof parsed.matched !== "number" || typeof parsed.rowsWritten !== "number") {
+    throw new NonRetriableError(
+      "Matched POST response: missing numeric matched or rowsWritten field",
+    );
+  }
+  return parsed as unknown as MatchedResponse;
+}
+
 /**
  * The French-name pass of the reconcile step: same-key merges, then merges of a new name form into
- * the record it belongs to (a doubtful one becomes a candidate), then near candidates.
+ * the record it belongs to (a doubtful one becomes a candidate), then near candidates. Last it
+ * marks the new aliases matched, so a pass that stopped early matches them again.
  */
 export async function runFrenchPass(
   state: IngestStateResponse,
@@ -115,6 +127,9 @@ export async function runFrenchPass(
     deferred: false,
   };
   const keptOf = new Map<string, string>();
+  const unmatched = state.unmatchedAliases ?? [];
+  // A pair that lost a race is matched again by the next pass.
+  const raced = new Set<string>();
 
   const merge = async (pairs: AliasPair[]): Promise<CandidatePairInput[]> => {
     const doubtful: CandidatePairInput[] = [];
@@ -130,6 +145,8 @@ export async function runFrenchPass(
           result.skipped += 1;
           if (item.reason === "doubt") {
             doubtful.push({ aliasA: item.aliasA, aliasB: item.aliasB, score: DOUBT_SCORE });
+          } else if (item.reason === "changed") {
+            raced.add(item.aliasA).add(item.aliasB);
           }
         }
       }
@@ -138,15 +155,18 @@ export async function runFrenchPass(
   };
 
   try {
-    await merge(plan.pairs);
-    const doubtful = await merge(
-      planNameVariantPairs({
-        observations: state.observations,
-        candidatePairs: state.candidatePairs,
-        settledAliases: ctx.settledAliases,
-        keptOf,
-      }),
-    );
+    const refused = await merge(plan.pairs);
+    const variants = planNameVariantPairs({
+      observations: state.observations,
+      candidatePairs: state.candidatePairs,
+      newAliases: ctx.mergeExistingNames ? null : new Set(unmatched),
+      keptOf,
+    });
+    const doubtful = [
+      ...refused,
+      ...(await merge(variants.pairs)),
+      ...variants.ambiguous.map((pair) => ({ ...pair, score: DOUBT_SCORE })),
+    ];
 
     const near = [
       ...doubtful,
@@ -170,6 +190,20 @@ export async function runFrenchPass(
         validateCandidates,
       );
       result.candidates += response.inserted;
+      result.rowsWritten += response.rowsWritten;
+    }
+
+    const observed = new Set(state.observations.map((observation) => observation.aliasId));
+    const aliasIds = unmatched.filter((id) => observed.has(id) && !raced.has(id));
+    if (aliasIds.length > 0) {
+      const request: MatchedRequestBody = { aliasIds };
+      const response = await postJson(
+        ctx,
+        "/api/ingest/matched",
+        request,
+        "Matched",
+        validateMatched,
+      );
       result.rowsWritten += response.rowsWritten;
     }
   } catch (err) {

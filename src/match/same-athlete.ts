@@ -95,11 +95,14 @@ export interface Athlete {
   entries: AthleteEntry[];
 }
 
-/** Youngest and oldest age that plausibly dives in an age group; A to E allow diving up. */
+/**
+ * Youngest and oldest age that plausibly dives in an age group; A to E allow diving up. `FA` and
+ * `MB` are the same letters printed with the sex.
+ */
 function ageRange(entry: AthleteEntry): { min: number; max: number | null } {
   const masters = /(?<!\d)(\d{2})\+/u.exec(`${entry.rawName} ${entry.group}`);
   if (masters) return { min: Number(masters[1]), max: null };
-  const letter = /^([A-E])\d?(?=$|\s)/u.exec(entry.group)?.[1];
+  const letter = /^[FM]?([A-E])\d?(?=$|\s)/u.exec(entry.group)?.[1];
   if (letter === "A") return { min: 12, max: 18 };
   if (letter === "B") return { min: 10, max: 15 };
   if (letter === "C") return { min: 8, max: 13 };
@@ -150,12 +153,13 @@ export function sharedClub(a: Athlete, b: Athlete): string | null {
   return null;
 }
 
-export type AthleteDoubt = "sex" | "same-event" | "age" | "club" | "same-meet";
+export type AthleteDoubt = "sex" | "same-event" | "age" | "accent" | "club" | "same-meet";
 
 /**
- * Why two records with related names may be two people, or null. A name that differs by more than
- * spelling marks also needs a shared club; a broken accent (`LIA` for `LÉA`, which are two real
- * names) needs them never to be at one meet, where two club mates would both be.
+ * Why two records with related names may be two people, or null. A broken accent is always a
+ * doubt: `LIA` for `LÉA` are also two real first names, of two sisters. The other variants need a
+ * shared club, and reversed names must never be at one meet, where `MARTIN, THOMAS` and
+ * `THOMAS, MARTIN` would both be.
  */
 export function athleteDoubt(relation: NameRelation, a: Athlete, b: Athlete): AthleteDoubt | null {
   if ((a.sex === "F" && b.sex === "M") || (a.sex === "M" && b.sex === "F")) return "sex";
@@ -163,8 +167,9 @@ export function athleteDoubt(relation: NameRelation, a: Athlete, b: Athlete): At
   if (b.entries.some((entry) => events.has(entry.eventId))) return "same-event";
   if (birthYearConflict([...a.entries, ...b.entries])) return "age";
   if (relation === "same") return null;
+  if (relation === "broken-accent") return "accent";
   if (sharedClub(a, b) === null) return "club";
-  if (relation === "broken-accent") {
+  if (relation === "reversed") {
     const meets = new Set(a.entries.map((entry) => entry.meetId));
     if (b.entries.some((entry) => meets.has(entry.meetId))) return "same-meet";
   }
@@ -209,14 +214,21 @@ export interface VariantPlanInput {
   /** Observations with `rawName`; the first one of an alias stands for it. */
   observations: DiverObservation[];
   candidatePairs: AliasPair[];
-  /** Aliases stored before this pass. A pair of two of them waits for a person. */
-  settledAliases: ReadonlySet<string>;
+  /** Aliases no earlier pass has matched; null to plan every stored pair too. */
+  newAliases: ReadonlySet<string> | null;
   /** Discarded diver id → kept diver id, from this run's merges. */
   keptOf: ReadonlyMap<string, string>;
 }
 
-/** Alias pairs of two divers whose names are variants, one of them new; the Worker decides each. */
-export function planNameVariantPairs(input: VariantPlanInput): AliasPair[] {
+export interface VariantPlan {
+  /** Pairs for the Worker to decide and merge. */
+  pairs: AliasPair[];
+  /** Pairs of a new name that relates, directly or through others, to two stored athletes. */
+  ambiguous: AliasPair[];
+}
+
+/** Alias pairs of two divers whose names are variants, at least one of the two new. */
+export function planNameVariantPairs(input: VariantPlanInput): VariantPlan {
   const root = (id: string): string => {
     const seen = new Set<string>();
     let current = id;
@@ -253,9 +265,17 @@ export function planNameVariantPairs(input: VariantPlanInput): AliasPair[] {
     const b = records.get(pair.aliasB);
     if (a && b) planned.add(diverPair(a.diver, b.diver));
   }
-  const pairs: AliasPair[] = [];
+  // Athletes joined by related names, so no chain of merges joins two stored ones.
+  const parent = new Map<string, string>();
+  const group = (diver: string): string => {
+    let current = diver;
+    for (let next = parent.get(current); next !== undefined; next = parent.get(current)) {
+      current = next;
+    }
+    return current;
+  };
+  const found: Array<{ diver: string; pair: AliasPair }> = [];
   for (const record of sorted) {
-    if (input.settledAliases.has(record.id)) continue;
     const { clean, broken } = record.forms;
     for (const key of [...clean, ...swapped(clean), ...broken, ...swapped(broken)]) {
       for (const other of buckets.get(key) as typeof sorted) {
@@ -266,19 +286,41 @@ export function planNameVariantPairs(input: VariantPlanInput): AliasPair[] {
         ) {
           continue;
         }
+        const relation = relationOf(record.forms, other.forms);
+        if (relation === null) continue;
+        const from = group(record.diver);
+        const to = group(other.diver);
+        if (from !== to) parent.set(from, to);
+        // One French key is the French pass's own merge, with its own guard on ambiguous names.
+        if (relation === "same") continue;
+        if (input.newAliases && !input.newAliases.has(record.id)) continue;
         const id = diverPair(record.diver, other.diver);
         if (planned.has(id)) continue;
-        // One French key is the French pass's own merge, with its own guard on ambiguous names.
-        const relation = relationOf(record.forms, other.forms);
-        if (relation === null || relation === "same") continue;
         planned.add(id);
-        pairs.push(
-          record.id < other.id
-            ? { aliasA: record.id, aliasB: other.id }
-            : { aliasA: other.id, aliasB: record.id },
-        );
+        found.push({
+          diver: record.diver,
+          pair:
+            record.id < other.id
+              ? { aliasA: record.id, aliasB: other.id }
+              : { aliasA: other.id, aliasB: record.id },
+        });
       }
     }
   }
-  return pairs;
+  const stored = new Map<string, Set<string>>();
+  if (input.newAliases) {
+    for (const record of sorted) {
+      if (input.newAliases.has(record.id)) continue;
+      const key = group(record.diver);
+      const divers = stored.get(key);
+      if (divers) divers.add(record.diver);
+      else stored.set(key, new Set([record.diver]));
+    }
+  }
+  const plan: VariantPlan = { pairs: [], ambiguous: [] };
+  for (const { diver, pair } of found) {
+    const several = (stored.get(group(diver))?.size ?? 0) > 1;
+    (several ? plan.ambiguous : plan.pairs).push(pair);
+  }
+  return plan;
 }

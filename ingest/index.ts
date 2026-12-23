@@ -1334,9 +1334,7 @@ export async function runIngest(
         let frenchResult: FrenchPassResult | null;
         try {
           frenchResult = await runFrenchPass(freshState, {
-            settledAliases: opts.mergeExistingNames
-              ? new Set()
-              : new Set(state.observations.map((observation) => observation.aliasId)),
+            mergeExistingNames: opts.mergeExistingNames,
             apiUrl: opts.apiUrl,
             token: opts.token,
             accessHeaders: opts.accessHeaders,
