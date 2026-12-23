@@ -42,6 +42,7 @@ import {
   StoreConflictError,
   storeBookletAtomic,
 } from "./store.ts";
+import { newestTestMail } from "./test-mail.ts";
 
 const MAX_BODY_BYTES = 8 * 1024 * 1024; // 8 MiB limit
 const MAX_RAW_BODY_BYTES = 25 * 1024 * 1024; // 25 MiB limit
@@ -1317,11 +1318,27 @@ async function recordIngest(d1: D1Database, entry: IngestLogEntry): Promise<void
   }
 }
 
+async function readTestMail(request: Request, d1: D1Database): Promise<Response> {
+  if (request.method !== "GET") {
+    return Response.json(
+      { error: "Method Not Allowed" },
+      { status: 405, headers: { allow: "GET", ...COMMON_HEADERS } },
+    );
+  }
+  const mail = await newestTestMail(d1);
+  if (!mail) {
+    return Response.json({ error: "Not Found" }, { status: 404, headers: COMMON_HEADERS });
+  }
+  return Response.json(mail, { status: 200, headers: COMMON_HEADERS });
+}
+
 export async function handleIngest(request: Request, env: Bindings): Promise<Response> {
   const auth = await verifyIngestAuth(request, env);
   if (!auth.ok) return auth.response;
 
   const pathname = new URL(request.url).pathname;
+  // Not ingestion: reading test mail stays out of ingest_log and the admin status page.
+  if (pathname === "/api/ingest/test-mail") return readTestMail(request, env.DB);
   const kind = ingestLogKind(pathname, request.method);
   // The CLI marks its second state read of a pass, so the status page counts each pass once.
   const stateStep =
