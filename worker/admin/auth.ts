@@ -7,6 +7,16 @@ export const ADMIN_HEADERS: Record<string, string> = {
   "x-robots-tag": "noindex",
 };
 
+// Cloudflare Access signs with RS256. `ACCESS_MLDSA_ALG` names the one ML-DSA algorithm accepted
+// next to it, for the day Access issues it; the key still comes from Access's JWKS. Unset or any
+// other value accepts RS256 only.
+const MLDSA_ALGORITHMS = ["ML-DSA-44", "ML-DSA-65", "ML-DSA-87"];
+
+function accessAlgorithms(env: Bindings): string[] {
+  const mldsa = env.ACCESS_MLDSA_ALG;
+  return mldsa && MLDSA_ALGORITHMS.includes(mldsa) ? ["RS256", mldsa] : ["RS256"];
+}
+
 // Cache remote JWKS per issuer URL
 const jwksCache = new Map<string, JWTVerifyGetKey>();
 
@@ -61,7 +71,7 @@ export async function verifyAccessAssertion(
     const { payload } = await jwtVerify(token, jwks, {
       issuer,
       audience,
-      algorithms: ["RS256"],
+      algorithms: accessAlgorithms(env),
       requiredClaims: ["exp", "iat", "sub"],
     });
 

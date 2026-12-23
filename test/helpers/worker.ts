@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { exportJWK, generateKeyPair, type KeyLike, SignJWT } from "jose";
 import { Miniflare } from "miniflare";
-import { unstable_splitSqlQuery } from "wrangler";
+import { unstable_readConfig, unstable_splitSqlQuery } from "wrangler";
 import { clearRemoteJWKSetCache } from "../../worker/admin/auth.ts";
 
 export interface TestWorkerOptions {
@@ -15,11 +15,17 @@ export interface TestWorkerOptions {
   /** Admin audience mode; `shared` when unset, binding omitted when `null` (set with `accessAud`). */
   accessAdminMode?: string | null;
   accessAdminAud?: string;
+  /** ML-DSA algorithm accepted next to RS256; binding omitted when unset. */
+  accessMldsaAlg?: string;
   /** Legacy app sign-in flag; `on` when unset, binding omitted when `null` (set with `accessAud`). */
   legacyAppSignin?: string | null;
 }
 
 const MIGRATIONS_DIR = resolve(__dirname, "../../db/migrations");
+// The test Worker runs with the flags production deploys with.
+const { compatibility_flags: COMPATIBILITY_FLAGS } = unstable_readConfig({
+  config: resolve(__dirname, "../../wrangler.jsonc"),
+});
 
 /** Applies one file of `db/migrations/` statement by statement, as the test worker does. */
 export async function applyMigration(db: D1Database, file: string): Promise<void> {
@@ -202,6 +208,9 @@ export async function createTestWorker(options: TestWorkerOptions = {}): Promise
   if (options.ownerEmail !== undefined) {
     envBindings.OWNER_EMAIL = { type: "text", value: options.ownerEmail };
   }
+  if (options.accessMldsaAlg !== undefined) {
+    envBindings.ACCESS_MLDSA_ALG = { type: "text", value: options.accessMldsaAlg };
+  }
 
   const mf = new Miniflare({
     // Serves /cdn-cgi/local/email, which runs the Worker's email() handler.
@@ -211,6 +220,7 @@ export async function createTestWorker(options: TestWorkerOptions = {}): Promise
         config: {
           name: "worker",
           compatibilityDate: "2026-10-01",
+          compatibilityFlags: COMPATIBILITY_FLAGS,
           manifest: {
             mainModule: "index.js",
             modules: {

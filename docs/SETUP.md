@@ -113,7 +113,7 @@ Check: `/schedule run diveten-nightly` in the pinned chat reports `ok` or `updat
 
 ## 7. Cloudflare Access for the whole site
 
-The whole prototype site sits behind Cloudflare Access. A dedicated Bypass application keeps only the public privacy policy and support pages, `/privacy` and `/support`, open for the App Store listing and App Review (plus the three `diveten.com` app paths of step 2). A second application, `DiveTen API`, lets one Access service token reach `/api/health` and `/api/ingest*` for Formik nightly ingestion (see the service-token subsection below). The Worker verifies the Access JWT (`Cf-Access-Jwt-Assertion`, RS256) on every other page and asset, and restricts `/admin*` to `OWNER_EMAIL` (returning `403` to other signed-in viewers). It answers `/privacy` and `/support` (exact paths, `GET` and `HEAD`) before any Access check, so a neighbour such as `/privacyx` still needs Access.
+The whole prototype site sits behind Cloudflare Access. A dedicated Bypass application keeps only the public privacy policy and support pages, `/privacy` and `/support`, open for the App Store listing and App Review (plus the three `diveten.com` app paths of step 2). A second application, `DiveTen API`, lets one Access service token reach `/api/health` and `/api/ingest*` for Formik nightly ingestion (see the service-token subsection below). The Worker verifies the Access JWT (`Cf-Access-Jwt-Assertion`; RS256, plus the ML-DSA algorithm in `ACCESS_MLDSA_ALG` when set) on every other page and asset, and restricts `/admin*` to `OWNER_EMAIL` (returning `403` to other signed-in viewers). It answers `/privacy` and `/support` (exact paths, `GET` and `HEAD`) before any Access check, so a neighbour such as `/privacyx` still needs Access.
 
 The exact `/privacy` and `/support` paths remain public on both hosts. The old host redirects
 GET and HEAD to `diveten.com`, which serves the pages.
@@ -141,6 +141,7 @@ GET and HEAD to `diveten.com`, which serves the pages.
    - `DIVETEN_ACCESS_ADMIN_AUD`: the AUD of the separate admin application; required, and different from `DIVETEN_ACCESS_AUD`, when the mode is `separate`
    - `DIVETEN_LEGACY_APP_SIGNIN`: `on` at the first deploy, `off` at the retirement date
    - `DIVETEN_OWNER_EMAIL`: repository secret holding the owner's Access login email
+   - `DIVETEN_ACCESS_MLDSA_ALG`: leave unset. Access signs its tokens with RS256. As soon as `/cdn-cgi/access/certs` lists an ML-DSA key, set it to that key's algorithm (`ML-DSA-44`, `ML-DSA-65` or `ML-DSA-87`) and deploy; RS256 stays accepted, so setting it before Access signs with it is safe
 
    ```bash
    gh variable set DIVETEN_ACCESS_ISSUER --body "https://<team>.cloudflareaccess.com" -R DenIrkhin/diveten
@@ -308,6 +309,10 @@ Migrations live in `db/migrations/*.sql` and are applied before running code:
   the reviewer workflow gets no automatic review; it takes a trusted `/claude-review` comment.
   The reviewer reads its checklist from the default branch. Its file tools are scoped to the
   checkout and the generated review files in the runner's temporary directory.
+  When a review finishes, the `Post claude-review for the reviewed head` job posts a `claude-review`
+  commit status on the head the review read: green for `red=0 yellow=0`, red otherwise. That puts a
+  comment-triggered review on the pull request, which its own check run (on `main`) never does. A
+  review with no finished footer posts no status.
   The scheduled Renovate job (`.github/workflows/renovate.yml`) runs on `formik-diveten`: npm
   installs Renovate with install scripts off in a step with no secrets, and the next step runs it
   with the token (no Docker).
