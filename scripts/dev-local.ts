@@ -7,11 +7,17 @@
 //                                        ingest CLI; PDFs cached by SHA-256 in temp/dev-local/pdfs/
 //   bun run dev:local --pdf-dir <dir>    load the PDFs in <dir> instead; no network
 //
+// The Worker's ingest token is random for each run. Set DEV_LOCAL_INGEST_TOKEN to choose it, for
+// example to call the nightly's publish step against http://127.0.0.1:8787.
+//
 // Everything listens on 127.0.0.1:
 //   8786  stand-in for Cloudflare Access, which only runs at Cloudflare's edge: a key pair made at
-//         start, its public key at /cdn-cgi/access/certs, and one signed token for the owner
+//         start, its public key at /cdn-cgi/access/certs, and one signed token each for the owner
+//         and for the reader
 //   8787  `wrangler dev`: workerd with local D1 and R2, Wrangler's default persist path, so
 //         `bunx wrangler d1 execute diveten --local` reads the same data
+//   8785  the app as a signed-in reader who is not the owner: forwards to 8787 with a second token
+//         (viewer@example.com); app pages work, `/admin` answers 403
 //   8788  the app as the owner: forwards to 8787 and adds the Access token to every request
 //   8789  booklet page for the ingest: links to the PDFs under their original file names
 //
@@ -49,13 +55,16 @@ const WRANGLER_STATE = join(REPO_ROOT, ".wrangler", "state");
 const HOST = "127.0.0.1";
 const ACCESS_PORT = 8786;
 const WORKER_PORT = 8787;
+const VIEWER_PORT = 8785;
 const OWNER_PORT = 8788;
 const BOOKLET_PORT = 8789;
 const ACCESS_ISSUER = `http://${HOST}:${ACCESS_PORT}`;
 const ACCESS_AUD = "dev-local";
 const OWNER_EMAIL = "owner@example.com";
+const VIEWER_EMAIL = "viewer@example.com";
 const WORKER_ORIGIN = `http://${HOST}:${WORKER_PORT}`;
 const OWNER_ORIGIN = `http://${HOST}:${OWNER_PORT}`;
+const VIEWER_ORIGIN = `http://${HOST}:${VIEWER_PORT}`;
 const BOOKLET_ORIGIN = `http://${HOST}:${BOOKLET_PORT}`;
 const BOOKLET_PAGE = `${BOOKLET_ORIGIN}/booklets`;
 // High enough that the local load never defers a booklet.
@@ -302,17 +311,24 @@ function escapeHtml(text: string): string {
 
 type Server = Bun.Server<undefined>;
 
-/** The Access stand-in; returns the server and the owner's token. */
-async function startAccess(): Promise<{ server: Server; token: string }> {
+/** The Access stand-in; returns the server, the owner's token and a signed-in reader's token. */
+async function startAccess(): Promise<{
+  server: Server;
+  token: string;
+  viewerToken: string;
+}> {
   const { publicKey, privateKey } = await generateKeyPair("RS256");
   const jwk = { ...(await exportJWK(publicKey)), kid: KEY_ID, alg: "RS256" };
-  const token = await new SignJWT({ sub: "dev-local-owner", email: OWNER_EMAIL })
-    .setProtectedHeader({ alg: "RS256", kid: KEY_ID })
-    .setIssuer(ACCESS_ISSUER)
-    .setAudience(ACCESS_AUD)
-    .setIssuedAt()
-    .setExpirationTime("30d")
-    .sign(privateKey);
+  const sign = (sub: string, email: string) =>
+    new SignJWT({ sub, email })
+      .setProtectedHeader({ alg: "RS256", kid: KEY_ID })
+      .setIssuer(ACCESS_ISSUER)
+      .setAudience(ACCESS_AUD)
+      .setIssuedAt()
+      .setExpirationTime("30d")
+      .sign(privateKey);
+  const token = await sign("dev-local-owner", OWNER_EMAIL);
+  const viewerToken = await sign("dev-local-viewer", VIEWER_EMAIL);
   const server = Bun.serve({
     hostname: HOST,
     port: ACCESS_PORT,
@@ -323,14 +339,14 @@ async function startAccess(): Promise<{ server: Server; token: string }> {
       return new Response("Not Found", { status: 404 });
     },
   });
-  return { server, token };
+  return { server, token, viewerToken };
 }
 
-/** The app as the owner: every request reaches the Worker with the Access token. */
-function startOwnerProxy(token: string): Server {
+/** The app seen through `origin` on `port`: every request reaches the Worker with `token`. */
+function startProxy(token: string, port: number, origin: string): Server {
   return Bun.serve({
     hostname: HOST,
-    port: OWNER_PORT,
+    port,
     async fetch(req) {
       const url = new URL(req.url);
       const headers = new Headers(req.headers);
@@ -354,7 +370,7 @@ function startOwnerProxy(token: string): Server {
       // the proxy, where the Access token is added.
       const location = out.get("location");
       if (location?.startsWith(WORKER_ORIGIN)) {
-        out.set("location", OWNER_ORIGIN + location.slice(WORKER_ORIGIN.length));
+        out.set("location", origin + location.slice(WORKER_ORIGIN.length));
       }
       // fetch already decoded the body.
       out.delete("content-encoding");
@@ -685,7 +701,7 @@ async function writeReport(
 async function main(): Promise<void> {
   const opts = parseArgs(Bun.argv.slice(2));
 
-  for (const port of [ACCESS_PORT, WORKER_PORT, OWNER_PORT, BOOKLET_PORT]) {
+  for (const port of [ACCESS_PORT, WORKER_PORT, OWNER_PORT, VIEWER_PORT, BOOKLET_PORT]) {
     if (await portTaken(port)) {
       throw new Error(`port ${port} on ${HOST} is taken; stop what uses it and start again`);
     }
@@ -722,12 +738,18 @@ async function main(): Promise<void> {
 
   try {
     const access = await startAccess();
-    servers.push(access.server, startOwnerProxy(access.token));
+    servers.push(
+      access.server,
+      startProxy(access.token, OWNER_PORT, OWNER_ORIGIN),
+      startProxy(access.viewerToken, VIEWER_PORT, VIEWER_ORIGIN),
+    );
     if (opts.load) servers.push(startBookletServer(booklets));
 
-    const ingestToken = new Bun.CryptoHasher("sha256")
-      .update(crypto.getRandomValues(new Uint8Array(32)))
-      .digest("hex");
+    const ingestToken =
+      process.env.DEV_LOCAL_INGEST_TOKEN?.trim() ||
+      new Bun.CryptoHasher("sha256")
+        .update(crypto.getRandomValues(new Uint8Array(32)))
+        .digest("hex");
     const log = openSync(WRANGLER_LOG, "w");
     const wrangler = startChild(
       [
@@ -790,6 +812,7 @@ async function main(): Promise<void> {
       [
         "",
         `App as the owner:  ${OWNER_ORIGIN}/  (admin: ${OWNER_ORIGIN}/admin)`,
+        `App as a reader:   ${VIEWER_ORIGIN}/  (signed in, not the owner: app pages work, /admin answers 403)`,
         `Worker, no login:  ${WORKER_ORIGIN}/`,
         `Local D1:          bunx wrangler d1 execute diveten --local --command "SELECT ..."`,
         "Stop with Ctrl-C.",

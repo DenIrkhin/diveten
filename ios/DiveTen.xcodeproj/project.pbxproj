@@ -8,6 +8,8 @@
 
 /* Begin PBXBuildFile section */
 		03A99F4630A9020D009C327B /* DiveTenKit in Frameworks */ = {isa = PBXBuildFile; productRef = 03A99F4530A9020D009C327B /* DiveTenKit */; };
+		03C000000000000000000001 /* DiveTenKit in Frameworks */ = {isa = PBXBuildFile; productRef = 03C000000000000000000010 /* DiveTenKit */; };
+		03C000000000000000000002 /* DiveTenWidget.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 03C000000000000000000005 /* DiveTenWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -18,7 +20,26 @@
 			remoteGlobalIDString = 03A99F1530A9020A009C327B;
 			remoteInfo = DiveTen;
 		};
+		03C000000000000000000003 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 03A99F0E30A9020A009C327B /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 03C000000000000000000009;
+			remoteInfo = DiveTenWidget;
+		};
 /* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		03C000000000000000000004 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				03C000000000000000000002 /* DiveTenWidget.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+		};
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		03A99F1630A9020A009C327B /* DiveTen.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = DiveTen.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -27,6 +48,10 @@
 		03A99F4230A9020D009C327B /* Local.example.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Local.example.xcconfig; sourceTree = "<group>"; };
 		03A99F4730A9020D009C327B /* DiveTen.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = DiveTen.entitlements; sourceTree = "<group>"; };
 		03A99F4330A9020D009C327B /* UITests.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = UITests.xcconfig; sourceTree = "<group>"; };
+		03C000000000000000000005 /* DiveTenWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = DiveTenWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		03C000000000000000000006 /* Widget.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Widget.xcconfig; sourceTree = "<group>"; };
+		03C000000000000000000011 /* Widget-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "Widget-Info.plist"; sourceTree = "<group>"; };
+		03C000000000000000000012 /* DiveTenWidget.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = DiveTenWidget.entitlements; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -38,6 +63,11 @@
 		03A99F3030A9020D009C327B /* DiveTenUITests */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = DiveTenUITests;
+			sourceTree = "<group>";
+		};
+		03C000000000000000000007 /* DiveTenWidget */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = DiveTenWidget;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -54,6 +84,12 @@
 			files = (
 			);
 		};
+		03C000000000000000000008 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			files = (
+				03C000000000000000000001 /* DiveTenKit in Frameworks */,
+			);
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -62,6 +98,7 @@
 			children = (
 				03A99F4030A9020D009C327B /* Config */,
 				03A99F1830A9020A009C327B /* DiveTen */,
+				03C000000000000000000007 /* DiveTenWidget */,
 				03A99F3030A9020D009C327B /* DiveTenUITests */,
 				03A99F1730A9020A009C327B /* Products */,
 			);
@@ -71,6 +108,7 @@
 			isa = PBXGroup;
 			children = (
 				03A99F1630A9020A009C327B /* DiveTen.app */,
+				03C000000000000000000005 /* DiveTenWidget.appex */,
 				03A99F2D30A9020D009C327B /* DiveTenUITests.xctest */,
 			);
 			name = Products;
@@ -83,6 +121,9 @@
 				03A99F4230A9020D009C327B /* Local.example.xcconfig */,
 				03A99F4330A9020D009C327B /* UITests.xcconfig */,
 				03A99F4730A9020D009C327B /* DiveTen.entitlements */,
+				03C000000000000000000006 /* Widget.xcconfig */,
+				03C000000000000000000011 /* Widget-Info.plist */,
+				03C000000000000000000012 /* DiveTenWidget.entitlements */,
 			);
 			path = Config;
 			sourceTree = "<group>";
@@ -97,8 +138,12 @@
 				03A99F1230A9020A009C327B /* Sources */,
 				03A99F1330A9020A009C327B /* Frameworks */,
 				03A99F1430A9020A009C327B /* Resources */,
+				03C000000000000000000004 /* Embed Foundation Extensions */,
 			);
 			buildRules = (
+			);
+			dependencies = (
+				03C00000000000000000000C /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				03A99F1830A9020A009C327B /* DiveTen */,
@@ -132,6 +177,27 @@
 			productReference = 03A99F2D30A9020D009C327B /* DiveTenUITests.xctest */;
 			productType = "com.apple.product-type.bundle.ui-testing";
 		};
+		03C000000000000000000009 /* DiveTenWidget */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 03C00000000000000000000D /* Build configuration list for PBXNativeTarget "DiveTenWidget" */;
+			buildPhases = (
+				03C00000000000000000000A /* Sources */,
+				03C000000000000000000008 /* Frameworks */,
+				03C00000000000000000000B /* Resources */,
+			);
+			buildRules = (
+			);
+			fileSystemSynchronizedGroups = (
+				03C000000000000000000007 /* DiveTenWidget */,
+			);
+			name = DiveTenWidget;
+			packageProductDependencies = (
+				03C000000000000000000010 /* DiveTenKit */,
+			);
+			productName = DiveTenWidget;
+			productReference = 03C000000000000000000005 /* DiveTenWidget.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -143,6 +209,9 @@
 				LastUpgradeCheck = 2700;
 				TargetAttributes = {
 					03A99F1530A9020A009C327B = {
+						CreatedOnToolsVersion = 27.0;
+					};
+					03C000000000000000000009 = {
 						CreatedOnToolsVersion = 27.0;
 					};
 					03A99F2C30A9020D009C327B = {
@@ -170,6 +239,7 @@
 			projectRoot = "";
 			targets = (
 				03A99F1530A9020A009C327B /* DiveTen */,
+				03C000000000000000000009 /* DiveTenWidget */,
 				03A99F2C30A9020D009C327B /* DiveTenUITests */,
 			);
 		};
@@ -182,6 +252,11 @@
 			);
 		};
 		03A99F2B30A9020D009C327B /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			files = (
+			);
+		};
+		03C00000000000000000000B /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			files = (
 			);
@@ -199,6 +274,11 @@
 			files = (
 			);
 		};
+		03C00000000000000000000A /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			files = (
+			);
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -206,6 +286,11 @@
 			isa = PBXTargetDependency;
 			target = 03A99F1530A9020A009C327B /* DiveTen */;
 			targetProxy = 03A99F2E30A9020D009C327B /* PBXContainerItemProxy */;
+		};
+		03C00000000000000000000C /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 03C000000000000000000009 /* DiveTenWidget */;
+			targetProxy = 03C000000000000000000003 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -403,6 +488,42 @@
 			};
 			name = Release;
 		};
+		03C00000000000000000000E /* Debug configuration for PBXNativeTarget "DiveTenWidget" */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 03C000000000000000000006 /* Widget.xcconfig */;
+			buildSettings = {
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				STRING_CATALOG_GENERATE_SYMBOLS = NO;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+			};
+			name = Debug;
+		};
+		03C00000000000000000000F /* Release configuration for PBXNativeTarget "DiveTenWidget" */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 03C000000000000000000006 /* Widget.xcconfig */;
+			buildSettings = {
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				STRING_CATALOG_GENERATE_SYMBOLS = NO;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -430,6 +551,14 @@
 			);
 			defaultConfigurationName = Release;
 		};
+		03C00000000000000000000D /* Build configuration list for PBXNativeTarget "DiveTenWidget" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				03C00000000000000000000E /* Debug configuration for PBXNativeTarget "DiveTenWidget" */,
+				03C00000000000000000000F /* Release configuration for PBXNativeTarget "DiveTenWidget" */,
+			);
+			defaultConfigurationName = Release;
+		};
 /* End XCConfigurationList section */
 
 /* Begin XCLocalSwiftPackageReference section */
@@ -441,6 +570,10 @@
 
 /* Begin XCSwiftPackageProductDependency section */
 		03A99F4530A9020D009C327B /* DiveTenKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = DiveTenKit;
+		};
+		03C000000000000000000010 /* DiveTenKit */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = DiveTenKit;
 		};

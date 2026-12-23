@@ -24,6 +24,7 @@
   "dependencies": {
     "jose": "^6.2.17",
     "kysely": "^0.29.8",
-    "kysely-d1": "^0.4.0"
+    "kysely-d1": "^0.4.0",
+    "postal-mime": "^4.3.0"
   }
 }

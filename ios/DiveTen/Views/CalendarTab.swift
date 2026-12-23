@@ -192,7 +192,7 @@ private struct CalendarList: View {
 
 /// One meet of the calendar. Title, dates and place, section and Sportity code are one VoiceOver
 /// sentence; the links follow it, each read with the meet's title ("Invitation, Invitation de Noël de
-/// Sainte-Ondine").
+/// Sainte-Ondine"), then, for a dated meet, "Ajouter au calendrier".
 struct CalendarRow: View {
     let t: AppText
     let entry: CalendarEntry
@@ -225,6 +225,13 @@ struct CalendarRow: View {
                 .foregroundStyle(Theme.Palette.brand)
                 .accessibilityLabel(Text(verbatim: "\(link.label), \(entry.title)"))
                 .accessibilityIdentifier("calendar.link")
+            }
+            if entry.startDate != nil, let days = MeetDays(start: entry.startDate, end: entry.endDate) {
+                AddToCalendarButton(
+                    t: t,
+                    draft: CalendarDraft(
+                        title: entry.title, days: days, place: entry.place,
+                        notes: entry.sportityCode.map { t(.calendarSportity, ["code": $0]) }))
             }
         }
     }
@@ -343,7 +350,9 @@ private struct MonthGrid: View {
 /// One day of the grid: its number, then one dot per meet (three at most) in the meet's section
 /// colour. VoiceOver hears the date and the number of meets. A day without a meet is dimmed and
 /// cannot be tapped. The number's circle is `size` across, or the column's width less 2 pt a side
-/// when the column is narrower (the largest text sizes), so no circle runs into the next day.
+/// when the column is narrower (the largest text sizes), so no circle runs into the next day. The
+/// number keeps 4 pt clear of its circle's sides and shrinks to fit, so neighbouring two-digit
+/// days keep a gap between them.
 private struct DayCell: View {
     let t: AppText
     let day: CalendarDay
@@ -364,6 +373,7 @@ private struct DayCell: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.5)
                     .foregroundStyle(numberColour)
+                    .padding(.horizontal, Theme.Space.xs)
                     .frame(maxWidth: size, maxHeight: size)
                     .aspectRatio(1, contentMode: .fit)
                     .background {

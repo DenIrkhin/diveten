@@ -442,13 +442,15 @@ async function rebuildTouched(
   return entries;
 }
 
-// Stores the copy tagged `version`; once R2 has it, deletes the change rows it includes. A failed
-// put deletes nothing, so the next load can still recompute only the touched meets.
+// Stores the copy tagged `version`; once R2 has it, deletes the change rows it includes unless
+// `keepChangeLog` is set. A failed put deletes nothing, so the next load can still recompute only
+// the touched meets.
 async function storeChecks(
   db: D1Database,
   raw: R2Bucket,
   entries: Map<string, StoredMeetChecks>,
   version: number | null,
+  keepChangeLog: boolean,
 ): Promise<void> {
   try {
     await raw.put(ADMIN_MEET_CHECKS_KEY, JSON.stringify(Object.fromEntries(entries)), {
@@ -462,7 +464,7 @@ async function storeChecks(
     );
     return;
   }
-  if (version === null) return;
+  if (version === null || keepChangeLog) return;
   try {
     await db.prepare(DELETE_CHANGES_SQL).bind(version).run();
   } catch (error) {
@@ -481,10 +483,17 @@ async function storeChecks(
  * and the copy is stored tagged C. Otherwise one D1 batch reads the version, the meet rows and the
  * checks of every meet (MEET_CHECKS_SQL); touched meets over half of the meet rows also rebuild in
  * full. `clubOnlyHere` is counted in the Worker from every meet's club list. After a successful put
- * the change rows up to the stored version are deleted. An R2 failure is logged and the list is
- * answered from D1.
+ * the change rows up to the stored version are deleted, unless `options.keepChangeLog` is true: the
+ * publish step uses it so that it writes no D1 row but `meet.published` and the data version, and
+ * the next admin load prunes the rows as usual. An R2 failure is logged and the list is answered
+ * from D1.
  */
-export async function listAdminMeets(db: D1Database, raw: R2Bucket): Promise<AdminMeet[]> {
+export async function listAdminMeets(
+  db: D1Database,
+  raw: R2Bucket,
+  options: { keepChangeLog?: boolean } = {},
+): Promise<AdminMeet[]> {
+  const keepChangeLog = options.keepChangeLog === true;
   const [versionRes, rowsRes] = await db.batch([
     db.prepare(RESULTS_VERSION_SQL),
     db.prepare(MEET_ROWS_SQL),
@@ -526,7 +535,7 @@ export async function listAdminMeets(db: D1Database, raw: R2Bucket): Promise<Adm
   if (checks === null && older !== null && current !== null) {
     checks = await rebuildTouched(db, rows, older, current);
     // Tagged with the version read with the meet rows: change rows above it stay for the next load.
-    if (checks !== null) await storeChecks(db, raw, checks, current);
+    if (checks !== null) await storeChecks(db, raw, checks, current, keepChangeLog);
   }
 
   if (checks === null) {
@@ -547,6 +556,7 @@ export async function listAdminMeets(db: D1Database, raw: R2Bucket): Promise<Adm
       raw,
       built,
       (builtVersion as D1Result<VersionRow>).results[0]?.results_version ?? null,
+      keepChangeLog,
     );
   }
 

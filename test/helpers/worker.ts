@@ -204,6 +204,8 @@ export async function createTestWorker(options: TestWorkerOptions = {}): Promise
   }
 
   const mf = new Miniflare({
+    // Serves /cdn-cgi/local/email, which runs the Worker's email() handler.
+    unsafeTriggerHandlers: true,
     workers: [
       {
         config: {

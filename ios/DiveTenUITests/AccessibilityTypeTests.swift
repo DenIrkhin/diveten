@@ -1,9 +1,9 @@
 import XCTest
 
-/// Large text and VoiceOver on fixture data (Helpers.swift): the rows at AX3, the month grid and a
-/// diver page's bar at AX5, the rank and calendar-link labels, the V and HC legend, and the sex
-/// filter. Every test starts the app in French unless it says otherwise. Each CHECK line names the
-/// brief's acceptance item.
+/// Large text and VoiceOver on fixture data (Helpers.swift): the rows at AX3, the followed diver's
+/// row, the month grid and a diver page's bar at AX5, the rank and calendar-link labels, the HC and
+/// V legend of a ranking and of a diver's page, and the sex filter. Every test starts the app in
+/// French unless it says otherwise. Each CHECK line names the brief's acceptance item.
 final class AccessibilityTypeTests: XCTestCase {
     private static let omnium = "Omnium de Sainte-Ondine 2026"
     private static let girls1m = "Filles 13-14 1\u{00A0}m Finale"
@@ -15,30 +15,13 @@ final class AccessibilityTypeTests: XCTestCase {
     private static let sexesFr = ["Toutes", "Filles", "Garçons", "Mixte"]
     private static let sexesEn = ["All", "Girls", "Boys", "Mixed"]
 
-    /// The temporary fixture folder of a test that changes a reply, removed after the test.
-    private var fixtureFolder: URL?
-
     override func setUpWithError() throws {
         continueAfterFailure = false
-    }
-
-    override func tearDownWithError() throws {
-        if let fixtureFolder { try? FileManager.default.removeItem(at: fixtureFolder) }
-        fixtureFolder = nil
     }
 
     @MainActor
     private var device: String {
         isPhone ? "iphone" : "ipad"
-    }
-
-    /// A temporary copy of the fixtures, removed after the test, for a test that changes a reply.
-    @MainActor
-    private func fixtureCopy(_ name: String) throws -> URL {
-        let folder = FileManager.default.temporaryDirectory.appending(path: "\(name)-\(UUID().uuidString)")
-        fixtureFolder = folder
-        try FileManager.default.copyItem(at: URL(filePath: UITestData.fixtures), to: folder)
-        return folder
     }
 
     /// A fixture copy whose meet has its second event, the mixed synchro, set to `sex`; its path.
@@ -69,18 +52,6 @@ final class AccessibilityTypeTests: XCTestCase {
         try JSONSerialization.data(withJSONObject: entry).write(to: file)
         logCheck("A1", "\(device) fixture copy \(folder.lastPathComponent)/entry.json dives[0] code=103B penalty=2")
         return folder.path(percentEncoded: false)
-    }
-
-    /// Scrolls until `target` is on screen: up first, then down, as a long list only builds the rows
-    /// near the screen.
-    @MainActor
-    private func reveal(_ app: XCUIApplication, _ target: XCUIElement) {
-        func ready() -> Bool { target.exists && target.isHittable }
-        _ = target.waitForExistence(timeout: 5)
-        if ready() { return }
-        for _ in 0..<8 where !ready() { app.swipeDown() }
-        for _ in 0..<8 where !ready() { app.swipeUp() }
-        XCTAssertTrue(ready(), "\(target) is not on screen")
     }
 
     /// From the meets list: the Omnium's page.
@@ -144,13 +115,17 @@ final class AccessibilityTypeTests: XCTestCase {
         logCheck("A1", "\(device) AX3 athlete.result=\"\(result.label)\" frame=\(result.frame)")
         shot(app, "fr", "A1-athlete-meet-ax3")
 
+        let bests = element(app, "athlete.personalBests")
+        reveal(app, bests)
+        bests.tap()
+        let best = element(app, "bests.total")
+        reveal(app, best)
+        logCheck("A1", "\(device) AX3 bests.total=\"\(best.label)\" frame=\(best.frame)")
+        shot(app, "fr", "A1-athlete-bests-ax3")
+        back(app)
         let byBoard = app.buttons["Par tremplin"]
         reveal(app, byBoard)
         byBoard.tap()
-        let best = element(app, "athlete.best")
-        reveal(app, best)
-        logCheck("A1", "\(device) AX3 athlete.best=\"\(best.label)\" frame=\(best.frame)")
-        shot(app, "fr", "A1-athlete-board-ax3")
         let boardResult = element(app, "athlete.boardResult")
         reveal(app, boardResult)
         logCheck("A1", "\(device) AX3 athlete.boardResult=\"\(boardResult.label)\" frame=\(boardResult.frame)")
@@ -270,8 +245,8 @@ final class AccessibilityTypeTests: XCTestCase {
         XCTAssertTrue(aliceEn.label.hasPrefix("Rank 1, COURVILLE, Alice"), aliceEn.label)
     }
 
-    /// A5. The ranking with one visitor and one exhibition entry ends with the legend, in French and
-    /// in English.
+    /// A5. The ranking with one visitor and one exhibition entry ends with the legend, HC first, in
+    /// French and in English.
     @MainActor
     func testRankingLegend() throws {
         let app = launch()
@@ -279,7 +254,7 @@ final class AccessibilityTypeTests: XCTestCase {
         let legend = element(app, "event.legend")
         reveal(app, legend)
         logCheck("A5", "\(device) fr legend=\"\(legend.label)\"")
-        XCTAssertEqual(legend.label, "V — Visiteur · HC — Hors concours")
+        XCTAssertEqual(legend.label, "HC — Hors concours · V — Visiteur")
         shot(app, "fr", "A5-event-legend")
         app.terminate()
 
@@ -288,7 +263,7 @@ final class AccessibilityTypeTests: XCTestCase {
         let legendEn = element(english, "event.legend")
         reveal(english, legendEn)
         logCheck("A5", "\(device) en legend=\"\(legendEn.label)\"")
-        XCTAssertEqual(legendEn.label, "V — Visitor · EX — Exhibition")
+        XCTAssertEqual(legendEn.label, "EX — Exhibition · V — Visitor")
     }
 
     /// A5. With the event reply replaced by the standings-only one, whose rows are all ranked, there
@@ -374,5 +349,94 @@ final class AccessibilityTypeTests: XCTestCase {
         XCTAssertTrue(coupe.exists, "the Coupe's links")
         logCheck("A7", "\(device) coupe=\"\(coupe.label)\"")
         XCTAssertEqual(coupe.label, "Résultats, Coupe d'automne de Val-des-Hérons")
+    }
+
+    /// A1. At AX5, the largest text size, Alice's row in Athlètes' followed list leads with her name
+    /// and her newest meet and event, with the rank and total on the line under them, as the other
+    /// rows do; the row stays inside the screen.
+    @MainActor
+    func testFollowedRowStacksAtAX5() throws {
+        let app = launch(Self.ax5, follows: [UITestData.alice])
+        openTab(app, "tab.athletes")
+        let alice = row(app, "athletes.followed", "COURVILLE, Alice")
+        reveal(app, alice)
+        let screen = app.frame
+        logCheck(
+            "A1",
+            "\(device) AX5 athletes.followed=\"\(alice.label)\" frame=\(alice.frame) screen=\(screen.minX)...\(screen.maxX)")
+        XCTAssertTrue(alice.label.hasPrefix("COURVILLE, Alice"), alice.label)
+        XCTAssertTrue(alice.label.contains("Rang 1"), alice.label)
+        XCTAssertTrue(alice.label.contains("78.20"), alice.label)
+        XCTAssertGreaterThanOrEqual(alice.frame.minX, screen.minX, "the row runs past the left edge")
+        XCTAssertLessThanOrEqual(alice.frame.maxX, screen.maxX, "the row runs past the right edge")
+        shot(app, "fr", "a1-followed-row-ax5")
+    }
+
+    /// Athlètes, then Alice's page from the followed list; the app was launched following Alice.
+    @MainActor
+    private func openFollowedAlice(_ app: XCUIApplication) {
+        openTab(app, "tab.athletes")
+        let alice = row(app, "athletes.followed", "COURVILLE, Alice")
+        reveal(app, alice)
+        alice.tap()
+        XCTAssertTrue(element(app, "athlete.list").waitForExistence(timeout: 10), "athlete.list")
+    }
+
+    /// A fixture copy whose diver reply makes Alice a visitor at the Omnium (rank 1 kept) and an
+    /// exhibition entry at the Invitation (no rank); its path.
+    @MainActor
+    private func diverTagsCopy() throws -> String {
+        let folder = try fixtureCopy("diveten-a11y-diver-tags")
+        let file = folder.appending(path: "athlete.json")
+        var athlete = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+        var results = try XCTUnwrap(athlete["results"] as? [[String: Any]])
+        XCTAssertEqual(results.count, 2)
+        var visitor = try XCTUnwrap(results[0]["entry"] as? [String: Any])
+        visitor["status"] = "visitor"
+        results[0]["entry"] = visitor
+        var exhibition = try XCTUnwrap(results[1]["entry"] as? [String: Any])
+        exhibition["status"] = "exhibition"
+        exhibition["rank"] = NSNull()
+        results[1]["entry"] = exhibition
+        athlete["results"] = results
+        try JSONSerialization.data(withJSONObject: athlete).write(to: file)
+        logCheck(
+            "A2",
+            "\(device) fixture copy \(folder.lastPathComponent)/athlete.json results[0] status=visitor rank=1, results[1] status=exhibition rank=null")
+        return folder.path(percentEncoded: false)
+    }
+
+    /// A2. A diver's page whose results show V or HC ends with the same legend as a ranking, HC
+    /// first, above the privacy note, by meet and by board. Alice's page on the plain fixtures,
+    /// whose results are all ranked, has none.
+    @MainActor
+    func testDiverPageLegend() throws {
+        let privacy = "Pour masquer ce profil, demandez à la personne qui vous a invité."
+        let plain = launch(follows: [UITestData.alice])
+        openFollowedAlice(plain)
+        reveal(plain, text(plain, privacy))
+        let plainLegend = element(plain, "athlete.legend").exists
+        logCheck("A2", "\(device) all results ranked: legend=\(plainLegend ? "present" : "absent")")
+        XCTAssertFalse(plainLegend, "athlete.legend")
+        plain.terminate()
+
+        let fixtures = try diverTagsCopy()
+        let app = launch(follows: [UITestData.alice], fixtures: fixtures)
+        openFollowedAlice(app)
+        reveal(app, text(app, privacy))
+        let legend = element(app, "athlete.legend")
+        reveal(app, legend)
+        logCheck("A2", "\(device) fr by meet legend=\"\(legend.label)\"")
+        XCTAssertEqual(legend.label, "HC — Hors concours · V — Visiteur")
+        shot(app, "fr", "a2-diver-legend")
+
+        let byBoard = app.buttons["Par tremplin"]
+        reveal(app, byBoard)
+        byBoard.tap()
+        reveal(app, text(app, privacy))
+        let boardLegend = element(app, "athlete.legend")
+        reveal(app, boardLegend)
+        logCheck("A2", "\(device) fr by board legend=\"\(boardLegend.label)\"")
+        XCTAssertEqual(boardLegend.label, "HC — Hors concours · V — Visiteur")
     }
 }

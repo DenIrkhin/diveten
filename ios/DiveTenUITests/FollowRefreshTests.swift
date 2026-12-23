@@ -8,9 +8,9 @@ final class FollowRefreshTests: XCTestCase {
     private static let noFollowedFr =
         "Aucun plongeur suivi pour l'instant. Cherchez un athlète et touchez Suivre sur sa fiche."
     private static let signOutConfirmFr =
-        "Les résultats gardés hors ligne et la liste des plongeurs seront effacés de cet appareil. Vos plongeurs suivis restent."
+        "Les résultats gardés hors ligne et la liste des plongeurs seront effacés de cet appareil. Vos plongeurs et clubs suivis restent."
     private static let signOutConfirmEn =
-        "Results kept for offline use and the diver list will be removed from this device. Your followed divers stay."
+        "Results kept for offline use and the diver list will be removed from this device. Your followed divers and clubs stay."
     private static let omnium = "Omnium de Sainte-Ondine 2026"
 
     override func setUpWithError() throws {

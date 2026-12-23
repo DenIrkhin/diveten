@@ -106,28 +106,40 @@ extension View {
     }
 }
 
+/// A list's width inside its safe area, and the safe area's leading and trailing insets (the iPad
+/// sidebar is one at the leading edge).
+private nonisolated struct ReadableFrame: Equatable, Sendable {
+    var width: CGFloat = 0
+    var leading: CGFloat = 0
+    var trailing: CGFloat = 0
+}
+
 /// Centres a list's content in a column `Theme.Width.readableList` wide when the window is regular
 /// width and wide enough; otherwise the list keeps the system's horizontal margins.
 private struct ReadableWidth: ViewModifier {
     @Environment(\.horizontalSizeClass) private var sizeClass
-    @State private var width: CGFloat = 0
+    @State private var frame = ReadableFrame()
 
     func body(content: Content) -> some View {
         content
-            .contentMargins(.horizontal, margin, for: .scrollContent)
-            .onGeometryChange(for: CGFloat.self) { proxy in
-                proxy.size.width
-            } action: { newWidth in
-                width = newWidth
+            .contentMargins(.leading, margin(frame.leading), for: .scrollContent)
+            .contentMargins(.trailing, margin(frame.trailing), for: .scrollContent)
+            .onGeometryChange(for: ReadableFrame.self) { proxy in
+                ReadableFrame(
+                    width: proxy.size.width, leading: proxy.safeAreaInsets.leading,
+                    trailing: proxy.safeAreaInsets.trailing)
+            } action: { newFrame in
+                frame = newFrame
             }
     }
 
-    /// Each side's margin, or `nil` for the system's: in a compact window, or when centring would
-    /// leave `Theme.Space.l` or less on each side.
-    private var margin: CGFloat? {
+    /// One side's margin, or `nil` for the system's: in a compact window, or when centring would
+    /// leave `Theme.Space.l` or less on each side. The margin counts from the list's edge, so it
+    /// adds that side's safe-area inset, which keeps the column clear of the sidebar.
+    private func margin(_ inset: CGFloat) -> CGFloat? {
         guard sizeClass == .regular else { return nil }
-        let side = (width - Theme.Width.readableList) / 2
-        return side > Theme.Space.l ? side : nil
+        let side = (frame.width - Theme.Width.readableList) / 2
+        return side > Theme.Space.l ? inset + side : nil
     }
 }
 

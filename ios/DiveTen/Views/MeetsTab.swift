@@ -8,7 +8,7 @@ struct MeetsTab: View {
     let t: AppText
 
     var body: some View {
-        NavigationStack {
+        DestinationStack {
             RemoteContent(t: t, load: { try await $0.meets() }) { reply in
                 MeetsList(t: t, meets: reply.meets)
             }
@@ -36,6 +36,11 @@ private struct MeetsList: View {
         let shown = MeetList.sort(
             MeetList.filter(meets, query: "", level: level), by: sort, direction: direction, lang: t.lang)
         List {
+            NavigationLink(value: Destination.rankings) {
+                Label(t(.seasonRanking), systemImage: "list.number")
+            }
+            .accessibilityIdentifier("meets.ranking")
+            .surfaceRow()
             LevelChips(t: t, selection: $level).surfaceRow()
             if shown.isEmpty {
                 Text(level == nil ? t(.noMeets) : t(.noMeetsFound))
@@ -180,7 +185,7 @@ private struct LevelChips: View {
     }
 }
 
-/// A meet: dates and pool, the original booklet, the sex filter (when the events have two or more
+/// A meet: dates and pool, the original booklet, "Ajouter au calendrier" for a dated meet, the sex filter (when the events have two or more
 /// of girls, boys and mixed), and the events by board in the web's order
 /// (`worker/app/render.ts:571-646`). An event opens its ranking.
 struct MeetView: View {
@@ -226,6 +231,12 @@ private struct MeetEvents: View {
                         .foregroundStyle(Theme.Palette.brand)
                         .accessibilityIdentifier("meet.pdf")
                         .surfaceRow()
+                }
+                if let days = MeetDays(start: meet.startDate, end: meet.endDate) {
+                    AddToCalendarButton(
+                        t: t, draft: CalendarDraft(title: meet.name, days: days, place: place, notes: nil)
+                    )
+                    .surfaceRow()
                 }
                 if sexes.count >= 2 {
                     Picker(t(.filterEvents), selection: $sex) {
@@ -274,9 +285,14 @@ private struct MeetEvents: View {
     /// Dates, then the pool and city when the booklet names them.
     private var meta: String {
         let dates = t.dates(reply.meet.startDate, reply.meet.endDate)
+        return place.map { "\(dates) · \($0)" } ?? dates
+    }
+
+    /// The pool and city, when the booklet names them.
+    private var place: String? {
         let place = [reply.meet.venue, reply.meet.city].compactMap { $0 }.filter { !$0.isEmpty }
             .joined(separator: ", ")
-        return place.isEmpty ? dates : "\(dates) · \(place)"
+        return place.isEmpty ? nil : place
     }
 
     /// The sexes the events have, out of girls, boys and mixed; an event of unknown sex counts for none.

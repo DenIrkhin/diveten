@@ -28,9 +28,8 @@ import {
   splitCalendarEntries,
   torontoToday,
 } from "../worker/app/calendar.ts";
-import { type DiverResultRow, getVisibleClub, listEvents } from "../worker/app/data.ts";
+import { getVisibleClub, listEvents } from "../worker/app/data.ts";
 import { meetLevel } from "../worker/app/level.ts";
-import { bestTotals } from "../worker/app/render.ts";
 import { ADMIN_TEXT, formatDateRange, formatMonth } from "../worker/i18n.ts";
 import { IngestRequestRowCeilingError, storeBookletAtomic } from "../worker/store.ts";
 import {
@@ -5500,8 +5499,8 @@ describe("Worker results pages behind Cloudflare Access", () => {
     const boardHtml = await (
       await worker.fetch(`/athletes/${denisId}?view=board`, { headers })
     ).text();
-    expect(boardHtml.split(linked)).toHaveLength(3);
-    expect(boardHtml.split(plain)).toHaveLength(3);
+    expect(boardHtml.split(linked)).toHaveLength(2);
+    expect(boardHtml.split(plain)).toHaveLength(2);
     expect(boardHtml).not.toContain(`href="/meets/${sha}/1/0"`);
   });
 
@@ -5789,7 +5788,7 @@ describe("Worker results pages behind Cloudflare Access", () => {
         )
         .join(" ");
     const synchroDivesHtml = await (await worker.fetch(`/meets/${sha}/0/0`, { headers })).text();
-    expect(synchroDivesHtml).toContain("401C/201B</td>");
+    expect(synchroDivesHtml).toContain("401C/201B</a></td>");
     // 9 judges: execution 1-4 and synchronization 5-9 each drop their highest and lowest.
     expect(synchroDivesHtml).toContain(scoreSpans(synchroNine, [2, 3, 7, 8]));
     const synchroSevenHtml = await (await worker.fetch(`/meets/${sha}/1/0`, { headers })).text();
@@ -5798,7 +5797,7 @@ describe("Worker results pages behind Cloudflare Access", () => {
 
     const highDivingHtml = await (await worker.fetch(`/meets/${sha}/2/0`, { headers })).text();
     expect(highDivingHtml).toContain("<title>MODÈLE, Chloé — Filles Haut vol");
-    expect(highDivingHtml).toContain("20 m H100A</td>");
+    expect(highDivingHtml).toContain("20 m H100A</a></td>");
     expect(highDivingHtml).toContain(scoreSpans([7.0, 7.5, 7.0, 8.0, 6.5, 7.0, 7.5], [0, 3, 4, 6]));
     // The note about struck-through scores shows only on a page that strikes one.
     expect(highDivingHtml).toContain("Les notes barrées ne comptent pas.");
@@ -6066,7 +6065,7 @@ describe("Worker results pages behind Cloudflare Access", () => {
     expect(clubsHtml).not.toContain("CLUBHID");
 
     // Detail for clubVis: distinct counts = 2 athletes, 2 meets
-    const clubBefore = await getVisibleClub(worker.db, clubVisId);
+    const clubBefore = await getVisibleClub(worker.db, worker.raw, clubVisId);
     expect(clubBefore?.athlete_count).toBe(2);
     expect(clubBefore?.meet_count).toBe(2);
     const clubVisHtml = await (await worker.fetch(`/clubs/${clubVisId}`, { headers })).text();
@@ -6098,7 +6097,7 @@ describe("Worker results pages behind Cloudflare Access", () => {
 
     // Re-check clubVis: athlete count shrinks to 1, Boris is gone
     const clubVisAfterHide = await (await worker.fetch(`/clubs/${clubVisId}`, { headers })).text();
-    const clubAfter = await getVisibleClub(worker.db, clubVisId);
+    const clubAfter = await getVisibleClub(worker.db, worker.raw, clubVisId);
     expect(clubAfter?.athlete_count).toBe(1);
     expect(clubAfter?.meet_count).toBe(2);
     expect(clubVisAfterHide).toContain("ALPHA, Arthur");
@@ -7577,7 +7576,7 @@ describe("Worker results pages behind Cloudflare Access", () => {
     expect(ignored).toContain('class="chip" aria-current="true">Toutes</a>');
   });
 
-  test("the diver page shows results by board with best totals; the default view is unchanged", async () => {
+  test("personal bests: the diver page row, the page, and the mark on the result that set one", async () => {
     const shaA = "a".repeat(64); // Rencontre Exemple 2026, 14 February 2026
     const shaM = "c".repeat(64); // May 2026: EXEMPLE, Alice beats her 1 m total and dives 3 m
     await ingest(meetFixtureText, shaA);
@@ -7588,67 +7587,42 @@ describe("Worker results pages behind Cloudflare Access", () => {
       startDate: "2026-05-09",
       endDate: "2026-05-10",
     };
-    const oneMetre = { ...may.events[0].entries[0], total: 130.5 };
-    const threeMetre = {
-      ...may.events[3].entries[0],
-      divers: ["EXEMPLE, Alice"],
-      club: "CLUBX",
-      total: 90,
-    };
-    may.events = [
-      { ...may.events[0], entries: [oneMetre] },
-      { ...may.events[3], entries: [threeMetre] },
-    ];
+    // 4.75 more points on the last dive, on the same number of dives.
+    const oneMetre = structuredClone(may.events[0].entries[0]);
+    const last = oneMetre.dives[oneMetre.dives.length - 1];
+    last.points += 130.5 - oneMetre.total;
+    last.runningTotal = 130.5;
+    oneMetre.total = 130.5;
+    may.events = [{ ...may.events[0], entries: [oneMetre] }];
     await ingestBooklet(may, shaM);
     await publish(shaA, true);
     await publish(shaM, true);
     const alice = await diverIdOf("EXEMPLE, ALICE");
     const headers = await viewerHeaders();
-    const view = async (query: string) =>
-      (await worker.fetch(`/athletes/${alice}${query}`, { headers })).text();
+    const view = async (path: string) => (await worker.fetch(path, { headers })).text();
 
-    const board = await view("?lang=fr&view=board");
-    expect(board).toContain('class="chip" aria-current="true">Par tremplin</a>');
-    const bestAt = board.indexOf('<h2 id="best-totals-title">Meilleurs totaux</h2>');
-    const oneAt = board.indexOf("<h2>1\u00A0m</h2>");
-    const threeAt = board.indexOf("<h2>3\u00A0m</h2>");
-    expect(bestAt).toBeGreaterThan(-1);
-    expect(bestAt).toBeLessThan(oneAt);
-    expect(oneAt).toBeLessThan(threeAt);
-    // Best totals: 1 m · A from May (130.50 beats February's 125.75), then 3 m · Junior, a prelim.
-    const best = board.slice(bestAt, oneAt);
-    expect(best).toContain(
-      `<td>1\u00A0m · A</td>\n  <td class="num"><a href="/meets/${shaM}/0/0" aria-label="Plongeons de EXEMPLE, Alice\u00A0: 130.50">130.50&nbsp;<span aria-hidden="true">›</span></a></td>`,
-    );
-    expect(best.match(/class="badge-round"/g)).toHaveLength(1);
-    expect(best).toContain(
-      `<td>3\u00A0m · Junior <span class="badge-round">Préliminaires</span></td>\n  <td class="num"><a href="/meets/${shaM}/1/0" aria-label="Plongeons de EXEMPLE, Alice\u00A0: 90.00">90.00&nbsp;<span aria-hidden="true">›</span></a></td>`,
-    );
-    expect(best).not.toContain("125.75");
-    expect(best.indexOf("1\u00A0m · A")).toBeLessThan(best.indexOf("3\u00A0m · Junior"));
-    // The 1 m section lists May before February.
-    const oneSection = board.slice(oneAt, threeAt);
-    expect(oneSection.indexOf("130.50")).toBeLessThan(oneSection.indexOf("125.75"));
-    expect(oneSection).toContain(
-      `href="/meets/${shaA}/0/0" aria-label="Plongeons de EXEMPLE, Alice\u00A0: 125.75">125.75&nbsp;<span aria-hidden="true">›</span></a>`,
-    );
-    const english = await view("?lang=en&view=board");
-    expect(english).toContain('<h2 id="best-totals-title">Best totals</h2>');
-    expect(english).toContain('Junior <span class="badge-round">Prelims</span></td>');
-    expect(english).toContain('class="chip" aria-current="true">By board</a>');
+    const athlete = await view(`/athletes/${alice}?lang=fr`);
+    expect(athlete).toContain(`href="/athletes/${alice}/bests"`);
+    expect(athlete).toContain("Records personnels");
 
-    // The default view: no best totals, and the first total is the newest meet's first result.
-    const byMeet = await view("?lang=fr");
-    expect(byMeet).toContain('class="chip" aria-current="true">Par compétition</a>');
-    expect(byMeet).not.toContain("Meilleurs totaux");
-    expect(byMeet.match(/<td class="num"><a href="([^"]+)"/)?.[1]).toBe(`/meets/${shaM}/0/0`);
-    const other = await view("?lang=fr&view=other");
-    expect(other).not.toContain("Meilleurs totaux");
-    expect(other).toContain('class="chip" aria-current="true">Par compétition</a>');
+    const bests = await view(`/athletes/${alice}/bests?lang=fr`);
+    const totals = bests.split('id="best-totals-title"')[1].split("</section>")[0];
+    expect(totals).toContain(`href="/athletes/${alice}/bests/${shaM}/0/0"`);
+    expect(totals).toContain("Rencontre Mai 2026");
+    expect(totals).toContain(`${oneMetre.dives.length} plongeons`);
+    expect(totals).toContain('<span class="best-points">130.50 ');
+    expect(totals).not.toContain(`/bests/${shaA}/`);
+    expect(bests).toContain('id="best-dives-title">Meilleur par plongeon</h2>');
+    expect(bests).toContain('class="chip" aria-current="true">Depuis toujours</a>');
+
+    const mark = '<span class="badge-round">Record personnel</span>';
+    expect(await view(`/meets/${shaM}/0/0?lang=fr`)).toContain(mark);
+    expect(await view(`/meets/${shaA}/0/0?lang=fr`)).not.toContain(mark);
+    expect(await view(`/meets/${shaM}/0/0?lang=en`)).toContain(">Personal best</span>");
   });
 });
 
-describe("Meet levels and best totals on the results pages", () => {
+describe("Meet levels on the results pages", () => {
   test("meetLevel uses the level set in /admin, else the meet name", () => {
     const cases: Array<[string, string | null]> = [
       ["Competition Regionale Agami 2026", "regional"],
@@ -7672,67 +7646,6 @@ describe("Meet levels and best totals on the results pages", () => {
     expect(meetLevel("provincial", "2025 Canada Cup of Diving")).toBe("provincial");
     expect(meetLevel("county", "Sask Provincials 2025")).toBe("provincial");
     expect(meetLevel("", "Westerns")).toBeNull();
-  });
-
-  test("bestTotals keeps each board and age group's best printed total", () => {
-    const row = (over: Partial<DiverResultRow>): DiverResultRow => ({
-      slug: "0".repeat(64),
-      name: "Rencontre Démo",
-      start_date: "2026-02-14",
-      end_date: "2026-02-14",
-      event_ordinal: 0,
-      title: "Filles Junior 3 M Finale",
-      sex: "F",
-      age_group: "Junior",
-      apparatus: "3m",
-      round: "final",
-      entry_ordinal: 0,
-      rank: 1,
-      total: 100,
-      status: "ranked",
-      club: "CLUBX",
-      club_id: null,
-      has_dives: 1,
-      ...over,
-    });
-    const best = bestTotals(
-      [
-        row({ age_group: "Junior", round: "prelim", total: 82.2, slug: "a".repeat(64) }),
-        // A final's printed total is one full dive list (the prelim's first dives carried in); compared as printed.
-        row({ age_group: "Junior - Groupe", total: 162.9, slug: "b".repeat(64) }),
-        row({ age_group: "A", total: 50, status: "visitor", rank: 2, slug: "c".repeat(64) }),
-        row({
-          apparatus: "1m",
-          age_group: "A",
-          total: 999,
-          status: "exhibition",
-          slug: "d".repeat(64),
-        }),
-        row({ apparatus: "team", age_group: "", total: 999, slug: "e".repeat(64) }),
-        row({ apparatus: null, age_group: "", total: 999, slug: "f".repeat(64) }),
-        // A tie keeps the newer meet, whatever the order.
-        row({
-          apparatus: "1m",
-          age_group: "A",
-          total: 60,
-          start_date: "2026-02-14",
-          slug: "1".repeat(64),
-        }),
-        row({
-          apparatus: "1m",
-          age_group: "A",
-          total: 60,
-          start_date: "2026-05-09",
-          slug: "2".repeat(64),
-        }),
-      ],
-      "fr",
-    );
-    expect(best.map((b) => [b.label, b.result.total, b.result.slug])).toEqual([
-      ["1\u00A0m · A", 60, "2".repeat(64)],
-      ["3\u00A0m · A", 50, "c".repeat(64)],
-      ["3\u00A0m · Junior", 162.9, "b".repeat(64)],
-    ]);
   });
 });
 

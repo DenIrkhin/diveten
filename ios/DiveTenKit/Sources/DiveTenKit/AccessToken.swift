@@ -11,7 +11,7 @@ import Foundation
 public enum AccessToken {
     public static let header = "cf-access-token"
     /// The host and path of the HTTPS callback, a universal link only DiveTen can claim.
-    public static let callbackHost = "diveten.com"
+    public static let callbackHost = Site.host
     public static let callbackPath = "/api/v1/app-sign-in/callback"
 
     /// A new sign-in's `state`: 32 random bytes as 64 lower-case hex digits.

@@ -130,6 +130,77 @@ public struct EntryReply: Decodable, Sendable, Equatable {
     public let event: EventDetail
     public let entry: EntryItem
     public let dives: [Dive]
+    /// The divers whose best total this entry holds. `nil` in a reply saved before the key existed.
+    public let personalBests: [EntryPersonalBest]?
+}
+
+public struct EntryPersonalBest: Decodable, Sendable, Equatable {
+    public let athleteId: String
+    /// The number of dives of the totals compared.
+    public let dives: Int
+}
+
+/// A dive number's group, or its take-off direction (`worker/dive-code.ts`); a new value decodes to
+/// `unknown`.
+public enum DiveGroup: String, Sendable, Equatable, FallbackDecodable {
+    case forward, back, reverse, inward, twisting, armstand, unknown
+    public static var fallback: DiveGroup { .unknown }
+}
+
+/// What a World Aquatics dive number says about the dive; its position is the code's last letter
+/// (`DiveNames.position`).
+public struct DecodedDive: Decodable, Sendable, Equatable {
+    public let group: DiveGroup
+    /// `nil` for the armstand dive without a somersault (600).
+    public let direction: DiveGroup?
+    public let flying: Bool
+    public let somersaults: Double
+    public let twists: Double
+}
+
+/// One dive of a code; a synchro pair's code has two.
+public struct DivePart: Decodable, Sendable, Equatable {
+    public let code: String
+    /// `nil` for a number outside World Aquatics' groups.
+    public let decoded: DecodedDive?
+}
+
+/// A DD booklets print, and the number of dives that carry it.
+public struct DiveDd: Decodable, Sendable, Equatable {
+    public let dd: Double
+    public let count: Int
+}
+
+public struct BoardDds: Decodable, Sendable, Equatable {
+    /// `1M`, `10M`.
+    public let height: String
+    public let values: [DiveDd]
+}
+
+public struct DiveBoardRecord: Decodable, Sendable, Equatable {
+    /// `nil` for a platform dive whose booklet prints no height.
+    public let height: String?
+    public let count: Int
+    public let best: Double
+    public let average: Double
+}
+
+/// A diver's performed dives of one code.
+public struct DiverDiveRecord: Decodable, Sendable, Equatable {
+    public let id: String
+    public let name: String
+    public let count: Int
+    /// `nil` when `count` is 0, as is `average`.
+    public let best: Double?
+    public let average: Double?
+    public let heights: [DiveBoardRecord]
+}
+
+public struct DiveReply: Decodable, Sendable, Equatable {
+    public let code: String
+    public let parts: [DivePart]
+    public let dd: [BoardDds]
+    public let athletes: [DiverDiveRecord]
 }
 
 public struct CalendarSeason: Decodable, Sendable, Equatable {
@@ -249,6 +320,124 @@ public struct LatestResultsReply: Decodable, Sendable, Equatable {
 public struct AthleteReply: Decodable, Sendable, Equatable {
     public let athlete: AthleteRef
     public let results: [AthleteResult]
+    /// The progress chart's lines; `nil` in a copy saved before the server sent them.
+    public let progress: [ProgressSeries]?
+}
+
+/// One line of the progress chart: results that compare (board, event kind, age group, number of
+/// dives and dive heights), oldest first.
+public struct ProgressSeries: Decodable, Sendable, Equatable {
+    public let board: String
+    public let mixed: Bool
+    public let dives: Int
+    public let heights: [String]
+    /// The age group compared; the event's own can be empty.
+    public let ageGroup: String
+    public let results: [AthleteResult]
+}
+
+/// 1 plus the number of higher totals among `of` results; equal totals share a place.
+public struct Place: Decodable, Sendable, Equatable {
+    public let place: Int
+    public let of: Int
+    public let tied: Bool
+}
+
+public struct ClubPlace: Decodable, Sendable, Equatable {
+    public let name: String
+    public let place: Int
+    public let of: Int
+    public let tied: Bool
+}
+
+/// `GET /api/v1/athletes/{id}/places/{slug}/{event}/{entry}`: the places of one comparable total.
+public struct PlaceReply: Decodable, Sendable, Equatable {
+    public let athlete: AthleteRef
+    public let total: BestTotal
+    public let ageGroup: Place
+    /// `nil`: the result names no club.
+    public let club: ClubPlace?
+}
+
+/// The best total of one board, event kind, age group, number of dives and dive heights.
+public struct BestTotal: Decodable, Sendable, Equatable {
+    /// The board it is listed under: synchro with the height it is dived from.
+    public let board: String
+    /// A mixed synchro event, its own event kind.
+    public let mixed: Bool
+    public let dives: Int
+    /// The heights dived from ("5M"); empty on a board that prints none.
+    public let heights: [String]
+    /// The age group compared; the event's own can be empty.
+    public let ageGroup: String
+    public let city: String?
+    public let result: AthleteResult
+}
+
+/// The best score of one dive code on one board and height.
+public struct BestDive: Decodable, Sendable, Equatable {
+    public let board: String
+    public let code: String
+    public let height: String?
+    public let points: Double
+    public let result: AthleteResult
+}
+
+public struct BestsPeriod: Decodable, Sendable, Equatable {
+    /// `nil`: all time.
+    public let year: Int?
+    public let totals: [BestTotal]
+    public let dives: [BestDive]
+}
+
+/// `GET /api/v1/athletes/{id}/personal-bests`: all time first, then each year, newest first.
+public struct PersonalBestsReply: Decodable, Sendable, Equatable {
+    public let athlete: AthleteRef
+    public let periods: [BestsPeriod]
+}
+
+/// The first diver's best total, then the second's, on one board, event kind, age group, number of
+/// dives and dive heights; `nil` where a diver has none.
+public struct ComparedTotals: Decodable, Sendable, Equatable {
+    public let totals: [BestTotal?]
+}
+
+public struct ComparedSeason: Decodable, Sendable, Equatable {
+    /// `2025-2026`, from September 1.
+    public let season: String
+    public let personalBests: [ComparedTotals]
+}
+
+public struct MedalCount: Decodable, Sendable, Equatable {
+    public let gold: Int
+    public let silver: Int
+    public let bronze: Int
+}
+
+public struct ComparedMedals: Decodable, Sendable, Equatable {
+    public let apparatus: String?
+    public let mixed: Bool
+    public let counts: [MedalCount]
+}
+
+public struct ComparedEvent: Decodable, Sendable, Equatable {
+    public let event: EventDetail
+    /// The first diver's entries in this event, then the second's; empty where a diver did not dive it.
+    public let entries: [[ResultEntry]]
+}
+
+public struct ComparedMeet: Decodable, Sendable, Equatable {
+    public let meet: MeetRef
+    public let events: [ComparedEvent]
+}
+
+/// `GET /api/v1/athletes/{id}/compare/{otherId}`: two divers side by side.
+public struct CompareReply: Decodable, Sendable, Equatable {
+    public let athletes: [AthleteRef]
+    public let personalBests: [ComparedTotals]
+    public let seasons: [ComparedSeason]
+    public let medals: [ComparedMedals]
+    public let meets: [ComparedMeet]
 }
 
 public struct ClubItem: Decodable, Sendable, Equatable {
@@ -273,14 +462,83 @@ public struct ClubMeet: Decodable, Sendable, Equatable {
     public let slug: String
     public let name: String
     public let venue: String?
+    /// `nil` also in a reply saved before the key existed.
+    public let city: String?
     public let startDate: String?
     public let endDate: String?
+}
+
+/// Places 1 to 3 in deciding rounds.
+public struct Medals: Decodable, Sendable, Equatable {
+    public let gold: Int
+    public let silver: Int
+    public let bronze: Int
+}
+
+public struct ClubSeason: Decodable, Sendable, Equatable {
+    public let season: String
+    public let meetCount: Int
+    public let athleteCount: Int
+    public let medals: Medals
+}
+
+public struct ClubAgeGroup: Decodable, Sendable, Equatable {
+    public let ageGroup: String
+    public let athleteCount: Int
+}
+
+public struct ClubBestAthlete: Decodable, Sendable, Equatable {
+    public let id: String
+    public let name: String
+    public let medals: Medals
+}
+
+public struct ClubBestBoard: Decodable, Sendable, Equatable {
+    public let apparatus: String
+    public let athletes: [ClubBestAthlete]
+}
+
+/// One ranked diver, or the two divers of a synchro pair.
+public struct RankingRow: Decodable, Sendable, Equatable {
+    /// Equal totals share a rank; the next one skips it.
+    public let rank: Int
+    public let athletes: [AthleteRef]
+    public let total: Double
+    public let city: String?
+    public let result: AthleteResult
+}
+
+/// Totals that compare with each other, best first: one sex, board, event kind, age group, number
+/// of dives and dive heights.
+public struct RankingList: Decodable, Sendable, Equatable {
+    public let sex: Sex?
+    public let apparatus: String
+    public let mixed: Bool
+    public let ageGroup: String
+    public let dives: Int
+    public let heights: [String]
+    public let rows: [RankingRow]
+}
+
+/// `GET /api/v1/rankings`: the season ranking. `season` is `nil` when no meet has a date.
+public struct RankingsReply: Decodable, Sendable, Equatable {
+    public let season: String?
+    /// Newest first.
+    public let seasons: [String]
+    public let lists: [RankingList]
 }
 
 public struct ClubReply: Decodable, Sendable, Equatable {
     public let club: ClubItem
     public let athletes: [ClubAthlete]
     public let meets: [ClubMeet]
+    // The aggregates: `nil` in a reply saved before the keys existed.
+    public let medals: Medals?
+    public let seasons: [ClubSeason]?
+    public let ageGroups: [ClubAgeGroup]?
+    public let bestByApparatus: [ClubBestBoard]?
+    /// The club's best result in each list ("best in DiveTen").
+    public let bestInDiveTen: [RankingList]?
 }
 
 public struct ErrorBody: Decodable, Sendable, Equatable {

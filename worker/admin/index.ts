@@ -2,7 +2,14 @@ import { type CompiledQuery, type Kysely, sql } from "kysely";
 import { normalizeClub } from "../../src/match/clubs.ts";
 import { normalizeName } from "../../src/match/names.ts";
 import { isMeetLevel } from "../app/level.ts";
-import { bumpDataVersion, createDb, type Database, executeBatch, resultsChanged } from "../db.ts";
+import {
+  bumpDataVersion,
+  createDb,
+  type Database,
+  executeBatch,
+  publishManyStatements,
+  resultsChanged,
+} from "../db.ts";
 import { buildDiverMergeStatements } from "../diver-merge.ts";
 import { resolveLang } from "../i18n.ts";
 import type { Bindings } from "../index.ts";
@@ -835,17 +842,7 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
       );
     }
 
-    const list = JSON.stringify(slugs);
-    const value = published ? 1 : 0;
-    const results = await executeBatch(env.DB, [
-      sql`SELECT value FROM json_each(${list})
-          WHERE value NOT IN (SELECT slug FROM meet) ORDER BY key`.compile(db),
-      sql`UPDATE meet SET published = ${value}
-          WHERE published <> ${value} AND slug IN (SELECT value FROM json_each(${list}))`.compile(
-        db,
-      ),
-      bumpDataVersion(db),
-    ]);
+    const results = await executeBatch(env.DB, publishManyStatements(db, slugs, published ? 1 : 0));
     const notFound = ((results[0]?.results ?? []) as Array<{ value: string }>).map(
       (row) => row.value,
     );

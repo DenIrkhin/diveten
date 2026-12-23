@@ -5,7 +5,9 @@ import SwiftUI
 /// team), the event, the final rank and total, the carried points and the struck-score note.
 /// Below it: links to the divers and the club, then each dive with its code, its plain name under
 /// it (`DiveNames`; none for a code World Aquatics' tables lack), DD, judges' scores (struck
-/// through when they do not count), penalty, points, running total and rank after it.
+/// through when they do not count), penalty, points, running total and rank after it. A dive row
+/// opens what its code means (`DiveView`). The share button at the top right shares the result as
+/// a picture (`ResultPicture`).
 struct EntryView: View {
     let t: AppText
     let slug: String
@@ -19,14 +21,16 @@ struct EntryView: View {
                 try await client.entry(meet: slug, event: event, entry: entry)
             }
         ) { reply in
-            EntryDives(t: t, reply: reply)
+            EntryDives(t: t, slug: slug, reply: reply)
         }
     }
 }
 
 private struct EntryDives: View {
     let t: AppText
+    let slug: String
     let reply: EntryReply
+    @State private var meet: MeetDetail? = nil
 
     var body: some View {
         let apparatus = reply.event.apparatus
@@ -50,6 +54,10 @@ private struct EntryDives: View {
                         Text(t(.carried, ["points": t.points(carried)]))
                             .font(Theme.TypeScale.meta)
                     }
+                    ForEach(reply.personalBests ?? [], id: \.athleteId) { best in
+                        Label(personalBestText(best), systemImage: "trophy")
+                            .font(Theme.TypeScale.meta)
+                    }
                     if dropped.contains(where: { !$0.isEmpty }) {
                         Text(t(.droppedNote))
                             .font(Theme.TypeScale.note)
@@ -70,6 +78,16 @@ private struct EntryDives: View {
                     ClubLink(name: club, id: reply.entry.clubId)
                         .surfaceRow()
                 }
+                ForEach(reply.personalBests ?? [], id: \.athleteId) { best in
+                    NavigationLink(
+                        value: Destination.place(
+                            athlete: best.athleteId, slug: slug, event: reply.event.ordinal, entry: reply.entry.ordinal)
+                    ) {
+                        Label(placeLinkText(best), systemImage: "list.number")
+                    }
+                    .accessibilityIdentifier("entry.place")
+                }
+                .surfaceRow()
             }
             Section {
                 if reply.dives.isEmpty {
@@ -79,8 +97,10 @@ private struct EntryDives: View {
                         .accessibilityIdentifier("entry.standingsNote")
                 } else {
                     ForEach(Array(reply.dives.enumerated()), id: \.offset) { index, dive in
-                        DiveRow(t: t, dive: dive, dropped: dropped[index], divers: reply.entry.divers, team: team)
-                            .accessibilityIdentifier("entry.dive")
+                        NavigationLink(value: Destination.dive(code: dive.code, athletes: athletes(of: dive))) {
+                            DiveRow(t: t, dive: dive, dropped: dropped[index], divers: reply.entry.divers, team: team)
+                        }
+                        .accessibilityIdentifier("entry.dive")
                     }
                 }
             }
@@ -90,6 +110,40 @@ private struct EntryDives: View {
         .accessibilityIdentifier("entry.list")
         .navigationTitle(team ? (reply.entry.club ?? "") : names)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if let meet {
+                ToolbarItem(placement: .topBarTrailing) {
+                    ShareResultLink(picture: ResultPicture(t: t, event: reply.event, entry: reply.entry, meet: meet))
+                }
+            }
+        }
+        .loadsMeet(slug, into: $meet)
+    }
+
+    /// Who set a personal best with this entry, and on how many dives. A pair names the diver.
+    private func personalBestText(_ best: EntryPersonalBest) -> String {
+        let divers = reply.entry.divers
+        let mark =
+            divers.count == 1
+            ? t(.personalBest)
+            : t(.personalBestOf, ["name": divers.first { $0.id == best.athleteId }?.name ?? ""])
+        return "\(mark) · \(t.diveCount(best.dives))"
+    }
+
+    /// The link to the places of a personal best. A pair names the diver.
+    private func placeLinkText(_ best: EntryPersonalBest) -> String {
+        let divers = reply.entry.divers
+        guard divers.count > 1, let name = divers.first(where: { $0.id == best.athleteId })?.name else {
+            return t(.placeTitle)
+        }
+        return "\(t(.placeTitle)) · \(name)"
+    }
+
+    /// Whose record the dive's page shows: a team dive's named members, else every diver.
+    private func athletes(of dive: Dive) -> [String] {
+        let divers = reply.entry.divers
+        guard let positions = dive.diverPositions else { return divers.map(\.id) }
+        return positions.compactMap { $0 >= 1 && $0 <= divers.count ? divers[$0 - 1].id : nil }
     }
 
     /// The web's final rank (`render.ts:749-756`): HC for an exhibition entry, `-` with no rank, the
@@ -218,8 +272,7 @@ private struct DiveRow: View {
     /// The code after its height, `10m` shown as `10 m` (`render.ts:787`).
     private var code: String {
         guard let height = dive.height else { return dive.code }
-        let shown = height.lowercased().hasSuffix("m") ? "\(height.dropLast()) m" : height
-        return "\(shown) \(dive.code)"
+        return "\(DiveNames.board(height)) \(dive.code)"
     }
 
     /// The dive's plain name in the app's language, such as "Avant 1½ saut périlleux, carpé" for

@@ -1,0 +1,217 @@
+{
+  "athletes": [
+    {
+      "id": "00000000-0000-4000-8000-000000000004",
+      "name": "BOISJOLI, Zoé"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "name": "COURVILLE, Alice"
+    }
+  ],
+  "personalBests": [
+    {
+      "totals": [
+        null,
+        {
+          "board": "1m",
+          "mixed": false,
+          "dives": 3,
+          "heights": [],
+          "ageGroup": "13-14",
+          "city": "Sainte-Ondine",
+          "result": {
+            "meet": {
+              "slug": "5ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad1",
+              "name": "Omnium de Sainte-Ondine 2026",
+              "startDate": "2026-02-12",
+              "endDate": "2026-02-15"
+            },
+            "event": {
+              "ordinal": 1,
+              "title": "Filles 13-14 ans 1 m Finale",
+              "sex": "F",
+              "ageGroup": "13-14",
+              "apparatus": "1m",
+              "round": "final"
+            },
+            "entry": {
+              "ordinal": 1,
+              "rank": 1,
+              "total": 78.2,
+              "status": "ranked",
+              "club": "CAVH",
+              "clubId": "00000000-0000-4000-8000-0000000000c1",
+              "hasDives": true
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "seasons": [
+    {
+      "season": "2025-2026",
+      "personalBests": [
+        {
+          "totals": [
+            null,
+            {
+              "board": "1m",
+              "mixed": false,
+              "dives": 3,
+              "heights": [],
+              "ageGroup": "13-14",
+              "city": "Sainte-Ondine",
+              "result": {
+                "meet": {
+                  "slug": "5ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad1",
+                  "name": "Omnium de Sainte-Ondine 2026",
+                  "startDate": "2026-02-12",
+                  "endDate": "2026-02-15"
+                },
+                "event": {
+                  "ordinal": 1,
+                  "title": "Filles 13-14 ans 1 m Finale",
+                  "sex": "F",
+                  "ageGroup": "13-14",
+                  "apparatus": "1m",
+                  "round": "final"
+                },
+                "entry": {
+                  "ordinal": 1,
+                  "rank": 1,
+                  "total": 78.2,
+                  "status": "ranked",
+                  "club": "CAVH",
+                  "clubId": "00000000-0000-4000-8000-0000000000c1",
+                  "hasDives": true
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "medals": [
+    {
+      "apparatus": "1m",
+      "mixed": false,
+      "counts": [
+        {
+          "gold": 0,
+          "silver": 0,
+          "bronze": 0
+        },
+        {
+          "gold": 1,
+          "silver": 0,
+          "bronze": 0
+        }
+      ]
+    },
+    {
+      "apparatus": "3m",
+      "mixed": false,
+      "counts": [
+        {
+          "gold": 0,
+          "silver": 0,
+          "bronze": 0
+        },
+        {
+          "gold": 0,
+          "silver": 0,
+          "bronze": 1
+        }
+      ]
+    },
+    {
+      "apparatus": "synchro_3m",
+      "mixed": true,
+      "counts": [
+        {
+          "gold": 1,
+          "silver": 0,
+          "bronze": 0
+        },
+        {
+          "gold": 0,
+          "silver": 0,
+          "bronze": 0
+        }
+      ]
+    }
+  ],
+  "meets": [
+    {
+      "meet": {
+        "slug": "5ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad15ad1",
+        "name": "Omnium de Sainte-Ondine 2026",
+        "startDate": "2026-02-12",
+        "endDate": "2026-02-15"
+      },
+      "events": [
+        {
+          "event": {
+            "ordinal": 1,
+            "title": "Filles 13-14 ans 1 m Finale",
+            "sex": "F",
+            "ageGroup": "13-14",
+            "apparatus": "1m",
+            "round": "final"
+          },
+          "entries": [
+            [
+              {
+                "ordinal": 3,
+                "rank": null,
+                "total": 55,
+                "status": "exhibition",
+                "club": "CAVH",
+                "clubId": "00000000-0000-4000-8000-0000000000c1",
+                "hasDives": false
+              }
+            ],
+            [
+              {
+                "ordinal": 1,
+                "rank": 1,
+                "total": 78.2,
+                "status": "ranked",
+                "club": "CAVH",
+                "clubId": "00000000-0000-4000-8000-0000000000c1",
+                "hasDives": true
+              }
+            ]
+          ]
+        },
+        {
+          "event": {
+            "ordinal": 2,
+            "title": "Mixte Synchro 3 m Finale",
+            "sex": "X",
+            "ageGroup": "Open",
+            "apparatus": "synchro_3m",
+            "round": "final"
+          },
+          "entries": [
+            [
+              {
+                "ordinal": 1,
+                "rank": 1,
+                "total": 250.08,
+                "status": "ranked",
+                "club": null,
+                "clubId": null,
+                "hasDives": true
+              }
+            ],
+            []
+          ]
+        }
+      ]
+    }
+  ]
+}

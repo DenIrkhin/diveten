@@ -973,6 +973,23 @@ export type AppKey =
   | "results"
   | "clubAthletes"
   | "clubMeets"
+  | "clubAllMeets"
+  | "clubBest"
+  | "clubBestNote"
+  | "clubAgeGroups"
+  | "clubAgeGroup"
+  | "seasonRanking"
+  | "seasonRankingNote"
+  | "noRanking"
+  | "bestInDiveTen"
+  | "bestInDiveTenNote"
+  | "clubSeasons"
+  | "colSeason"
+  | "medals"
+  | "medalGold"
+  | "medalSilver"
+  | "medalBronze"
+  | "medalsNote"
   | "latestMeet"
   | "meetCountSingle"
   | "meetCountPlural"
@@ -1055,7 +1072,59 @@ export type AppKey =
   | "viewByMeet"
   | "viewByBoard"
   | "bestTotals"
-  | "colEventType";
+  | "diveCountSingle"
+  | "diveCountPlural"
+  | "mixedSynchro"
+  | "personalBest"
+  | "personalBestOf"
+  | "personalBests"
+  | "bestPerDive"
+  | "allTime"
+  | "year"
+  | "board"
+  | "noPersonalBests"
+  | "progress"
+  | "progressSummary"
+  | "progressResults"
+  | "placeTitle"
+  | "placeClub"
+  | "placeAgeGroup"
+  | "placeValue"
+  | "placeTied"
+  | "placeScope"
+  | "placeDives"
+  | "compare"
+  | "compareWith"
+  | "compareOther"
+  | "compareNote"
+  | "noResult"
+  | "seasonBests"
+  | "medalCounts"
+  | "noMedals"
+  | "sharedMeets"
+  | "noSharedMeets"
+  | "colEventType"
+  | "diveGroup"
+  | "diveDirection"
+  | "diveSomersaults"
+  | "diveTwists"
+  | "divePosition"
+  | "diveFlying"
+  | "diveForward"
+  | "diveBack"
+  | "diveReverse"
+  | "diveInward"
+  | "diveTwisting"
+  | "diveArmstand"
+  | "diveDdByBoard"
+  | "diveBoard"
+  | "diveDdNote"
+  | "diveTimes"
+  | "diveBest"
+  | "diveAverage"
+  | "diveAllBoards"
+  | "diveRecordNote"
+  | "diveNeverDone";
 
 export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
   fr: {
@@ -1123,6 +1192,26 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     results: "Résultats",
     clubAthletes: "Athlètes",
     clubMeets: "Compétitions",
+    clubAllMeets: "Voir les {count} compétitions",
+    clubBest: "Meilleurs athlètes par épreuve",
+    clubBestNote: "Classés selon les médailles, puis le nom.",
+    clubAgeGroups: "Groupes d’âge",
+    clubAgeGroup: "Groupe {group}",
+    seasonRanking: "Classement de la saison",
+    seasonRankingNote:
+      "Meilleur total de chaque athlète, toutes les compétitions de la saison (1er septembre au 31 août). Seuls les totaux comparables sont classés ensemble\u00A0: même épreuve, même groupe d’âge, même nombre de plongeons et mêmes hauteurs.",
+    noRanking: "Aucun total comparable pour cette saison.",
+    bestInDiveTen: "Meilleurs résultats dans DiveTen",
+    bestInDiveTenNote:
+      "Le meilleur total du club parmi les résultats publiés dans DiveTen, par groupe d’âge. Ce ne sont pas des records officiels.",
+    clubSeasons: "Saisons",
+    colSeason: "Saison",
+    medals: "Médailles",
+    medalGold: "Or",
+    medalSilver: "Argent",
+    medalBronze: "Bronze",
+    medalsNote:
+      "Places 1 à 3 de la ronde décisive (la finale, ou la ronde unique), sans les visiteurs ni les inscriptions hors concours.",
     latestMeet: "Dernière compétition",
     meetCountSingle: "1 compétition",
     meetCountPlural: "{count} compétitions",
@@ -1136,6 +1225,30 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     pairCountPlural: "{count} duos",
     teamCountSingle: "1 équipe",
     teamCountPlural: "{count} équipes",
+    diveGroup: "Groupe",
+    diveDirection: "Direction du départ",
+    diveSomersaults: "Sauts périlleux",
+    diveTwists: "Vrilles",
+    divePosition: "Position",
+    diveFlying: "pris au vol",
+    diveForward: "Avant",
+    diveBack: "Arrière",
+    diveReverse: "Renversé",
+    diveInward: "Retourné",
+    diveTwisting: "Vrille",
+    diveArmstand: "Équilibre",
+    diveDdByBoard: "DD par hauteur",
+    diveBoard: "Hauteur",
+    diveDdNote:
+      "DD imprimés dans les épreuves individuelles, chacun avec le nombre de plongeons. Une compétition peut fixer un autre DD pour un groupe d’âge.",
+    diveTimes: "Fois",
+    diveBest: "Meilleurs points",
+    diveAverage: "Points moyens",
+    diveAllBoards: "Toutes les hauteurs",
+    diveRecordNote:
+      "Plongeons individuels et par équipe des compétitions publiées. Les plongeons synchro et du concours de rip ne comptent pas.",
+    diveNeverDone:
+      "Aucun plongeon individuel ou par équipe avec ce code dans les compétitions publiées.",
     scoreRound: "Tour",
     scoreDd: "DD",
     scorePenalty: "Pén.",
@@ -1212,6 +1325,40 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     viewByMeet: "Par compétition",
     viewByBoard: "Par tremplin",
     bestTotals: "Meilleurs totaux",
+    diveCountSingle: "{count} plongeon",
+    diveCountPlural: "{count} plongeons",
+    mixedSynchro: "Mixte",
+    personalBest: "Record personnel",
+    personalBestOf: "Record personnel\u00A0: {name}",
+    personalBests: "Records personnels",
+    bestPerDive: "Meilleur par plongeon",
+    allTime: "Depuis toujours",
+    year: "Année",
+    board: "Tremplin",
+    noPersonalBests: "Aucun total ni plongeon compté pour le moment.",
+    progress: "Progression",
+    progressSummary:
+      "{label}\u00A0: {count} résultats, de {first} points ({firstDate}) à {last} points ({lastDate}), maximum {max}",
+    progressResults: "Liste des résultats",
+    placeTitle: "Rang dans DiveTen",
+    placeClub: "Dans le club {club}",
+    placeAgeGroup: "Dans le groupe d'âge",
+    placeValue: "Rang {place} sur {of}",
+    placeTied: "égalité",
+    placeScope:
+      "Rang parmi les résultats dans DiveTen, toutes années confondues\u00A0: même tremplin, même type d'épreuve, même sexe, même groupe d'âge, même nombre de plongeons et mêmes hauteurs. Les entrées hors concours et les résultats dont les plongeons sont incomplets ne comptent pas. Chaque résultat compte, y compris plusieurs d'une même personne.",
+    placeDives: "Voir les plongeons",
+    compare: "Comparer",
+    compareWith: "Comparer {name} avec…",
+    compareOther: "Choisir un autre athlète",
+    compareNote:
+      "Seuls les totaux de même épreuve, hauteurs, groupe d'âge et nombre de plongeons sont mis côte à côte.",
+    noResult: "Aucun résultat",
+    seasonBests: "Meilleurs de la saison",
+    medalCounts: "Or\u00A0: {gold} · Argent\u00A0: {silver} · Bronze\u00A0: {bronze}",
+    noMedals: "Aucune médaille.",
+    sharedMeets: "Compétitions communes",
+    noSharedMeets: "Aucune compétition commune.",
     colEventType: "Épreuve",
   },
   en: {
@@ -1279,6 +1426,26 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     results: "Results",
     clubAthletes: "Athletes",
     clubMeets: "Meets",
+    clubAllMeets: "Show all {count} meets",
+    clubBest: "Best athletes by event",
+    clubBestNote: "Ranked by medals, then name.",
+    clubAgeGroups: "Age groups",
+    clubAgeGroup: "Group {group}",
+    seasonRanking: "Season ranking",
+    seasonRankingNote:
+      "Each athlete’s best total across all meets of the season (1 September to 31 August). Only comparable totals are ranked together: same event, age group, number of dives and heights.",
+    noRanking: "No comparable total for this season.",
+    bestInDiveTen: "Best in DiveTen",
+    bestInDiveTenNote:
+      "The club’s best total among the results published in DiveTen, by age group. These are not official records.",
+    clubSeasons: "Seasons",
+    colSeason: "Season",
+    medals: "Medals",
+    medalGold: "Gold",
+    medalSilver: "Silver",
+    medalBronze: "Bronze",
+    medalsNote:
+      "Places 1 to 3 in the deciding round (the final, or the only round), without visitors or exhibition entries.",
     latestMeet: "Latest meet",
     meetCountSingle: "1 meet",
     meetCountPlural: "{count} meets",
@@ -1292,6 +1459,29 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     pairCountPlural: "{count} pairs",
     teamCountSingle: "1 team",
     teamCountPlural: "{count} teams",
+    diveGroup: "Group",
+    diveDirection: "Take-off direction",
+    diveSomersaults: "Somersaults",
+    diveTwists: "Twists",
+    divePosition: "Position",
+    diveFlying: "flying",
+    diveForward: "Forward",
+    diveBack: "Back",
+    diveReverse: "Reverse",
+    diveInward: "Inward",
+    diveTwisting: "Twisting",
+    diveArmstand: "Armstand",
+    diveDdByBoard: "DD by board",
+    diveBoard: "Board",
+    diveDdNote:
+      "DDs as printed in individual events, each with the number of dives. A meet may set another DD for an age group.",
+    diveTimes: "Times",
+    diveBest: "Best points",
+    diveAverage: "Average points",
+    diveAllBoards: "All boards",
+    diveRecordNote:
+      "Individual and team dives in published meets. Synchro and rip contest dives are left out.",
+    diveNeverDone: "No individual or team dive with this code in published meets.",
     scoreRound: "Round",
     scoreDd: "DD",
     scorePenalty: "Pen.",
@@ -1365,6 +1555,40 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     viewByMeet: "By meet",
     viewByBoard: "By board",
     bestTotals: "Best totals",
+    diveCountSingle: "{count} dive",
+    diveCountPlural: "{count} dives",
+    mixedSynchro: "Mixed",
+    personalBest: "Personal best",
+    personalBestOf: "Personal best: {name}",
+    personalBests: "Personal Bests",
+    bestPerDive: "Best per dive",
+    allTime: "All time",
+    year: "Year",
+    board: "Board",
+    noPersonalBests: "No counted total or dive yet.",
+    progress: "Progress",
+    progressSummary:
+      "{label}: {count} results, from {first} points ({firstDate}) to {last} points ({lastDate}), highest {max}",
+    progressResults: "List of results",
+    placeTitle: "Place in DiveTen",
+    placeClub: "In the club {club}",
+    placeAgeGroup: "In the age group",
+    placeValue: "Place {place} of {of}",
+    placeTied: "tied",
+    placeScope:
+      "Place among results in DiveTen, all years: same board, event kind, sex, age group, number of dives and dive heights. Exhibition entries and results with incomplete dives are not counted. Every result counts, including several by the same diver.",
+    placeDives: "See the dives",
+    compare: "Compare",
+    compareWith: "Compare {name} with…",
+    compareOther: "Pick another athlete",
+    compareNote:
+      "Only totals with the same event, heights, age group and number of dives are side by side.",
+    noResult: "No result",
+    seasonBests: "Season bests",
+    medalCounts: "Gold: {gold} · Silver: {silver} · Bronze: {bronze}",
+    noMedals: "No medals.",
+    sharedMeets: "Meets they both dived in",
+    noSharedMeets: "No meet in common.",
     colEventType: "Event",
   },
 };
@@ -1391,10 +1615,35 @@ const ROUND_LABELS: Record<NonNullable<EventTable["round"]>, { fr: string; en: s
   repechage: { fr: "Repêchage", en: "Repechage" },
 };
 
+/**
+ * An event's sex word: the one its booklet title starts with ("Filles", "Hommes"), else "Femmes",
+ * "Hommes" or "Mixte" from its sex; "" when neither tells.
+ */
+export function sexWord(title: string, sex: "F" | "M" | "X" | null, lang: Lang): string {
+  const trimmed = title.trimStart();
+  const prefix = SEX_PREFIXES.find((entry) => entry.re.test(trimmed));
+  if (prefix) return prefix[lang];
+  return sex === null ? "" : SEX_FALLBACK[sex][lang];
+}
+
 export function roundLabel(round: EventTable["round"], lang: Lang): string | null {
   if (!round) return null;
   return ROUND_LABELS[round]?.[lang] ?? null;
 }
+
+/** The order boards are listed in; null takes events with no known board. */
+export const APPARATUS_ORDER: Array<EventTable["apparatus"]> = [
+  "1m",
+  "3m",
+  "platform",
+  "synchro_3m",
+  "synchro_10m",
+  "team",
+  "handstand",
+  "high_diving",
+  "rip",
+  null,
+];
 
 /** A no-break space keeps a height and its "m" on one line. */
 export function boardLabel(apparatus: EventTable["apparatus"], lang: Lang): string {
@@ -1489,22 +1738,12 @@ export function eventLabel(
 ): string {
   if (e.apparatus === null) return e.title;
 
-  const trimmedTitle = e.title.trimStart();
-  let sexWord = "";
-  for (const entry of SEX_PREFIXES) {
-    if (entry.re.test(trimmedTitle)) {
-      sexWord = entry[lang];
-      break;
-    }
-  }
-  if (!sexWord && e.sex !== null) {
-    sexWord = SEX_FALLBACK[e.sex][lang];
-  }
+  const word = sexWord(e.title, e.sex, lang);
   // A team, the handstand event and high diving print no round. Another event without a round
   // gets a composed label only when its sex is known; otherwise the booklet title stays.
   const roundless =
     e.apparatus === "team" || e.apparatus === "handstand" || e.apparatus === "high_diving";
-  if (e.round === null && !roundless && !sexWord) return e.title;
+  if (e.round === null && !roundless && !word) return e.title;
 
   const ageGroup = cleanAgeGroup(e.age_group, lang);
 
@@ -1513,9 +1752,9 @@ export function eventLabel(
 
   // French puts the sex after the noun: `Équipe mixte`, `Mixed Team`.
   if (e.apparatus === "team" && lang === "fr") {
-    return [board, sexWord.toLowerCase(), ageGroup, roundWord].filter(Boolean).join(" ");
+    return [board, word.toLowerCase(), ageGroup, roundWord].filter(Boolean).join(" ");
   }
-  return [sexWord, ageGroup, board, roundWord].filter(Boolean).join(" ");
+  return [word, ageGroup, board, roundWord].filter(Boolean).join(" ");
 }
 
 function parseUtcDate(s: string): Date | null {

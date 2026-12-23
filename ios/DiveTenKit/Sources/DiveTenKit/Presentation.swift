@@ -62,19 +62,20 @@ public enum Scores {
     }
 }
 
+extension BestsPeriod {
+    /// The boards with a best total or dive, in the switch's order.
+    public var boards: [String] {
+        ["1m", "3m", "platform", "handstand", "high_diving", "rip"].filter { board in
+            totals.contains { $0.board == board } || dives.contains { $0.board == board }
+        }
+    }
+}
+
 /// A meet's events on one board, in booklet order.
 public struct BoardGroup: Sendable, Equatable {
     /// `nil`: the "Autres" group, which also takes boards this version does not know.
     public let apparatus: String?
     public let events: [EventItem]
-}
-
-/// A diver's best printed total on one board in one age group (`worker/app/render.ts:1196-1224`).
-public struct BestTotal: Sendable, Equatable {
-    public let apparatus: String
-    /// The board, then " · " and the cleaned age group when it is not empty: "3 m · 13-14".
-    public let label: String
-    public let result: AthleteResult
 }
 
 /// A diver's results on one board, newest meet first.
@@ -139,8 +140,7 @@ public enum EventText {
         title: String, sex: Sex?, ageGroup: String, apparatus: String?, round: String?, lang: Lang
     ) -> String {
         guard let apparatus, boardOrder.contains(apparatus) else { return title }
-        var sexWord = sexPrefix(title, lang: lang) ?? ""
-        if sexWord.isEmpty, let sex { sexWord = sexFallback(sex, lang: lang) }
+        let sexWord = Self.sexWord(title: title, sex: sex, lang: lang)
         let roundless = ["team", "handstand", "high_diving"].contains(apparatus)
         let roundWord = Self.round(round, lang: lang) ?? ""
         if roundWord.isEmpty && !roundless && sexWord.isEmpty { return title }
@@ -171,50 +171,35 @@ public enum EventText {
         }
     }
 
-    /// A diver's best total on each board and age group, as the athlete page's "Best totals"
-    /// (`worker/app/render.ts:1196-1224`): exhibition, team and boardless results are skipped.
-    public static func bestTotals(_ results: [AthleteResult], lang: Lang) -> [BestTotal] {
-        struct Best {
-            let apparatus: String
-            let ageGroup: String
-            var result: AthleteResult
-        }
-        var order: [String] = []
-        var best: [String: Best] = [:]
-        for result in results {
-            guard result.entry.status != .exhibition, let apparatus = result.event.apparatus,
-                apparatus != "team"
-            else { continue }
-            let ageGroup = cleanAgeGroup(result.event.ageGroup, lang: lang)
-            let key = "\(apparatus)|\(normalizeName(ageGroup))"
-            if let kept = best[key] {
-                let higher = result.entry.total > kept.result.entry.total
-                let newer =
-                    result.entry.total == kept.result.entry.total
-                    && (result.meet.startDate ?? "") > (kept.result.meet.startDate ?? "")
-                if higher || newer { best[key]?.result = result }
-            } else {
-                order.append(key)
-                best[key] = Best(apparatus: apparatus, ageGroup: ageGroup, result: result)
-            }
-        }
-        func boardIndex(_ apparatus: String) -> Int {
-            boardOrder.firstIndex(of: apparatus) ?? boardOrder.firstIndex(of: nil) ?? boardOrder.count
-        }
-        return order.compactMap { best[$0] }
-            .sorted { a, b in
-                let ai = boardIndex(a.apparatus)
-                let bi = boardIndex(b.apparatus)
-                if ai != bi { return ai < bi }
-                let group = collate(a.ageGroup, b.ageGroup, lang: lang)
-                if group != .orderedSame { return group == .orderedAscending }
-                return a.apparatus < b.apparatus
-            }
-            .map { entry in
-                let label = [board(entry.apparatus, lang: lang), entry.ageGroup]
-                    .filter { !$0.isEmpty }.joined(separator: " · ")
-                return BestTotal(apparatus: entry.apparatus, label: label, result: entry.result)
-            }
+    /// A printed dive height ("7.5M") as the web writes it, with a no-break space before its `m`.
+    public static func height(_ height: String) -> String {
+        height.replacingOccurrences(of: "[mM]$", with: "\u{00A0}m", options: .regularExpression)
+    }
+
+    /// A best total's event name: board, "Mixed" for mixed synchro, cleaned age group, then the
+    /// dive heights (`bestTotalRow` in `worker/app/render.ts`).
+    public static func bestLabel(_ best: BestTotal, lang: Lang) -> String {
+        totalLabel(
+            best.result.event.apparatus, mixed: best.mixed, ageGroup: best.ageGroup, heights: best.heights, lang: lang)
+    }
+
+    /// A progress line's event name, as `bestLabel`; empty for a line with no result.
+    public static func seriesLabel(_ series: ProgressSeries, lang: Lang) -> String {
+        guard let event = series.results.first?.event else { return "" }
+        return totalLabel(
+            event.apparatus, mixed: series.mixed, ageGroup: series.ageGroup, heights: series.heights, lang: lang)
+    }
+
+    private static func totalLabel(
+        _ apparatus: String?, mixed: Bool, ageGroup: String, heights: [String], lang: Lang
+    ) -> String {
+        [
+            board(apparatus, lang: lang),
+            mixed ? (lang == .fr ? "Mixte" : "Mixed") : "",
+            cleanAgeGroup(ageGroup, lang: lang),
+            heights.map(height).joined(separator: ", "),
+        ]
+        .filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
     /// A diver's results by board in `boardOrder`, each keeping the reply's order (newest meet first).
@@ -267,8 +252,11 @@ public enum EventText {
         return !(next.isLetter || next.isNumber || next == "_")
     }
 
-    /// `SEX_FALLBACK` (`worker/i18n.ts:612-616`).
-    private static func sexFallback(_ sex: Sex, lang: Lang) -> String {
+    /// The web's `sexWord`: the word the booklet's title starts with, else one from the event's sex;
+    /// "" when neither tells.
+    public static func sexWord(title: String, sex: Sex?, lang: Lang) -> String {
+        if let prefix = sexPrefix(title, lang: lang) { return prefix }
+        guard let sex else { return "" }
         let fr = lang == .fr
         switch sex {
         case .female: return fr ? "Femmes" : "Women"
@@ -280,7 +268,7 @@ public enum EventText {
 
     /// The age group without `- Groupe`, with `Other`/`Autre` in the page's language, one space
     /// between words (`worker/i18n.ts:684-688`).
-    private static func cleanAgeGroup(_ ageGroup: String, lang: Lang) -> String {
+    public static func cleanAgeGroup(_ ageGroup: String, lang: Lang) -> String {
         ageGroup
             .replacing(/\s*-\s*Groupe?\b/.ignoresCase(), with: "", maxReplacements: 1)
             .replacing(/\b(?:Other|Autre)\b/.ignoresCase(), with: lang == .fr ? "Autre" : "Other")
@@ -346,6 +334,21 @@ public enum DateText {
         else { return nil }
         let back = calendar.dateComponents([.year, .month, .day], from: date)
         return back.year == year && back.month == month && back.day == dayOfMonth ? date : nil
+    }
+}
+
+/// A meet's first and last day, for the phone's calendar: calendar days with no time zone. `nil`
+/// exactly where `DateText.range` shows "Date inconnue".
+public struct MeetDays: Equatable, Sendable {
+    public let first: DateComponents
+    public let last: DateComponents
+
+    public init?(start: String?, end: String?) {
+        guard let firstDay = DateText.day(start ?? end), let lastDay = DateText.day(end ?? start),
+            firstDay <= lastDay
+        else { return nil }
+        first = DateText.utcCalendar.dateComponents([.year, .month, .day], from: firstDay)
+        last = DateText.utcCalendar.dateComponents([.year, .month, .day], from: lastDay)
     }
 }
 

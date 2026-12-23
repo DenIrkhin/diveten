@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Checks the signed app inside an exported DiveTen .ipa: its entitlements list exactly the two
 # associated domains, its application identifier is the one web/public/.well-known/
-# apple-app-site-association lists, and its Info.plist registers no custom URL scheme. The ios
-# workflow runs this on the exported artifact before it uploads that same artifact.
+# apple-app-site-association lists, its Info.plist registers no custom URL scheme, and its widget
+# may read the app's Keychain access group. The ios workflow runs this on the exported artifact
+# before it uploads that same artifact.
 # Usage: bash ios/scripts/check-signed-app.sh <path/to/DiveTen.ipa>
 set -euo pipefail
 
@@ -36,6 +37,13 @@ codesign -d --entitlements :- "$app" >"$entitlements" 2>/dev/null || true
 if /usr/libexec/PlistBuddy -c "Print :CFBundleURLTypes" "$app/Info.plist" >/dev/null 2>&1; then
   fail "CFBundleURLTypes is in the Info.plist: the app must register no custom URL scheme"
 fi
+
+widget_entitlements="$work/widget-entitlements.plist"
+codesign -d --entitlements :- "$app/PlugIns/DiveTenWidget.appex" >"$widget_entitlements" 2>/dev/null || true
+[ "$(plutil -extract application-identifier raw -o - "$widget_entitlements" 2>/dev/null || true)" = "$expected_id.widget" ] ||
+  fail "the widget's application-identifier must be $expected_id.widget"
+[ "$(plutil -extract keychain-access-groups json -o - "$widget_entitlements" 2>/dev/null || true)" = "[\"$expected_id\"]" ] ||
+  fail "the widget's keychain-access-groups must be exactly [\"$expected_id\"], the app's group"
 
 [ "$failed" -eq 0 ] || exit 1
 echo "check-signed-app: $expected_id passed"
