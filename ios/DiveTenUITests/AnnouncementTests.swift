@@ -53,10 +53,17 @@ final class AnnouncementTests: XCTestCase {
         let app = launchSample()
         searchFor(app, "le")
         assertAnnounces(app, "4 résultats")
-        searchFor(app, "zz")
-        assertAnnounces(app, "Aucun résultat")
-        searchFor(app, "omnium")
-        assertAnnounces(app, "1 résultat")
+        app.terminate()
+
+        // The sample and fixture athlete search answer every name with the same two divers, so "no
+        // result" needs an answer with none.
+        let fixtures = try fixtureCopy("diveten-a11y-no-diver")
+        try Data(#"{"athletes":[],"hasMore":false}"#.utf8).write(to: fixtures.appending(path: "athletes-search.json"))
+        let empty = launch(fixtures: fixtures.path(percentEncoded: false))
+        searchFor(empty, "zz")
+        assertAnnounces(empty, "Aucun résultat")
+        searchFor(empty, "omnium")
+        assertAnnounces(empty, "1 résultat")
     }
 
     /// Offline, a meet with no kept copy says its error, and again after Réessayer.

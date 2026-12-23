@@ -32,7 +32,12 @@ struct SignInView: View {
                 Button {
                     // Copied out of the environment before the task starts, as Swift 6 asks.
                     let session = webAuthenticationSession
-                    Task { await model.signIn(with: session) }
+                    Task {
+                        await model.signIn(with: session)
+                        // Said here, not on a change of `signInFailed`: a second failure that comes at once
+                        // leaves no change to observe.
+                        if model.signInFailed { model.announce(t(.signInFailed), urgent: true) }
+                    }
                 } label: {
                     Text(t(.signIn))
                         .foregroundStyle(Theme.Palette.onFill)
@@ -62,9 +67,6 @@ struct SignInView: View {
         .defaultScrollAnchor(.center, for: .alignment)
         .scrollBounceBehavior(.basedOnSize)
         .background(Theme.Palette.background)
-        .onChange(of: model.signInFailed) { _, failed in
-            if failed { model.announce(t(.signInFailed), urgent: true) }
-        }
     }
 }
 
