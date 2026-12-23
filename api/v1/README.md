@@ -28,11 +28,14 @@ Worker's Access settings are missing.
 ## App sign-in
 
 The app's "Se connecter" opens `GET /api/v1/app-sign-in/start` in Safari's login sheet
-(`ASWebAuthenticationSession`, ephemeral: no cookies shared with Safari). The query has exactly three parameters:
-`state` (64 lower-case hex digits the app keeps in memory), `code_challenge` (43 base64url
-characters: the URL-safe SHA-256 of a secret verifier the app keeps in memory, the PKCE challenge)
-and `code_challenge_method=S256`. Any other query gets `400` `{ "error": "invalid_request" }` and
-never a redirect. Access asks for the login first, where a passkey or an emailed code both work. A
+(`ASWebAuthenticationSession`, ephemeral: no cookies shared with Safari). The query needs exactly one
+each of three parameters: `state` (64 lower-case hex digits the app keeps in memory),
+`code_challenge` (43 base64url characters: the URL-safe SHA-256 of a secret verifier the app keeps in
+memory, the PKCE challenge) and `code_challenge_method=S256`. Other parameters are ignored. A
+missing, repeated or malformed one of the three gets `400`
+`{ "error": "invalid_request", "params": [ … ] }`, `params` being the sorted parameter names received
+(never values), and never a redirect; the Worker logs only those names. Access asks for the login
+first, where a passkey or an emailed code both work. A
 passkey cannot work in a web view inside the app: its relying party is the Access team domain on
 `cloudflareaccess.com`, which cannot name the app as a `webcredentials` app.
 
@@ -41,7 +44,7 @@ one-time code) and answers `302` to the fixed callback
 `https://diveten.com/api/v1/app-sign-in/callback#code=<code>&state=<state>`. The code is 32 random
 bytes, base64url without padding (43 characters), valid once, for at most 60 seconds and never past
 the Access token's expiry. It travels in the URL fragment, which a browser never sends to a
-server; the Worker stores only its hash and logs nothing. The callback is a universal link only
+server; the Worker stores only its hash and never logs it. The callback is a universal link only
 DiveTen can claim (associated domains `applinks` and `webcredentials` for `diveten.com`); the sheet
 hands it to the app, which checks the scheme, host, path and its own `state`.
 
@@ -108,7 +111,7 @@ legacy route.
 | Route | Query | Fixture | Reply |
 |---|---|---|---|
 | `GET /api/v1/info` | | `info.json` | `apiVersion` (1) and `signedInAs`, the Access email or `null` |
-| `GET /api/v1/app-sign-in/start` | `state` (64 lower-case hex), `code_challenge` (43 base64url), `code_challenge_method=S256`; nothing else | | `302` to the fixed HTTPS callback with `code` and `state` in the fragment; `400` `invalid_request` (App sign-in) |
+| `GET /api/v1/app-sign-in/start` | `state` (64 lower-case hex), `code_challenge` (43 base64url), `code_challenge_method=S256`; exactly one of each, others ignored | | `302` to the fixed HTTPS callback with `code` and `state` in the fragment; `400` `invalid_request` (App sign-in) |
 | `POST /api/v1/app-sign-in/exchange` | JSON body `code`, `code_verifier`; public | | `200` `{ "token": … }`; `400` `invalid_request` or `invalid_grant`; `405` with `allow: POST` |
 | `GET /api/v1/app-sign-in/callback` | public | | `200` page "Open DiveTen to sign in."; nothing from the request is reflected |
 | `GET /api/v1/app-sign-in` | `state`, 64 lower-case hex | | Legacy, for builds 1.0.0 to 1.0.3: `302` to `diveten://signed-in?state=…&token=…` while `LEGACY_APP_SIGNIN` is `on`; `410` update page when it is not; `400` `bad_state` |
