@@ -91,7 +91,8 @@ jobs:
     # Fixed literals only, from the `Resolve review route` step: a branch name never reaches an output.
     outputs:
       review: ${{ steps.route.outputs.review }}
-    timeout-minutes: 5
+    # Two lists in the rate guard step, each with up to three waits of at most 60 s.
+    timeout-minutes: 8
     permissions:
       actions: read
       issues: write
@@ -247,22 +248,24 @@ jobs:
           MAX_REVIEWS_PER_DAY: "20"
         run: |
           set -euo pipefail
-          # A GitHub call that is safe to repeat: at most 3 tries, 2 s and 5 s apart. Only an HTTP 5xx, a
-          # connection error and a 429 whose retry time is at most 10 s are tried again; any other answer
-          # fails at once. A failed try gives no output, so a list cut short is never read as whole.
+          # This step's GitHub calls, all safe to repeat. An HTTP 5xx, a connection error and a secondary-limit 429 are
+          # tried again, at most 3 more times, after 2, 5 and 15 s. A Retry-After of at most 60 s replaces that wait; a
+          # longer one and any other answer fail at once. A failed try gives no output, so a list cut short is never
+          # read as whole. The other steps wait less. Every repository with this guard has this same text.
           gh_retry() {
-            local try=1 out code why after wait err="$RUNNER_TEMP/gh-retry.err"
+            local waits=(2 5 15) try=0 out code why after left err="$RUNNER_TEMP/gh-retry.err"
             until out=$(gh "$@" 2> "$err"); do
               cat "$err" >&2
               code=$(sed -nE 's/.*HTTP ([0-9]{3}).*/\1/p' "$err" | tail -n 1)
-              why="" after=0
+              why="" after=""
               case "$code" in
                 5??) why="HTTP $code" ;;
                 429)
-                  # gh prints no headers on a failure, so the retry time takes one more request.
-                  out=$(gh "$@" --include 2> /dev/null) \
-                    || after=$(awk 'tolower($1) == "retry-after:" { print $2 + 0; exit }' <<< "$out")
-                  if [ "${after:-99}" -le 10 ]; then why="HTTP 429"; fi
+                  # gh prints no headers on a failure, so they take one more request. With none left it is the hourly limit.
+                  out=$(gh "$@" --include 2> /dev/null) || true
+                  after=$(awk 'tolower($1) == "retry-after:" { print $2 + 0; exit }' <<< "$out")
+                  left=$(awk 'tolower($1) == "x-ratelimit-remaining:" { print $2 + 0; exit }' <<< "$out")
+                  if [ "${after:-0}" -le 60 ] && { [ -n "$after" ] || [ "${left:-1}" -gt 0 ]; }; then why="HTTP 429"; fi
                   ;;
                 "")
                   if grep -Eq 'error connecting to|^(Get|Post|Patch) "https:|unexpected EOF|stream error|connection reset|i/o timeout|unexpected end of JSON|invalid character .<. looking for beginning of value' "$err"; then
@@ -270,15 +273,14 @@ jobs:
                   fi
                   ;;
               esac
-              if [ -z "$why" ] || [ "$try" -eq 3 ]; then
-                why="${why:+GitHub did not answer: $why after 3 tries}"
+              if [ -z "$why" ] || [ "$try" -eq "${#waits[@]}" ]; then
+                why="${why:+GitHub did not answer: $why after $((try + 1)) tries}"
                 why="${why:-GitHub call failed, not tried again${code:+: HTTP $code}}"
                 echo "::error::$why" >&2
                 echo "github_error=$why" >> "${GITHUB_OUTPUT:-/dev/null}"
                 return 1
               fi
-              wait=$((try * 3 - 1))
-              sleep "$((after > wait ? after : wait))"
+              sleep "${after:-${waits[try]}}"
               try=$((try + 1))
             done
             printf '%s\n' "$out"
