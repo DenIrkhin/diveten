@@ -105,6 +105,7 @@ describe("app sign-in: start, exchange, callback, association", () => {
   ) =>
     answer(worker, host, "/api/v1/app-sign-in/exchange", { ...init, body: JSON.stringify(body) });
 
+  // startPath is the address the iOS app (build 125) opens: these three parameters, nothing else.
   test("start redirects to the fixed callback with code and state in the fragment", async () => {
     const challenge = await challengeOf(randomVerifier());
     const res = await answer(worker, COM, startPath(STATE, challenge), signedIn());
@@ -118,13 +119,31 @@ describe("app sign-in: start, exchange, callback, association", () => {
     expect(res.cacheControl).toBe("no-store");
   });
 
+  test("start ignores parameters it does not know", async () => {
+    const path = `${startPath(STATE, "a".repeat(43))}&next=/&__cf_access_message=x`;
+    const res = await answer(worker, COM, path, signedIn());
+    expect(res.status).toBe(302);
+    expect(res.location?.startsWith("https://diveten.com/api/v1/app-sign-in/callback#code=")).toBe(
+      true,
+    );
+    expect(res.location).not.toContain("next");
+  });
+
+  test("a refused start names the parameters, never their values", async () => {
+    const path = `/api/v1/app-sign-in/start?state=${STATE}&next=secret-value`;
+    const res = await answer(worker, COM, path, signedIn());
+    expect(res.status).toBe(400);
+    expect(JSON.parse(res.body)).toEqual({ error: "invalid_request", params: ["next", "state"] });
+  });
+
   test.each([
     [
       "missing state",
       `/api/v1/app-sign-in/start?code_challenge=${"a".repeat(43)}&code_challenge_method=S256`,
     ],
     ["duplicate state", `${startPath(STATE, "a".repeat(43))}&state=${STATE}`],
-    ["extra parameter", `${startPath(STATE, "a".repeat(43))}&next=/`],
+    ["duplicate challenge", `${startPath(STATE, "a".repeat(43))}&code_challenge=${"a".repeat(43)}`],
+    ["duplicate method", `${startPath(STATE, "a".repeat(43))}&code_challenge_method=S256`],
     ["missing challenge", `/api/v1/app-sign-in/start?state=${STATE}&code_challenge_method=S256`],
     ["42-char challenge", startPath(STATE, "a".repeat(42))],
     ["challenge with +", startPath(STATE, `${"a".repeat(42)}+`)],
@@ -134,7 +153,7 @@ describe("app sign-in: start, exchange, callback, association", () => {
   ])("start rejects %s", async (_name, path) => {
     const res = await answer(worker, COM, path, signedIn());
     expect(res.status).toBe(400);
-    expect(JSON.parse(res.body)).toEqual({ error: "invalid_request" });
+    expect(JSON.parse(res.body).error).toBe("invalid_request");
     expect(res.location).toBeNull();
   });
 

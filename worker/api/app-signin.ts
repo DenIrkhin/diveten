@@ -10,7 +10,8 @@
 // consumes the row. A wrong verifier matches nothing and leaves the code unspent.
 // callback: public static page shown if the universal link opens in a browser.
 //
-// The code is never stored (only its hash and the ciphertext keyed by it) and nothing here logs.
+// The code is never stored (only its hash and the ciphertext keyed by it). The one log line, for a
+// refused start, carries parameter names, never a value.
 
 import { ADMIN_HEADERS } from "../admin/auth.ts";
 import type { Bindings } from "../index.ts";
@@ -90,20 +91,24 @@ export async function handleAppSignInStart(
   env: Bindings,
   auth: { token: string; expiresAt?: number },
 ): Promise<Response> {
-  const params = [...new URL(request.url).searchParams.entries()];
-  const values = new Map(params);
-  const state = values.get("state");
-  const challenge = values.get("code_challenge");
+  // Other parameters are ignored: the Access login redirect may add its own.
+  const query = new URL(request.url).searchParams;
+  const only = (name: string) => {
+    const values = query.getAll(name);
+    return values.length === 1 ? values[0] : undefined;
+  };
+  const state = only("state");
+  const challenge = only("code_challenge");
   if (
-    params.length !== 3 ||
-    values.size !== 3 ||
     state === undefined ||
     challenge === undefined ||
     !STATE.test(state) ||
     !CHALLENGE.test(challenge) ||
-    values.get("code_challenge_method") !== "S256"
+    only("code_challenge_method") !== "S256"
   ) {
-    return json(request, { error: "invalid_request" }, 400);
+    const names = [...query.keys()].sort();
+    console.log(`app sign-in start refused: ${JSON.stringify(names)}`);
+    return json(request, { error: "invalid_request", params: names }, 400);
   }
 
   const now = Date.now();
