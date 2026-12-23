@@ -73,6 +73,8 @@ export interface DiverObservation {
   diverId: string;
   sex: Sex;
   clubId: string | null;
+  /** The alias as first printed, accents kept. Present only on `?dedup=1`. */
+  rawName?: string;
 }
 
 /** First and last meet date (YYYY-MM-DD) of one diver's entries; null when the meets carry no date. */
@@ -95,6 +97,18 @@ export interface IngestStateResponse {
   divers?: DiverDates[];
   /** Every merge candidate's alias pair, whatever its status. Present only on `?dedup=1`. */
   candidatePairs?: AliasPair[];
+  /** Aliases no pass has matched yet (`diver_alias.unmatched`). Present only on `?dedup=1`. */
+  unmatchedAliases?: string[];
+}
+
+/** `POST /api/ingest/matched`: the pass has matched these aliases' names. */
+export interface MatchedRequestBody {
+  aliasIds: string[];
+}
+
+export interface MatchedResponse {
+  matched: number;
+  rowsWritten: number;
 }
 
 /**
@@ -132,6 +146,7 @@ export type MergeSkipReason =
   | "sex"
   | "same_event"
   | "decided"
+  | "doubt"
   | "changed";
 export type MergePairResult =
   | (AliasPair & { status: "merged"; keptDiverId: string; discardedDiverId: string })

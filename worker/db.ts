@@ -89,6 +89,7 @@ export interface DiverAliasTable {
   diver_id: string;
   raw_name: string;
   normalized: string;
+  unmatched: Generated<number>; // 0 | 1: stored and not yet matched by the ingest pass
 }
 
 export interface EntryTable {

@@ -1,12 +1,17 @@
 import { CANDIDATE_PAIR_CEILING, MERGE_PAIR_CEILING } from "../src/ingest/budget.ts";
 import type {
+  AliasPair,
+  CandidatePairInput,
   CandidatesRequestBody,
   CandidatesResponse,
   IngestStateResponse,
+  MatchedRequestBody,
+  MatchedResponse,
   MergesRequestBody,
   MergesResponse,
 } from "../src/ingest/types.ts";
 import { frenchNearCandidates, planFrenchMerges } from "../src/match/french.ts";
+import { planNameVariantPairs } from "../src/match/same-athlete.ts";
 import {
   type HttpRetryOptions,
   IngestDailyBudgetError,
@@ -14,6 +19,9 @@ import {
   parseJsonObject,
   requestWithRetry,
 } from "./http.ts";
+
+/** Score of a candidate whose names match but whose results may be two people's. */
+const DOUBT_SCORE = 0.7;
 
 export interface FrenchPassContext {
   apiUrl: string;
@@ -23,6 +31,8 @@ export interface FrenchPassContext {
   /** True when the Worker sits behind Access, so a refusal is explained. */
   accessProtected: boolean;
   http: HttpRetryOptions;
+  /** Plan new name forms between stored records too, not only for aliases no pass has matched. */
+  mergeExistingNames?: boolean;
 }
 
 export interface FrenchPassResult {
@@ -88,7 +98,20 @@ function validateCandidates(parsed: Record<string, unknown>): CandidatesResponse
   return parsed as unknown as CandidatesResponse;
 }
 
-/** The French-name pass of the reconcile step: same-key merges, then near candidates. */
+function validateMatched(parsed: Record<string, unknown>): MatchedResponse {
+  if (typeof parsed.matched !== "number" || typeof parsed.rowsWritten !== "number") {
+    throw new NonRetriableError(
+      "Matched POST response: missing numeric matched or rowsWritten field",
+    );
+  }
+  return parsed as unknown as MatchedResponse;
+}
+
+/**
+ * The French-name pass of the reconcile step: same-key merges, then merges of a new name form into
+ * the record it belongs to (a doubtful one becomes a candidate), then near candidates. Last it
+ * marks the new aliases matched, so a pass that stopped early matches them again.
+ */
 export async function runFrenchPass(
   state: IngestStateResponse,
   ctx: FrenchPassContext,
@@ -104,12 +127,14 @@ export async function runFrenchPass(
     deferred: false,
   };
   const keptOf = new Map<string, string>();
+  const unmatched = state.unmatchedAliases ?? [];
+  // A pair that lost a race is matched again by the next pass.
+  const raced = new Set<string>();
 
-  try {
-    for (let start = 0; start < plan.pairs.length; start += MERGE_PAIR_CEILING) {
-      const request: MergesRequestBody = {
-        pairs: plan.pairs.slice(start, start + MERGE_PAIR_CEILING),
-      };
+  const merge = async (pairs: AliasPair[]): Promise<CandidatePairInput[]> => {
+    const doubtful: CandidatePairInput[] = [];
+    for (let start = 0; start < pairs.length; start += MERGE_PAIR_CEILING) {
+      const request: MergesRequestBody = { pairs: pairs.slice(start, start + MERGE_PAIR_CEILING) };
       const response = await postJson(ctx, "/api/ingest/merges", request, "Merge", validateMerges);
       result.rowsWritten += response.rowsWritten;
       for (const item of response.results) {
@@ -118,16 +143,40 @@ export async function runFrenchPass(
           keptOf.set(item.discardedDiverId, item.keptDiverId);
         } else {
           result.skipped += 1;
+          if (item.reason === "doubt") {
+            doubtful.push({ aliasA: item.aliasA, aliasB: item.aliasB, score: DOUBT_SCORE });
+          } else if (item.reason === "changed") {
+            raced.add(item.aliasA).add(item.aliasB);
+          }
         }
       }
     }
+    return doubtful;
+  };
 
-    const near = frenchNearCandidates({
+  try {
+    const refused = await merge(plan.pairs);
+    const variants = planNameVariantPairs({
       observations: state.observations,
-      divers: state.divers,
       candidatePairs: state.candidatePairs,
+      newAliases: ctx.mergeExistingNames ? null : new Set(unmatched),
       keptOf,
     });
+    const doubtful = [
+      ...refused,
+      ...(await merge(variants.pairs)),
+      ...variants.ambiguous.map((pair) => ({ ...pair, score: DOUBT_SCORE })),
+    ];
+
+    const near = [
+      ...doubtful,
+      ...frenchNearCandidates({
+        observations: state.observations,
+        divers: state.divers,
+        candidatePairs: [...state.candidatePairs, ...doubtful],
+        keptOf,
+      }),
+    ];
     for (let start = 0; start < near.length; start += CANDIDATE_PAIR_CEILING) {
       const request: CandidatesRequestBody = {
         candidates: near.slice(start, start + CANDIDATE_PAIR_CEILING),
@@ -141,6 +190,20 @@ export async function runFrenchPass(
         validateCandidates,
       );
       result.candidates += response.inserted;
+      result.rowsWritten += response.rowsWritten;
+    }
+
+    const observed = new Set(state.observations.map((observation) => observation.aliasId));
+    const aliasIds = unmatched.filter((id) => observed.has(id) && !raced.has(id));
+    if (aliasIds.length > 0) {
+      const request: MatchedRequestBody = { aliasIds };
+      const response = await postJson(
+        ctx,
+        "/api/ingest/matched",
+        request,
+        "Matched",
+        validateMatched,
+      );
       result.rowsWritten += response.rowsWritten;
     }
   } catch (err) {

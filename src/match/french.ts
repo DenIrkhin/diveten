@@ -61,10 +61,7 @@ export interface DiverChoice {
 }
 
 /** The diver to keep: more accent marks, then the later latest meet, then the smaller id. */
-export function pickKeptDiver(
-  a: DiverChoice,
-  b: DiverChoice,
-): { keep: DiverChoice; discard: DiverChoice } {
+export function pickKeptDiver<T extends DiverChoice>(a: T, b: T): { keep: T; discard: T } {
   const accentsA = accentCount(a.displayName);
   const accentsB = accentCount(b.displayName);
   let keepA: boolean;

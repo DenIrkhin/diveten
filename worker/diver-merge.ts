@@ -1,6 +1,15 @@
 import { type CompiledQuery, type Kysely, type RawBuilder, sql } from "kysely";
+import type { Sex } from "../src/domain/types.ts";
 import type { AliasPair, MergePairResult } from "../src/ingest/types.ts";
 import { pickKeptDiver, sameFrenchName } from "../src/match/french.ts";
+import { normalizeName } from "../src/match/names.ts";
+import {
+  type AthleteEntry,
+  athleteDoubt,
+  athleteNameRelation,
+  cleanName,
+  pickAthleteName,
+} from "../src/match/same-athlete.ts";
 import {
   buildSexRefreshQuery,
   type Database,
@@ -122,8 +131,13 @@ export function candidateBetweenSql(
          JOIN diver_alias pb ON pb.id = mc.alias_b WHERE pa.diver_id = ${b} AND pb.diver_id = ${a}))`;
 }
 
+interface EntryRow extends AthleteEntry {
+  diverId: string;
+}
+
 interface AliasRow {
   alias_id: string;
+  raw_name: string;
   normalized: string;
   diver_id: string;
   sex: string;
@@ -138,7 +152,24 @@ function skippedPair(
   return { result: { ...pair, status: "skipped", reason } as MergePairResult, rowsWritten: 0 };
 }
 
-/** Merges the divers of two aliases that share a French key, recorded like an /admin merge. */
+/** Stored names that use `name`'s family name as a family name, plus those using its given name. */
+async function orderVotes(d1: D1Database, name: string): Promise<number> {
+  const [family, given] = normalizeName(cleanName(name)).split(", ");
+  if (given === undefined) return 0;
+  const row = await d1
+    .prepare(
+      `SELECT (SELECT COUNT(*) FROM diver_alias WHERE normalized >= ?1 || ', ' AND normalized < ?1 || ',!')
+         + (SELECT COUNT(*) FROM diver_alias WHERE normalized LIKE '%, ' || ?2) AS votes`,
+    )
+    .bind(family, given)
+    .first<{ votes: number }>();
+  return row?.votes ?? 0;
+}
+
+/**
+ * Merges the divers of two aliases whose names are one name and whose results fit one person,
+ * recorded like an /admin merge.
+ */
 export async function mergeSameNamePair(
   d1: D1Database,
   db: Kysely<Database>,
@@ -147,7 +178,7 @@ export async function mergeSameNamePair(
   const { aliasA, aliasB } = pair;
   const rows = await d1
     .prepare(
-      `SELECT da.id AS alias_id, da.normalized, d.id AS diver_id, d.sex, d.display_name,
+      `SELECT da.id AS alias_id, da.raw_name, da.normalized, d.id AS diver_id, d.sex, d.display_name,
          (SELECT MAX(COALESCE(m.end_date, m.start_date)) FROM entry_diver ed
             JOIN entry e ON e.id = ed.entry_id JOIN event ev ON ev.id = e.event_id
             JOIN meet m ON m.id = ev.meet_id WHERE ed.diver_id = d.id) AS last_date
@@ -160,7 +191,10 @@ export async function mergeSameNamePair(
   const b = rows.results.find((row) => row.alias_id === aliasB);
   if (!a || !b) return skippedPair(pair, "missing");
   if (a.diver_id === b.diver_id) return skippedPair(pair, "same_diver");
-  if (!sameFrenchName(a.normalized, b.normalized)) return skippedPair(pair, "names_differ");
+  const relation = sameFrenchName(a.normalized, b.normalized)
+    ? "same"
+    : athleteNameRelation(a.raw_name, b.raw_name);
+  if (relation === null) return skippedPair(pair, "names_differ");
   if ((a.sex === "F" && b.sex === "M") || (a.sex === "M" && b.sex === "F")) {
     return skippedPair(pair, "sex");
   }
@@ -173,10 +207,39 @@ export async function mergeSameNamePair(
   if (state?.same_event) return skippedPair(pair, "same_event");
   if (state?.decided) return skippedPair(pair, "decided");
 
-  const { keep, discard } = pickKeptDiver(
-    { id: a.diver_id, displayName: a.display_name, lastDate: a.last_date },
-    { id: b.diver_id, displayName: b.display_name, lastDate: b.last_date },
-  );
+  const entries = await d1
+    .prepare(
+      `SELECT ed.diver_id AS diverId, ev.id AS eventId, m.id AS meetId,
+         CAST(substr(COALESCE(m.start_date, m.end_date), 1, 4) AS INTEGER) AS year,
+         e.group_name AS "group", ed.raw_name AS rawName, c.id AS clubId, c.name AS clubName
+       FROM entry_diver ed JOIN entry e ON e.id = ed.entry_id
+         JOIN event ev ON ev.id = e.event_id JOIN meet m ON m.id = ev.meet_id
+         LEFT JOIN club c ON c.id = e.club_id
+       WHERE ed.diver_id IN (?1, ?2)`,
+    )
+    .bind(a.diver_id, b.diver_id)
+    .all<EntryRow>();
+  const athlete = (row: AliasRow) => ({
+    sex: row.sex as Sex,
+    entries: entries.results.filter((entry) => entry.diverId === row.diver_id),
+  });
+  const athleteA = athlete(a);
+  const athleteB = athlete(b);
+  if (athleteDoubt(relation, athleteA, athleteB) !== null) return skippedPair(pair, "doubt");
+
+  // The names shown can relate differently from the two aliases, after an earlier merge.
+  const shown = athleteNameRelation(a.display_name, b.display_name) ?? relation;
+  const named = async (row: AliasRow, count: number) => ({
+    id: row.diver_id,
+    displayName: row.display_name,
+    entries: count,
+    lastDate: row.last_date,
+    orderVotes: shown === "reversed" ? await orderVotes(d1, row.display_name) : 0,
+  });
+  const namedA = await named(a, athleteA.entries.length);
+  const namedB = await named(b, athleteB.entries.length);
+  const { keep, discard } =
+    shown === "same" ? pickKeptDiver(namedA, namedB) : pickAthleteName(shown, namedA, namedB);
   const candidateId = crypto.randomUUID();
   const resKey = crypto.randomUUID();
   const queries = [
