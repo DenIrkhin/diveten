@@ -113,7 +113,7 @@ Check: `/schedule run diveten-nightly` in the pinned chat reports `ok` or `updat
 
 ## 7. Cloudflare Access for the whole site
 
-The whole prototype site sits behind Cloudflare Access. A dedicated Bypass application keeps only the public privacy policy and support pages, `/privacy` and `/support`, open for the App Store listing and App Review (plus the three `diveten.com` app paths of step 2). A second application, `DiveTen API`, lets one Access service token reach `/api/health` and `/api/ingest*` for Formik nightly ingestion (see the service-token subsection below). The Worker verifies the Access JWT (`Cf-Access-Jwt-Assertion`, RS256) on every other page and asset, and restricts `/admin*` to `OWNER_EMAIL` (returning `403` to other signed-in viewers). It answers `/privacy` and `/support` (exact paths, `GET` and `HEAD`) before any Access check, so a neighbour such as `/privacyx` still needs Access.
+The whole prototype site sits behind Cloudflare Access. A dedicated Bypass application keeps only the public privacy policy and support pages, `/privacy` and `/support`, open for the App Store listing and App Review (plus the three `diveten.com` app paths of step 2). A second application, `DiveTen API`, lets one Access service token reach `/api/health` and `/api/ingest*` for Formik nightly ingestion (see the service-token subsection below). The Worker verifies the Access JWT (`Cf-Access-Jwt-Assertion`; RS256, plus the ML-DSA algorithm in `ACCESS_MLDSA_ALG` when set) on every other page and asset, and restricts `/admin*` to `OWNER_EMAIL` (returning `403` to other signed-in viewers). It answers `/privacy` and `/support` (exact paths, `GET` and `HEAD`) before any Access check, so a neighbour such as `/privacyx` still needs Access.
 
 The exact `/privacy` and `/support` paths remain public on both hosts. The old host redirects
 GET and HEAD to `diveten.com`, which serves the pages.
@@ -141,6 +141,7 @@ GET and HEAD to `diveten.com`, which serves the pages.
    - `DIVETEN_ACCESS_ADMIN_AUD`: the AUD of the separate admin application; required, and different from `DIVETEN_ACCESS_AUD`, when the mode is `separate`
    - `DIVETEN_LEGACY_APP_SIGNIN`: `on` at the first deploy, `off` at the retirement date
    - `DIVETEN_OWNER_EMAIL`: repository secret holding the owner's Access login email
+   - `DIVETEN_ACCESS_MLDSA_ALG`: leave unset. Access signs its tokens with RS256. As soon as `/cdn-cgi/access/certs` lists an ML-DSA key, set it to that key's algorithm (`ML-DSA-44`, `ML-DSA-65` or `ML-DSA-87`) and deploy; RS256 stays accepted, so setting it before Access signs with it is safe
 
    ```bash
    gh variable set DIVETEN_ACCESS_ISSUER --body "https://<team>.cloudflareaccess.com" -R DenIrkhin/diveten
@@ -555,6 +556,14 @@ On desktop screens (`1280 px` and wider), a sticky `240 px` left sidebar lists t
   A second rule, across all files and clubs, pairs a name printed without a comma with another
   diver's `LAST, First` name at any word break (in place or turned around), score 1, unless one
   diver is F and the other M; a pair both rules find keeps its one-edit score.
+  Name variants (a reversed `GIVEN, FAMILY`, `19+` in the name) merge on their own only when one of
+  the two names is new; a broken accent always waits in Duplicates. To merge the ones already
+  stored, first read the list. Make it from a copy of the database, under the ignored `temp/`
+  folder because it names athletes: `bunx wrangler d1 export diveten --remote --output
+  temp/diveten.sql`, `sqlite3 temp/diveten.sqlite < temp/diveten.sql`, then
+  `bun scripts/one-athlete-dry-run.ts temp/diveten.sqlite temp/merge-dry-run.md`. Note a restore
+  point (`bunx wrangler d1 time-travel info diveten`), then run the ingest once with
+  `--merge-existing-names`.
   A third rule, French names, merges two divers with the same French name on its own (undoable in
   Duplicates) and proposes two divers one edit apart in any meets, same F/M sex, scored 0.6 to 1; see
   `docs/ARCHITECTURE.md`.

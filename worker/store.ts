@@ -226,8 +226,8 @@ function buildResultStatements(
         ),
       );
       queries.push(
-        sql`INSERT INTO diver_alias (id, diver_id, raw_name, normalized)
-             SELECT json_extract(value, '$.alias_id'), json_extract(value, '$.diver_id'), json_extract(value, '$.raw_name'), json_extract(value, '$.normalized')
+        sql`INSERT INTO diver_alias (id, diver_id, raw_name, normalized, unmatched)
+             SELECT json_extract(value, '$.alias_id'), json_extract(value, '$.diver_id'), json_extract(value, '$.raw_name'), json_extract(value, '$.normalized'), 1
              FROM json_each(${chunk})
              WHERE NOT EXISTS (SELECT 1 FROM diver_alias WHERE normalized = json_extract(value, '$.normalized'))`.compile(
           db,

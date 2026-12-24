@@ -21,6 +21,7 @@ import {
   type IngestRequestBody,
   type IngestResponse,
   type IngestStateResponse,
+  type MatchedResponse,
   type MergePairResult,
   type MergesResponse,
 } from "../src/ingest/types.ts";
@@ -807,6 +808,7 @@ async function routeIngest(request: Request, env: Bindings): Promise<Response> {
         "d.sex as sex",
         "e.club_id as clubId",
       ])
+      .$if(url.searchParams.get("dedup") === "1", (qb) => qb.select("da.raw_name as rawName"))
       .distinct()
       .orderBy("sourceFileId")
       .orderBy("aliasId")
@@ -827,8 +829,12 @@ async function routeIngest(request: Request, env: Bindings): Promise<Response> {
       const pairs = await env.DB.prepare(
         "SELECT alias_a AS aliasA, alias_b AS aliasB FROM merge_candidate ORDER BY alias_a, alias_b",
       ).all<{ aliasA: string; aliasB: string }>();
+      const unmatched = await env.DB.prepare(
+        "SELECT id FROM diver_alias WHERE unmatched = 1 ORDER BY id",
+      ).all<{ id: string }>();
       body.divers = dates.results;
       body.candidatePairs = pairs.results;
+      body.unmatchedAliases = unmatched.results.map((row) => row.id);
     }
     return Response.json(body, { status: 200, headers: COMMON_HEADERS });
   }
@@ -1013,6 +1019,64 @@ async function routeIngest(request: Request, env: Bindings): Promise<Response> {
       );
     }
     return Response.json(await publishReadyMeets(env), { headers: COMMON_HEADERS });
+  }
+
+  if (pathname === "/api/ingest/matched") {
+    if (request.method !== "POST") {
+      return Response.json(
+        { error: "Method Not Allowed" },
+        { status: 405, headers: { allow: "POST", ...COMMON_HEADERS } },
+      );
+    }
+    const bodyResult = await readBodyWithCap(request, MAX_BODY_BYTES);
+    if (!bodyResult.ok) {
+      return Response.json(
+        { error: "Payload Too Large: envelope exceeds 8 MiB" },
+        { status: 413, headers: COMMON_HEADERS },
+      );
+    }
+    let payload: unknown;
+    try {
+      payload = JSON.parse(new TextDecoder().decode(bodyResult.bytes));
+    } catch {
+      return Response.json(
+        { error: "Invalid JSON body" },
+        { status: 400, headers: COMMON_HEADERS },
+      );
+    }
+    if (
+      !isNonNullableObject(payload) ||
+      !Array.isArray(payload.aliasIds) ||
+      !payload.aliasIds.every((id) => typeof id === "string")
+    ) {
+      return Response.json(
+        { error: "aliasIds must be a list of alias ids" },
+        { status: 400, headers: COMMON_HEADERS },
+      );
+    }
+    try {
+      const budgetDate = await admitIngestForToday(env.DB);
+      if (budgetDate === null) return dailyBudgetRefusal();
+      const results = await env.DB.batch(
+        chunkJsonArray(payload.aliasIds).map((chunk) =>
+          env.DB.prepare(
+            "UPDATE diver_alias SET unmatched = 0 WHERE unmatched = 1 AND id IN (SELECT value FROM json_each(?1))",
+          ).bind(chunk),
+        ),
+      );
+      const rowsWritten = sumRowsWritten(results);
+      const chargeFailure = await chargeIngestForToday(env.DB, budgetDate, rowsWritten);
+      if (chargeFailure) return chargeFailure;
+      const matched = results.reduce((sum, result) => sum + (result.meta.changes ?? 0), 0);
+      const body: MatchedResponse = { matched, rowsWritten };
+      return Response.json(body, { status: 200, headers: COMMON_HEADERS });
+    } catch {
+      console.error("Failed to mark aliases matched");
+      return Response.json(
+        { error: "Internal Server Error" },
+        { status: 500, headers: COMMON_HEADERS },
+      );
+    }
   }
 
   if (pathname === "/api/ingest/merges") {
