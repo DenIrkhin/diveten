@@ -3,7 +3,7 @@
 
 import type { Sex } from "../domain/types.ts";
 import type { AliasPair, DiverObservation } from "../ingest/types.ts";
-import { normalizeClub } from "./clubs.ts";
+import { normalizeClub, withoutTierMark } from "./clubs.ts";
 import { accentCount, frenchKeys } from "./french.ts";
 
 /**
@@ -126,7 +126,7 @@ export function birthYearConflict(entries: AthleteEntry[]): boolean {
 }
 
 export function clubKey(name: string): string {
-  return normalizeClub(name)
+  return normalizeClub(withoutTierMark(name))
     .replace(/\([A-Z]+\)/gu, "")
     .replace(/^L['`’]/u, "")
     .replace(/[^A-Z0-9]/gu, "")

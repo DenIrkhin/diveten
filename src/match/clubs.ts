@@ -1,12 +1,13 @@
 export function normalizeClub(raw: string): string {
-  const name = raw
-    .normalize("NFKD")
-    .replace(/\p{M}/gu, "")
-    .toUpperCase()
-    .trim()
-    .replace(/\s+/g, " ");
-  // A tier event prints its tier before the club (`T1 CAMO`): the club is what follows.
-  return name.replace(/^T\d (?=\S)/, "");
+  return raw.normalize("NFKD").replace(/\p{M}/gu, "").toUpperCase().trim().replace(/\s+/g, " ");
+}
+
+/**
+ * A tier event prints its tier before the club (`T1 CAMO`): the club is what follows. Kept apart
+ * from `normalizeClub`, whose keys merges recorded before this reading still hold.
+ */
+export function withoutTierMark(raw: string): string {
+  return raw.trim().replace(/^T\d\s+(?=\S)/i, "");
 }
 
 /**
@@ -19,8 +20,11 @@ export function isCategoryCountClub(
   diveCount: number | null,
 ): boolean {
   if (!rawClub || !group) return false;
-  // Sex, age group (`C2`, `Open`, `Mixe`), an optional second tier, then the dive count.
-  const match = rawClub.trim().match(/^([FMGO])([A-F]\d?|Open|Mixe?)(?:T2)?\s*(\d+)$/i);
+  // Sex, age group (`C2`, `Open`, `Mixe`), an optional second tier, then the dive count. A tier
+  // digit needs `T2` or a space after it: `MA10` is group A with 10 dives.
+  const match = rawClub
+    .trim()
+    .match(/^([FMGO])([A-F](?:\d(?=T2|\s))?|Open|Mixe?)(?:T2)?\s*(\d+)$/i);
   if (!match) return false;
 
   const clubGroupToken = match[2].toUpperCase().replace(/\d$/, "");
@@ -32,7 +36,7 @@ export function isCategoryCountClub(
     return /^(?:Senior|Open|Other|Autre|Mixed?)\b/i.test(trimmedGroup);
   }
 
-  const groupLetterMatch = trimmedGroup.match(/^([A-F])\b/i);
+  const groupLetterMatch = trimmedGroup.match(/^([A-F])\d?\b/i);
   if (!groupLetterMatch) return false;
   return groupLetterMatch[1].toUpperCase() === clubGroupToken;
 }

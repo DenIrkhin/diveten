@@ -1,5 +1,5 @@
 import { type CompiledQuery, type Kysely, sql } from "kysely";
-import { normalizeClub } from "../../src/match/clubs.ts";
+import { normalizeClub, withoutTierMark } from "../../src/match/clubs.ts";
 import { normalizeName } from "../../src/match/names.ts";
 import { isMeetLevel } from "../app/level.ts";
 import {
@@ -1191,9 +1191,21 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
     const onTarget = await env.DB.prepare("SELECT id, raw_club FROM entry WHERE club_id = ?1")
       .bind(record.to_club_id)
       .all<{ id: string; raw_club: string | null }>();
-    const underSourceCodes = onTarget.results.filter(
-      (row) => row.raw_club !== null && aliasKeys.has(normalizeClub(row.raw_club)),
-    );
+    const targetCodes = await env.DB.prepare("SELECT normalized FROM club_alias WHERE club_id = ?1")
+      .bind(record.to_club_id)
+      .all<{ normalized: string }>();
+    const targetKeys = new Set(targetCodes.results.map((row) => row.normalized));
+    // A tier print (`T1 CAMO`) joined its club under the code without the tier, unless it has a
+    // code of its own.
+    const underSourceCodes = onTarget.results.filter((row) => {
+      if (row.raw_club === null) return false;
+      const printed = normalizeClub(row.raw_club);
+      return (
+        aliasKeys.has(printed) ||
+        ((recorded.has(row.id) || !targetKeys.has(printed)) &&
+          aliasKeys.has(normalizeClub(withoutTierMark(row.raw_club))))
+      );
+    });
     if (
       record.aliases_on_target !== aliasKeys.size ||
       underSourceCodes.length !== recorded.size ||

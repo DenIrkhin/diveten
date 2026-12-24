@@ -83,9 +83,9 @@ const JUDGE_NUMBER = /Judge (\d+):/g;
 const DIVE =
   /^\s*(?:(\d+(?:\.\d)?M)\s+)?[.`]?(H?[\dO]{3,4}[A-F]?(?:\s+[\dO]{3,4}[A-F])?)\s+(\d\.\d?)\s+(\d{1,2}\.\d(?:\s*\d{1,2}\.\d)*?)\s+(\d{1,3}\.\d{2})(?:\s+(-\d+(?:\.\d+)?|Balk))?(?:\s+(\d{1,4}\.\d{2})\s+\((\d+)\))?$/;
 // A failed dive whose DD is printed as a lone dot (`5132A .   10.0 … 0.00`). The code can have
-// lost a digit (`31B`). Read only when it scored nothing, with DD 0.
+// lost a digit (`31B`). Read only when it scored nothing, with DD 0. Captures match `DIVE`'s.
 const UNRATED_DIVE =
-  /^\s*(?:(\d+(?:\.\d)?M)\s+)?[.`]?([\dO]{2,4}[A-F]?)\s+\.\s+(\d{1,2}\.\d(?:\s*\d{1,2}\.\d)*?)\s+(0\.00)(?:\s+(\d{1,4}\.\d{2})\s+\((\d+)\))?$/;
+  /^\s*(?:(\d+(?:\.\d)?M)\s+)?[.`]?([\dO]{2,4}[A-F]?)\s+(\.)\s+(\d{1,2}\.\d(?:\s*\d{1,2}\.\d)*?)\s+(0\.00)(?:\s+(-\d+(?:\.\d+)?|Balk))?(?:\s+(\d{1,4}\.\d{2})\s+\((\d+)\))?$/;
 // pdftotext can glue the first score to the DD before it: `105B 2.65.5 …` is DD 2.6, score 5.5.
 const GLUED_DD_SCORE = /^(.*[\dO]{3,4}[A-F]?\s+\d\.\d)(\d{1,2}\.\d.*)$/;
 // A balk takes 2 points off each counted score; the printed points already have it off.
@@ -516,6 +516,8 @@ function readDive(
 ): BookletDive {
   const [, height, code, dd, scoresText, points, penalty, runningTotal, rankAfter] = match;
   const scores = (scoresText.match(SCORE) ?? []).map(Number);
+  // A lone dot for the DD (`UNRATED_DIVE`): the dive scored nothing and has no DD to check.
+  const unrated = dd === ".";
   // A blank DD: the first 0.0 score was read as the DD.
   if (Number(dd) === 0) scores.unshift(0);
   const previous = entry.dives.at(-1);
@@ -527,7 +529,7 @@ function readDive(
     height: height ?? null,
     diverIndexes: [],
     code: code.replaceAll("O", "0").replace(/\s+/, "/"),
-    dd: Number(dd),
+    dd: unrated ? 0 : Number(dd),
     scores,
     penalty:
       penalty === undefined ? 0 : penalty === "Balk" ? BALK_PENALTY : Math.abs(Number(penalty)),
@@ -537,17 +539,19 @@ function readDive(
       : (hundredths(previous?.runningTotal ?? 0) + hundredths(Number(points))) / 100,
     rankAfter: printedTotal ? Number(rankAfter) : null,
     performed: !(scores.every((score) => score === 0) && hundredths(Number(points)) === 0),
-    check: "ok",
+    check: unrated ? "skipped" : "ok",
   };
   const synchro = isSynchroEvent(event) || entry.divers.length === 2;
   const failures: string[] = [];
   let synchroReason: string | null = null;
   let synchroProblem: BookletProblem | null = null;
-  const expected = synchro
-    ? expectedSynchroPoints(scores, dive.dd, dive.penalty)
-    : event.apparatus === "rip"
-      ? expectedRipPoints(scores, dive.dd, dive.penalty)
-      : expectedPoints(scores, dive.dd, dive.penalty);
+  const expected = unrated
+    ? 0
+    : synchro
+      ? expectedSynchroPoints(scores, dive.dd, dive.penalty)
+      : event.apparatus === "rip"
+        ? expectedRipPoints(scores, dive.dd, dive.penalty)
+        : expectedPoints(scores, dive.dd, dive.penalty);
   if (expected === null) {
     // A synchro panel of another size than 7 or 9 judges has no rule yet.
     if (synchro) dive.check = "skipped";
@@ -863,7 +867,8 @@ export function parseIssBooklet(text: string): ParsedBooklet {
         const dive =
           DIVE.exec(line.text) ??
           (glued === null ? null : DIVE.exec(`${glued[1]}${glued[3]} ${glued[2]}${glued[4]}`)) ??
-          (gluedScore === null ? null : DIVE.exec(`${gluedScore[1]} ${gluedScore[2]}`));
+          (gluedScore === null ? null : DIVE.exec(`${gluedScore[1]} ${gluedScore[2]}`)) ??
+          UNRATED_DIVE.exec(line.text);
         if (dive !== null) {
           firstDive ??= line.no;
           if (entry === null)
@@ -874,31 +879,6 @@ export function parseIssBooklet(text: string): ParsedBooklet {
           } else {
             entry.dives.push(readDive(dive, line.no, event, entry, problems, synchroMisses));
           }
-          continue;
-        }
-        const unrated = entry === null ? null : UNRATED_DIVE.exec(line.text);
-        if (entry !== null && unrated !== null) {
-          firstDive ??= line.no;
-          const [, height, code, scoresText, points, runningTotal, rankAfter] = unrated;
-          const scores = (scoresText.match(SCORE) ?? []).map(Number);
-          entry.dives.push({
-            line: line.no,
-            roundNo: entry.dives.length + 1,
-            height: height ?? null,
-            diverIndexes: [],
-            code: code.replaceAll("O", "0"),
-            dd: 0,
-            scores,
-            penalty: 0,
-            points: Number(points),
-            runningTotal:
-              runningTotal === undefined
-                ? (entry.dives.at(-1)?.runningTotal ?? 0)
-                : Number(runningTotal),
-            rankAfter: rankAfter === undefined ? null : Number(rankAfter),
-            performed: scores.some((score) => score !== 0),
-            check: "skipped",
-          });
           continue;
         }
         // A slot with no dive code adds no dive; a printed running total must not move.

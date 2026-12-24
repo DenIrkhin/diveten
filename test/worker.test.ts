@@ -9039,6 +9039,41 @@ describe("Worker re-read of stored booklets and one meet per set of results", ()
     expect(await rereadStatus()).toEqual([]);
   });
 
+  test("a tier-marked club is stored without its tier and a merge of it can still be undone", async () => {
+    // The booklet that prints the tier comes first: the club must not be named after it.
+    const tiered = fresh();
+    for (const event of tiered.events) {
+      for (const entry of event.entries) {
+        if (entry.club === "ESPCLUBX") entry.club = "T1 ESPCLUBX";
+      }
+    }
+    expect((await post(SHA_A, tiered, { version: "1.0.0" })).status).toBe(201);
+    const clubs = await worker.db
+      .prepare("SELECT id, code, name FROM club WHERE code IN ('CLUBX', 'ESPCLUBX', 'T1 ESPCLUBX')")
+      .all<{ id: string; code: string; name: string }>();
+    expect(clubs.results.map((club) => club.name).sort()).toEqual(["CLUBX", "ESPCLUBX"]);
+    const id = (code: string) => clubs.results.find((club) => club.code === code)?.id;
+    const printed = () =>
+      count("entry", `raw_club = 'T1 ESPCLUBX' AND club_id = '${id("ESPCLUBX")}'`);
+    const joined = await printed();
+    expect(joined).toBeGreaterThan(0);
+
+    expect(
+      (
+        await adminPost("/admin/api/clubs/merge", {
+          fromClubId: id("ESPCLUBX"),
+          toClubId: id("CLUBX"),
+        })
+      ).status,
+    ).toBe(200);
+    const record = await worker.db
+      .prepare("SELECT id FROM club_merge_undo WHERE from_club_id = ?")
+      .bind(id("ESPCLUBX") ?? "")
+      .first<{ id: number }>();
+    expect((await adminPost(`/admin/api/club-merges/${record?.id}/undo`, {})).status).toBe(200);
+    expect(await printed()).toBe(joined);
+  });
+
   test("a club merge undo survives a re-read of the same booklet and is refused once a re-read adds a result under the source club's code", async () => {
     expect((await post(SHA_A, fresh(), { version: "1.0.0" })).status).toBe(201);
     const clubIdOf = async (code: string) =>

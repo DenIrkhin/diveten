@@ -3,7 +3,7 @@ import type { BookletEvent, ParsedBooklet } from "../src/domain/types.ts";
 import { compareParserVersions, resultsFingerprint } from "../src/ingest/booklet.ts";
 import { countPlannedBookletRows, INGEST_REQUEST_ROW_CEILING } from "../src/ingest/budget.ts";
 import type { IngestResponse, IngestSource } from "../src/ingest/types.ts";
-import { isCategoryCountClub, normalizeClub } from "../src/match/clubs.ts";
+import { isCategoryCountClub, normalizeClub, withoutTierMark } from "../src/match/clubs.ts";
 import { normalizeName } from "../src/match/names.ts";
 import {
   buildSexRefreshQuery,
@@ -116,15 +116,16 @@ function buildResultStatements(
       ) {
         continue;
       }
-      const rawTrim = entry.club.trim();
-      if (!rawTrim) continue;
-      const normalized = normalizeClub(rawTrim);
+      // The entry keeps the print; the club is stored without its tier mark.
+      const club = withoutTierMark(entry.club);
+      if (!club) continue;
+      const normalized = normalizeClub(club);
       if (!clubMap.has(normalized)) {
         clubMap.set(normalized, {
           id: crypto.randomUUID(),
-          code: rawTrim,
-          name: rawTrim,
-          raw_code: rawTrim,
+          code: club,
+          name: club,
+          raw_code: club,
           normalized,
         });
       }
@@ -322,7 +323,7 @@ function buildResultStatements(
       const normalizedClub =
         event.apparatus === "team" || isCatCount || !rawClubTrim
           ? null
-          : normalizeClub(rawClubTrim);
+          : normalizeClub(withoutTierMark(rawClubTrim));
 
       entryRows.push({
         id: entryId,

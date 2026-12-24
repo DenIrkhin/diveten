@@ -47,6 +47,9 @@ describe("decodeDive", () => {
   test("a path segment names a code or a synchro pair's two codes", () => {
     expect(diveCodeFromPath("401C%2F201B")).toBe("401C/201B");
     expect(diveCodeFromPath("H100A")).toBe("H100A");
+    // The parser stores a code printed with no position letter or short a digit: it has a page too.
+    expect(diveCodeFromPath("5221")).toBe("5221");
+    expect(diveCodeFromPath("31B")).toBe("31B");
     for (const segment of ["%E0", "401C%2F", "<b>"]) expect(diveCodeFromPath(segment)).toBeNull();
   });
 });
