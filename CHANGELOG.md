@@ -4,6 +4,8 @@
 - The iOS app is version 1.1.0: the next App Store update after 1.0.4.
 - In the iOS app, the share sheet of a result's picture offers "Save Image", which keeps it in
   Photos.
+- In the iOS app, the note on hiding a profile points to diveten.com/support instead of "the person
+  who invited you", which was wrong for someone nobody invited.
 - In the iOS app, VoiceOver names totals and entry counts, says a failed sign-in, search and
   Compare results, load errors and a tapped day's meets, reads the follow star as on or off and a page's title as a
   heading, and in the month calendar stops only on days with a meet and on today. That calendar

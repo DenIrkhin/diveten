@@ -2608,13 +2608,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "To hide a profile, ask the person who invited you."
+            "value" : "To hide a profile, see diveten.com/support."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pour masquer un profil, demandez à la personne qui vous a invité."
+            "value" : "Pour masquer un profil, consultez diveten.com/support."
           }
         }
       }
@@ -2625,13 +2625,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "To hide this profile, ask the person who invited you."
+            "value" : "To hide this profile, see diveten.com/support."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pour masquer ce profil, demandez à la personne qui vous a invité."
+            "value" : "Pour masquer ce profil, consultez diveten.com/support."
           }
         }
       }
