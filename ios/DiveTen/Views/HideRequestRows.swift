@@ -3,8 +3,9 @@ import SwiftUI
 
 /// The rows at the foot of a diver's page that ask DiveTen to hide the profile. The button says that
 /// nothing is hidden by the tap and that a person answers. Its alert sends the request, alone or with
-/// a request to remove the sender's own sign-in; both are done by hand in `/admin`. Once sent, the
-/// outcome replaces the button; after a failure the button stays.
+/// a request to remove the sender's own sign-in; both are done by hand, from `/admin`. Once sent, the
+/// outcome replaces the button. After a failure the button stays, under the outcome: the rows are the
+/// page's last, so words added below it would sit behind the tab bar.
 struct HideRequestRows: View {
     @Environment(AppModel.self) private var model
     let t: AppText
@@ -14,6 +15,11 @@ struct HideRequestRows: View {
     @State private var outcome: Result<HideRequestAnswer, APIError>?
 
     var body: some View {
+        if let outcome {
+            Text(Self.words(outcome, t))
+                .font(Theme.TypeScale.note)
+                .accessibilityIdentifier("athlete.hide.status")
+        }
         switch outcome {
         case .success(.received), .success(.already):
             EmptyView()
@@ -47,11 +53,6 @@ struct HideRequestRows: View {
             } message: {
                 Text(t(.hideAskMessage))
             }
-        }
-        if let outcome {
-            Text(Self.words(outcome, t))
-                .font(Theme.TypeScale.note)
-                .accessibilityIdentifier("athlete.hide.status")
         }
     }
 
