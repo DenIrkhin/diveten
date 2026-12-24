@@ -343,6 +343,18 @@ extension XCTestCase {
         XCTAssertTrue(eventually { !close.exists }, "Réglages closed")
     }
 
+    /// The star of a diver's page, a switch to VoiceOver.
+    @MainActor
+    func followStar(_ app: XCUIApplication) -> XCUIElement {
+        app.switches["athlete.follow"]
+    }
+
+    /// Whether VoiceOver reads the star as on: this device follows the diver.
+    @MainActor
+    func isOn(_ star: XCUIElement) -> Bool {
+        star.value as? String == "1"
+    }
+
     /// The first element with this accessibility identifier.
     @MainActor
     func element(_ app: XCUIApplication, _ id: String) -> XCUIElement {

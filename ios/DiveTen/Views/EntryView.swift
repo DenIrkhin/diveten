@@ -50,6 +50,8 @@ private struct EntryDives: View {
                         .foregroundStyle(Theme.Palette.onHeroSecondary)
                     Text(verbatim: "\(t(.finalRank, ["rank": rankText])) — \(t.points(reply.entry.total))")
                         .font(Theme.TypeScale.rowTitle)
+                        .accessibilityLabel(
+                            Text(verbatim: "\(t(.finalRank, ["rank": rankText])), \(t(.colTotal)) \(t.points(reply.entry.total))"))
                     if let carried = reply.entry.carriedTotal {
                         Text(t(.carried, ["points": t.points(carried)]))
                             .font(Theme.TypeScale.meta)

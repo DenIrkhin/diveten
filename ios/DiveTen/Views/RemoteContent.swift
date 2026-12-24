@@ -5,7 +5,7 @@ import SwiftUI
 /// down and when the app comes back from the background. Shows a spinner, the reply, or the error in
 /// the app's language (`ErrorView`); a pull or a return whose load fails keeps the reply shown. A
 /// saved copy shows under the line "Affiché hors ligne, mis à jour le …". `onLoad` sees each reply
-/// once it is shown.
+/// once it is shown. VoiceOver says an error as it replaces the spinner.
 struct RemoteContent<Value: Sendable, Content: View>: View {
     @Environment(AppModel.self) private var model
     private let t: AppText
@@ -92,6 +92,7 @@ struct RemoteContent<Value: Sendable, Content: View>: View {
         if keepingRows, case .failed = next, case .loaded = phase { return }
         phase = next
         if case .loaded(let value, _) = next { onLoad(value) }
+        if !keepingRows, case .failed(let error) = next { model.announceError(error, in: t) }
     }
 }
 

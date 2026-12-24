@@ -5,7 +5,8 @@ import SwiftUI
 /// after leaving the sample data, and when Access refuses the token. One tap on "Se connecter"
 /// starts the login (`AppModel.signIn(with:)`: Safari's ephemeral login sheet, where a passkey or an
 /// emailed code both work, then the code exchange of api/v1/README.md, App sign-in). Under it,
-/// "Explorer avec des données d'exemple" opens the app on the bundled sample replies instead.
+/// "Explorer avec des données d'exemple" opens the app on the bundled sample replies instead. VoiceOver
+/// says a failed sign-in as it shows.
 struct SignInView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.webAuthenticationSession) private var webAuthenticationSession
@@ -31,7 +32,12 @@ struct SignInView: View {
                 Button {
                     // Copied out of the environment before the task starts, as Swift 6 asks.
                     let session = webAuthenticationSession
-                    Task { await model.signIn(with: session) }
+                    Task {
+                        await model.signIn(with: session)
+                        // Said here, not on a change of `signInFailed`: a second failure that comes at once
+                        // leaves no change to observe.
+                        if model.signInFailed { model.announce(t(.signInFailed), urgent: true) }
+                    }
                 } label: {
                     Text(t(.signIn))
                         .foregroundStyle(Theme.Palette.onFill)

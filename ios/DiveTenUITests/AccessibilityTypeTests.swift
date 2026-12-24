@@ -60,7 +60,8 @@ final class AccessibilityTypeTests: XCTestCase {
         let meet = row(app, "meets.row", Self.omnium)
         reveal(app, meet)
         meet.tap()
-        XCTAssertTrue(element(app, "meet.event").waitForExistence(timeout: 10), "meet.event")
+        // At AX3 the events start below the fold, where the list has not built them yet.
+        XCTAssertTrue(element(app, "meet.list").waitForExistence(timeout: 10), "meet.list")
     }
 
     /// From the meets list: the Omnium, then its event `event`.
@@ -102,7 +103,10 @@ final class AccessibilityTypeTests: XCTestCase {
         reveal(app, dive)
         logCheck("A1", "\(device) AX3 entry.dive=\"\(dive.label)\" frame=\(dive.frame)")
         XCTAssertTrue(dive.label.contains("Pén. -2, Points 32.00, Cumul 32.00, Rang 2"), dive.label)
-        for _ in 0..<4 where dive.frame.minY > app.frame.height * 0.3 { app.swipeUp() }
+        // At AX3 the row takes most of the screen, so a swipe runs past it: drag its top to 15% down.
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
+        let up = start.withOffset(CGVector(dx: 0, dy: app.frame.height * 0.15 - dive.frame.minY))
+        start.press(forDuration: 0.05, thenDragTo: up, withVelocity: .slow, thenHoldForDuration: 0.3)
         logCheck("A1", "\(device) AX3 entry.dive scrolled for the shot minY=\(dive.frame.minY) maxY=\(dive.frame.maxY) screen=\(app.frame.height)")
         XCTAssertLessThanOrEqual(dive.frame.maxY, app.frame.height * 0.85, "entry.dive is not whole on screen")
         shot(app, "fr", "A1-entry-ax3")
@@ -135,8 +139,30 @@ final class AccessibilityTypeTests: XCTestCase {
         shot(app, "fr", "A1-athlete-board-results-ax3")
     }
 
+    /// At AX5 the five level chips of the meets list wrap: each is whole on screen with no sideways
+    /// scroll, and a tap on the last one chooses it.
+    @MainActor
+    func testLevelChipsWrapAtAX5() throws {
+        let app = launch(Self.ax5)
+        let chips = ["all", "regional", "provincial", "national", "international"]
+            .map { app.buttons["meets.level.\($0)"] }
+        XCTAssertTrue(chips[0].waitForExistence(timeout: 10), "meets.level.all")
+        let frames = chips.map(\.frame)
+        logCheck("CHIPS", "\(device) AX5 frames=\(frames) screen=\(app.frame)")
+        for frame in frames {
+            XCTAssertGreaterThanOrEqual(frame.minX, app.frame.minX)
+            XCTAssertLessThanOrEqual(frame.maxX, app.frame.maxX)
+            XCTAssertGreaterThanOrEqual(frame.height, 44, "touch target height")
+        }
+        reveal(app, chips[4])
+        chips[4].tap()
+        XCTAssertTrue(eventually { chips[4].isSelected }, "International is chosen")
+        shot(app, "fr", "level-chips-ax5")
+    }
+
     /// A3. At AX5 the month grid of December 2026 stays inside the screen, and the Invitation's days
-    /// still open their meet.
+    /// still open their meet. They are the only days VoiceOver stops on; the 5th, a Saturday, and the
+    /// 6th, a Sunday, are in the grid's last and first columns.
     @MainActor
     func testMonthGridFitsAtAX5() throws {
         let app = launch(Self.ax5)
@@ -146,7 +172,7 @@ final class AccessibilityTypeTests: XCTestCase {
         month.tap()
         XCTAssertTrue(text(app, "décembre 2026").waitForExistence(timeout: 10), "décembre 2026")
         let days = app.buttons.matching(identifier: "calendar.day")
-        XCTAssertTrue(eventually { days.count == 31 }, "days: \(days.count)")
+        XCTAssertTrue(eventually { days.count == 3 }, "days: \(days.count)")
         let frames = days.allElementsBoundByIndex.map(\.frame)
         let minX = frames.map(\.minX).min() ?? -1
         let maxX = frames.map(\.maxX).max() ?? .infinity
@@ -160,7 +186,7 @@ final class AccessibilityTypeTests: XCTestCase {
                 .matching(NSPredicate(format: "identifier == 'calendar.day' AND label BEGINSWITH %@", date + ","))
                 .firstMatch
             XCTAssertTrue(cell.exists && cell.isEnabled, date)
-            XCTAssertTrue(cell.label.hasSuffix("1 compétition"), cell.label)
+            XCTAssertTrue(cell.label.hasSuffix("1 compétition, Provincial"), cell.label)
             first = first ?? cell
         }
         let firstDay = try XCTUnwrap(first)
@@ -169,8 +195,8 @@ final class AccessibilityTypeTests: XCTestCase {
     }
 
     /// A3. At AX5, the largest text size, a diver page's bar keeps the back button and the star side
-    /// by side, both on screen, the star 44 pt or more each way; a tap still follows and selects the
-    /// star, whose name stays Suivre and the diver's name.
+    /// by side, both on screen, the star 44 pt or more each way; a tap still follows and turns the
+    /// star on, whose name stays Suivre and the diver's name.
     @MainActor
     func testFollowStarAtAX5() throws {
         let app = launch(Self.ax5)
@@ -181,7 +207,7 @@ final class AccessibilityTypeTests: XCTestCase {
         let alice = row(app, "club.athlete", "COURVILLE, Alice")
         reveal(app, alice)
         alice.tap()
-        let star = app.buttons["athlete.follow"]
+        let star = followStar(app)
         XCTAssertTrue(star.waitForExistence(timeout: 10), "athlete.follow")
         let backButton = app.navigationBars.buttons.element(boundBy: 0)
         let window = app.windows.firstMatch.frame
@@ -199,18 +225,18 @@ final class AccessibilityTypeTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(star.frame.width, 44, "touch target width")
         XCTAssertGreaterThanOrEqual(star.frame.height, 44, "touch target height")
         XCTAssertEqual(star.label, "Suivre COURVILLE, Alice")
-        XCTAssertFalse(star.isSelected, "not selected before the tap")
+        XCTAssertFalse(isOn(star), "off before the tap")
         star.tap()
-        let selected = eventually { star.isSelected }
-        logCheck("A1", "\(device) AX5 after the tap: label=\"\(star.label)\" selected=\(star.isSelected)")
-        XCTAssertTrue(selected, "selected after the tap")
+        let selected = eventually { isOn(star) }
+        logCheck("A1", "\(device) AX5 after the tap: label=\"\(star.label)\" on=\(isOn(star))")
+        XCTAssertTrue(selected, "on after the tap")
         XCTAssertEqual(star.label, "Suivre COURVILLE, Alice", "the same name once followed")
         shot(app, "fr", "a3-largest-type")
     }
 
     /// A4. At the default size a row's label starts with the rank: "Rang 1" for Alice, "Rang 2" with
     /// "Visiteur" for Chloé, "Hors concours" for Zoé, "Rang 1" on Alice's newest result, and
-    /// "Rank 1" in English.
+    /// "Rank 1" in English. Each ends with its total, named: "Total 78.20".
     @MainActor
     func testRanksReadAsRang() throws {
         let app = launch()
@@ -224,6 +250,8 @@ final class AccessibilityTypeTests: XCTestCase {
         logCheck("A4", "\(device) fr chloe=\"\(chloe.label)\"")
         logCheck("A4", "\(device) fr zoe=\"\(zoe.label)\"")
         XCTAssertTrue(alice.label.hasPrefix("Rang 1, COURVILLE, Alice"), alice.label)
+        XCTAssertTrue(alice.label.hasSuffix(", Total 78.20"), alice.label)
+        XCTAssertTrue(zoe.label.hasSuffix(", Total 55.00"), zoe.label)
         XCTAssertTrue(chloe.label.contains("Rang 2") && chloe.label.contains("Visiteur"), chloe.label)
         XCTAssertTrue(zoe.label.hasPrefix("Hors concours"), zoe.label)
 
@@ -235,6 +263,7 @@ final class AccessibilityTypeTests: XCTestCase {
         XCTAssertTrue(newest.waitForExistence(timeout: 10), "athlete.result")
         logCheck("A4", "\(device) fr athlete.result=\"\(newest.label)\"")
         XCTAssertTrue(newest.label.contains("Rang 1"), newest.label)
+        XCTAssertTrue(newest.label.hasSuffix(", Total 78.20"), newest.label)
         app.terminate()
 
         let english = launch(language: "en")
@@ -243,6 +272,20 @@ final class AccessibilityTypeTests: XCTestCase {
         XCTAssertTrue(aliceEn.waitForExistence(timeout: 10), "Alice in English")
         logCheck("A4", "\(device) en alice=\"\(aliceEn.label)\"")
         XCTAssertTrue(aliceEn.label.hasPrefix("Rank 1, COURVILLE, Alice"), aliceEn.label)
+        XCTAssertTrue(aliceEn.label.hasSuffix(", Total 78.20"), aliceEn.label)
+    }
+
+    /// An event's row ends with its number of entries and what they are: divers, or a synchro's pairs.
+    @MainActor
+    func testEventCountsAreNamed() throws {
+        for (language, counts) in [("fr", ["3 plongeurs", "1 duo"]), ("en", ["3 divers", "1 pair"])] {
+            let app = launch(language: language)
+            openOmnium(app)
+            for count in counts {
+                XCTAssertTrue(row(app, "meet.event", ", \(count)").waitForExistence(timeout: 10), count)
+            }
+            app.terminate()
+        }
     }
 
     /// A5. The ranking with one visitor and one exhibition entry ends with the legend, HC first, in

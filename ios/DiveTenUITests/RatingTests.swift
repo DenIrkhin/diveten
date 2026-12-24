@@ -26,18 +26,18 @@ final class RatingTests: XCTestCase {
         let alice = row(app, "club.athlete", "COURVILLE, Alice")
         XCTAssertTrue(alice.waitForExistence(timeout: 10), "club.athlete")
         alice.tap()
-        let follow = app.buttons["athlete.follow"]
+        let follow = followStar(app)
         XCTAssertTrue(follow.waitForExistence(timeout: 10), "athlete.follow")
         return follow
     }
 
-    /// Taps the follow button and waits until it is selected (following) or not (not following).
+    /// Taps the follow button and waits until it is on (following) or off (not following).
     @MainActor
-    private func tap(_ follow: XCUIElement, selected: Bool) {
+    private func tap(_ follow: XCUIElement, on expected: Bool) {
         follow.tap()
         XCTAssertTrue(
-            eventually { follow.isSelected == selected },
-            "athlete.follow selected=\(follow.isSelected), expected \(selected)")
+            eventually { isOn(follow) == expected },
+            "athlete.follow on=\(isOn(follow)), expected \(expected)")
     }
 
     /// Waits past the prompt's 2-second delay, then goes back from Alice's page to Clubs.
@@ -83,7 +83,7 @@ final class RatingTests: XCTestCase {
     func testFollowAsksFromTheSecondDayOnce() throws {
         var app = launch()
         openTab(app, "tab.clubs")
-        tap(openAlice(app), selected: true)
+        tap(openAlice(app), on: true)
         waitThenBackToClubs(app)
         let firstDay = reviewProof(app)
         XCTAssertEqual(firstDay, "review_asks=0 review_prompts=0")
@@ -91,14 +91,14 @@ final class RatingTests: XCTestCase {
 
         app = launch(environment: ["DIVETEN_REVIEW_DAYS": Self.earlierDay])
         openTab(app, "tab.clubs")
-        tap(openAlice(app), selected: true)
+        tap(openAlice(app), on: true)
         waitThenBackToClubs(app)
         XCTAssertTrue(eventually { reviewProof(app) == "review_asks=1 review_prompts=1" }, reviewProof(app))
         logCheck("A2", "\(device) day 2, first follow: \(reviewProof(app))")
 
         let follow = openAlice(app)
-        tap(follow, selected: false)
-        tap(follow, selected: true)
+        tap(follow, on: false)
+        tap(follow, on: true)
         waitThenBackToClubs(app)
         let again = reviewProof(app)
         XCTAssertEqual(again, "review_asks=1 review_prompts=1")
@@ -114,7 +114,7 @@ final class RatingTests: XCTestCase {
         logCheck("A2", "\(device) day 3, at open: \(reviewProof(app))")
 
         openTab(app, "tab.clubs")
-        tap(openAlice(app), selected: true)
+        tap(openAlice(app), on: true)
         waitThenBackToClubs(app)
         let afterFollow = reviewProof(app)
         XCTAssertEqual(afterFollow, "review_asks=1 review_prompts=1")
@@ -157,7 +157,7 @@ final class RatingTests: XCTestCase {
             "Set TEST_RUNNER_DIVETEN_REVIEW_PROMPT=1 to show Apple's rating prompt.")
         let app = launch(["-ui-testing-review-prompt"], environment: ["DIVETEN_REVIEW_DAYS": Self.earlierDay])
         openTab(app, "tab.clubs")
-        tap(openAlice(app), selected: true)
+        tap(openAlice(app), on: true)
         Thread.sleep(forTimeInterval: 5)
         shot(app, "fr", "a2-prompt", screen: true)
         logCheck("A2", "\(device) prompt run: whole screen saved as \(device)-fr-a2-prompt")

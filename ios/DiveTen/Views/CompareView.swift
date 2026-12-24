@@ -243,8 +243,7 @@ private struct Comparison: View {
                         if let best = side.1 {
                             resultButton(best.result.meet, best.result.event.ordinal, best.result.entry) {
                                 diverName(side.0)
-                                Text(t.points(best.result.entry.total))
-                                    .font(Theme.TypeScale.points)
+                                TotalText(t: t, total: best.result.entry.total)
                                 Text(
                                     "\(best.result.meet.name) · \(t.dates(best.result.meet.startDate, best.result.meet.endDate))"
                                 )

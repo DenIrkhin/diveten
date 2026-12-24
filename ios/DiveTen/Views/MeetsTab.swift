@@ -100,18 +100,20 @@ private struct MeetsList: View {
     }
 }
 
-/// One meet: name, pool, dates, then the events and athletes counts.
+/// One meet: name, pool, dates, then the events and athletes counts. At the accessibility text sizes
+/// the level tag goes on the line under the name, so the name keeps the row's whole width.
 struct MeetRow: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     let t: AppText
     let meet: MeetListItem
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Space.xs) {
-            HStack(alignment: .firstTextBaseline, spacing: Theme.Space.s) {
-                Text(meet.name)
-                    .font(Theme.TypeScale.rowTitle)
-                if let level = meet.level, let label = levelLabel(level, t) {
-                    CapsuleTag(text: label)
+            if typeSize.isAccessibilitySize {
+                nameAndLevel
+            } else {
+                HStack(alignment: .firstTextBaseline, spacing: Theme.Space.s) {
+                    nameAndLevel
                 }
             }
             if let venue = meet.venue {
@@ -130,6 +132,15 @@ struct MeetRow: View {
         .padding(.vertical, Theme.Space.xs)
         .accessibilityElement(children: .combine)
     }
+
+    /// The meet's name, then its level tag when it has a level.
+    @ViewBuilder private var nameAndLevel: some View {
+        Text(meet.name)
+            .font(Theme.TypeScale.rowTitle)
+        if let level = meet.level, let label = levelLabel(level, t) {
+            CapsuleTag(text: label)
+        }
+    }
 }
 
 /// The web's label of a known level (`LEVEL_LABELS`, `worker/i18n.ts:1118-1121`); `nil` for `unknown`.
@@ -144,20 +155,18 @@ private func levelLabel(_ level: MeetLevel, _ t: AppText) -> String? {
 }
 
 /// The web's level chips (`worker/app/render.ts:434-443`): Toutes, then the levels in the web's
-/// order (`worker/app/level.ts:4`). A plain `HStack`, not lazy, so every chip is in the
-/// accessibility tree.
+/// order (`worker/app/level.ts:4`). They wrap onto more lines when the screen is too narrow or the
+/// text too large for one, so every chip shows with no sideways scroll.
 private struct LevelChips: View {
     let t: AppText
     @Binding var selection: MeetLevel?
     private static let levels: [MeetLevel] = [.regional, .provincial, .national, .international]
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: Theme.Space.s) {
-                chip(nil, label: t(.filterAll), id: "all")
-                ForEach(Self.levels, id: \.self) { level in
-                    chip(level, label: levelLabel(level, t) ?? level.rawValue, id: level.rawValue)
-                }
+        WrappingRow(spacing: Theme.Space.s) {
+            chip(nil, label: t(.filterAll), id: "all")
+            ForEach(Self.levels, id: \.self) { level in
+                chip(level, label: levelLabel(level, t) ?? level.rawValue, id: level.rawValue)
             }
         }
         .accessibilityElement(children: .contain)
@@ -176,12 +185,51 @@ private struct LevelChips: View {
                 .padding(.horizontal, Theme.Space.m)
                 .padding(.vertical, Theme.Space.xs)
                 .background(isSelected ? Theme.Palette.brand : Theme.Palette.surfaceRaised, in: Capsule())
+                // Keeps wrapped lines apart where a capsule is taller than the 44 pt below.
+                .padding(.vertical, Theme.Space.xxs)
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.borderless)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityIdentifier("meets.level.\(id)")
+    }
+}
+
+/// Places its views side by side, `spacing` apart, and starts a new line when the next one does not
+/// fit.
+private nonisolated struct WrappingRow: Layout {
+    let spacing: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let placed = frames(of: subviews, in: proposal.width ?? .infinity)
+        return CGSize(width: placed.map(\.maxX).max() ?? 0, height: placed.map(\.maxY).max() ?? 0)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for (subview, frame) in zip(subviews, frames(of: subviews, in: bounds.width)) {
+            subview.place(
+                at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
+                proposal: ProposedViewSize(frame.size))
+        }
+    }
+
+    /// Each view's frame from the row's top left, in lines at most `width` wide.
+    private func frames(of subviews: Subviews, in width: CGFloat) -> [CGRect] {
+        var frames: [CGRect] = []
+        var origin = CGPoint.zero
+        var lineHeight: CGFloat = 0
+        for subview in subviews {
+            let size = subview.sizeThatFits(ProposedViewSize(width: width, height: nil))
+            if origin.x > 0, origin.x + size.width > width {
+                origin = CGPoint(x: 0, y: origin.y + lineHeight)
+                lineHeight = 0
+            }
+            frames.append(CGRect(origin: origin, size: size))
+            origin.x += size.width + spacing
+            lineHeight = max(lineHeight, size.height)
+        }
+        return frames
     }
 }
 
@@ -315,7 +363,7 @@ private struct MeetEvents: View {
     }
 }
 
-/// One event: its name, then its number of entries.
+/// One event: its name, then its number of entries, read by VoiceOver as "3 plongeurs".
 private struct EventItemRow: View {
     let t: AppText
     let event: EventItem
@@ -325,6 +373,7 @@ private struct EventItemRow: View {
             Text(t.event(event))
             Spacer()
             CapsuleTag(text: "\(event.entryCount)")
+                .accessibilityLabel(Text(verbatim: t.entryCount(event)))
         }
         .accessibilityElement(children: .combine)
     }

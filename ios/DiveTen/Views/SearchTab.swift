@@ -15,7 +15,8 @@ enum SearchSection: String, Hashable {
 /// order). Each section shows its first 5 rows, then "Tout voir (n)" for all. An empty field shows the
 /// followed divers, the followed clubs and the 2-letter hint. When nothing matches, "Aucun résultat" shows once the three
 /// lists have loaded; before that a loading row, and for a list that failed its error with Réessayer.
-/// A pull down or a return to the app reloads the followed divers and the lists.
+/// A pull down or a return to the app reloads the followed divers and the lists. VoiceOver says how
+/// many rows a search found once every section has answered (`outcome`).
 struct SearchTab: View {
     @Environment(AppModel.self) private var model
     private let t: AppText
@@ -71,7 +72,10 @@ struct SearchTab: View {
                 .navigationBarTitleDisplayMode(.inline)
             }
             .task(id: "\(model.followsStamp)|\(model.token ?? "")|\(followedAttempt)") {
-                await model.refreshFollowed()
+                model.announceError(await model.refreshFollowed(), in: t)
+            }
+            .onChange(of: outcome) { _, outcome in
+                if let outcome { model.announce(outcome) }
             }
             .task(id: "\(query)|\(model.token ?? "")|\(searchAttempt)") {
                 await search()
@@ -246,6 +250,34 @@ struct SearchTab: View {
         guard AthleteSearch.canSearch(query) else { return true }
         guard case .loaded(let answer, _) = athleteFetch else { return false }
         return answer.offline != .noList && answer.reply.athletes.isEmpty
+    }
+
+    /// What VoiceOver says about the results on screen: "4 résultats" or "Aucun résultat", after the
+    /// error or the missing-list line when a section shows one, and that alone when nothing else was
+    /// found. `nil` with an empty field and while a section loads.
+    private var outcome: String? {
+        guard !normalizeName(query).isEmpty, !Self.isLoading(meets), !Self.isLoading(clubs),
+            !Self.isLoading(calendar)
+        else { return nil }
+        var problem = (Self.error(meets) ?? Self.error(clubs) ?? Self.error(calendar))?.message(t.lang)
+        var count = matchingMeets.count + matchingClubs.count + matchingCalendar.count
+        if AthleteSearch.canSearch(query) {
+            switch athleteFetch {
+            case .loading: return nil
+            case .failed(let error): problem = error.message(t.lang)
+            case .loaded(let answer, _):
+                count += answer.reply.athletes.count
+                if answer.offline == .noList { problem = t(.offlineSearchMissing) }
+            }
+        }
+        if let problem, count == 0 { return problem }
+        let found =
+            switch count {
+            case 0: t(.noResults)
+            case 1: t(.resultCountSingle)
+            default: t(.resultCountPlural, ["count": "\(count)"])
+            }
+        return [problem, found].compactMap { $0 }.joined(separator: " ")
     }
 
     private var matchingMeets: [MeetListItem] {

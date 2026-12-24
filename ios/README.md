@@ -59,10 +59,12 @@ and "Non exécuté" as the points.
 - **Calendrier:** the season's meets from Plongeon Québec, as a list or a month grid (Liste / Mois;
   the choice stays on the device), with a sort menu
   (dates, name, level). The list shows upcoming meets first with undated ones after them, then past
-  ones. The month grid starts weeks on Sunday, marks every day of each meet, and lists a tapped
-  day's meets, then the undated ones, under it. Links open in Safari. A dated meet, here and on its
-  meet page, has "Ajouter au calendrier": it opens the system's event editor with the meet as an
-  all-day event, so the app asks for no calendar permission.
+  ones. The month grid starts weeks on Sunday, marks every day of each meet with its section's shape
+  and colour (disc for Provincial, triangle for Régional, hollow square for Autre; a line under the
+  grid says so), and lists a tapped day's meets, then the undated ones, under it. Links open in
+  Safari. A dated meet, here and on its meet page, has "Ajouter au calendrier": it opens the
+  system's event editor with the meet as an all-day event, so the app asks for no calendar
+  permission.
 - **Athlètes:** the followed divers, each with the first result of their newest meet, or a line that
   says how to follow one. A diver's page shows the clubs, a Records personnels row and the results
   Par compétition or Par tremplin; a result printed only in the final standings opens its event.
@@ -70,9 +72,9 @@ and "Non exécuté" as the points.
   age group on the same number of dives, then the best score of each dive; a result that holds a
   best total says so. A Comparer row picks a second diver by name and shows both side by side:
   personal bests and season bests on the same event and number of dives, medals by board, and the
-  meets both dived in; a tapped value opens the result. The star at the top right follows or unfollows the diver:
-  VoiceOver reads Suivre and the diver's name in both states, and Selected once followed, as on the
-  website.
+  meets both dived in; a tapped value opens the result. The star at the top right follows or
+  unfollows the diver: VoiceOver reads a switch named Suivre and the diver's name in both states,
+  on once followed.
   Athlètes, a followed diver, then the first result: three taps to a diver's newest result.
   Followed clubs are listed under the followed divers.
 - **Clubs:** the clubs, with a sort menu (code, name, athletes, meets). A club shows
@@ -229,6 +231,8 @@ Debug builds read these launch arguments and environment variables:
 - `-ui-testing-widget`: the home-screen widget reads the same fixtures, for the diver in
   `DIVETEN_FOLLOWS`. The app saves the folder's path in the Keychain in place of its token, so the
   next ordinary run on that simulator starts signed out;
+- every `-ui-testing` run keeps what the app asked VoiceOver to say in the invisible text
+  `announcements` ("announced: 4 résultats"), read by `AnnouncementTests`;
 - `DIVETEN_TODAY` (`YYYY-MM-DD`): the calendar's today, so its order does not change with the date;
 - `DIVETEN_FOLLOWS`: diver ids, comma-separated, that the app follows at launch;
 - `DIVETEN_REVIEW_DAYS`: days of use before this launch (`YYYY-MM-DD`, comma-separated), for the

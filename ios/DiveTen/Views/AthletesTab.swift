@@ -72,7 +72,7 @@ struct AthletesTab: View {
             .settingsButton(t)
             .reloadOnReturn { await model.refreshFollowed(keepingLoaded: true) }
             .task(id: "\(model.followsStamp)|\(model.token ?? "")|\(followedAttempt)") {
-                await model.refreshFollowed()
+                model.announceError(await model.refreshFollowed(), in: t)
             }
         }
         .task(id: model.token ?? "") {
@@ -134,8 +134,7 @@ struct FollowedRow: View {
                 names
                 Spacer()
                 RankText(t: t, rank: entry.rank, status: entry.status)
-                Text(t.points(entry.total))
-                    .font(Theme.TypeScale.points)
+                TotalText(t: t, total: entry.total)
             }
         }
     }

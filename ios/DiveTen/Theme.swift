@@ -99,10 +99,12 @@ extension View {
         listRowBackground(Theme.Palette.surface)
     }
 
-    /// A detail screen's header row: the hero gradient behind white text.
+    /// A detail screen's header row: the hero gradient behind white text. VoiceOver reads the row, one
+    /// element, as a heading, so the Headings rotor stops on it.
     func heroRow() -> some View {
         listRowBackground(Theme.Palette.hero)
             .foregroundStyle(Theme.Palette.onHero)
+            .accessibilityAddTraits(.isHeader)
     }
 }
 

@@ -19,8 +19,11 @@ nonisolated enum Word: String, CaseIterable, Sendable {
     // Loading, errors and the saved copy
     case loading, retry, savedCopy, signIn, close
     // Search and sort
-    case searchPlaceholder, seeAll, noResults, sortBy, sortDirection, sortAsc, sortDesc
+    case searchPlaceholder, seeAll, noResults, resultCountSingle, resultCountPlural
+    case sortBy, sortDirection, sortAsc, sortDesc
     case colMeet, colDates, colEvents, colAthletes, colCode, colName, colMeets
+    case colTotal, diverCountSingle, diverCountPlural, pairCountSingle, pairCountPlural
+    case teamCountSingle, teamCountPlural
     // Compétitions
     case noMeets, noMeetsFound, noDate, originalPdf
     case filterEvents, filterAll, filterGirls, filterBoys, filterMixed, noEventsMatching
@@ -41,7 +44,7 @@ nonisolated enum Word: String, CaseIterable, Sendable {
     case calendarLinkTechnical, calendarLinkDetails
     case calendarView, calendarViewList, calendarViewMonth, calendarSortLevel, calendarPrevMonth
     case calendarNextMonth, calendarMonthEmpty, calendarDayNone, calendarDayOne, calendarDayMany
-    case addToCalendar
+    case addToCalendar, calendarToday
     // Athlètes
     case searchHint, tooMany, following, follow, unfollow, offlineSearchNote, offlineSearchMissing
     case meetCountSingle, meetCountPlural, privacyNoticeAthlete
@@ -130,6 +133,18 @@ nonisolated struct AppText: Sendable {
     /// "6 dives": the number of dives a compared total is made of.
     func diveCount(_ dives: Int) -> String {
         self(dives == 1 ? .diveCountSingle : .diveCountPlural, ["count": "\(dives)"])
+    }
+
+    /// An event's number of entries as the web words it (`worker/app/render.ts`): "3 plongeurs",
+    /// "1 duo" for a synchro, "2 équipes" for a team event.
+    func entryCount(_ event: EventItem) -> String {
+        let (single, plural): (Word, Word) =
+            switch event.apparatus {
+            case "team": (.teamCountSingle, .teamCountPlural)
+            case "synchro_3m", "synchro_10m": (.pairCountSingle, .pairCountPlural)
+            default: (.diverCountSingle, .diverCountPlural)
+            }
+        return event.entryCount == 1 ? self(single) : self(plural, ["count": "\(event.entryCount)"])
     }
 
     func event(_ event: EventDetail) -> String {

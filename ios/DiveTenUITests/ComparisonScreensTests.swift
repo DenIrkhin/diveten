@@ -112,6 +112,7 @@ final class ComparisonScreensTests: XCTestCase {
         try eachLanguage { app, language in
             tap(app, "meets.ranking")
             assertShows(app, "rankings.row")
+            XCTAssertTrue(element(app, "rankings.row").label.contains("Total "), element(app, "rankings.row").label)
             shot(app, language, "season-ranking")
             app.swipeUp()
             shot(app, language, "season-ranking-end")
@@ -126,6 +127,10 @@ final class ComparisonScreensTests: XCTestCase {
             shot(app, language, "season-ranking-pairs")
             tap(app, "rankings.row")
             assertShows(app, "entry.list")
+            let finalRank = app.descendants(matching: .any)
+                .matching(NSPredicate(format: "label CONTAINS %@", language == "fr" ? "Rang final" : "Final rank"))
+                .firstMatch
+            XCTAssertTrue(finalRank.label.contains("Total "), finalRank.label)
             back(app)
             assertShows(app, "rankings.row")
         }
@@ -145,6 +150,7 @@ final class ComparisonScreensTests: XCTestCase {
             shot(app, language, "compare-pick-found")
             element(app, "compare.candidate").tap()
             assertShows(app, "compare.total")
+            XCTAssertTrue(element(app, "compare.total").label.contains("Total "), element(app, "compare.total").label)
             shot(app, language, "compare")
             tap(app, "compare.total")
             assertShows(app, "entry.list")

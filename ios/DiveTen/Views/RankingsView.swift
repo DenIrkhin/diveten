@@ -162,7 +162,8 @@ struct RankingRowLink: View {
                     result.meet.name,
                     t.dates(result.meet.startDate, result.meet.endDate),
                 ],
-                points: t.points(row.total))
+                points: t.points(row.total),
+                spokenPoints: "\(t(.colTotal)) \(t.points(row.total))")
         }
     }
 }

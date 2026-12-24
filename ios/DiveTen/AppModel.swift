@@ -1,3 +1,4 @@
+import Accessibility
 import AuthenticationServices
 import DiveTenKit
 import Foundation
@@ -78,6 +79,8 @@ final class AppModel {
     var uiTestReviewPrompts = 0
     /// The URL Réglages' "Rate DiveTen" would open; a `-ui-testing` run opens nothing.
     var uiTestOpenedURL: String? = nil
+    /// What the app asked VoiceOver to say in this run (`announce`), read by the UI tests.
+    private(set) var uiTestAnnouncements: [String] = []
     /// The rating prompt's counts, read by the UI tests on the gear.
     var uiTestReviewProof: String {
         "review_asks=\(reviewAsks) review_prompts=\(uiTestReviewPrompts)"
@@ -241,27 +244,54 @@ final class AppModel {
 
     /// Loads what the followed rows show: the divers' newest results and, with a club followed, the
     /// club list. With `keepingLoaded` (a pull down, a return to the app), a failed load leaves a
-    /// loaded reply on screen.
-    func refreshFollowed(keepingLoaded: Bool = false) async {
-        async let clubs: Void = refreshFollowedClubs(keepingLoaded: keepingLoaded)
-        await refreshFollowedDivers(keepingLoaded: keepingLoaded)
-        await clubs
+    /// loaded reply on screen. Returns the error it put on screen (the divers' first), `nil` for none.
+    @discardableResult
+    func refreshFollowed(keepingLoaded: Bool = false) async -> APIError? {
+        async let clubs = refreshFollowedClubs(keepingLoaded: keepingLoaded)
+        let divers = await refreshFollowedDivers(keepingLoaded: keepingLoaded)
+        let clubsError = await clubs
+        return divers ?? clubsError
     }
 
-    private func refreshFollowedClubs(keepingLoaded: Bool) async {
-        guard !clubFollows.ids.isEmpty, let next = await fetch({ try await $0.clubs() }) else { return }
-        if keepingLoaded, case .failed = next, case .loaded = clubList { return }
+    private func refreshFollowedClubs(keepingLoaded: Bool) async -> APIError? {
+        guard !clubFollows.ids.isEmpty, let next = await fetch({ try await $0.clubs() }) else { return nil }
+        if keepingLoaded, case .failed = next, case .loaded = clubList { return nil }
         clubList = next
+        if case .failed(let error) = next { return error }
+        return nil
     }
 
     /// Loads the newest result of each followed diver, then follows the kept diver instead of each
     /// merged one.
-    private func refreshFollowedDivers(keepingLoaded: Bool) async {
+    private func refreshFollowedDivers(keepingLoaded: Bool) async -> APIError? {
         let ids = follows.ids
-        guard !ids.isEmpty, let next = await fetch({ try await $0.latestResults(for: ids) }) else { return }
-        if keepingLoaded, case .failed = next, case .loaded = followed { return }
+        guard !ids.isEmpty, let next = await fetch({ try await $0.latestResults(for: ids) }) else { return nil }
+        if keepingLoaded, case .failed = next, case .loaded = followed { return nil }
         followed = next
-        if case .loaded(let reply, _) = next { applyMerges(reply.merged) }
+        switch next {
+        case .loaded(let reply, _): applyMerges(reply.merged)
+        case .failed(let error): return error
+        default: break
+        }
+        return nil
+    }
+
+    /// Has VoiceOver say what just changed on screen away from its focus. Nothing cuts an `urgent`
+    /// one off, such as an error that shows while Safari's sheet closes.
+    func announce(_ text: String, urgent: Bool = false) {
+        #if DEBUG
+        uiTestAnnouncements.append(text)
+        #endif
+        var words = AttributedString(text)
+        words.accessibilitySpeechAnnouncementPriority = urgent ? .high : .default
+        AccessibilityNotification.Announcement(words).post()
+    }
+
+    /// Announces the error of a load a screen just showed. Not `signInNeeded`: the welcome page
+    /// replaces that screen.
+    func announceError(_ error: APIError?, in t: AppText) {
+        guard let error, error != .signInNeeded else { return }
+        announce(error.message(t.lang), urgent: true)
     }
 
     /// Downloads the diver list for offline name search when the device's copy is missing or a day
