@@ -542,7 +542,7 @@ final class DiveTenUITests: XCTestCase {
                 .matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch.exists
         }
         XCTAssertTrue(contains("Filles 13-14 3\u{00A0}m Préliminaires"))
-        XCTAssertTrue(contains("Rang final\u{00A0}: 2 — 200.50"))
+        XCTAssertTrue(contains("Rang final\u{00A0}: 2, Total 200.50"))
         XCTAssertTrue(row(app, "club.link", "CAVH").exists)
         XCTAssertFalse(element(app, "entry.dive").exists)
         shot(app, "fr", "entry-standings")
