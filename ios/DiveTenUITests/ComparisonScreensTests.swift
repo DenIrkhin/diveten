@@ -158,7 +158,8 @@ final class ComparisonScreensTests: XCTestCase {
             tap(app, "entry.dive")
             assertShows(app, "dive.list")
             Thread.sleep(forTimeInterval: 2)
-            XCTAssertTrue(element(app, "dive.list").isHittable, "the dive's page stays open")
+            // A cell of it: iPadOS reports a full-screen list itself as not hittable.
+            XCTAssertTrue(element(app, "dive.list").cells.firstMatch.isHittable, "the dive's page stays open")
             back(app)
             assertShows(app, "entry.list")
             back(app)
