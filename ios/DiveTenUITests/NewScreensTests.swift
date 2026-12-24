@@ -26,6 +26,7 @@ final class NewScreensTests: XCTestCase {
         app.buttons["Palmarès"].tap()
         let best = row(app, "club.bestInDiveTen", "COURVILLE, Alice")
         XCTAssertTrue(best.waitForExistence(timeout: 10), "club.bestInDiveTen")
+        XCTAssertTrue(best.label.contains("Total "), best.label)
         shot(app, "fr", "club-highlights")
         app.swipeUp()
         XCTAssertTrue(row(app, "club.best", "VERVILLE, Chloé").exists, "club.best")
