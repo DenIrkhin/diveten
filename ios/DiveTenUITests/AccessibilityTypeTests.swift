@@ -454,7 +454,7 @@ final class AccessibilityTypeTests: XCTestCase {
     /// whose results are all ranked, has none.
     @MainActor
     func testDiverPageLegend() throws {
-        let privacy = "Pour masquer ce profil, demandez à la personne qui vous a invité."
+        let privacy = "Pour masquer ce profil, consultez diveten.com/support."
         let plain = launch(follows: [UITestData.alice])
         openFollowedAlice(plain)
         reveal(plain, text(plain, privacy))
