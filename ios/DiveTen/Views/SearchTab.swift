@@ -72,7 +72,12 @@ struct SearchTab: View {
                 .navigationBarTitleDisplayMode(.inline)
             }
             .task(id: "\(model.followsStamp)|\(model.token ?? "")|\(followedAttempt)") {
-                model.announceError(await model.refreshFollowed(), in: t)
+                // A query hides the followed rows, and then their error is not said.
+                if normalizeName(query).isEmpty {
+                    await model.refreshFollowed(saying: t)
+                } else {
+                    await model.refreshFollowed()
+                }
             }
             .onChange(of: outcome) { _, outcome in
                 if let outcome { model.announce(outcome) }
@@ -271,13 +276,7 @@ struct SearchTab: View {
             }
         }
         if let problem, count == 0 { return problem }
-        let found =
-            switch count {
-            case 0: t(.noResults)
-            case 1: t(.resultCountSingle)
-            default: t(.resultCountPlural, ["count": "\(count)"])
-            }
-        return [problem, found].compactMap { $0 }.joined(separator: " ")
+        return [problem, t.resultCount(count)].compactMap { $0 }.joined(separator: " ")
     }
 
     private var matchingMeets: [MeetListItem] {

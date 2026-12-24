@@ -276,6 +276,18 @@ final class AppModel {
         return nil
     }
 
+    /// How many screens have asked `refreshFollowed(saying:)`.
+    @ObservationIgnored private var followedSpeakers = 0
+
+    /// `refreshFollowed` for a screen that shows the followed rows, then says its error. Réglages and
+    /// the tab under it load together after a change of follows, so only the last to ask speaks.
+    func refreshFollowed(saying t: AppText) async {
+        followedSpeakers += 1
+        let turn = followedSpeakers
+        let error = await refreshFollowed()
+        if turn == followedSpeakers { announceError(error, in: t) }
+    }
+
     /// Has VoiceOver say what just changed on screen away from its focus. Nothing cuts an `urgent`
     /// one off, such as an error that shows while Safari's sheet closes.
     func announce(_ text: String, urgent: Bool = false) {

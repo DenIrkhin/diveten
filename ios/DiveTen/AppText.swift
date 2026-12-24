@@ -135,6 +135,15 @@ nonisolated struct AppText: Sendable {
         self(dives == 1 ? .diveCountSingle : .diveCountPlural, ["count": "\(dives)"])
     }
 
+    /// A search's outcome: "Aucun résultat", "1 résultat" or "4 résultats".
+    func resultCount(_ count: Int) -> String {
+        switch count {
+        case 0: self(.noResults)
+        case 1: self(.resultCountSingle)
+        default: self(.resultCountPlural, ["count": "\(count)"])
+        }
+    }
+
     /// An event's number of entries as the web words it (`worker/app/render.ts`): "3 plongeurs",
     /// "1 duo" for a synchro, "2 équipes" for a team event.
     func entryCount(_ event: EventItem) -> String {

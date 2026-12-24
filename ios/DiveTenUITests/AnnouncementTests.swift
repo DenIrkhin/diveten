@@ -83,6 +83,47 @@ final class AnnouncementTests: XCTestCase {
         XCTAssertTrue(eventually { announced(app) == [offline, offline] }, "\(announced(app))")
     }
 
+    /// Réglages over Athlètes: both reload after an Unfollow, and the error is said once.
+    @MainActor
+    func testFollowedLoadErrorSaidOnce() throws {
+        let follows = [UITestData.alice, UITestData.hugo]
+        let online = launch(follows: follows)
+        openTab(online, "tab.athletes")
+        XCTAssertTrue(element(online, "athletes.followed").waitForExistence(timeout: 10), "athletes.followed")
+        online.terminate()
+        // The pair's results were kept; one diver's alone were never loaded.
+        let app = launch(["-ui-testing-offline"], follows: follows)
+        openTab(app, "tab.athletes")
+        XCTAssertTrue(element(app, "athletes.followed").waitForExistence(timeout: 10), "athletes.followed")
+        openSettings(app)
+        let unfollow = app.buttons.matching(identifier: "settings.unfollow").firstMatch
+        reveal(app, unfollow)
+        unfollow.tap()
+        XCTAssertTrue(element(app, "load.error").waitForExistence(timeout: 10), "load.error")
+        closeSettings(app)
+        let offline = "Pas de connexion Internet."
+        assertAnnounces(app, offline)
+        XCTAssertEqual(announced(app), [offline])
+    }
+
+    /// Comparer's diver search says how many divers it lists, without the diver compared.
+    @MainActor
+    func testComparePickOutcome() throws {
+        let app = launch(follows: [UITestData.alice])
+        openTab(app, "tab.athletes")
+        let alice = row(app, "athletes.followed", "COURVILLE, Alice")
+        reveal(app, alice)
+        alice.tap()
+        let compare = element(app, "athlete.compare")
+        reveal(app, compare)
+        compare.tap()
+        let field = element(app, "compare.search")
+        XCTAssertTrue(field.waitForExistence(timeout: 10), "compare.search")
+        field.tap()
+        field.typeText("verv")
+        assertAnnounces(app, "1 résultat")
+    }
+
     /// A tapped day of the month grid says its date and its meets.
     @MainActor
     func testCalendarDay() throws {

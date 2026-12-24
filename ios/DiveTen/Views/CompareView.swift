@@ -3,7 +3,7 @@ import SwiftUI
 
 /// Picks the second diver of a comparison by name (`renderComparePickPage` in
 /// `worker/app/render.ts`): 2 letters or more, the API's name search; offline, the diver list kept on
-/// the device.
+/// the device. VoiceOver says how many divers a search lists (`outcome`).
 struct ComparePickView: View {
     @Environment(AppModel.self) private var model
     let t: AppText
@@ -33,7 +33,12 @@ struct ComparePickView: View {
             Section {
                 if AthleteSearch.canSearch(query) {
                     FetchRows(
-                        t: t, fetch: answer.query == query ? answer.fetch : .loading, retry: { attempt += 1 }
+                        t: t, fetch: answer.query == query ? answer.fetch : .loading,
+                        retry: {
+                            // Loading again, so that the same error is said again.
+                            answer = ("", .loading)
+                            attempt += 1
+                        }
                     ) { found in
                         rows(found)
                     }
@@ -47,6 +52,9 @@ struct ComparePickView: View {
         .themedList()
         .navigationTitle(t(.compare))
         .navigationBarTitleDisplayMode(.inline)
+        .onChange(of: outcome) { _, outcome in
+            if let outcome { model.announce(outcome) }
+        }
         .task(id: "\(query)|\(model.token ?? "")|\(attempt)") {
             let asked = query
             guard AthleteSearch.canSearch(asked) else { return }
@@ -54,6 +62,19 @@ struct ComparePickView: View {
             guard !Task.isCancelled, let next = await model.fetch({ try await $0.searchAthletes(asked) })
             else { return }
             answer = (asked, next)
+        }
+    }
+
+    /// What VoiceOver says about the divers listed: their number, the missing-list line or the load
+    /// error. `nil` under 2 letters and while the field's answer loads.
+    private var outcome: String? {
+        guard AthleteSearch.canSearch(query), answer.query == query else { return nil }
+        switch answer.fetch {
+        case .loading: return nil
+        case .failed(let error): return error == .signInNeeded ? nil : error.message(t.lang)
+        case .loaded(let found, _):
+            if found.offline == .noList { return t(.offlineSearchMissing) }
+            return t.resultCount(found.reply.athletes.count { $0.id != id })
         }
     }
 
