@@ -161,17 +161,41 @@ extension XCTestCase {
     /// Nil while none shows.
     @MainActor
     func sidebarTab(_ app: XCUIApplication, _ id: String) -> TabElement? {
+        let (back, next) = (stripPager(app, forward: false), stripPager(app, forward: true))
+        let backFrame = back.exists ? back.frame : nil
+        let nextFrame = next.exists ? next.frame : nil
+        // A tab beyond the folded strip's page still exists and says it is hittable, under or past a
+        // page arrow, and a tap there does nothing (seen at AX5).
+        func shows(_ element: XCUIElement) -> Bool {
+            guard element.exists, element.isHittable else { return false }
+            let frame = element.frame
+            func sameLine(_ arrow: CGRect) -> Bool { arrow.minY < frame.maxY && frame.minY < arrow.maxY }
+            if let backFrame, sameLine(backFrame), frame.minX < backFrame.maxX { return false }
+            if let nextFrame, sameLine(nextFrame), frame.maxX > nextFrame.minX { return false }
+            return true
+        }
         for query in [app.buttons, app.cells] {
             let element = query.matching(identifier: id).firstMatch
-            if element.exists && element.isHittable { return TabElement(element: element, via: "id") }
+            if shows(element) { return TabElement(element: element, via: "id") }
         }
         let any = app.descendants(matching: .any).matching(identifier: id).firstMatch
-        if any.exists && any.isHittable { return TabElement(element: any, via: "any-id") }
+        if shows(any) { return TabElement(element: any, via: "any-id") }
         let named = NSPredicate(format: "label IN %@", UITestData.tabNames[id] ?? [])
         let candidates = (app.cells.matching(named).allElementsBoundByIndex
-            + app.buttons.matching(named).allElementsBoundByIndex).filter { $0.exists && $0.isHittable }
+            + app.buttons.matching(named).allElementsBoundByIndex).filter(shows)
         guard let leftmost = candidates.min(by: { $0.frame.minX < $1.frame.minX }) else { return nil }
         return TabElement(element: leftmost, via: "label")
+    }
+
+    /// The folded tab strip's "Page précédente" or "Page suivante" arrow, there only when some tabs
+    /// do not fit.
+    @MainActor
+    func stripPager(_ app: XCUIApplication, forward: Bool) -> XCUIElement {
+        app.buttons.matching(
+            forward
+                ? NSPredicate(format: "label BEGINSWITH[c] 'Page suiv' OR label ==[c] 'Next Page'")
+                : NSPredicate(format: "label BEGINSWITH[c] 'Page préc' OR label ==[c] 'Previous Page'")
+        ).firstMatch
     }
 
     /// The button of the tab with this identifier.
@@ -193,20 +217,19 @@ extension XCTestCase {
             return found != nil
         }
         if let found { return found.element }
-        let button = app.buttons[id].firstMatch
-        let pagers = [
-            NSPredicate(format: "label BEGINSWITH[c] 'Page préc' OR label BEGINSWITH[c] 'Previous'"),
-            NSPredicate(format: "label BEGINSWITH[c] 'Page suiv' OR label BEGINSWITH[c] 'Next'"),
-        ]
-        for pager in pagers {
-            for _ in 0..<5 where !button.exists {
-                let page = app.buttons.matching(pager).firstMatch
-                guard page.exists else { break }
+        for forward in [false, true] {
+            for _ in 0..<5 {
+                let page = stripPager(app, forward: forward)
+                guard page.exists, page.isHittable else { break }
                 page.tap()
-                _ = button.waitForExistence(timeout: 1)
+                _ = eventually(timeout: 1) {
+                    found = sidebarTab(app, id)
+                    return found != nil
+                }
+                if let found { return found.element }
             }
         }
-        return button
+        return app.buttons[id].firstMatch
     }
 
     /// Taps a tab: on iPad the sidebar's row, or the strip's button after paging to it.

@@ -244,36 +244,47 @@ final class AppModel {
 
     /// Loads what the followed rows show: the divers' newest results and, with a club followed, the
     /// club list. With `keepingLoaded` (a pull down, a return to the app), a failed load leaves a
-    /// loaded reply on screen. Returns the error it put on screen (the divers' first), `nil` for none.
-    @discardableResult
-    func refreshFollowed(keepingLoaded: Bool = false) async -> APIError? {
-        async let clubs = refreshFollowedClubs(keepingLoaded: keepingLoaded)
-        let divers = await refreshFollowedDivers(keepingLoaded: keepingLoaded)
-        let clubsError = await clubs
-        return divers ?? clubsError
+    /// loaded reply on screen.
+    func refreshFollowed(keepingLoaded: Bool = false) async {
+        async let clubs: Void = refreshFollowedClubs(keepingLoaded: keepingLoaded)
+        await refreshFollowedDivers(keepingLoaded: keepingLoaded)
+        await clubs
     }
 
-    private func refreshFollowedClubs(keepingLoaded: Bool) async -> APIError? {
-        guard !clubFollows.ids.isEmpty, let next = await fetch({ try await $0.clubs() }) else { return nil }
-        if keepingLoaded, case .failed = next, case .loaded = clubList { return nil }
+    private func refreshFollowedClubs(keepingLoaded: Bool) async {
+        guard !clubFollows.ids.isEmpty, let next = await fetch({ try await $0.clubs() }) else { return }
+        if keepingLoaded, case .failed = next, case .loaded = clubList { return }
         clubList = next
-        if case .failed(let error) = next { return error }
-        return nil
     }
 
     /// Loads the newest result of each followed diver, then follows the kept diver instead of each
     /// merged one.
-    private func refreshFollowedDivers(keepingLoaded: Bool) async -> APIError? {
+    private func refreshFollowedDivers(keepingLoaded: Bool) async {
         let ids = follows.ids
-        guard !ids.isEmpty, let next = await fetch({ try await $0.latestResults(for: ids) }) else { return nil }
-        if keepingLoaded, case .failed = next, case .loaded = followed { return nil }
+        guard !ids.isEmpty, let next = await fetch({ try await $0.latestResults(for: ids) }) else { return }
+        if keepingLoaded, case .failed = next, case .loaded = followed { return }
         followed = next
-        switch next {
-        case .loaded(let reply, _): applyMerges(reply.merged)
-        case .failed(let error): return error
-        default: break
-        }
+        if case .loaded(let reply, _) = next { applyMerges(reply.merged) }
+    }
+
+    /// The error the followed rows show, the divers' first.
+    var followedErrorShown: APIError? {
+        if !follows.ids.isEmpty, case .failed(let error) = followed { return error }
+        if !clubFollows.ids.isEmpty, case .failed(let error) = clubList { return error }
         return nil
+    }
+
+    /// The `refreshFollowed(saying:)` calls still loading.
+    @ObservationIgnored private var followedLoads = 0
+
+    /// `refreshFollowed` for a screen that shows the followed rows, then says the error they show.
+    /// Réglages and the tab under it load together after a change of follows, so only the last load to
+    /// end speaks, also when that is one a closed Réglages cancelled.
+    func refreshFollowed(saying t: AppText) async {
+        followedLoads += 1
+        await refreshFollowed()
+        followedLoads -= 1
+        if followedLoads == 0 { announceError(followedErrorShown, in: t) }
     }
 
     /// Has VoiceOver say what just changed on screen away from its focus. Nothing cuts an `urgent`

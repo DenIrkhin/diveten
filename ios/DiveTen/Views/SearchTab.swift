@@ -72,10 +72,18 @@ struct SearchTab: View {
                 .navigationBarTitleDisplayMode(.inline)
             }
             .task(id: "\(model.followsStamp)|\(model.token ?? "")|\(followedAttempt)") {
-                model.announceError(await model.refreshFollowed(), in: t)
+                // A query hides the followed rows: their error is said when the field empties.
+                if normalizeName(query).isEmpty {
+                    await model.refreshFollowed(saying: t)
+                } else {
+                    await model.refreshFollowed()
+                }
             }
             .onChange(of: outcome) { _, outcome in
                 if let outcome { model.announce(outcome) }
+            }
+            .onChange(of: normalizeName(query).isEmpty) { _, empty in
+                if empty { model.announceError(model.followedErrorShown, in: t) }
             }
             .task(id: "\(query)|\(model.token ?? "")|\(searchAttempt)") {
                 await search()
@@ -210,7 +218,14 @@ struct SearchTab: View {
             .surfaceRow()
         } else if !serverFoundNoName {
             Section {
-                FetchRows(t: t, fetch: athleteFetch, retry: { searchAttempt += 1 }) { answer in
+                FetchRows(
+                    t: t, fetch: athleteFetch,
+                    retry: {
+                        // Loading again, so that the same error is said again.
+                        athletes = AthleteAnswer(query: "", fetch: .loading)
+                        searchAttempt += 1
+                    }
+                ) { answer in
                     if answer.offline == .noList {
                         Text(t(.offlineSearchMissing))
                             .foregroundStyle(Theme.Palette.textSecondary)
@@ -271,13 +286,7 @@ struct SearchTab: View {
             }
         }
         if let problem, count == 0 { return problem }
-        let found =
-            switch count {
-            case 0: t(.noResults)
-            case 1: t(.resultCountSingle)
-            default: t(.resultCountPlural, ["count": "\(count)"])
-            }
-        return [problem, found].compactMap { $0 }.joined(separator: " ")
+        return [problem, t.resultCount(count)].compactMap { $0 }.joined(separator: " ")
     }
 
     private var matchingMeets: [MeetListItem] {

@@ -1,8 +1,8 @@
 # Changelog
 
 ## Unreleased
-- In the iOS app, VoiceOver names totals and entry counts, says a failed sign-in, search results,
-  load errors and a tapped day's meets, reads the follow star as on or off and a page's title as a
+- In the iOS app, VoiceOver names totals and entry counts, says a failed sign-in, search and
+  Compare results, load errors and a tapped day's meets, reads the follow star as on or off and a page's title as a
   heading, and in the month calendar stops only on days with a meet and on today. That calendar
   marks each section with its own shape, the level filter wraps instead of scrolling sideways, and
   at the largest text sizes a meet's tags sit under its name.
