@@ -123,6 +123,33 @@ final class NewScreensTests: XCTestCase {
         XCTAssertTrue(eventually(timeout: 20) { share.isHittable }, "the result again")
     }
 
+    /// The share sheet offers "Save Image", which keeps the result's picture in Photos and leaves the
+    /// app running. Without `NSPhotoLibraryAddUsageDescription` the action is not offered.
+    @MainActor
+    func testSaveResultImage() throws {
+        let app = launch()
+        openEvent(app, meet: omnium, event: oneMetre)
+        row(app, "event.row", "COURVILLE, Alice").tap()
+        let share = app.buttons["result.share"]
+        XCTAssertTrue(share.waitForExistence(timeout: 10), "result.share")
+        share.tap()
+        func action(_ predicate: NSPredicate) -> XCUIElement { app.cells.matching(predicate).firstMatch }
+        XCTAssertTrue(
+            action(NSPredicate(format: "label IN %@", ["Copier", "Copy"])).waitForExistence(timeout: 20),
+            "the share sheet")
+        let save = action(NSPredicate(format: "label == 'Save Image' OR label BEGINSWITH 'Enregistrer l'"))
+        let more = action(NSPredicate(format: "label IN %@", ["View More", "Afficher plus", "Voir plus"]))
+        if !save.exists && more.exists { more.tap() }
+        XCTAssertTrue(save.waitForExistence(timeout: 10), "Save Image")
+        save.tap()
+        // Should iOS ask to add to Photos, allow it.
+        let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons
+            .matching(NSPredicate(format: "label IN %@", ["Allow", "Autoriser", "OK"])).firstMatch
+        if allow.waitForExistence(timeout: 5) { allow.tap() }
+        XCTAssertTrue(eventually(timeout: 20) { share.isHittable }, "the result again")
+        XCTAssertEqual(app.state, .runningForeground)
+    }
+
     /// A tap on a 401C dive opens what the code means, the diver's record on it and its DDs.
     @MainActor
     func testDiveDetails() throws {

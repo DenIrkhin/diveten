@@ -1,0 +1,23 @@
+{
+  "sourceLanguage" : "fr",
+  "strings" : {
+    "NSPhotoLibraryAddUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DiveTen saves the picture of a result to your photos when you choose Save Image."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DiveTen enregistre l'image d'un résultat dans vos photos quand vous choisissez Enregistrer l'image."
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}
