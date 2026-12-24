@@ -766,7 +766,6 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
     };
   }
 
-  /** A production run whose fake Worker answers the publish step with `reply`. */
   test.each([
     [
       "waiting",
@@ -819,6 +818,7 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
     );
   });
 
+  /** A production run whose fake Worker answers the publish step with `reply`. */
   async function runWithPublishReply(name: string, reply: () => Response) {
     const hcPaths: string[] = [];
     const run = await runProductionAccess({
