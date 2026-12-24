@@ -356,7 +356,9 @@ changes `ios/` (Markdown aside) or `api/`.
   on `main`, no 1.0.2 build comes from it: if App Review rejects 1.0.2, the fix ships on the 1.0.4
   version record, for the team to agree.
   1.0.4 has been on the App Store since Nov 29, 2026, so the one-tap sign-in raises
-  `MARKETING_VERSION` to 1.0.5.
+  `MARKETING_VERSION` to 1.0.5. The App Store update with the widget, the club page, follow a club,
+  add to calendar, share as a picture, personal bests, progress, season ranking and compare is
+  version 1.1.0.
 
 The TestFlight job runs on formik and uses formik's shared Swift build lock, which local Swift builds on formik also take; the `test` job runs on Mixik under Mixik's lock. Swift and Xcode build commands run at background priority. Both jobs release the lock at the end, even on failure. A job removes a lock left by an earlier run of this repository once GitHub's API says that run has finished and the lock is over 90 minutes old; it asks with `curl` and `jq`, which both Macs have in `/usr/bin`. A person must remove a stuck lock left by a chat or another repository.
 
