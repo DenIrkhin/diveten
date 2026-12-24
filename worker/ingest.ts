@@ -1396,6 +1396,27 @@ async function readTestMail(request: Request, d1: D1Database): Promise<Response>
   return Response.json(mail, { status: 200, headers: COMMON_HEADERS });
 }
 
+/**
+ * The open requests from the app (worker/api/requests.ts), oldest first, as kind and time only: the
+ * nightly tells the desk how long each has left (scripts/nightly.ts). No email or diver leaves here.
+ */
+async function readOpenRequests(request: Request, d1: D1Database): Promise<Response> {
+  if (request.method !== "GET") {
+    return Response.json(
+      { error: "Method Not Allowed" },
+      { status: 405, headers: { allow: "GET", ...COMMON_HEADERS } },
+    );
+  }
+  const { results } = await d1
+    .prepare(
+      `SELECT 'hide' AS kind, created_at AS createdAt FROM hide_request WHERE closed_at IS NULL
+       UNION ALL SELECT 'sign-in', created_at FROM sign_in_removal
+       ORDER BY createdAt`,
+    )
+    .all();
+  return Response.json({ requests: results }, { status: 200, headers: COMMON_HEADERS });
+}
+
 export async function handleIngest(request: Request, env: Bindings): Promise<Response> {
   const auth = await verifyIngestAuth(request, env);
   if (!auth.ok) return auth.response;
@@ -1403,6 +1424,7 @@ export async function handleIngest(request: Request, env: Bindings): Promise<Res
   const pathname = new URL(request.url).pathname;
   // Not ingestion: reading test mail stays out of ingest_log and the admin status page.
   if (pathname === "/api/ingest/test-mail") return readTestMail(request, env.DB);
+  if (pathname === "/api/ingest/requests") return readOpenRequests(request, env.DB);
   const kind = ingestLogKind(pathname, request.method);
   // The CLI marks its second state read of a pass, so the status page counts each pass once.
   const stateStep =

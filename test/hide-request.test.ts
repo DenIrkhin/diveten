@@ -11,6 +11,7 @@ const OWNER = "owner@example.com";
 const VISIBLE = "00000000-0000-4000-8000-000000000001";
 const HIDDEN = "00000000-0000-4000-8000-000000000002";
 const MERGED_AWAY = "00000000-0000-4000-8000-000000000009";
+const INGEST_TOKEN = "requests-test-ingest-token";
 
 describe("requests a person sends from the app", () => {
   let jwtIssuer: TestJwtIssuer;
@@ -57,6 +58,7 @@ describe("requests a person sends from the app", () => {
       accessIssuer: jwtIssuer.issuer,
       accessAud: jwtIssuer.audience,
       ownerEmail: OWNER,
+      ingestToken: INGEST_TOKEN,
     });
     parent = await jwtIssuer.signToken({ email: "Parent@Example.com" });
     owner = await jwtIssuer.signToken({ email: OWNER });
@@ -176,6 +178,27 @@ describe("requests a person sends from the app", () => {
     }
     expect(await openRequests()).toEqual([]);
     expect(await removals()).toEqual([]);
+  });
+
+  test("the nightly reads the open requests as kind and time, with no email", async () => {
+    await ask(VISIBLE);
+    await askRemoval();
+    const coach = await jwtIssuer.signToken({ email: "coach@example.com" });
+    await ask(VISIBLE, coach);
+    const [first] = await openRequests();
+    await adminPost(`/admin/api/hide-requests/${first.id}/close`);
+
+    const read = (token: string) =>
+      worker.fetch("/api/ingest/requests", { headers: { authorization: `Bearer ${token}` } });
+    expect((await read("wrong")).status).toBe(401);
+    const res = await read(INGEST_TOKEN);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { requests: Record<string, string>[] };
+    expect(body.requests.map((r) => Object.keys(r).sort())).toEqual([
+      ["createdAt", "kind"],
+      ["createdAt", "kind"],
+    ]);
+    expect(body.requests.map((r) => r.kind).sort()).toEqual(["hide", "sign-in"]);
   });
 
   test("only the owner reads or closes requests", async () => {

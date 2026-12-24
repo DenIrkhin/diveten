@@ -35,6 +35,7 @@ const TEST_SESSION_ID = "00000000-0000-4000-8000-000000000001";
 const REPO_ROOT = resolve(import.meta.dir, "..");
 
 const PUBLISH_PATH = "/api/ingest/publish";
+const REQUESTS_PATH = "/api/ingest/requests";
 // The publish step's reply when no meet is ready or held: every fake API a run can reach it on
 // answers this.
 const EMPTY_PUBLISH_REPLY = {
@@ -48,7 +49,9 @@ const EMPTY_PUBLISH_REPLY = {
 
 /** The answer of a fake API to a request that is not health or Healthchecks. */
 function fakeApiReply(url: string): Response {
-  return new URL(url).pathname === PUBLISH_PATH
+  const { pathname } = new URL(url);
+  if (pathname === REQUESTS_PATH) return Response.json({ requests: [] });
+  return pathname === PUBLISH_PATH
     ? Response.json(EMPTY_PUBLISH_REPLY)
     : Response.json({ ok: true });
 }
@@ -374,6 +377,7 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
       port: 0,
       fetch(req) {
         const url = new URL(req.url);
+        if (url.pathname === REQUESTS_PATH) return Response.json({ requests: [] });
         if (url.pathname === PUBLISH_PATH) return Response.json(EMPTY_PUBLISH_REPLY);
         if (url.pathname === "/api/health") return Response.json({ ok: true });
         if (url.pathname.startsWith("/hc")) {
@@ -459,6 +463,7 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
       port: 0,
       fetch(req) {
         const url = new URL(req.url);
+        if (url.pathname === REQUESTS_PATH) return Response.json({ requests: [] });
         if (url.pathname === PUBLISH_PATH) return Response.json(EMPTY_PUBLISH_REPLY);
         if (url.pathname === "/api/health") return Response.json({ ok: true });
         return new Response("ok", { status: 200 });
@@ -762,6 +767,58 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
   }
 
   /** A production run whose fake Worker answers the publish step with `reply`. */
+  test.each([
+    [
+      "waiting",
+      (now: number) =>
+        Response.json({
+          requests: [
+            { kind: "hide", createdAt: new Date(now - 75 * 3_600_000).toISOString() },
+            { kind: "sign-in", createdAt: new Date(now - 21 * 3_600_000).toISOString() },
+          ],
+        }),
+      "DiveTen requests waiting on /admin/divers (2): hide a profile, LATE by 3 h; delete a sign-in, 51 h left.",
+    ],
+    [
+      "unreadable",
+      () => new Response("no", { status: 500 }),
+      "DiveTen could not read the app's requests today: look at /admin/divers.",
+    ],
+    ["none", () => Response.json({ requests: [] }), null],
+    ["on a Worker without the route", () => new Response("no", { status: 404 }), null],
+  ])("requests from the app, %s: what the desk is told", async (_name, reply, line) => {
+    await writeLocalConfig(homeDir, { reportCommand: ["mock-report"] });
+    await mkdir(join(homeDir, ".omp", "run", "omnix"), { recursive: true });
+    await writeFile(
+      join(homeDir, ".omp", "run", "omnix", "desks.json"),
+      JSON.stringify({ personal: "desk-session" }),
+    );
+    const now = new Date(2026, 10, 12, 8, 0, 0);
+    const told: string[][] = [];
+    await runNightly(["--local"], {
+      homeDir,
+      repoDir: REPO_ROOT,
+      now: () => now,
+      env: { ...process.env, CHAT_SCHEDULE_TRIGGER: "manual" },
+      http: {
+        retryDelaysMs: [],
+        fetch: async (resource, init) => {
+          const { url } = new Request(resource, init);
+          return new URL(url).pathname === REQUESTS_PATH ? reply(now.getTime()) : fakeApiReply(url);
+        },
+      },
+      runCommand: async (cmd, args) => {
+        if (cmd === "mock-report" && args.includes("diveten-requests")) told.push(args);
+        return { exitCode: 0, signal: null, stdout: "", stderr: "", timedOut: false };
+      },
+      stdout: () => {},
+    });
+    const session = ["--session", "desk-session", "--job", "diveten-requests"];
+    expect(told).toEqual(
+      line === null ? [] : [[...session, "--outcome", "update", "--summary", line, "--wake"]],
+    );
+  });
+
   async function runWithPublishReply(name: string, reply: () => Response) {
     const hcPaths: string[] = [];
     const run = await runProductionAccess({
@@ -775,6 +832,7 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
           retryDelaysMs: [],
           fetch: async (resource, init) => {
             const url = new URL(new Request(resource, init).url);
+            if (url.pathname === REQUESTS_PATH) return Response.json({ requests: [] });
             if (url.pathname === PUBLISH_PATH) return reply();
             if (url.hostname === "hc.invalid") {
               hcPaths.push(url.pathname);
@@ -971,7 +1029,7 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
       expect(request.secretHash).toBe(accessHash(ACCESS_SECRET));
     }
     const others = run.fetches.filter(
-      (f) => new URL(f.url).pathname !== "/api/health" && new URL(f.url).pathname !== PUBLISH_PATH,
+      (f) => !["/api/health", PUBLISH_PATH, REQUESTS_PATH].includes(new URL(f.url).pathname),
     );
     expect(others.length).toBeGreaterThan(0);
     for (const request of others) {
@@ -979,6 +1037,11 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
         [],
       );
     }
+    // So is the read of the app's requests.
+    const [requestsRead] = run.fetches.filter((f) => new URL(f.url).pathname === REQUESTS_PATH);
+    expect(requestsRead.method).toBe("GET");
+    expect(requestsRead.idHash).toBe(accessHash(ACCESS_ID));
+    expect(requestsRead.bearerHash).toBe(accessHash("fake-ingest-credential"));
     // The publish request is an ingest call: it carries the same Access pair and the bearer token.
     const publishRequests = run.fetches.filter((f) => new URL(f.url).pathname === PUBLISH_PATH);
     expect(publishRequests).toHaveLength(1);
@@ -1460,6 +1523,7 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
       hostname: "127.0.0.1",
       port: 0,
       fetch(req) {
+        if (new URL(req.url).pathname === REQUESTS_PATH) return Response.json({ requests: [] });
         if (new URL(req.url).pathname === PUBLISH_PATH) return Response.json(EMPTY_PUBLISH_REPLY);
         return new Response("ok", { status: 200 });
       },
@@ -1514,6 +1578,7 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
       hostname: "127.0.0.1",
       port: 0,
       fetch(req) {
+        if (new URL(req.url).pathname === REQUESTS_PATH) return Response.json({ requests: [] });
         if (new URL(req.url).pathname === PUBLISH_PATH) return Response.json(EMPTY_PUBLISH_REPLY);
         return new Response("ok", { status: 200 });
       },
@@ -1644,6 +1709,7 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
       hostname: "127.0.0.1",
       port: 0,
       fetch(req) {
+        if (new URL(req.url).pathname === REQUESTS_PATH) return Response.json({ requests: [] });
         if (new URL(req.url).pathname === PUBLISH_PATH) return Response.json(EMPTY_PUBLISH_REPLY);
         return new Response("ok", { status: 200 });
       },
@@ -1830,6 +1896,7 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
         fetch(req) {
           const url = new URL(req.url);
           if (url.pathname.startsWith("/hc")) pings.push(url.pathname);
+          if (url.pathname === REQUESTS_PATH) return Response.json({ requests: [] });
           if (url.pathname === PUBLISH_PATH) return Response.json(EMPTY_PUBLISH_REPLY);
           return new Response("ok");
         },
@@ -2349,6 +2416,7 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
         fetch(req) {
           const url = new URL(req.url);
           if (url.pathname.startsWith("/hc")) pings.push(url.pathname);
+          if (url.pathname === REQUESTS_PATH) return Response.json({ requests: [] });
           if (url.pathname === PUBLISH_PATH) return Response.json(EMPTY_PUBLISH_REPLY);
           return new Response("ok");
         },
@@ -2461,6 +2529,7 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
       port: 0,
       fetch(req) {
         const url = new URL(req.url);
+        if (url.pathname === REQUESTS_PATH) return Response.json({ requests: [] });
         if (url.pathname === PUBLISH_PATH) return Response.json(EMPTY_PUBLISH_REPLY);
         if (url.pathname === "/api/health") return Response.json({ ok: true });
         if (url.pathname.startsWith("/hc")) {
@@ -2633,6 +2702,7 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
       hostname: "127.0.0.1",
       port: 0,
       fetch(req) {
+        if (new URL(req.url).pathname === REQUESTS_PATH) return Response.json({ requests: [] });
         if (new URL(req.url).pathname === PUBLISH_PATH) return Response.json(EMPTY_PUBLISH_REPLY);
         return new Response("ok", { status: 200 });
       },
@@ -2788,6 +2858,7 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
       port: 0,
       fetch(req) {
         const url = new URL(req.url);
+        if (url.pathname === REQUESTS_PATH) return Response.json({ requests: [] });
         if (url.pathname === PUBLISH_PATH) return Response.json(EMPTY_PUBLISH_REPLY);
         if (url.pathname === "/api/health") return Response.json({ ok: true });
         if (url.pathname.startsWith("/hc")) {
@@ -3035,6 +3106,7 @@ wait
         port: 0,
         fetch(req) {
           const url = new URL(req.url);
+          if (url.pathname === REQUESTS_PATH) return Response.json({ requests: [] });
           if (url.pathname === PUBLISH_PATH) return Response.json(EMPTY_PUBLISH_REPLY);
           if (url.pathname === "/api/health") return Response.json({ ok: true });
           if (url.pathname.startsWith("/hc")) {
@@ -3254,6 +3326,7 @@ process.exit(code);
       port: 0,
       fetch(req) {
         const url = new URL(req.url);
+        if (url.pathname === REQUESTS_PATH) return Response.json({ requests: [] });
         if (url.pathname === PUBLISH_PATH) return Response.json(EMPTY_PUBLISH_REPLY);
         if (url.pathname === "/api/health") return Response.json({ ok: true });
         if (url.pathname.startsWith("/hc")) {
@@ -3539,6 +3612,7 @@ appendFileSync(${JSON.stringify(reportOutPath)}, JSON.stringify(out) + "\\n");
         if (url.pathname === "/api/health") {
           return Response.json({ ok: true });
         }
+        if (url.pathname === REQUESTS_PATH) return Response.json({ requests: [] });
         if (url.pathname === PUBLISH_PATH) return Response.json(EMPTY_PUBLISH_REPLY);
         if (url.pathname.startsWith("/hc")) {
           pings.push(url.pathname);

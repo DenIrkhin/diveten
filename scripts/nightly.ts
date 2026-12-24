@@ -19,6 +19,11 @@ import { DAILY_INGEST_ROW_BUDGET } from "../src/ingest/budget.ts";
 export const PRODUCTION_API_URL = "https://diveten.com";
 export const REPORTER_SCRIPT_PATH = "/Users/Shared/01dev/omp-sessions/report.ts";
 export const JOB_NAME = "diveten-nightly";
+export const REQUESTS_JOB_NAME = "diveten-requests";
+/** The desk that answers the app's requests, by its key in ~/.omp/run/omnix/desks.json. */
+const REQUESTS_DESK = "personal";
+/** The app promises to act on a request within this many hours. */
+const REQUEST_HOURS = 72;
 export const KEYCHAIN_INGEST_TOKEN = "diveten-ingest-token";
 export const KEYCHAIN_HC_URL = "diveten-hc-ingest-url";
 export const KEYCHAIN_ACCESS_CLIENT_ID = "diveten-access-client-id";
@@ -805,6 +810,58 @@ export function formatLeftAlone(publish: PublishSummary): string | null {
   return text === "" ? head : `${head} (${text})`;
 }
 
+/**
+ * The open requests from the app as one line, each with the hours left of the promised 72; null when
+ * none waits, or when the Worker has no such route yet (`404`).
+ */
+export async function describeOpenRequests(
+  apiUrl: string,
+  token: string,
+  headers: Record<string, string>,
+  httpOpts: HttpRetryOptions,
+  signal: AbortSignal,
+  now: Date,
+): Promise<string | null> {
+  let requests: { kind: string; createdAt: string }[];
+  try {
+    requests = await requestWithRetry(
+      new URL("/api/ingest/requests", apiUrl).href,
+      {
+        method: "GET",
+        redirect: "error",
+        headers: { ...headers, authorization: `Bearer ${token}` },
+      },
+      async (res) => {
+        const body = parseJsonObject(await res.text(), "Requests response");
+        if (
+          !Array.isArray(body.requests) ||
+          !body.requests.every(
+            (r) =>
+              (r?.kind === "hide" || r?.kind === "sign-in") &&
+              Number.isFinite(Date.parse(r.createdAt)),
+          )
+        ) {
+          throw new NonRetriableError("Requests response: requests is malformed");
+        }
+        return body.requests;
+      },
+      { ...httpOpts, signal, timeoutMs: Math.min(httpOpts.timeoutMs ?? 30_000, 30_000) },
+    );
+  } catch (err) {
+    if (err instanceof HttpStatusError && err.status === 404) return null;
+    throw err;
+  }
+  if (requests.length === 0) return null;
+  const each = requests.map(({ kind, createdAt }) => {
+    const left = Math.floor(
+      (Date.parse(createdAt) + REQUEST_HOURS * 3_600_000 - now.getTime()) / 3_600_000,
+    );
+    const what = kind === "hide" ? "hide a profile" : "delete a sign-in";
+    return left < 0 ? `${what}, LATE by ${-left} h` : `${what}, ${left} h left`;
+  });
+  return `DiveTen requests waiting on /admin/divers (${each.length}): ${each.join("; ")}.`;
+}
+
 export function formatReportOutcomeAndSummary(input: {
   summary: IngestSummary | null;
   booklets: readonly StoredBookletSummary[];
@@ -1338,6 +1395,7 @@ async function executeOwnedRun(params: {
   lockPath: string;
   logPath: string;
   nowFn: () => Date;
+  homeDir: string;
   repoDir: string;
   env: Record<string, string | undefined>;
   hardLimitMs: number;
@@ -1360,6 +1418,7 @@ async function executeOwnedRun(params: {
     lockPath,
     logPath,
     nowFn,
+    homeDir,
     repoDir,
     env,
     hardLimitMs,
@@ -1477,6 +1536,70 @@ async function executeOwnedRun(params: {
           redactSecrets(err instanceof Error ? err.message : String(err), secrets),
         );
       }
+    }
+
+    const apiUrl = localMode && config.local ? config.local.apiUrl : PRODUCTION_API_URL;
+
+    // The daily look at the app's requests: nothing else announces one. It only reads and tells the
+    // desk (or the nightly's own chat when the desk is unknown); a person acts on /admin/divers. A
+    // failure here never stops the ingest.
+    try {
+      let line: string | null;
+      try {
+        line = await describeOpenRequests(
+          apiUrl,
+          ingestToken as string,
+          accessServiceTokenHeaders(accessService),
+          { ...httpOpts, accessProtected: !localMode },
+          workController.signal,
+          nowFn(),
+        );
+      } catch (err) {
+        await logLine(
+          `Requests read failed: ${redactSecrets(err instanceof Error ? err.message : String(err), secrets)}`,
+        );
+        line = "DiveTen could not read the app's requests today: look at /admin/divers.";
+      }
+      if (line !== null) {
+        let session = config.sessionId;
+        try {
+          const desks = JSON.parse(
+            await readFile(join(homeDir, ".omp", "run", "omnix", "desks.json"), "utf-8"),
+          );
+          if (typeof desks[REQUESTS_DESK] === "string") session = desks[REQUESTS_DESK];
+        } catch {
+          await logLine("Desk list not readable; telling the nightly chat about requests");
+        }
+        const [cmd, ...args] =
+          localMode && config.local
+            ? config.local.reportCommand
+            : [process.execPath, REPORTER_SCRIPT_PATH];
+        const sent = await runCommandFn(
+          cmd,
+          [
+            ...args,
+            "--session",
+            session,
+            "--job",
+            REQUESTS_JOB_NAME,
+            "--outcome",
+            "update",
+            "--summary",
+            line,
+            "--wake",
+          ],
+          { cwd: repoDir, env: buildSafeBaseEnv(env), signal: workController.signal },
+        );
+        await logLine(
+          sent.exitCode === 0 && !sent.timedOut
+            ? `Requests told: ${line}`
+            : `Requests report failed: reporter exited ${sent.exitCode}`,
+        );
+      }
+    } catch (err) {
+      await logLine(
+        `Requests check failed: ${redactSecrets(err instanceof Error ? err.message : String(err), secrets)}`,
+      );
     }
 
     // 2. Refuse dirty dedicated checkout, then fetch and detached-checkout origin/main
@@ -1598,7 +1721,6 @@ async function executeOwnedRun(params: {
     await logLine(`Poppler verified: ${parsedPoppler.full} (required ${requiredPoppler})`);
 
     // 5. Wait up to 120s for /api/health
-    const apiUrl = localMode && config.local ? config.local.apiUrl : PRODUCTION_API_URL;
     await waitForWorkerHealth(
       apiUrl,
       healthTimeoutMs,
@@ -2198,6 +2320,7 @@ export async function runNightly(argv: string[], deps: NightlyDeps = {}): Promis
       lockPath,
       logPath,
       nowFn,
+      homeDir,
       repoDir,
       env,
       hardLimitMs,
@@ -2254,6 +2377,7 @@ export async function runNightly(argv: string[], deps: NightlyDeps = {}): Promis
       lockPath,
       logPath,
       nowFn,
+      homeDir,
       repoDir,
       env,
       hardLimitMs,
