@@ -47,6 +47,7 @@ private struct ClubRef: Hashable {
 private struct AthleteResults: View {
     private enum ResultsView: Hashable { case byMeet, byBoard }
 
+    @Environment(AppModel.self) private var model
     let t: AppText
     let reply: AthleteReply
     @State private var layout: ResultsView = .byMeet
@@ -153,6 +154,10 @@ private struct AthleteResults: View {
                 Text(t(.privacyNoticeAthlete))
                     .font(Theme.TypeScale.note)
                     .foregroundStyle(Theme.Palette.textSecondary)
+                // Sample data names no real diver and no signed-in person: nothing to ask.
+                if !model.isSampleMode {
+                    HideRequestRows(t: t, id: athlete.id)
+                }
             }
             .surfaceRow()
         }

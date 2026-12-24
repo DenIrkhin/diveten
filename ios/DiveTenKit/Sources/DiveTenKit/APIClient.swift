@@ -8,6 +8,8 @@ enum Route: Equatable, Sendable {
     case rankings(season: String?)
     case compare(String, String)
     case dive(String, athletes: [String])
+    /// The one route that writes: `APIClient.requestHide`, a POST.
+    case hideRequest(String)
 
     var path: String {
         switch self {
@@ -23,6 +25,7 @@ enum Route: Equatable, Sendable {
         case .latest: "api/v1/athletes/latest"
         case .athlete(let id): "api/v1/athletes/\(id)"
         case .personalBests(let id): "api/v1/athletes/\(id)/personal-bests"
+        case .hideRequest(let id): "api/v1/athletes/\(id)/hide-request"
         case .place(let id, let slug, let event, let entry): "api/v1/athletes/\(id)/places/\(slug)/\(event)/\(entry)"
         case .compare(let id, let other): "api/v1/athletes/\(id)/compare/\(other)"
         case .clubs: "api/v1/clubs"
@@ -58,6 +61,16 @@ enum Route: Equatable, Sendable {
         guard let query = components.percentEncodedQuery else { return path }
         return "\(path)?\(query)"
     }
+}
+
+/// What came of asking to hide a profile. Nothing is hidden by the request: a person reads it.
+public enum HideRequestAnswer: String, Sendable, Decodable {
+    /// Stored: it waits for a person.
+    case received
+    /// This person had already asked about this profile.
+    case already
+    /// The server cannot take requests yet (`405`): nothing was sent.
+    case unavailable
 }
 
 public struct SavedCopy: Sendable, Equatable {
@@ -195,6 +208,21 @@ public struct APIClient: Sendable {
         try await load(.club(id))
     }
 
+    /// Asks DiveTen to hide a diver's profile and, with `removeSignIn`, to remove this person's own
+    /// sign-in. Never kept on the device; offline or out of reach it throws, as any call.
+    public func requestHide(athlete id: String, removeSignIn: Bool) async throws -> HideRequestAnswer {
+        struct Reply: Decodable { let status: HideRequestAnswer }
+        let route = Route.hideRequest(id)
+        let body = try JSONEncoder().encode(["removeSignIn": removeSignIn])
+        do {
+            let data = try await fetch(route, posting: body)
+            return try decode(Reply.self, data, route: route).status
+        } catch APIError.server(405) {
+            // A server from before this route refuses any POST behind Access.
+            return .unavailable
+        }
+    }
+
     // MARK: - Requests
 
     private func load<Value: Decodable & Sendable>(_ route: Route) async throws -> Loaded<Value> {
@@ -220,7 +248,7 @@ public struct APIClient: Sendable {
         }
     }
 
-    private func fetch(_ route: Route) async throws -> Data {
+    private func fetch(_ route: Route, posting body: Data? = nil) async throws -> Data {
         guard let token else { throw APIError.signInNeeded }
         var components = URLComponents(url: baseURL.appending(path: route.path), resolvingAgainstBaseURL: false)
         components?.queryItems = route.queryItems.isEmpty ? nil : route.queryItems
@@ -232,6 +260,11 @@ public struct APIClient: Sendable {
         var request = URLRequest(url: url, timeoutInterval: route.timeout)
         request.setValue(token, forHTTPHeaderField: AccessToken.header)
         request.setValue("application/json", forHTTPHeaderField: "accept")
+        if let body {
+            request.httpMethod = "POST"
+            request.httpBody = body
+            request.setValue("application/json", forHTTPHeaderField: "content-type")
+        }
 
         let data: Data
         let response: HTTPURLResponse

@@ -2,6 +2,9 @@
 
 ## Unreleased
 - The iOS app is version 1.1.0: the next App Store update after 1.0.4.
+- In the iOS app, a diver's page has "Ask to hide this profile", and can also ask to have your own
+  sign-in removed. Nothing is hidden by the request: it waits on the admin's Divers page, where a
+  person hides the profile and answers by email.
 - In the iOS app, the share sheet of a result's picture offers "Save Image", which keeps it in
   Photos.
 - In the iOS app, the note on hiding a profile points to diveten.com/support instead of "the person

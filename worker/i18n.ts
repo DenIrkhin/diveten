@@ -309,7 +309,15 @@ export type AdminKey =
   | "statusHiddenTitle"
   | "statusHiddenDesc"
   | "statusHiddenNone"
-  | "keepHidden";
+  | "keepHidden"
+  | "hideRequestsTitle"
+  | "hideRequestsDesc"
+  | "hideRequestsNone"
+  | "hideRequestSignIn"
+  | "hideRequestGone"
+  | "hideRequestClose"
+  | "yesClose"
+  | "hideRequestClosed";
 
 export const ADMIN_TEXT: Record<Lang, Record<AdminKey, string>> = {
   fr: {
@@ -610,6 +618,16 @@ export const ADMIN_TEXT: Record<Lang, Record<AdminKey, string>> = {
       "Une relecture a créé ces athlètes dans une compétition qui comptait un athlète masqué. Ils restent masqués. Gardez-les masqués, ou réaffichez-les s'il s'agit d'un autre athlète.",
     statusHiddenNone: "Aucun athlète en attente.",
     keepHidden: "Garder masqué",
+    hideRequestsTitle: "Demandes de masquage",
+    hideRequestsDesc:
+      "Envoyées depuis l’app par des personnes connectées. Rien n’est masqué tant que vous ne le faites pas ici. Répondez à la personne par courriel, puis fermez la demande. La politique de confidentialité promet de masquer dans les 72 heures le profil demandé par le plongeur, un parent ou un tuteur.",
+    hideRequestsNone: "Aucune demande en attente.",
+    hideRequestSignIn:
+      "Demande aussi le retrait de sa connexion. Dans Cloudflare\u00A0: Zero Trust, Team & Resources, Users, cocher {email}, puis Action, Remove users.",
+    hideRequestGone: "(plongeur supprimé)",
+    hideRequestClose: "Fermer la demande",
+    yesClose: "Oui, fermer",
+    hideRequestClosed: "Demande fermée.",
   },
   en: {
     navMeets: "Meets",
@@ -905,6 +923,16 @@ export const ADMIN_TEXT: Record<Lang, Record<AdminKey, string>> = {
       "A re-read created these athletes in a meet that held a hidden athlete. They stay hidden. Keep them hidden, or unhide them if they are someone else.",
     statusHiddenNone: "No athlete waiting.",
     keepHidden: "Keep hidden",
+    hideRequestsTitle: "Requests to hide a profile",
+    hideRequestsDesc:
+      "Sent from the app by signed-in people. Nothing is hidden until you do it here. Answer the person by email, then close the request. The privacy policy promises to hide within 72 hours a profile asked for by the diver, a parent or a guardian.",
+    hideRequestsNone: "No request is waiting.",
+    hideRequestSignIn:
+      "Also asks to remove their sign-in. In Cloudflare: Zero Trust, Team & Resources, Users, select {email}, then Action, Remove users.",
+    hideRequestGone: "(diver removed)",
+    hideRequestClose: "Close request",
+    yesClose: "Yes, close",
+    hideRequestClosed: "Request closed.",
   },
 };
 

@@ -1769,6 +1769,142 @@
         }
       }
     },
+    "hideAlready" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You already asked about this profile. A person answers by email."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vous avez déjà fait une demande pour ce profil. Une personne répond par courriel."
+          }
+        }
+      }
+    },
+    "hideAsk" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ask to hide this profile"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Demander de masquer ce profil"
+          }
+        }
+      }
+    },
+    "hideAskMessage" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "For this diver, or their parent or guardian. DiveTen keeps your sign-in email with the request so a person can answer. If you also ask to remove your sign-in, a person signs you out and removes you from DiveTen's active sign-ins. Cloudflare, which runs the sign-in, may keep a record and its logs."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pour ce plongeur, ou son parent ou tuteur. DiveTen garde votre courriel de connexion avec la demande pour qu'une personne puisse répondre. Si vous demandez aussi de retirer votre connexion, une personne vous déconnecte et vous retire des connexions actives de DiveTen. Cloudflare, qui gère la connexion, peut en garder une fiche et ses journaux."
+          }
+        }
+      }
+    },
+    "hideAskNote" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A person reads your request and answers by email. Nothing is hidden until then."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une personne lit votre demande et répond par courriel. Rien n'est masqué d'ici là."
+          }
+        }
+      }
+    },
+    "hideReceived" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Request sent. Nothing is hidden yet: a person reads it and answers by email."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Demande envoyée. Rien n'est encore masqué : une personne la lit et répond par courriel."
+          }
+        }
+      }
+    },
+    "hideSend" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Send request"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Envoyer la demande"
+          }
+        }
+      }
+    },
+    "hideSendRemoveSignIn" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Send and remove my sign-in"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Envoyer et retirer ma connexion"
+          }
+        }
+      }
+    },
+    "hideUnavailable" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sending works only once DiveTen's server update is live. This is not a fault: nothing was sent. To ask now, see diveten.com/support."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L'envoi ne fonctionnera qu'une fois la mise à jour du serveur de DiveTen en ligne. Ce n'est pas une panne : rien n'a été envoyé. Pour demander maintenant, consultez diveten.com/support."
+          }
+        }
+      }
+    },
     "language" : {
       "extractionState" : "manual",
       "localizations" : {
