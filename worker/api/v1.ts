@@ -1,8 +1,8 @@
 // GET /api/v1/*: the iOS app's JSON API (api/v1/README.md). Each read reply has the shape of its
 // fixture in api/v1/fixtures/ and follows the web app's rules: published meets only, entries with
 // a hidden diver left out, and a former meet file or a merged diver id answered with the record
-// that was kept (the web redirects instead). The one write behind Access is a request to hide a
-// profile (hide-request.ts).
+// that was kept (the web redirects instead). The only writes behind Access are the two requests a
+// person sends (requests.ts).
 
 import { normalizeName } from "../../src/match/names.ts";
 import { ADMIN_HEADERS, verifyAccessAssertion } from "../admin/auth.ts";
@@ -61,7 +61,7 @@ import {
   handleAppSignInStart,
   legacyAppSignInGone,
 } from "./app-signin.ts";
-import { handleHideRequest } from "./hide-request.ts";
+import { handleHideRequest, handleSignInRemoval } from "./requests.ts";
 
 const API_VERSION = 1;
 const SEARCH_LIMIT = 50;
@@ -356,6 +356,13 @@ export async function handleApiV1(request: Request, env: Bindings): Promise<Resp
       return reply(request, { error: "method_not_allowed" }, 405, { allow: "POST" });
     }
     return handleHideRequest(request, env.DB, hideRequestMatch[1], auth.email);
+  }
+
+  if (pathname === "/api/v1/sign-in-removal") {
+    if (request.method !== "POST") {
+      return reply(request, { error: "method_not_allowed" }, 405, { allow: "POST" });
+    }
+    return handleSignInRemoval(request, env.DB, auth.email);
   }
 
   if (request.method !== "GET" && request.method !== "HEAD") {

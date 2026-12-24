@@ -313,11 +313,17 @@ export type AdminKey =
   | "hideRequestsTitle"
   | "hideRequestsDesc"
   | "hideRequestsNone"
-  | "hideRequestSignIn"
   | "hideRequestGone"
   | "hideRequestClose"
   | "yesClose"
-  | "hideRequestClosed";
+  | "hideRequestClosed"
+  | "signInRemovalsTitle"
+  | "signInRemovalsDesc"
+  | "signInRemovalsNone"
+  | "signInRemovalSteps"
+  | "signInRemovalDone"
+  | "yesDone"
+  | "signInRemovalClosed";
 
 export const ADMIN_TEXT: Record<Lang, Record<AdminKey, string>> = {
   fr: {
@@ -622,12 +628,19 @@ export const ADMIN_TEXT: Record<Lang, Record<AdminKey, string>> = {
     hideRequestsDesc:
       "Envoyées depuis l’app par des personnes connectées. Rien n’est masqué tant que vous ne le faites pas ici. Répondez à la personne par courriel, puis fermez la demande. La politique de confidentialité promet de masquer dans les 72 heures le profil demandé par le plongeur, un parent ou un tuteur.",
     hideRequestsNone: "Aucune demande en attente.",
-    hideRequestSignIn:
-      "Demande aussi le retrait de sa connexion. Dans Cloudflare\u00A0: Zero Trust, Team & Resources, Users, cocher {email}, puis Action, Remove users.",
     hideRequestGone: "(plongeur supprimé)",
     hideRequestClose: "Fermer la demande",
     yesClose: "Oui, fermer",
     hideRequestClosed: "Demande fermée.",
+    signInRemovalsTitle: "Demandes de suppression de connexion",
+    signInRemovalsDesc:
+      "Envoyées depuis l’app. L’app promet la suppression dans les 72 heures et un courriel une fois faite. Terminé efface la demande et les demandes de masquage déjà fermées de la personne.",
+    signInRemovalsNone: "Aucune demande en attente.",
+    signInRemovalSteps:
+      "Dans Cloudflare\u00A0: Zero Trust, Team & Resources, Users, cocher {email}, puis Action, Revoke (Revoke sessions), puis Action, Remove users. Écrivez ensuite à la personne.",
+    signInRemovalDone: "Terminé",
+    yesDone: "Oui, terminé",
+    signInRemovalClosed: "Demande terminée.",
   },
   en: {
     navMeets: "Meets",
@@ -927,12 +940,19 @@ export const ADMIN_TEXT: Record<Lang, Record<AdminKey, string>> = {
     hideRequestsDesc:
       "Sent from the app by signed-in people. Nothing is hidden until you do it here. Answer the person by email, then close the request. The privacy policy promises to hide within 72 hours a profile asked for by the diver, a parent or a guardian.",
     hideRequestsNone: "No request is waiting.",
-    hideRequestSignIn:
-      "Also asks to remove their sign-in. In Cloudflare: Zero Trust, Team & Resources, Users, select {email}, then Action, Remove users.",
     hideRequestGone: "(diver removed)",
     hideRequestClose: "Close request",
     yesClose: "Yes, close",
     hideRequestClosed: "Request closed.",
+    signInRemovalsTitle: "Requests to delete a sign-in",
+    signInRemovalsDesc:
+      "Sent from the app. The app promises deletion within 72 hours and an email once it is done. Done erases the request and the person's closed requests to hide a profile.",
+    signInRemovalsNone: "No request is waiting.",
+    signInRemovalSteps:
+      "In Cloudflare: Zero Trust, Team & Resources, Users, select {email}, then Action, Revoke (Revoke sessions), then Action, Remove users. Then write to the person.",
+    signInRemovalDone: "Done",
+    yesDone: "Yes, done",
+    signInRemovalClosed: "Request done.",
   },
 };
 

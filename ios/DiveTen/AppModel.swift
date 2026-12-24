@@ -156,7 +156,7 @@ final class AppModel {
                 signedOut: arguments.contains("-ui-testing-signed-out"),
                 offline: offline,
                 signIn: signInRequested,
-                hideUnavailable: arguments.contains("-ui-testing-hide-unavailable"),
+                requestsUnavailable: arguments.contains("-ui-testing-requests-unavailable"),
                 requestLog: uiTestRequestLog)
             fixedToday = environment["DIVETEN_TODAY"]
             if arguments.contains("-ui-testing-widget") { uiTestWidgetFixtures = environment["DIVETEN_FIXTURES"] }

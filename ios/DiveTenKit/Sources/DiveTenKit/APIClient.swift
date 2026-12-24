@@ -8,8 +8,9 @@ enum Route: Equatable, Sendable {
     case rankings(season: String?)
     case compare(String, String)
     case dive(String, athletes: [String])
-    /// The one route that writes: `APIClient.requestHide`, a POST.
+    /// The two routes that write, both POSTs: `APIClient.requestHide` and `requestSignInRemoval`.
     case hideRequest(String)
+    case signInRemoval
 
     var path: String {
         switch self {
@@ -26,6 +27,7 @@ enum Route: Equatable, Sendable {
         case .athlete(let id): "api/v1/athletes/\(id)"
         case .personalBests(let id): "api/v1/athletes/\(id)/personal-bests"
         case .hideRequest(let id): "api/v1/athletes/\(id)/hide-request"
+        case .signInRemoval: "api/v1/sign-in-removal"
         case .place(let id, let slug, let event, let entry): "api/v1/athletes/\(id)/places/\(slug)/\(event)/\(entry)"
         case .compare(let id, let other): "api/v1/athletes/\(id)/compare/\(other)"
         case .clubs: "api/v1/clubs"
@@ -63,11 +65,11 @@ enum Route: Equatable, Sendable {
     }
 }
 
-/// What came of asking to hide a profile. Nothing is hidden by the request: a person reads it.
-public enum HideRequestAnswer: String, Sendable, Decodable {
+/// What came of a request to DiveTen. It does nothing by itself: a person reads it.
+public enum RequestAnswer: String, Sendable, Decodable {
     /// Stored: it waits for a person.
     case received
-    /// This person had already asked about this profile.
+    /// This person had already asked.
     case already
     /// The server cannot take requests yet (`405`): nothing was sent.
     case unavailable
@@ -208,14 +210,21 @@ public struct APIClient: Sendable {
         try await load(.club(id))
     }
 
-    /// Asks DiveTen to hide a diver's profile and, with `removeSignIn`, to remove this person's own
-    /// sign-in. Never kept on the device; offline or out of reach it throws, as any call.
-    public func requestHide(athlete id: String, removeSignIn: Bool) async throws -> HideRequestAnswer {
-        struct Reply: Decodable { let status: HideRequestAnswer }
-        let route = Route.hideRequest(id)
-        let body = try JSONEncoder().encode(["removeSignIn": removeSignIn])
+    /// Asks DiveTen to hide a diver's profile. Never kept on the device; offline or out of reach it
+    /// throws, as any call.
+    public func requestHide(athlete id: String) async throws -> RequestAnswer {
+        try await post(.hideRequest(id))
+    }
+
+    /// Asks DiveTen to delete this person's own sign-in.
+    public func requestSignInRemoval() async throws -> RequestAnswer {
+        try await post(.signInRemoval)
+    }
+
+    private func post(_ route: Route) async throws -> RequestAnswer {
+        struct Reply: Decodable { let status: RequestAnswer }
         do {
-            let data = try await fetch(route, posting: body)
+            let data = try await fetch(route, posting: Data("{}".utf8))
             return try decode(Reply.self, data, route: route).status
         } catch APIError.server(405) {
             // A server from before this route refuses any POST behind Access.

@@ -2623,9 +2623,6 @@ function renderHideRequests(list) {
     mail.textContent = r.email;
     meta.append(mail, ` · ${MERGE_TIME_FORMATTER.format(created)}`);
     text.appendChild(meta);
-    if (r.removeSignIn) {
-      appendParagraph(text, "item-meta", fmt(T.hideRequestSignIn, { email: r.email }));
-    }
 
     const actions = document.createElement("div");
     actions.className = "row-actions";
@@ -2670,6 +2667,61 @@ async function loadHideRequests() {
     const res = await fetch("/admin/api/hide-requests", { credentials: "same-origin" });
     if (!res.ok) throw new Error(fmt(T.httpError, { status: res.status }));
     renderHideRequests((await res.json()).requests);
+  } catch (err) {
+    el.textContent = "";
+    showNotice(err instanceof Error ? err.message : String(err), true);
+  }
+}
+
+/** The requests from the app to delete the sender's sign-in, oldest first. */
+function renderSignInRemovals(list) {
+  const el = document.getElementById("sign-in-removals-list");
+  if (!el) return;
+  el.textContent = "";
+  if (list.length === 0) {
+    appendParagraph(el, "empty-state", T.signInRemovalsNone);
+    return;
+  }
+  const ul = document.createElement("ul");
+  ul.className = "item-list";
+  for (const r of list) {
+    const item = document.createElement("li");
+    item.className = "item-row";
+    const text = document.createElement("div");
+    text.className = "item-text";
+    const mail = document.createElement("a");
+    mail.className = "item-name";
+    mail.href = `mailto:${encodeURIComponent(r.email)}`;
+    mail.textContent = r.email;
+    text.appendChild(mail);
+    appendParagraph(text, "item-meta", MERGE_TIME_FORMATTER.format(new Date(r.createdAt)));
+    appendParagraph(text, "item-meta", fmt(T.signInRemovalSteps, { email: r.email }));
+    const actions = document.createElement("div");
+    actions.className = "row-actions";
+    appendConfirmButton(
+      actions,
+      T.signInRemovalDone,
+      T.yesDone,
+      async () => {
+        await postJson(`/admin/api/sign-in-removals/${r.id}/done`, {});
+        showNotice(T.signInRemovalClosed);
+        await loadSignInRemovals();
+      },
+      loadSignInRemovals,
+    );
+    item.append(text, actions);
+    ul.appendChild(item);
+  }
+  el.appendChild(ul);
+}
+
+async function loadSignInRemovals() {
+  const el = document.getElementById("sign-in-removals-list");
+  if (!el) return;
+  try {
+    const res = await fetch("/admin/api/sign-in-removals", { credentials: "same-origin" });
+    if (!res.ok) throw new Error(fmt(T.httpError, { status: res.status }));
+    renderSignInRemovals((await res.json()).requests);
   } catch (err) {
     el.textContent = "";
     showNotice(err instanceof Error ? err.message : String(err), true);
@@ -3069,6 +3121,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   if (document.getElementById("divers-results")) {
     loadHideRequests();
+    loadSignInRemovals();
     diversState.syncMobile = initMobileSortControls(
       "divers-mobile-sort",
       "divers",

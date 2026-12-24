@@ -1,7 +1,7 @@
 import XCTest
 
-/// The button at the foot of a diver's page that asks to hide the profile.
-final class HideRequestTests: XCTestCase {
+/// The two requests a person answers: hide a diver's profile (its page), delete my sign-in (Réglages).
+final class RequestTests: XCTestCase {
     override func setUp() {
         continueAfterFailure = false
     }
@@ -19,7 +19,6 @@ final class HideRequestTests: XCTestCase {
         button.tap()
         let alert = app.alerts.firstMatch
         XCTAssertTrue(alert.waitForExistence(timeout: 10), "alert")
-        XCTAssertTrue(alert.buttons["Envoyer et retirer ma connexion"].exists)
         alert.buttons["Annuler"].tap()
         XCTAssertFalse(element(app, "athlete.hide.status").exists)
 
@@ -38,7 +37,7 @@ final class HideRequestTests: XCTestCase {
     /// nothing was sent, and keeps the button.
     @MainActor
     func testServerWithoutHideRequestsSaysNothingWasSent() {
-        let app = launch(["-ui-testing-hide-unavailable"], language: "en", follows: [UITestData.alice])
+        let app = launch(["-ui-testing-requests-unavailable"], language: "en", follows: [UITestData.alice])
         let button = openButton(app)
         button.tap()
         let send = app.alerts.firstMatch.buttons["Send request"]
@@ -52,6 +51,34 @@ final class HideRequestTests: XCTestCase {
         )
         XCTAssertTrue(element(app, "athlete.hide").exists, "athlete.hide")
         shot(app, "en", "hide-request-unavailable")
+    }
+
+    /// Réglages asks to delete the sign-in: the alert says who does it and by when, cancelling sends
+    /// nothing, and sending puts the outcome where the button was.
+    @MainActor
+    func testAskingToDeleteTheSignIn() {
+        let app = launch()
+        openSettings(app)
+        let button = element(app, "settings.deleteSignIn")
+        reveal(app, button)
+        button.tap()
+        let alert = app.alerts.firstMatch
+        XCTAssertTrue(alert.waitForExistence(timeout: 10), "alert")
+        XCTAssertTrue(
+            alert.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "dans les 72 heures")).firstMatch.exists,
+            "72 heures")
+        alert.buttons["Annuler"].tap()
+        XCTAssertFalse(element(app, "settings.deleteSignIn.status").exists)
+
+        button.tap()
+        XCTAssertTrue(alert.waitForExistence(timeout: 10), "alert")
+        alert.buttons["Envoyer la demande"].tap()
+        let status = element(app, "settings.deleteSignIn.status")
+        XCTAssertTrue(status.waitForExistence(timeout: 10), "settings.deleteSignIn.status")
+        XCTAssertEqual(
+            status.label, "Demande envoyée. Une personne supprime votre connexion dans les 72 heures et vous écrit.")
+        XCTAssertFalse(element(app, "settings.deleteSignIn").exists, "settings.deleteSignIn")
+        shot(app, "fr", "delete-sign-in-sent")
     }
 
     /// Alice's page, from Athlètes, scrolled to the button.

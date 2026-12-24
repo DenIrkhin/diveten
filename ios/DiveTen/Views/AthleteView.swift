@@ -156,7 +156,10 @@ private struct AthleteResults: View {
                     .foregroundStyle(Theme.Palette.textSecondary)
                 // Sample data names no real diver and no signed-in person: nothing to ask.
                 if !model.isSampleMode {
-                    HideRequestRows(t: t, id: athlete.id)
+                    RequestRows(
+                        t: t, identifier: "athlete.hide", title: .hideAsk, note: .hideAskNote,
+                        message: .hideAskMessage, received: .hideReceived, already: .hideAlready,
+                        send: { [id = athlete.id] in try await $0.requestHide(athlete: id) })
                 }
             }
             .surfaceRow()

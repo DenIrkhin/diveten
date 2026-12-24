@@ -63,8 +63,9 @@ const PRIVACY_FR = `<h1>Politique de confidentialité</h1>
 </ul>
 <h2>Les données</h2>
 <ul>
-<li><strong>Votre courriel.</strong> Vous l'entrez sur la page de connexion de Cloudflare Access, qui vous envoie un code à usage unique pour vérifier que ce courriel est bien le vôtre. DiveTen lit ensuite ce courriel dans votre jeton de connexion pour savoir qui est connecté. Il ne l'enregistre dans sa base de données que si vous demandez, depuis l'application, de masquer un profil (ci-dessous).</li>
-<li><strong>Vos demandes de masquage.</strong> Si vous demandez de masquer un profil depuis l'application, DiveTen garde votre courriel, le profil visé, la date et, le cas échéant, votre demande de retrait de connexion, pour qu'une personne puisse vous répondre. La demande ne masque rien par elle-même.</li>
+<li><strong>Votre courriel.</strong> Vous l'entrez sur la page de connexion de Cloudflare Access, qui vous envoie un code à usage unique pour vérifier que ce courriel est bien le vôtre. DiveTen lit ensuite ce courriel dans votre jeton de connexion pour savoir qui est connecté. Il ne l'enregistre dans sa base de données que si vous demandez, depuis l'application, de masquer un profil ou de supprimer votre connexion (ci-dessous).</li>
+<li><strong>Vos demandes de masquage.</strong> Si vous demandez de masquer un profil depuis l'application, DiveTen garde votre courriel, le profil visé et la date, pour qu'une personne puisse vous répondre. La demande ne masque rien par elle-même.</li>
+<li><strong>Supprimer votre connexion.</strong> Dans l'application iPhone, ouvrez Réglages et touchez «&nbsp;Supprimer ma connexion&nbsp;», ou écrivez à ${CONTACT}. Une personne le fait dans les 72&nbsp;heures et vous écrit ensuite. DiveTen garde votre courriel et la date de la demande jusque-là, puis les efface avec vos demandes de masquage déjà traitées. Cloudflare, qui gère la connexion, garde une fiche d'utilisateur avec votre courriel, qui ne peut pas être supprimée, ainsi que ses journaux.</li>
 <li><strong>Votre jeton de connexion.</strong> Sur le web, Cloudflare Access le garde dans un témoin (cookie) de votre navigateur. Sur iPhone, l'application le garde dans le trousseau de l'appareil et l'efface quand vous vous déconnectez. Depuis la version 1.0.4 de l'application, la fenêtre de connexion est privée&nbsp;: elle ne partage aucun témoin avec Safari. Se déconnecter ferme donc la session dans l'application, et chaque connexion redemande l'identification. Avant la version 1.0.4, une connexion laissait un témoin Cloudflare Access dans Safari, où il reste jusqu'à ce qu'Access le fasse expirer.</li>
 <li><strong>Les plongeurs que vous suivez et les copies hors ligne.</strong> Ils restent sur votre appareil, et DiveTen ne les garde pas sur ses serveurs. Sur le web, la liste suivie est dans un témoin de votre navigateur, et le navigateur garde les pages déjà ouvertes pour la consultation hors ligne, ainsi que la liste des noms et des clubs des plongeurs pour la recherche hors ligne. Sur iPhone, la liste suivie est dans les réglages de l'application, et les copies hors ligne dans son cache. Le site garde aussi votre langue et l'état du menu dans des témoins.</li>
 <li><strong>Les résultats.</strong> Les noms des athlètes, leurs clubs, leurs catégories et leurs notes, tels qu'imprimés dans les livrets de résultats publiés en ligne après les compétitions, par exemple sur les sites de Plongeon Québec et de Diving Plongeon Canada. DiveTen lit ces livrets chaque nuit et ne montre les résultats qu'aux personnes connectées.</li>
@@ -78,7 +79,7 @@ const PRIVACY_FR = `<h1>Politique de confidentialité</h1>
 <h2>Corriger ou retirer des données</h2>
 <p>Le propriétaire de DiveTen peut corriger le nom d'un athlète ou d'un club, et masquer un athlète. Pour le demander, écrivez à ${CONTACT} en indiquant la compétition et le nom concerné.</p>
 <p>Un athlète masqué disparaît aussitôt du site et de l'application. Les copies gardées sur un appareil pour la consultation hors ligne le montrent encore jusqu'à ce que cet appareil les mette à jour en ligne. Le livret original de l'organisateur, lié depuis la page de la compétition, ne change pas&nbsp;: le nom y reste.</p>
-<p>DiveTen ne crée aucun compte&nbsp;: pour ne plus l'utiliser, il suffit de ne plus vous connecter.</p>
+<p>DiveTen ne crée aucun compte à lui. Pour faire supprimer votre connexion, voyez «&nbsp;Supprimer votre connexion&nbsp;» plus haut.</p>
 <h2>Contact</h2>
 <p>Écrivez à ${CONTACT}.</p>`;
 
@@ -97,8 +98,9 @@ const PRIVACY_EN = `<h2 class="lang-title">Privacy policy</h2>
 </ul>
 <h3>The data</h3>
 <ul>
-<li><strong>Your email.</strong> You enter it on the Cloudflare Access sign-in page, which sends you a one-time code to check that the email is yours. DiveTen then reads this email from your sign-in token to know who is signed in. It stores it in its database only if you ask, from the app, to hide a profile (below).</li>
-<li><strong>Your requests to hide a profile.</strong> If you ask from the app to hide a profile, DiveTen keeps your email, the profile, the date and, if you asked for it, your request to remove your sign-in, so that a person can answer you. The request hides nothing by itself.</li>
+<li><strong>Your email.</strong> You enter it on the Cloudflare Access sign-in page, which sends you a one-time code to check that the email is yours. DiveTen then reads this email from your sign-in token to know who is signed in. It stores it in its database only if you ask, from the app, to hide a profile or to delete your sign-in (below).</li>
+<li><strong>Your requests to hide a profile.</strong> If you ask from the app to hide a profile, DiveTen keeps your email, the profile and the date, so that a person can answer you. The request hides nothing by itself.</li>
+<li><strong>Deleting your sign-in.</strong> In the iPhone app, open Settings and tap "Delete my sign-in", or write to ${CONTACT}. A person does it within 72 hours and then writes to you. DiveTen keeps your email and the date of the request until then, then erases them along with your answered requests to hide a profile. Cloudflare, which runs the sign-in, keeps a user record with your email, which cannot be deleted, and its logs.</li>
 <li><strong>Your sign-in token.</strong> On the web, Cloudflare Access keeps it in a cookie in your browser. On iPhone, the app keeps it in the device's keychain and erases it when you sign out. From app version 1.0.4, the sign-in sheet is private: it shares no cookies with Safari. Signing out therefore ends the session in the app, and every sign-in asks you to identify yourself again. Before version 1.0.4, a sign-in left a Cloudflare Access cookie in Safari until Access expires it.</li>
 <li><strong>The divers you follow and offline copies.</strong> They stay on your device, and DiveTen does not keep them on its servers. On the web, the follow list is in a browser cookie, and the browser keeps pages you have opened for offline reading, along with the list of divers' names and clubs for offline search. On iPhone, the follow list is in the app's settings, and offline copies are in its cache. The site also keeps your language and the menu state in cookies.</li>
 <li><strong>Results.</strong> Athletes' names, clubs, categories and scores, as printed in the results booklets published online after competitions, for example on the Plongeon Québec and Diving Plongeon Canada websites. DiveTen reads these booklets every night and shows the results only to signed-in people.</li>
@@ -112,7 +114,7 @@ const PRIVACY_EN = `<h2 class="lang-title">Privacy policy</h2>
 <h3>Correct or remove data</h3>
 <p>DiveTen's owner can correct an athlete's or a club's name, and can hide an athlete. To ask, write to ${CONTACT} and name the competition and the person.</p>
 <p>A hidden athlete disappears at once from the site and the app. Copies saved on a device for offline reading still show the athlete until that device next updates them online. The organizer's original booklet, linked from the meet page, does not change: the name stays in it.</p>
-<p>DiveTen creates no account: to stop using it, just stop signing in.</p>
+<p>DiveTen creates no account of its own. To have your sign-in deleted, see "Deleting your sign-in" above.</p>
 <h3>Contact</h3>
 <p>Write to ${CONTACT}.</p>`;
 

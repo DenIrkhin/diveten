@@ -608,7 +608,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Code Sportity\u00A0: {code}"
+            "value" : "Code Sportity : {code}"
           }
         }
       }
@@ -727,7 +727,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Points reportés\u00A0: {points}"
+            "value" : "Points reportés : {points}"
           }
         }
       }
@@ -1186,7 +1186,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Points moyens\u00A0: {points}"
+            "value" : "Points moyens : {points}"
           }
         }
       }
@@ -1220,7 +1220,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Meilleurs points\u00A0: {points}"
+            "value" : "Meilleurs points : {points}"
           }
         }
       }
@@ -1441,7 +1441,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Fois\u00A0: {count}"
+            "value" : "Fois : {count}"
           }
         }
       }
@@ -1696,7 +1696,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Rang final\u00A0: {rank}"
+            "value" : "Rang final : {rank}"
           }
         }
       }
@@ -1809,13 +1809,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "For this diver, or their parent or guardian. DiveTen keeps your sign-in email with the request so a person can answer. If you also ask to remove your sign-in, a person signs you out and removes you from DiveTen's active sign-ins. Cloudflare, which runs the sign-in, may keep a record and its logs."
+            "value" : "For this diver, or their parent or guardian. DiveTen keeps your sign-in email with the request so a person can answer."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pour ce plongeur, ou son parent ou tuteur. DiveTen garde votre courriel de connexion avec la demande pour qu'une personne puisse répondre. Si vous demandez aussi de retirer votre connexion, une personne vous déconnecte et vous retire des connexions actives de DiveTen. Cloudflare, qui gère la connexion, peut en garder une fiche et ses journaux."
+            "value" : "Pour ce plongeur, ou son parent ou tuteur. DiveTen garde votre courriel de connexion avec la demande pour qu'une personne puisse répondre."
           }
         }
       }
@@ -1850,57 +1850,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Demande envoyée. Rien n'est encore masqué : une personne la lit et répond par courriel."
-          }
-        }
-      }
-    },
-    "hideSend" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Send request"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Envoyer la demande"
-          }
-        }
-      }
-    },
-    "hideSendRemoveSignIn" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Send and remove my sign-in"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Envoyer et retirer ma connexion"
-          }
-        }
-      }
-    },
-    "hideUnavailable" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sending works only once DiveTen's server update is live. This is not a fault: nothing was sent. To ask now, see diveten.com/support."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "L'envoi ne fonctionnera qu'une fois la mise à jour du serveur de DiveTen en ligne. Ce n'est pas une panne : rien n'a été envoyé. Pour demander maintenant, consultez diveten.com/support."
           }
         }
       }
@@ -1951,7 +1900,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dernière compétition\u00A0: {meet}"
+            "value" : "Dernière compétition : {meet}"
           }
         }
       }
@@ -2053,7 +2002,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Or\u00A0: {gold} · Argent\u00A0: {silver} · Bronze\u00A0: {bronze}"
+            "value" : "Or : {gold} · Argent : {silver} · Bronze : {bronze}"
           }
         }
       }
@@ -2597,7 +2546,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Recherche hors ligne indisponible\u00A0: ouvrez Athlètes une fois en ligne sur cet appareil."
+            "value" : "Recherche hors ligne indisponible : ouvrez Athlètes une fois en ligne sur cet appareil."
           }
         }
       }
@@ -2699,7 +2648,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Record personnel\u00A0: {name}"
+            "value" : "Record personnel : {name}"
           }
         }
       }
@@ -3141,7 +3090,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Meilleur total de chaque athlète, toutes les compétitions de la saison (1er septembre au 31 août). Seuls les totaux comparables sont classés ensemble\u00A0: même épreuve, même groupe d’âge, même nombre de plongeons et mêmes hauteurs."
+            "value" : "Meilleur total de chaque athlète, toutes les compétitions de la saison (1er septembre au 31 août). Seuls les totaux comparables sont classés ensemble : même épreuve, même groupe d’âge, même nombre de plongeons et mêmes hauteurs."
           }
         }
       }
@@ -3243,7 +3192,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Connectez-vous pour voir les résultats. Safari ouvre la connexion DiveTen\u00A0: utilisez une clé d'accès ou le code reçu par courriel."
+            "value" : "Connectez-vous pour voir les résultats. Safari ouvre la connexion DiveTen : utilisez une clé d'accès ou le code reçu par courriel."
           }
         }
       }
@@ -3567,6 +3516,108 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Année"
+          }
+        }
+      }
+    },
+    "requestSend" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Send request"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Envoyer la demande"
+          }
+        }
+      }
+    },
+    "requestUnavailable" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sending works only once DiveTen's server update is live. This is not a fault: nothing was sent. To ask now, see diveten.com/support."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L'envoi ne fonctionnera qu'une fois la mise à jour du serveur de DiveTen en ligne. Ce n'est pas une panne : rien n'a été envoyé. Pour demander maintenant, consultez diveten.com/support."
+          }
+        }
+      }
+    },
+    "deleteSignIn" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete my sign-in"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Supprimer ma connexion"
+          }
+        }
+      }
+    },
+    "deleteSignInMessage" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A person deletes your DiveTen sign-in within 72 hours and then writes to you. DiveTen keeps your email with the request until then. Cloudflare, which runs the sign-in, keeps a record with your email, which cannot be deleted, and its logs."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une personne supprime votre connexion à DiveTen dans les 72 heures et vous écrit ensuite. DiveTen garde votre courriel avec la demande jusque-là. Cloudflare, qui gère la connexion, garde une fiche avec votre courriel, qui ne peut pas être supprimée, et ses journaux."
+          }
+        }
+      }
+    },
+    "deleteSignInReceived" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Request sent. A person deletes your sign-in within 72 hours and writes to you."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Demande envoyée. Une personne supprime votre connexion dans les 72 heures et vous écrit."
+          }
+        }
+      }
+    },
+    "deleteSignInAlready" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You already asked. A person writes to you when it is done."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vous avez déjà demandé la suppression. Une personne vous écrit quand c'est fait."
           }
         }
       }

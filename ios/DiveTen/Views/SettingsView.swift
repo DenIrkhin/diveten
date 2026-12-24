@@ -82,6 +82,13 @@ struct SettingsView: View {
                         } message: {
                             Text(t(.signOutConfirm))
                         }
+                        if model.info?.signedInAs != nil {
+                            RequestRows(
+                                t: t, identifier: "settings.deleteSignIn", title: .deleteSignIn,
+                                tint: Theme.Palette.danger, message: .deleteSignInMessage,
+                                received: .deleteSignInReceived, already: .deleteSignInAlready,
+                                send: { try await $0.requestSignInRemoval() })
+                        }
                     } header: {
                         SectionTitle(text: t(.signedInAs))
                     }
