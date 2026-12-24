@@ -123,8 +123,8 @@ final class NewScreensTests: XCTestCase {
         XCTAssertTrue(eventually(timeout: 20) { share.isHittable }, "the result again")
     }
 
-    /// The share sheet's "Save Image" keeps the result's picture in Photos and leaves the app running:
-    /// without `NSPhotoLibraryAddUsageDescription` iOS ends it there.
+    /// The share sheet offers "Save Image", which keeps the result's picture in Photos and leaves the
+    /// app running. Without `NSPhotoLibraryAddUsageDescription` the action is not offered.
     @MainActor
     func testSaveResultImage() throws {
         let app = launch()

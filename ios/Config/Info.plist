@@ -5,7 +5,7 @@
      Config/DiveTen.entitlements (ios/README.md, Sign-in). -->
 <plist version="1.0">
 <dict>
-	<!-- The share sheet's "Save Image" on a result's picture: without this iOS ends the app.
+	<!-- The share sheet's "Save Image" on a result's picture: without this iOS leaves the action out.
 	     French here (the development language); DiveTen/InfoPlist.xcstrings has both languages. -->
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>DiveTen enregistre l'image d'un résultat dans vos photos quand vous choisissez Enregistrer l'image.</string>

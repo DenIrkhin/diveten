@@ -8,7 +8,8 @@
   sidebar button folds it into a bar at the top; in portrait the sidebar opens over the list at
   launch, and a tap beside it closes it into that bar), and Réglages behind the gear at the top
   right of each tab.
-- `DiveTen/`: the app's Swift files, and `Localizable.xcstrings`, its words in French and English.
+- `DiveTen/`: the app's Swift files, `Localizable.xcstrings`, its words in French and English, and
+  `InfoPlist.xcstrings`, the text of iOS's Photos question in both.
   `DiveTenUITests/`: the UI tests and the screenshot tour.
 - `DiveTenWidget/`: the home-screen widget extension, built into the app.
 - `Config/`: the build settings. `Base.xcconfig` is the app's, with the version and build number;
@@ -55,7 +56,8 @@ and "Non exécuté" as the points.
   alone), DD, judges' scores (the ones that do not count struck through), penalty, points, running
   total and rank after it; an entry with no dives shows the same note. The share button at the top
   right of an entry, or a long press on a ranking's row, shares the result as a picture (name, event,
-  points, final rank, meet), drawn on the device.
+  points, final rank, meet), drawn on the device. "Save Image" in the share sheet keeps it in Photos;
+  the first time, iOS asks whether DiveTen may add to Photos.
 - **Calendrier:** the season's meets from Plongeon Québec, as a list or a month grid (Liste / Mois;
   the choice stays on the device), with a sort menu
   (dates, name, level). The list shows upcoming meets first with undated ones after them, then past
@@ -303,8 +305,8 @@ The replies are the JSON files in `api/v1/fixtures/`, described in `api/v1/READM
 
   `DiveTenWidget/PrivacyInfo.xcprivacy` declares the widget's kept replies' file dates (`C617.1`).
 - **Archive check.** `scripts/check-archive.sh` fails when the archived app has another bundle id
-  than `click.i-den.diveten`, a wrong build or version number, or lacks the export answer, the icon
-  or the privacy manifest. It also fails when the app registers a custom URL scheme
+  than `click.i-den.diveten`, a wrong build or version number, or lacks the export answer, the Photos
+  text, the icon or the privacy manifest. It also fails when the app registers a custom URL scheme
   (`CFBundleURLTypes`), when `Config/DiveTen.entitlements` does not list exactly the two associated
   domains, or when the app holds UI-test code. It fails too when the widget extension is missing, has
   another bundle id or version, lacks its privacy manifest, or
