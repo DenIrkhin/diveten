@@ -142,7 +142,7 @@ final class NewScreensTests: XCTestCase {
         if !save.exists && more.exists { more.tap() }
         XCTAssertTrue(save.waitForExistence(timeout: 10), "Save Image")
         save.tap()
-        // The first time, iOS asks to add to Photos.
+        // Should iOS ask to add to Photos, allow it.
         let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons
             .matching(NSPredicate(format: "label IN %@", ["Allow", "Autoriser", "OK"])).firstMatch
         if allow.waitForExistence(timeout: 5) { allow.tap() }

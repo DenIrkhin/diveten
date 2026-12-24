@@ -9,7 +9,7 @@
   launch, and a tap beside it closes it into that bar), and Réglages behind the gear at the top
   right of each tab.
 - `DiveTen/`: the app's Swift files, `Localizable.xcstrings`, its words in French and English, and
-  `InfoPlist.xcstrings`, the text of iOS's Photos question in both.
+  `InfoPlist.xcstrings`, the reason iOS gives for adding a picture to Photos, in both.
   `DiveTenUITests/`: the UI tests and the screenshot tour.
 - `DiveTenWidget/`: the home-screen widget extension, built into the app.
 - `Config/`: the build settings. `Base.xcconfig` is the app's, with the version and build number;
@@ -56,8 +56,7 @@ and "Non exécuté" as the points.
   alone), DD, judges' scores (the ones that do not count struck through), penalty, points, running
   total and rank after it; an entry with no dives shows the same note. The share button at the top
   right of an entry, or a long press on a ranking's row, shares the result as a picture (name, event,
-  points, final rank, meet), drawn on the device. "Save Image" in the share sheet keeps it in Photos;
-  the first time, iOS asks whether DiveTen may add to Photos.
+  points, final rank, meet), drawn on the device. "Save Image" in the share sheet keeps it in Photos.
 - **Calendrier:** the season's meets from Plongeon Québec, as a list or a month grid (Liste / Mois;
   the choice stays on the device), with a sort menu
   (dates, name, level). The list shows upcoming meets first with undated ones after them, then past
