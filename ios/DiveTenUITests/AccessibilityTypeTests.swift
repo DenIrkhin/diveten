@@ -60,7 +60,8 @@ final class AccessibilityTypeTests: XCTestCase {
         let meet = row(app, "meets.row", Self.omnium)
         reveal(app, meet)
         meet.tap()
-        XCTAssertTrue(element(app, "meet.event").waitForExistence(timeout: 10), "meet.event")
+        // At AX3 the events start below the fold, where the list has not built them yet.
+        XCTAssertTrue(element(app, "meet.list").waitForExistence(timeout: 10), "meet.list")
     }
 
     /// From the meets list: the Omnium, then its event `event`.
@@ -102,7 +103,10 @@ final class AccessibilityTypeTests: XCTestCase {
         reveal(app, dive)
         logCheck("A1", "\(device) AX3 entry.dive=\"\(dive.label)\" frame=\(dive.frame)")
         XCTAssertTrue(dive.label.contains("Pén. -2, Points 32.00, Cumul 32.00, Rang 2"), dive.label)
-        for _ in 0..<4 where dive.frame.minY > app.frame.height * 0.3 { app.swipeUp() }
+        // At AX3 the row takes most of the screen, so a swipe runs past it: drag its top to 15% down.
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
+        let up = start.withOffset(CGVector(dx: 0, dy: app.frame.height * 0.15 - dive.frame.minY))
+        start.press(forDuration: 0.05, thenDragTo: up, withVelocity: .slow, thenHoldForDuration: 0.3)
         logCheck("A1", "\(device) AX3 entry.dive scrolled for the shot minY=\(dive.frame.minY) maxY=\(dive.frame.maxY) screen=\(app.frame.height)")
         XCTAssertLessThanOrEqual(dive.frame.maxY, app.frame.height * 0.85, "entry.dive is not whole on screen")
         shot(app, "fr", "A1-entry-ax3")
