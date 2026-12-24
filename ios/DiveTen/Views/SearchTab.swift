@@ -72,7 +72,7 @@ struct SearchTab: View {
                 .navigationBarTitleDisplayMode(.inline)
             }
             .task(id: "\(model.followsStamp)|\(model.token ?? "")|\(followedAttempt)") {
-                // A query hides the followed rows, and then their error is not said.
+                // A query hides the followed rows: their error is said when the field empties.
                 if normalizeName(query).isEmpty {
                     await model.refreshFollowed(saying: t)
                 } else {
@@ -81,6 +81,9 @@ struct SearchTab: View {
             }
             .onChange(of: outcome) { _, outcome in
                 if let outcome { model.announce(outcome) }
+            }
+            .onChange(of: normalizeName(query).isEmpty) { _, empty in
+                if empty { model.announceError(model.followedErrorShown, in: t) }
             }
             .task(id: "\(query)|\(model.token ?? "")|\(searchAttempt)") {
                 await search()
@@ -215,7 +218,14 @@ struct SearchTab: View {
             .surfaceRow()
         } else if !serverFoundNoName {
             Section {
-                FetchRows(t: t, fetch: athleteFetch, retry: { searchAttempt += 1 }) { answer in
+                FetchRows(
+                    t: t, fetch: athleteFetch,
+                    retry: {
+                        // Loading again, so that the same error is said again.
+                        athletes = AthleteAnswer(query: "", fetch: .loading)
+                        searchAttempt += 1
+                    }
+                ) { answer in
                     if answer.offline == .noList {
                         Text(t(.offlineSearchMissing))
                             .foregroundStyle(Theme.Palette.textSecondary)
