@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- A new or changed booklet is read more completely: a club printed after its tier mark ("T1")
+  is the club itself, a group code with a tier is no longer taken for a club, and dive lines with
+  no position letter, a dot for the difficulty or a score run into it are read. Booklets already
+  stored are not read again.
 - In the iOS app, VoiceOver names totals and entry counts, says a failed sign-in, search and
   Compare results, load errors and a tapped day's meets, reads the follow star as on or off and a page's title as a
   heading, and in the month calendar stops only on days with a meet and on today. That calendar
