@@ -164,8 +164,18 @@ jobs:
           umask 077
           printf '%s\n' "$APP_STORE_CONNECT_KEY_P8" > "$RUNNER_TEMP/AuthKey.p8"
 
+      # Fetching a Swift package from GitHub can ask the login keychain for a GitHub account, which
+      # opens a window on the screen of this Mac's user. So git gets no configuration and no
+      # credential helper here, and xcodebuild resolves nothing on its own.
       - name: Archive the app (Release, unsigned)
-        run: taskpolicy -b xcodebuild archive -derivedDataPath "$RUNNER_TEMP/DerivedData" -project ios/DiveTen.xcodeproj -scheme DiveTen -configuration Release -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/DiveTen.xcarchive" CODE_SIGNING_ALLOWED=NO DEVELOPMENT_TEAM=HXL56ACCD7 CURRENT_PROJECT_VERSION=${{ github.run_number }}
+        env:
+          GIT_CONFIG_NOSYSTEM: '1'
+          GIT_CONFIG_GLOBAL: /dev/null
+          GIT_TERMINAL_PROMPT: '0'
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: credential.helper
+          GIT_CONFIG_VALUE_0: ''
+        run: taskpolicy -b xcodebuild archive -derivedDataPath "$RUNNER_TEMP/DerivedData" -project ios/DiveTen.xcodeproj -scheme DiveTen -configuration Release -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/DiveTen.xcarchive" -scmProvider system -packageAuthorizationProvider netrc -disableAutomaticPackageResolution CODE_SIGNING_ALLOWED=NO DEVELOPMENT_TEAM=HXL56ACCD7 CURRENT_PROJECT_VERSION=${{ github.run_number }}
 
       - name: Check the archived app
         run: bash ios/scripts/check-archive.sh "$RUNNER_TEMP/DiveTen.xcarchive" "${{ github.run_number }}"
