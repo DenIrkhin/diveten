@@ -28,7 +28,11 @@
       "bucket_name": "diveten-raw"
     }
   ],
+  // Invocation logs record each request's URL, and a search puts its words in the URL, so they stay off.
   "observability": {
-    "enabled": true
+    "enabled": true,
+    "logs": {
+      "invocation_logs": false
+    }
   }
 }
