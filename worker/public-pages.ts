@@ -117,6 +117,7 @@ const PRIVACY_EN = `<h2 class="lang-title">Privacy policy</h2>
 const SUPPORT_FR = `<h1>Aide</h1>
 <p class="meta"><a href="#en">English</a></p>
 <p>DiveTen présente les résultats publiés des compétitions de plongeon (tremplin et haut-vol), en français et en anglais, sur le web et sur iPhone.</p>
+<p>Les résultats viennent des livrets publiés par Plongeon Québec et Diving Plongeon Canada. DiveTen ne couvre pas les résultats publiés par les fédérations d'autres pays.</p>
 <h2>Application iPhone</h2>
 <p>L'application DiveTen pour iPhone est offerte sur l'App Store.</p>
 <p><a href="${APP_STORE_URL}">Télécharger DiveTen sur l'App Store</a></p>
@@ -151,6 +152,7 @@ const SUPPORT_FR = `<h1>Aide</h1>
 
 const SUPPORT_EN = `<h2 class="lang-title">Support</h2>
 <p>DiveTen shows published springboard and platform diving results, in French and English, on the web and on iPhone.</p>
+<p>The results come from the booklets published by Plongeon Québec and Diving Plongeon Canada. DiveTen does not cover results published by other countries' federations.</p>
 <h3>iPhone app</h3>
 <p>The DiveTen iPhone app is on the App Store.</p>
 <p><a href="${APP_STORE_URL}">Get DiveTen on the App Store</a></p>
