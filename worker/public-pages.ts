@@ -131,7 +131,7 @@ const SUPPORT_FR = `<h1>Aide</h1>
 <h2>Se connecter sur iPhone</h2>
 <ol>
 <li>Ouvrez l'application DiveTen&nbsp;: l'écran «&nbsp;Connexion&nbsp;» s'affiche.</li>
-<li>Touchez «&nbsp;Se connecter&nbsp;». Une fenêtre de connexion privée Cloudflare Access s'ouvre&nbsp;: connectez-vous avec une clé d'identification ou avec le code reçu par courriel. Les versions de l'application avant 1.0.4 demandent d'abord d'autoriser iOS à utiliser diveten.com (diveten.i-den.click dans les versions de l'application avant 1.0.3).</li>
+<li>Touchez «&nbsp;Se connecter&nbsp;». Une fenêtre de connexion privée Cloudflare Access s'ouvre&nbsp;: connectez-vous avec une clé d'identification ou avec le code reçu par courriel. Les versions de l'application avant 1.0.4 demandent d'abord d'autoriser iOS à utiliser diveten.com.</li>
 <li>Pour vous déconnecter, ouvrez Réglages et touchez «&nbsp;Se déconnecter&nbsp;».</li>
 </ol>
 <p>Si l'application affiche «&nbsp;Se connecter&nbsp;», touchez ce bouton pour rouvrir l'écran de connexion.</p>
@@ -165,7 +165,7 @@ const SUPPORT_EN = `<h2 class="lang-title">Support</h2>
 <h3>Sign in on iPhone</h3>
 <ol>
 <li>Open the DiveTen app: the "Sign in" screen appears.</li>
-<li>Tap "Sign in". A private Cloudflare Access sign-in sheet opens: sign in with a passkey or with the code you receive by email. App versions before 1.0.4 first ask you to allow iOS to use diveten.com (diveten.i-den.click in app versions before 1.0.3).</li>
+<li>Tap "Sign in". A private Cloudflare Access sign-in sheet opens: sign in with a passkey or with the code you receive by email. App versions before 1.0.4 first ask you to allow iOS to use diveten.com.</li>
 <li>To sign out, open Settings and tap "Sign out".</li>
 </ol>
 <p>If the app shows "Sign in", tap it to open the sign-in screen again.</p>

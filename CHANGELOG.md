@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- DiveTen answers at `diveten.com` only: the old name `diveten.i-den.click` is removed. App
+  versions 1.0.0 to 1.0.2 no longer work; update from the App Store.
 - The iOS app is version 1.1.0: the next App Store update after 1.0.4.
 - In the iOS app, the share sheet of a result's picture offers "Save Image", which keeps it in
   Photos.

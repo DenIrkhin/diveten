@@ -79,7 +79,6 @@ const DIVE_PATH = /^\/api\/v1\/dives\/([^/]+)$/;
 // (api/v1/README.md, App sign-in).
 const APP_SIGN_IN_STATE = /^[0-9a-f]{64}$/;
 const APP_CALLBACK = "diveten://signed-in";
-export const OLD_HOST = "diveten.i-den.click";
 
 function reply(
   request: Request,
@@ -323,19 +322,15 @@ function calendarLinks(text: string): Array<{ label: string; url: string }> {
 export async function handleApiV1(request: Request, env: Bindings): Promise<Response> {
   const url = new URL(request.url);
   const { pathname } = url;
-  const oldHost = url.hostname === OLD_HOST;
 
-  // The two public app sign-in paths: no Access assertion (api/v1/README.md, App sign-in). They
-  // exist on diveten.com only.
+  // The two public app sign-in paths: no Access assertion (api/v1/README.md, App sign-in).
   if (pathname === "/api/v1/app-sign-in/exchange") {
-    if (oldHost) return notFound(request);
     if (request.method !== "POST") {
       return reply(request, { error: "method_not_allowed" }, 405, { allow: "POST" });
     }
     return handleAppSignInExchange(request, env);
   }
   if (pathname === "/api/v1/app-sign-in/callback") {
-    if (oldHost) return notFound(request);
     if (request.method !== "GET" && request.method !== "HEAD") {
       return reply(request, { error: "method_not_allowed" }, 405, { allow: "GET, HEAD" });
     }
@@ -344,8 +339,6 @@ export async function handleApiV1(request: Request, env: Bindings): Promise<Resp
 
   const auth = await verifyAccessAssertion(request, env);
   if (!auth.ok) return auth.response;
-
-  if (pathname === "/api/v1/app-sign-in/start" && oldHost) return notFound(request);
 
   if (request.method !== "GET" && request.method !== "HEAD") {
     return reply(request, { error: "method_not_allowed" }, 405, { allow: "GET, HEAD" });

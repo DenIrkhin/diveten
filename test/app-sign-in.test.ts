@@ -12,8 +12,6 @@ import {
 } from "./helpers/worker.ts";
 
 const COM = "https://diveten.com";
-const OLD = "https://diveten.i-den.click";
-const HOSTS = [COM, OLD];
 const STATE = "0123456789abcdef".repeat(4);
 const APP_ID = "HXL56ACCD7.click.i-den.diveten";
 const CALLBACK_PATH = "/api/v1/app-sign-in/callback";
@@ -157,10 +155,9 @@ describe("app sign-in: start, exchange, callback, association", () => {
     expect(res.location).toBeNull();
   });
 
-  test("start needs an assertion and the new host", async () => {
+  test("start needs an assertion", async () => {
     const path = startPath(STATE, "a".repeat(43));
     expect((await answer(worker, COM, path)).status).toBe(401);
-    expect((await answer(worker, OLD, path, signedIn())).status).toBe(404);
     expect((await answer(worker, COM, path, signedIn())).status).toBe(302);
   });
 
@@ -260,10 +257,7 @@ describe("app sign-in: start, exchange, callback, association", () => {
     expect(prepared).toBe(0);
   });
 
-  test("exchange is 404 on the old host and the neighbouring API stays protected", async () => {
-    expect(
-      (await exchange(OLD, { code: "a".repeat(43), code_verifier: "b".repeat(43) })).status,
-    ).toBe(404);
+  test("the API beside the exchange stays protected", async () => {
     expect((await answer(worker, COM, "/api/v1/info")).status).toBe(401);
   });
 
@@ -283,7 +277,6 @@ describe("app sign-in: start, exchange, callback, association", () => {
     expect(served.applinks.details[0].appIDs).toEqual([APP_ID]);
     expect(served.applinks.details[0].components).toEqual([{ "/": CALLBACK_PATH }]);
     expect(served.webcredentials.apps).toEqual([APP_ID]);
-    expect((await answer(worker, OLD, "/.well-known/apple-app-site-association")).status).toBe(404);
   });
 
   test("the callback page reflects nothing", async () => {
@@ -294,17 +287,14 @@ describe("app sign-in: start, exchange, callback, association", () => {
     expect(res.location).toBeNull();
     expect(res.csp).toBe("default-src 'none'");
     expect(res.cacheControl).toBe("no-store");
-    expect((await answer(worker, OLD, CALLBACK_PATH)).status).toBe(404);
   });
 
-  test("legacy route is the same 302 under both hosts while on", async () => {
-    for (const host of HOSTS) {
-      const res = await answer(worker, host, `/api/v1/app-sign-in?state=${STATE}`, signedIn());
-      expect(res.status).toBe(302);
-      expect(res.location).toStartWith(`diveten://signed-in?state=${STATE}&token=`);
-      expect(res.location).toContain(encodeURIComponent(token));
-      expect(res.cacheControl).toBe("no-store");
-    }
+  test("legacy route is the same 302 for the app scheme while on", async () => {
+    const res = await answer(worker, COM, `/api/v1/app-sign-in?state=${STATE}`, signedIn());
+    expect(res.status).toBe(302);
+    expect(res.location).toStartWith(`diveten://signed-in?state=${STATE}&token=`);
+    expect(res.location).toContain(encodeURIComponent(token));
+    expect(res.cacheControl).toBe("no-store");
   });
 });
 
@@ -330,14 +320,14 @@ describe("app sign-in: legacy route off", () => {
     await worker.dispose();
   });
 
-  test.each(HOSTS)("%s answers 410 with the update page and no token", async (host) => {
+  test("answers 410 with the update page and no token", async () => {
     const init = { headers: { "cf-access-jwt-assertion": token } };
-    const res = await answer(worker, host, `/api/v1/app-sign-in?state=${STATE}`, init);
+    const res = await answer(worker, COM, `/api/v1/app-sign-in?state=${STATE}`, init);
     expect(res.status).toBe(410);
     expect(res.body).toContain(GONE_TEXT);
     expect(res.location).toBeNull();
     expect(res.body).not.toContain(token);
-    expect((await answer(worker, host, "/api/v1/info", init)).status).toBe(200);
+    expect((await answer(worker, COM, "/api/v1/info", init)).status).toBe(200);
   });
 });
 
@@ -397,23 +387,21 @@ describe("admin audience", () => {
       email: "viewer@example.com",
       aud: "admin-aud",
     });
-    for (const host of HOSTS) {
-      expect(await status(worker, host, siteOwner, "/admin")).toBe(401);
-      expect(await status(worker, host, siteOwner, CANDIDATE, { method: "POST", body: "{}" })).toBe(
-        401,
-      );
-      expect(await status(worker, host, siteOwner, "/admin/admin.css")).toBe(401);
-      expect(await status(worker, host, siteOwner, "/admin/admin.js")).toBe(401);
-      expect(await status(worker, host, siteOwner, "/api/v1/info")).toBe(200);
-      const r = admin(host, adminOwner, "/admin");
-      const { status: pageStatus, location } = await answer(worker, r.host, r.path, r.init);
-      expect(pageStatus).toBe(host === OLD ? 308 : 200);
-      expect(location).toBe(host === OLD ? "https://diveten.com/admin" : null);
-      expect(await status(worker, host, adminOwner, "/admin/admin.css")).toBe(200);
-      expect(await status(worker, host, adminOwner, "/admin/admin.js")).toBe(200);
-      expect(await status(worker, host, adminOwner, "/api/v1/info")).toBe(401);
-      expect(await status(worker, host, adminViewer, "/admin")).toBe(403);
-    }
+    expect(await status(worker, COM, siteOwner, "/admin")).toBe(401);
+    expect(await status(worker, COM, siteOwner, CANDIDATE, { method: "POST", body: "{}" })).toBe(
+      401,
+    );
+    expect(await status(worker, COM, siteOwner, "/admin/admin.css")).toBe(401);
+    expect(await status(worker, COM, siteOwner, "/admin/admin.js")).toBe(401);
+    expect(await status(worker, COM, siteOwner, "/api/v1/info")).toBe(200);
+    const r = admin(COM, adminOwner, "/admin");
+    const { status: pageStatus, location } = await answer(worker, r.host, r.path, r.init);
+    expect(pageStatus).toBe(200);
+    expect(location).toBeNull();
+    expect(await status(worker, COM, adminOwner, "/admin/admin.css")).toBe(200);
+    expect(await status(worker, COM, adminOwner, "/admin/admin.js")).toBe(200);
+    expect(await status(worker, COM, adminOwner, "/api/v1/info")).toBe(401);
+    expect(await status(worker, COM, adminViewer, "/admin")).toBe(403);
   });
 
   test.each([
@@ -433,14 +421,12 @@ describe("admin audience", () => {
   test("shared mode: the site token for the owner opens the page and the new asset paths", async () => {
     const worker = await workerWith({});
     const siteOwner = await jwtIssuer.signToken({ email: OWNER });
-    for (const host of HOSTS) {
-      const r = admin(host, siteOwner, "/admin");
-      const { status: pageStatus, location } = await answer(worker, r.host, r.path, r.init);
-      expect(pageStatus).toBe(host === OLD ? 308 : 200);
-      expect(location).toBe(host === OLD ? "https://diveten.com/admin" : null);
-      expect(await status(worker, host, siteOwner, "/admin/admin.css")).toBe(200);
-      expect(await status(worker, host, siteOwner, "/admin/admin.js")).toBe(200);
-      expect(await status(worker, host, siteOwner, "/admin.css")).toBe(404);
-    }
+    const r = admin(COM, siteOwner, "/admin");
+    const { status: pageStatus, location } = await answer(worker, r.host, r.path, r.init);
+    expect(pageStatus).toBe(200);
+    expect(location).toBeNull();
+    expect(await status(worker, COM, siteOwner, "/admin/admin.css")).toBe(200);
+    expect(await status(worker, COM, siteOwner, "/admin/admin.js")).toBe(200);
+    expect(await status(worker, COM, siteOwner, "/admin.css")).toBe(404);
   });
 });

@@ -43,13 +43,10 @@ gh secret set CF_ACCOUNT_ID -R DenIrkhin/diveten
 
 `CF_ACCOUNT_ID` is the personal Cloudflare account ID (the same value `005ultra` holds). From then
 on, every push to `main` runs `.github/workflows/deploy.yml`. The Worker serves the custom domains
-`diveten.com` (the browser address) and `diveten.i-den.click` (the origin for app versions
-1.0.0 to 1.0.2). Old-host browser page GET and HEAD requests redirect with `308` to the same
-path and query on `https://diveten.com`. Protected pages redirect after their Access check.
-The old host still serves the app's data API and legacy sign-in.
+`diveten.com`.
 Alternate URLs `workers_dev` and `preview_urls` are disabled to avoid admin authentication bypasses.
 
-Check: `GET /api/health` on either host returns `200` JSON with `"ok":true`. Once the API application
+Check: `GET /api/health` returns `200` JSON with `"ok":true`. Once the API application
 uses Service Auth (section 7), the request needs the service-token headers, so the nightly's own run is
 the check.
 
@@ -66,20 +63,11 @@ gh secret set APP_STORE_CONNECT_KEY_P8 -R DenIrkhin/diveten < "<key file>.p8"
 
 ## 5. Custom domain
 
-A Worker custom domain needs the hostname's zone on Cloudflare. `i-den.click` already uses
-Cloudflare name servers (`dig +short NS i-den.click` prints two `*.ns.cloudflare.com` names), so
-there is no Route 53 step.
+A Worker custom domain needs the hostname's zone on Cloudflare. `diveten.com` is registered with
+Cloudflare Registrar on the same account, so its zone is already on Cloudflare. Dashboard → Workers
+& Pages → `diveten` → Domains tab → Add Domain → `diveten.com` → Add domain (done 2026-11-22).
 
-1. Dashboard → Workers & Pages → `diveten` → Domains tab → Add Domain → pick the zone
-   `i-den.click` → Subdomain `diveten`, Enable for Production → Add domain. Cloudflare creates the
-   DNS record and the certificate.
-2. Wait until the dashboard shows the domain as active. For a few minutes the first requests can
-   fail with a certificate error while the certificate is issued.
-3. `diveten.com` is registered with Cloudflare Registrar on the same account, so its zone is already
-   on Cloudflare. Dashboard → Workers & Pages → `diveten` → Domains tab → Add Domain → `diveten.com`
-   → Add domain (done 2026-11-22).
-
-Check: `curl -s https://diveten.com/api/health` and `curl -s https://diveten.i-den.click/api/health` each print `"ok":true`. Once the API application uses Service Auth (section 7), the request needs the service-token headers, so the nightly's own run is the check.
+Check: `curl -s https://diveten.com/api/health` prints `"ok":true`. Once the API application uses Service Auth (section 7), the request needs the service-token headers, so the nightly's own run is the check.
 
 ## 6. Ingest authentication token
 
@@ -115,8 +103,7 @@ Check: `/schedule run diveten-nightly` in the pinned chat reports `ok` or `updat
 
 The whole prototype site sits behind Cloudflare Access. A dedicated Bypass application keeps only the public privacy policy and support pages, `/privacy` and `/support`, open for the App Store listing and App Review (plus the three `diveten.com` app paths of step 2). A second application, `DiveTen API`, lets one Access service token reach `/api/health` and `/api/ingest*` for Formik nightly ingestion (see the service-token subsection below). The Worker verifies the Access JWT (`Cf-Access-Jwt-Assertion`; RS256, plus the ML-DSA algorithm in `ACCESS_MLDSA_ALG` when set) on every other page and asset, and restricts `/admin*` to `OWNER_EMAIL` (returning `403` to other signed-in viewers). It answers `/privacy` and `/support` (exact paths, `GET` and `HEAD`) before any Access check, so a neighbour such as `/privacyx` still needs Access.
 
-The exact `/privacy` and `/support` paths remain public on both hosts. The old host redirects
-GET and HEAD to `diveten.com`, which serves the pages.
+The exact `/privacy` and `/support` paths are public.
 
 1. **Route the support address** (Cloudflare dashboard → `i-den.click` → Email → Email Routing). Both public pages give `support@i-den.click` as their only contact; until routing is on, mail to it bounces.
    - Enable Email Routing. It adds its MX and SPF records to `i-den.click`.
@@ -126,14 +113,14 @@ GET and HEAD to `diveten.com`, which serves the pages.
    Check: `dig +short MX i-den.click` prints three lines for `route1.mx.cloudflare.net`, `route2.mx.cloudflare.net` and `route3.mx.cloudflare.net`, and a test message sent to `support@i-den.click` from another mailbox reaches the owner's inbox.
 2. **Add the bypass application before you widen the main one** (Zero Trust → Access controls → Applications → Add an application → Self-hosted):
    - Application name: `DiveTen API bypass`
-   - Destinations: `diveten.i-den.click` path `privacy` and `diveten.i-den.click` path `support`; plus `diveten.com` path `privacy` and `diveten.com` path `support`. The API paths `api/health` and `api/ingest*` belong to the `DiveTen API` application, never to this one (see the service-token subsection below).
-   - Destinations on `diveten.com` only, as exact paths with no wildcard: `.well-known/apple-app-site-association` (Apple fetches the file without a login), `api/v1/app-sign-in/callback` (the universal link must not bounce to a login page) and `api/v1/app-sign-in/exchange` (the app holds no token yet at that step)
+   - Destinations: `diveten.com` path `privacy` and `diveten.com` path `support`. The API paths `api/health` and `api/ingest*` belong to the `DiveTen API` application, never to this one (see the service-token subsection below).
+   - Destinations on `diveten.com`, as exact paths with no wildcard: `.well-known/apple-app-site-association` (Apple fetches the file without a login), `api/v1/app-sign-in/callback` (the universal link must not bounce to a login page) and `api/v1/app-sign-in/exchange` (the app holds no token yet at that step)
    - Policy: Action `Bypass`, include `Everyone`.
 3. **Widen the main application** (do not delete and recreate it, so its Audience tag stays unchanged):
    - Rename `DiveTen Admin` to `DiveTen`.
-   - Clear the `admin*` destination path so it covers the whole hostname `diveten.i-den.click`. The same `DiveTen` application also has the whole host `diveten.com` as a destination, so both names share one AUD (added 2026-11-22; never a second application).
+   - Its destination is the whole host `diveten.com` (never a second application).
    - Keep its `Allow` policy restricted to the owner's email until the Worker deploy with `OWNER_EMAIL` is live, then add viewer emails to the `DiveTen` Allow policy.
-4. **Stage the separate admin application** (Zero Trust → Access controls → Applications → Add an application → Self-hosted): give it just the exact unused destination `diveten.com/_diveten-admin-access-staging` (no wildcard), so the team can read its own Audience tag. Use the existing admin-only `Allow` policy and path-scoped cookies. Keep the existing `DiveTen` application and its AUD. Do not attach `/admin`, `/admin/*`, or either host root at this step: Access matches the more specific path first, so the Worker, still in `shared` mode, would receive the admin application's token and refuse it. After staging, a logged-out `/admin` request on either host still redirects to the `DiveTen` application. See "Admin cutover" below for the order.
+4. **Stage the separate admin application** (Zero Trust → Access controls → Applications → Add an application → Self-hosted): give it just the exact unused destination `diveten.com/_diveten-admin-access-staging` (no wildcard), so the team can read its own Audience tag. Use the existing admin-only `Allow` policy and path-scoped cookies. Keep the existing `DiveTen` application and its AUD. Do not attach `/admin`, `/admin/*`, or the host root at this step: Access matches the more specific path first, so the Worker, still in `shared` mode, would receive the admin application's token and refuse it. After staging, a logged-out `/admin` request still redirects to the `DiveTen` application. See "Admin cutover" below for the order.
 5. **Configure GitHub variables and owner secret**:
    - `DIVETEN_ACCESS_ISSUER`: `https://<team>.cloudflareaccess.com` (no trailing slash)
    - `DIVETEN_ACCESS_AUD`: the Application Audience (AUD) tag from the `DiveTen` application
@@ -177,7 +164,7 @@ from the two Keychain items below; the import tool gets them as `CF_ACCESS_CLIEN
 3. **Create the application** (Zero Trust → Access controls → Applications → Add an application →
    Self-hosted):
    - Application name: `DiveTen API`
-   - Destinations: `api/health` and `api/ingest*` on `diveten.i-den.click` and on `diveten.com`
+   - Destinations: `api/health` and `api/ingest*` on `diveten.com`
    - Policy: Action `Service Auth`, include the `diveten-nightly` service token.
 
 **Switch order for the existing setup**, where `DiveTen API bypass` still lists the API paths:
@@ -186,10 +173,10 @@ from the two Keychain items below; the import tool gets them as `CF_ACCESS_CLIEN
 2. Create the token and store both Keychain items (steps 1 and 2 above).
 3. Run `/schedule run diveten-nightly` once, still under Bypass, and expect `ok` or `update`.
 4. Outside the nightly window (05:00 to 08:00 local), remove the `api/health` and `api/ingest*`
-   destinations (both hosts) from `DiveTen API bypass`, and add `DiveTen API` (step 3 above) straight
+   destinations from `DiveTen API bypass`, and add `DiveTen API` (step 3 above) straight
    after.
 5. Run the nightly again and expect `ok` or `update`.
-6. Check that `GET /api/health` without the token no longer answers `200` on either host, and that
+6. Check that `GET /api/health` without the token no longer answers `200`, and that
    `/privacy` and `/support` still answer `200`.
 
 Before step 2 the nightly runs without a token. Never remove the Bypass destinations before the
@@ -224,8 +211,8 @@ run the owner has given the two keys to, reads this route.
 The first deploy keeps `ACCESS_ADMIN_MODE=shared` and `LEGACY_APP_SIGNIN=on`: nothing changes for the site, the app or `/admin`, except that the admin stylesheet and script now live at `/admin/admin.css` and `/admin/admin.js`. Then, in this order:
 
 1. Set `DIVETEN_ACCESS_ADMIN_MODE=separate` and `DIVETEN_ACCESS_ADMIN_AUD=<the new AUD>`, and run the deploy workflow on `main`.
-2. On the **same** admin Access application from step 4, replace the staging destination with exactly `/admin` and `/admin/*` on both `diveten.com` and `diveten.i-den.click` (the wildcard alone excludes the parent path).
-3. Check `/admin`, `/admin/admin.css` and `/admin/admin.js` on both hosts, signed in as the administrator.
+2. On the **same** admin Access application from step 4, replace the staging destination with exactly `/admin` and `/admin/*` on `diveten.com` (the wildcard alone excludes the parent path).
+3. Check `/admin`, `/admin/admin.css` and `/admin/admin.js`, signed in as the administrator.
 
 Admin can be unavailable between the Worker deploy (step 1) and the edge update (step 2); the site and the app keep working.
 
@@ -233,7 +220,7 @@ A mismatch denies admin while the site and the app keep working. Never accept bo
 
 Live checks after deploy:
 
-- Logged out on either host: `/` and `/meets` return `302` to Cloudflare Access login with
+- Logged out: `/` and `/meets` return `302` to Cloudflare Access login with
   `kid=<DIVETEN_ACCESS_AUD>`. `/admin` returns `302` with that site audience before the edge
   update and with `kid=<DIVETEN_ACCESS_ADMIN_AUD>` after it. While the API paths are still in the
   Bypass application, `GET /api/health` returns `200` JSON and `GET /api/ingest/state` without a
@@ -243,10 +230,6 @@ Live checks after deploy:
 - On `diveten.com`, `/privacy` and `/support` return `200` HTML without sign-in. With the
   bypass in step 2, `/.well-known/apple-app-site-association` returns `200` JSON and
   `/api/v1/app-sign-in/callback` returns its static page.
-- On `diveten.i-den.click`, `/privacy` and `/support` return `308` to their `diveten.com` URLs
-  without sign-in. In an already signed-in browser, `/`, `/calendar` and `/meets?x=1` return
-  `308` to `diveten.com` with their paths and queries unchanged. The association file and the
-  modern sign-in callback still return `404` from the Worker once past Access.
 
 ### Installable app behind Access
 

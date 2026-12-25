@@ -347,7 +347,7 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
     );
 
     for (const badField of [
-      { apiUrl: "https://diveten.i-den.click" },
+      { apiUrl: "https://diveten.com" },
       { apiUrl: "http://example.com" },
       { sourcePages: ["https://www.plongeon.qc.ca/saison-2025-2026"] },
       { healthchecksUrl: "https://hc-ping.com/abc" },
