@@ -5,7 +5,7 @@ name: ios
 # ios/scripts/check-archive.sh checks for the App Store keys. The archive's build number is this
 # workflow's run number, so a later upload from here rises with no stored counter. The UI tests
 # run only on a Mac (ios/README.md).
-# `test` runs on the Mac mini Mixik; the testflight job stays on the formik Mac.
+# `test` runs in a throwaway macOS VM (formik-macos runners); the testflight job stays on the formik Mac.
 # On a pull request it runs when the app, the package, the API fixtures or this file change, and
 # only for a same-repository head whose author is an owner, member or collaborator. Renovate pull
 # requests (`renovate/` branches) skip it even when the path trigger matches. On a push to main it
@@ -15,7 +15,7 @@ name: ios
 # widget's entitlements with ad hoc signatures, exports it signed in Apple's cloud, checks the signed app
 # with ios/scripts/check-signed-app.sh and uploads that exported artifact.
 # TestFlight wipes its workspace before checkout and archives with DerivedData in runner temp.
-# Each build job takes its own Mac's shared Swift build lock and runs Swift and Xcode at background priority.
+# The testflight job takes its Mac's shared Swift build lock; both build jobs run Swift and Xcode at background priority.
 
 on:
   pull_request:
@@ -30,12 +30,11 @@ jobs:
   test:
     name: DiveTenKit tests and app build
     # DiveTenKit needs Swift 6.2 and macOS 26 or later, and the app's project needs Xcode 27; the
-    # self-hosted Mac mini Mixik has both and costs no Actions minutes.
-    runs-on: [self-hosted, macOS, mixik]
-    timeout-minutes: 75 # 45-minute lock wait plus a background-priority build
+    # self-hosted macOS VM runners have both and cost no Actions minutes.
+    runs-on: [self-hosted, formik-macos]
+    timeout-minutes: 75
     permissions:
       contents: read
-      actions: read
     if: >-
       ${{ github.actor != 'dependabot[bot]' &&
         (github.event_name != 'pull_request' ||
@@ -45,51 +44,11 @@ jobs:
     concurrency:
       group: ios-${{ github.ref }}
       cancel-in-progress: true
-    env:
-      L: /Users/Shared/01dev/temp/swift-build.lock
     steps:
       - name: Checkout code
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-
-      - name: Take the shared Swift build lock
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          command -v curl >/dev/null && command -v jq >/dev/null || echo "::warning::curl or jq is not on PATH: a stale run lock cannot be cleared"
-          [ -d "${L%/*}" ] || { echo "::error::${L%/*} does not exist"; exit 1; }
-          tries=0
-          while :; do
-            line="$GITHUB_RUN_ID $(date -u +%FT%TZ) $GITHUB_REPOSITORY $GITHUB_JOB#$GITHUB_RUN_ATTEMPT"
-            trap '' INT TERM
-            if mkdir "$L" 2>/dev/null; then
-              printf '%s\n' "$line" > "$L/owner"
-              trap - INT TERM
-              echo "took swift-build lock for run $GITHUB_RUN_ID"
-              exit 0
-            fi
-            trap - INT TERM
-            lock=$(stat -f '%i %m' "$L" 2>/dev/null) || lock=
-            owner=$(cat "$L/owner" 2>/dev/null) || owner=
-            read -r id _ repo _ <<< "$owner"
-            if [ "$tries" -ge 45 ]; then
-              echo "::error::swift-build lock held for 45 min by ${owner:-unknown}"
-              exit 1
-            fi
-            if [ -n "$lock" ] && [ $(( $(date +%s) - ${lock##* } )) -gt 5400 ] &&
-               [[ "$id" =~ ^[0-9]+$ ]] && [ "$repo" = "$GITHUB_REPOSITORY" ] &&
-               [ "$(printf 'Authorization: Bearer %s\n' "$GH_TOKEN" | curl -fsS --max-time 20 -H @- -H 'Accept: application/vnd.github+json' "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/runs/$id" 2>/dev/null | jq -r .status 2>/dev/null)" = completed ] &&
-               [ "$(stat -f '%i %m' "$L" 2>/dev/null)" = "$lock" ] &&
-               [ "$(cat "$L/owner" 2>/dev/null)" = "$owner" ]; then
-              rm -rf -- "$L"
-              echo "::warning::removed stale swift-build lock of run $id"
-              continue
-            fi
-            sleep 60
-            tries=$((tries + 1))
-          done
 
       - name: Test DiveTenKit
         run: taskpolicy -b swift test --package-path ios/DiveTenKit
@@ -98,21 +57,10 @@ jobs:
         run: taskpolicy -b xcodebuild build -project ios/DiveTen.xcodeproj -scheme DiveTen -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO
 
       - name: Archive the app (Release, unsigned)
-        run: taskpolicy -b xcodebuild archive -project ios/DiveTen.xcodeproj -scheme DiveTen -configuration Release -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/DiveTen.xcarchive" CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION=${{ github.run_number }}
+        run: taskpolicy -b xcodebuild archive -project ios/DiveTen.xcodeproj -scheme DiveTen -configuration Release -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/DiveTen.xcarchive" -scmProvider system -packageAuthorizationProvider netrc -disableAutomaticPackageResolution CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION=${{ github.run_number }}
 
       - name: Check the archived app
         run: bash ios/scripts/check-archive.sh "$RUNNER_TEMP/DiveTen.xcarchive" "${{ github.run_number }}"
-
-      - name: Release the shared Swift build lock
-        if: always()
-        shell: bash
-        run: |
-          owner=$(cat "$L/owner" 2>/dev/null) || owner=
-          read -r id _ repo job _ <<< "$owner"
-          if [ "$id" = "$GITHUB_RUN_ID" ] && [ "$repo" = "$GITHUB_REPOSITORY" ] && [ "$job" = "$GITHUB_JOB#$GITHUB_RUN_ATTEMPT" ]; then
-            rm -rf -- "${L:?}" || true
-            if [ -e "$L" ]; then echo "::warning::could not remove the swift-build lock $L"; else echo "released swift-build lock for run $GITHUB_RUN_ID"; fi
-          fi
 
   testflight:
     name: Sign and upload to TestFlight
@@ -127,7 +75,7 @@ jobs:
     # format() compares the variable as text: an unset variable is null, and GitHub turns null and
     # '0' into the number 0, so a bare `vars.DIVETEN_HOLD_TESTFLIGHT == '0'` is true when unset.
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && format('{0}', vars.DIVETEN_HOLD_TESTFLIGHT) == '0'
-    # The self-hosted formik Mac: TestFlight work stays there while `test` runs on Mixik. It has
+    # The self-hosted formik Mac: TestFlight work stays there while `test` runs in a VM. It has
     # Xcode 27 and costs no Actions minutes.
     runs-on: [self-hosted, macOS, formik]
     timeout-minutes: 90 # 45-minute lock wait plus a background-priority build
@@ -216,8 +164,19 @@ jobs:
           umask 077
           printf '%s\n' "$APP_STORE_CONNECT_KEY_P8" > "$RUNNER_TEMP/AuthKey.p8"
 
+      # A precaution. Fetching a Swift package from GitHub can ask the login keychain for a GitHub
+      # account, which opens a window on the screen of this Mac's user. The app's one package today
+      # (DiveTenKit) is local, so nothing is fetched; should a remote one be added, git gets no
+      # configuration and no credential helper here, and xcodebuild resolves nothing on its own.
       - name: Archive the app (Release, unsigned)
-        run: taskpolicy -b xcodebuild archive -derivedDataPath "$RUNNER_TEMP/DerivedData" -project ios/DiveTen.xcodeproj -scheme DiveTen -configuration Release -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/DiveTen.xcarchive" CODE_SIGNING_ALLOWED=NO DEVELOPMENT_TEAM=HXL56ACCD7 CURRENT_PROJECT_VERSION=${{ github.run_number }}
+        env:
+          GIT_CONFIG_NOSYSTEM: '1'
+          GIT_CONFIG_GLOBAL: /dev/null
+          GIT_TERMINAL_PROMPT: '0'
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: credential.helper
+          GIT_CONFIG_VALUE_0: ''
+        run: taskpolicy -b xcodebuild archive -derivedDataPath "$RUNNER_TEMP/DerivedData" -project ios/DiveTen.xcodeproj -scheme DiveTen -configuration Release -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/DiveTen.xcarchive" -scmProvider system -packageAuthorizationProvider netrc -disableAutomaticPackageResolution CODE_SIGNING_ALLOWED=NO DEVELOPMENT_TEAM=HXL56ACCD7 CURRENT_PROJECT_VERSION=${{ github.run_number }}
 
       - name: Check the archived app
         run: bash ios/scripts/check-archive.sh "$RUNNER_TEMP/DiveTen.xcarchive" "${{ github.run_number }}"

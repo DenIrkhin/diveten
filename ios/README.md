@@ -8,7 +8,8 @@
   sidebar button folds it into a bar at the top; in portrait the sidebar opens over the list at
   launch, and a tap beside it closes it into that bar), and Réglages behind the gear at the top
   right of each tab.
-- `DiveTen/`: the app's Swift files, and `Localizable.xcstrings`, its words in French and English.
+- `DiveTen/`: the app's Swift files, `Localizable.xcstrings`, its words in French and English, and
+  `InfoPlist.xcstrings`, the reason iOS gives for adding a picture to Photos, in both.
   `DiveTenUITests/`: the UI tests and the screenshot tour.
 - `DiveTenWidget/`: the home-screen widget extension, built into the app.
 - `Config/`: the build settings. `Base.xcconfig` is the app's, with the version and build number;
@@ -55,7 +56,7 @@ and "Non exécuté" as the points.
   alone), DD, judges' scores (the ones that do not count struck through), penalty, points, running
   total and rank after it; an entry with no dives shows the same note. The share button at the top
   right of an entry, or a long press on a ranking's row, shares the result as a picture (name, event,
-  points, final rank, meet), drawn on the device.
+  points, final rank, meet), drawn on the device. "Save Image" in the share sheet keeps it in Photos.
 - **Calendrier:** the season's meets from Plongeon Québec, as a list or a month grid (Liste / Mois;
   the choice stays on the device), with a sort menu
   (dates, name, level). The list shows upcoming meets first with undated ones after them, then past
@@ -197,7 +198,7 @@ push to `main` that changes `ios/` (not its Markdown) or `api/`. A Renovate pull
 changes the file still gets them. The push and TestFlight upload paths are unchanged. Its archive
 takes the workflow's run number as the build number.
 
-The `test` job runs on the Mac mini Mixik and the TestFlight job on formik. On each Mac, the iOS build jobs wait up to 45 minutes for that Mac's shared Swift build lock, which local builds and chats on the same Mac also take. If the wait expires, the job fails and the log names the holder or says `unknown`. While a job waits, that Mac's runner is busy and the other iOS jobs for it queue behind it. `ci`, `biome`, deploys and pull request reviews run in `formik-diveten` pods and do not wait.
+The `test` job runs in a throwaway macOS VM on the Mac mini Mixik and the TestFlight job on formik. The TestFlight job waits up to 45 minutes for formik's shared Swift build lock, which local builds and chats on formik also take. If the wait expires, the job fails and the log names the holder or says `unknown`. While it waits, formik's runner is busy and the other iOS jobs for it queue behind it. The `test` job takes no lock. `ci`, `biome`, deploys and pull request reviews run in `formik-diveten` pods and do not wait.
 
 The UI tests run only on a Mac. Make the two simulators once, then run the tests on each:
 
@@ -303,8 +304,8 @@ The replies are the JSON files in `api/v1/fixtures/`, described in `api/v1/READM
 
   `DiveTenWidget/PrivacyInfo.xcprivacy` declares the widget's kept replies' file dates (`C617.1`).
 - **Archive check.** `scripts/check-archive.sh` fails when the archived app has another bundle id
-  than `click.i-den.diveten`, a wrong build or version number, or lacks the export answer, the icon
-  or the privacy manifest. It also fails when the app registers a custom URL scheme
+  than `click.i-den.diveten`, a wrong build or version number, or lacks the export answer, the Photos
+  text, the icon or the privacy manifest. It also fails when the app registers a custom URL scheme
   (`CFBundleURLTypes`), when `Config/DiveTen.entitlements` does not list exactly the two associated
   domains, or when the app holds UI-test code. It fails too when the widget extension is missing, has
   another bundle id or version, lacks its privacy manifest, or
@@ -356,9 +357,11 @@ changes `ios/` (Markdown aside) or `api/`.
   on `main`, no 1.0.2 build comes from it: if App Review rejects 1.0.2, the fix ships on the 1.0.4
   version record, for the team to agree.
   1.0.4 has been on the App Store since Nov 29, 2026, so the one-tap sign-in raises
-  `MARKETING_VERSION` to 1.0.5.
+  `MARKETING_VERSION` to 1.0.5. The App Store update with the widget, the club page, follow a club,
+  add to calendar, share as a picture, personal bests, progress, season ranking and compare is
+  version 1.1.0.
 
-The TestFlight job runs on formik and uses formik's shared Swift build lock, which local Swift builds on formik also take; the `test` job runs on Mixik under Mixik's lock. Swift and Xcode build commands run at background priority. Both jobs release the lock at the end, even on failure. A job removes a lock left by an earlier run of this repository once GitHub's API says that run has finished and the lock is over 90 minutes old; it asks with `curl` and `jq`, which both Macs have in `/usr/bin`. A person must remove a stuck lock left by a chat or another repository.
+The TestFlight job runs on formik and uses formik's shared Swift build lock, which local Swift builds on formik also take; the `test` job runs in a throwaway VM and takes no lock. Swift and Xcode build commands run at background priority. The TestFlight job releases the lock at the end, even on failure. It removes a lock left by an earlier run of this repository once GitHub's API says that run has finished and the lock is over 90 minutes old; it asks with `curl` and `jq`, which formik has in `/usr/bin`. A person must remove a stuck lock left by a chat or another repository.
 
 The job reads three repository secrets, which the owner sets:
 

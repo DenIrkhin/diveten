@@ -1,9 +1,13 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- Keys that have no INFOPLIST_KEY_ setting; Xcode merges them into the generated Info.plist
-     (Base.xcconfig). None today: the app registers no custom URL scheme, and its sign-in callback
-     is the HTTPS associated domain in Config/DiveTen.entitlements (ios/README.md, Sign-in). -->
+<!-- The app's Info.plist keys kept in a file; Xcode merges them into the generated Info.plist
+     (Base.xcconfig). No custom URL scheme: the sign-in callback is the HTTPS associated domain in
+     Config/DiveTen.entitlements (ios/README.md, Sign-in). -->
 <plist version="1.0">
 <dict>
+	<!-- The share sheet's "Save Image" on a result's picture: without this iOS leaves the action out.
+	     French here (the development language); DiveTen/InfoPlist.xcstrings has both languages. -->
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>DiveTen enregistre l'image d'un résultat dans vos photos quand vous choisissez Enregistrer l'image.</string>
 </dict>
 </plist>

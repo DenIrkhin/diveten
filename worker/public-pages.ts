@@ -118,7 +118,7 @@ const SUPPORT_FR = `<h1>Aide</h1>
 <p class="meta"><a href="#en">English</a></p>
 <p>DiveTen présente les résultats publiés des compétitions de plongeon (tremplin et haut-vol), en français et en anglais, sur le web et sur iPhone.</p>
 <h2>Application iPhone</h2>
-<p>L'application DiveTen pour iPhone est offerte sur l'App Store au Canada.</p>
+<p>L'application DiveTen pour iPhone est offerte sur l'App Store.</p>
 <p><a href="${APP_STORE_URL}">Télécharger DiveTen sur l'App Store</a></p>
 <h2>Qui peut se connecter</h2>
 <p>Pendant la période d'aperçu, toute personne peut se connecter avec son courriel et le code à usage unique reçu par courriel. La connexion passe par Cloudflare Access&nbsp;: vous entrez votre courriel, puis ce code, ou vous utilisez une clé d'identification déjà enregistrée. Il n'y a ni compte à créer ni mot de passe.</p>
@@ -152,7 +152,7 @@ const SUPPORT_FR = `<h1>Aide</h1>
 const SUPPORT_EN = `<h2 class="lang-title">Support</h2>
 <p>DiveTen shows published springboard and platform diving results, in French and English, on the web and on iPhone.</p>
 <h3>iPhone app</h3>
-<p>The DiveTen iPhone app is on the App Store in Canada.</p>
+<p>The DiveTen iPhone app is on the App Store.</p>
 <p><a href="${APP_STORE_URL}">Get DiveTen on the App Store</a></p>
 <h3>Who can sign in</h3>
 <p>During the preview period, anyone can sign in with their email and the one-time code sent to it. Sign-in goes through Cloudflare Access: you enter your email, then that code, or you use a passkey you have already set up. There is no account to create and no password.</p>

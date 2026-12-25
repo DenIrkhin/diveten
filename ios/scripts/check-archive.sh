@@ -41,6 +41,8 @@ fi
   fail "ITSAppUsesNonExemptEncryption is '$(value ITSAppUsesNonExemptEncryption)', expected false"
 [ -z "$(value CFBundleURLTypes)" ] ||
   fail "CFBundleURLTypes is in the Info.plist: the app must register no custom URL scheme"
+[ -n "$(value NSPhotoLibraryAddUsageDescription)" ] ||
+  fail "NSPhotoLibraryAddUsageDescription is missing or empty: the share sheet's Save Image needs it"
 entitlements="$(cd "$(dirname "$0")/.." && pwd)/Config/DiveTen.entitlements"
 [ "$(plutil -extract 'com\.apple\.developer\.associated-domains' json -o - "$entitlements" 2>/dev/null)" = '["applinks:diveten.com","webcredentials:diveten.com"]' ] ||
   fail "Config/DiveTen.entitlements must list exactly applinks:diveten.com and webcredentials:diveten.com"
