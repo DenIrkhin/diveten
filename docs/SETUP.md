@@ -301,7 +301,7 @@ Migrations live in `db/migrations/*.sql` and are applied before running code:
   review on `formik-diveten`. The review starts when a pull request opens, reopens or leaves draft,
   not on a push: a `/claude-review delta-since <sha>` comment asks for the re-check. A Renovate pull request skips the `ios` test job even when it
   changes `ios.yml`. An ordinary eligible pull request that changes `ios.yml` still gets the
-  Xcode checks on the self-hosted Mac mini Mixik.
+  Xcode checks in a throwaway macOS VM on the Mac mini Mixik.
   The reviewer separately checks that the pull request is from this repository and checks the
   comment author's association for `/claude-review` requests. The comment guard and the review
   run on `formik-diveten` too. GitHub runs
