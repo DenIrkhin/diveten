@@ -803,6 +803,7 @@ async function routeIngest(request: Request, env: Bindings): Promise<Response> {
       .select([
         "m.source_file_id as sourceFileId",
         "ed.alias_id as aliasId",
+        "da.province as province",
         "da.normalized as normalized",
         "ed.diver_id as diverId",
         "d.sex as sex",
