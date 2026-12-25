@@ -1,3 +1,4 @@
+import type { Province } from "../src/domain/province.ts";
 import { fromOtherSite } from "./admin/auth.ts";
 import type { EventTable } from "./db.ts";
 
@@ -1025,6 +1026,8 @@ export type AppKey =
   | "followLimitReached"
   | "followLimitLink"
   | "languageHint"
+  | "province"
+  | "calendarNoProvince"
   | "offline"
   | "offlineNote"
   | "dataSources"
@@ -1125,6 +1128,16 @@ export type AppKey =
   | "diveAllBoards"
   | "diveRecordNote"
   | "diveNeverDone";
+
+export const PROVINCE_NAMES: Record<Province, Record<Lang, string>> = {
+  QC: { fr: "Québec", en: "Quebec" },
+  ON: { fr: "Ontario", en: "Ontario" },
+  BC: { fr: "Colombie-Britannique", en: "British Columbia" },
+  AB: { fr: "Alberta", en: "Alberta" },
+  SK: { fr: "Saskatchewan", en: "Saskatchewan" },
+  MB: { fr: "Manitoba", en: "Manitoba" },
+  NL: { fr: "Terre-Neuve-et-Labrador", en: "Newfoundland and Labrador" },
+};
 
 export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
   fr: {
@@ -1276,6 +1289,8 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     followLimitLink: "Voir les plongeurs suivis",
     languageHint:
       "Changez de langue avec FR ou EN, dans la barre du haut ou en bas du menu latéral.",
+    province: "Province",
+    calendarNoProvince: "Pas encore de calendrier pour cette province.",
     offline: "Hors ligne",
     offlineNote:
       "Les pages que vous ouvrez sont gardées sur cet appareil pour les consulter hors ligne. La recherche d'athlètes marche aussi hors ligne une fois Athlètes ouvert en ligne.",
@@ -1506,6 +1521,8 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     followLimitLink: "See followed divers",
     languageHint:
       "Change the language with FR or EN, in the top bar or at the bottom of the side menu.",
+    province: "Province",
+    calendarNoProvince: "No calendar for this province yet.",
     offline: "Offline",
     offlineNote:
       "Pages you open are kept on this device so you can read them offline. Athlete search also works offline once you have opened Athletes online.",

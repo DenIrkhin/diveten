@@ -90,10 +90,11 @@ and "Non exécuté" as the points.
   device, under the line "Recherche hors ligne, liste du …"; with no list yet it says to open Athlètes
   once while online. An empty field shows the followed divers and the 2-letter hint; when nothing
   matches, "Aucun résultat".
-- **Réglages:** in a sheet from the gear at the top right of each tab: the language, the signed-in
-  email with Sign out, the followed divers with Unfollow, the offline note, the data sources, the
-  privacy note, the support link and Rate DiveTen (Évaluer DiveTen), which opens the App Store's page
-  to write a review.
+- **Réglages:** in a sheet from the gear at the top right of each tab: the language, the province
+  (Quebec by default; shown only when `/api/v1/info` offers this account more than one, and the last
+  choice is kept), the signed-in email with Sign out, the followed divers with Unfollow, the offline
+  note, the data sources, the privacy note, the support link and Rate DiveTen (Évaluer DiveTen),
+  which opens the App Store's page to write a review.
 
 Follows stay on the device (`UserDefaults`, 30 divers and 30 clubs at most, newest first). Followed
 clubs are picked on the device out of the club list, so no request names them. When the server says a
@@ -108,7 +109,7 @@ app (the event, for a result printed only in the final standings), in a sheet ov
 widget speaks the app's language; the widget gallery and Edit Widget follow the device's.
 
 It needs no app group. The app keeps the Access token and the widget's settings (followed ids,
-language) in the Keychain, in its own access group, which the widget's
+language, province for Edit Widget's name search) in the Keychain, in its own access group, which the widget's
 `Config/DiveTenWidget.entitlements` lists; the widget only reads them, then calls
 `GET /api/v1/athletes/latest` itself. Signed out, it says to open DiveTen and deletes the replies it
 kept; offline, it shows its last one. It asks again after 6 hours, and the app reloads it on a

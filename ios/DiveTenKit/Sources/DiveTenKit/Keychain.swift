@@ -1,15 +1,18 @@
 import Foundation
 import Security
 
-/// What the home-screen widget takes from the app: the followed divers, newest first, and the app's
-/// language choice (`system`, `fr` or `en`).
+/// What the home-screen widget takes from the app: the followed divers, newest first, the app's
+/// language choice (`system`, `fr` or `en`) and the province its name search looks in.
 public struct WidgetSettings: Codable, Equatable, Sendable {
     public var follows: [String]
     public var language: String
+    /// A `Province` code; `nil` for Quebec, and in settings an earlier version saved.
+    public var province: String?
 
-    public init(follows: [String] = [], language: String = "system") {
+    public init(follows: [String] = [], language: String = "system", province: String? = nil) {
         self.follows = follows
         self.language = language
+        self.province = province
     }
 }
 

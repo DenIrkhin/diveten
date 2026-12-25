@@ -72,7 +72,7 @@ struct RemoteContent<Value: Sendable, Content: View>: View {
             }
         }
         #endif
-        .task(id: "\(key)|\(model.token ?? "")|\(attempt)") {
+        .task(id: "\(key)|\(model.token ?? "")|\(model.province.rawValue)|\(attempt)") {
             guard let next = await model.fetch(load) else { return }
             show(next, keepingRows: false)
         }

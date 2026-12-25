@@ -44,7 +44,7 @@ nonisolated enum Word: String, CaseIterable, Sendable {
     case calendarLinkTechnical, calendarLinkDetails
     case calendarView, calendarViewList, calendarViewMonth, calendarSortLevel, calendarPrevMonth
     case calendarNextMonth, calendarMonthEmpty, calendarDayNone, calendarDayOne, calendarDayMany
-    case addToCalendar, calendarToday
+    case addToCalendar, calendarToday, calendarNoProvince
     // Athlètes
     case searchHint, tooMany, following, follow, unfollow, offlineSearchNote, offlineSearchMissing
     case meetCountSingle, meetCountPlural, privacyNoticeAthlete
@@ -62,7 +62,7 @@ nonisolated enum Word: String, CaseIterable, Sendable {
     // Classement de la saison and the club's best results
     case seasonRanking, seasonRankingNote, noRanking, colSeason, bestInDiveTen, bestInDiveTenNote
     // Réglages
-    case language, languageSystem, followedDivers, noFollowed, offline, offlineNote
+    case language, languageSystem, province, followedDivers, noFollowed, offline, offlineNote
     case signedInAs, signOut, dataSources, privacy, privacyNotice, privacyPolicy, support
     case signOutConfirm, cancel, rateApp
     // Sign-in

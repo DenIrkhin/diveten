@@ -31,6 +31,8 @@ final class AppModel {
     private static let followsKey = "follows"
     private static let clubFollowsKey = "followedClubs"
     private static let reviewPromptKey = "reviewPrompt"
+    private static let provinceKey = "province"
+    private static let offeredProvincesKey = "offeredProvinces"
     /// This build's version (`MARKETING_VERSION`): the rating prompt asks at most once per version.
     private static let appVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
     /// Sample-data mode's token: it stays in memory, and the sample transport never reads it.
@@ -93,12 +95,15 @@ final class AppModel {
     private let transport: any HTTPTransport
     /// The last good replies, in the app's caches: device backups leave them out.
     private let store: OfflineStore
-    /// The diver list for offline name search, in the app's caches beside the replies' folder.
-    private let diverIndex: DiverIndexStore
     /// The UI tests' today (`DIVETEN_TODAY`); `nil` means today in Toronto.
     private let fixedToday: String?
     private(set) var token: String? = nil
     private(set) var info: Info? = nil
+    /// The province last chosen in Réglages, kept in `UserDefaults`.
+    private var chosenProvince: Province
+    /// The provinces the signed-in account may pick, from the last `/api/v1/info` reply: kept in
+    /// `UserDefaults`, so a launch offline, or before that reply, opens on the chosen province.
+    private var offeredProvinces: [Province]
     /// The divers followed on this device, kept in `UserDefaults`.
     private(set) var follows: FollowList
     /// The clubs followed on this device, kept in `UserDefaults` beside the divers.
@@ -131,8 +136,15 @@ final class AppModel {
     ) {
         let folder = URL.cachesDirectory.appending(path: "offline-replies")
         store = OfflineStore(folder: folder)
-        let indexFile = URL.cachesDirectory.appending(path: "diver-index.json")
-        diverIndex = DiverIndexStore(file: indexFile)
+        #if DEBUG
+        // An online UI test run starts on Quebec with no choice offered.
+        if arguments.contains("-ui-testing"), !arguments.contains("-ui-testing-offline") {
+            UserDefaults.standard.removeObject(forKey: Self.provinceKey)
+            UserDefaults.standard.removeObject(forKey: Self.offeredProvincesKey)
+        }
+        #endif
+        chosenProvince = UserDefaults.standard.string(forKey: Self.provinceKey).flatMap(Province.init(rawValue:)) ?? .qc
+        offeredProvinces = Province.offered(UserDefaults.standard.stringArray(forKey: Self.offeredProvincesKey))
         follows = Self.savedFollows(Self.followsKey)
         clubFollows = Self.savedFollows(Self.clubFollowsKey)
         reviewPrompt = Self.savedReviewPrompt()
@@ -143,7 +155,7 @@ final class AppModel {
             // An online run starts with no saved replies and no diver list; an offline run reads the run before's.
             if !offline {
                 try? FileManager.default.removeItem(at: folder)
-                try? FileManager.default.removeItem(at: indexFile)
+                Self.removeDiverIndexes()
             }
             isUITesting = true
             let signInRequested = ["-ui-testing-signin-callback", "-ui-testing-signin-cancel", "-ui-testing-signin-rejected"]
@@ -196,7 +208,39 @@ final class AppModel {
         if isSampleMode {
             return APIClient(baseURL: Site.url, token: token, transport: Self.sampleTransport)
         }
-        return APIClient(baseURL: Site.url, token: token, transport: transport, store: store, diverIndex: diverIndex)
+        return APIClient(
+            baseURL: Site.url, token: token, province: province, transport: transport, store: store,
+            diverIndex: DiverIndexStore(file: Self.diverIndexFile(province)))
+    }
+
+    /// The provinces Réglages offers: more than one only for an account the server lets pick. The
+    /// sample data is Quebec's.
+    var provinces: [Province] {
+        isSampleMode ? [.qc] : offeredProvinces
+    }
+
+    /// The province whose lists and search show: the last choice while it is offered, else Quebec.
+    var province: Province {
+        Province.shown(chosenProvince, among: provinces)
+    }
+
+    /// Keeps the choice; every list then loads that province.
+    func choose(_ province: Province) {
+        chosenProvince = province
+        UserDefaults.standard.set(province.rawValue, forKey: Self.provinceKey)
+    }
+
+    /// The diver list for offline name search of a province, in the app's caches beside the replies'
+    /// folder.
+    private static func diverIndexFile(_ province: Province) -> URL {
+        URL.cachesDirectory.appending(
+            path: province == .qc ? "diver-index.json" : "diver-index-\(province.rawValue).json")
+    }
+
+    private static func removeDiverIndexes() {
+        for province in Province.allCases {
+            DiverIndexStore(file: diverIndexFile(province)).remove()
+        }
     }
 
     /// Today in Toronto (`YYYY-MM-DD`), which splits the calendar into upcoming and past. Sample-data
@@ -240,6 +284,9 @@ final class AppModel {
             return
         }
         info = fresh
+        guard !isSampleMode else { return }
+        offeredProvinces = Province.offered(fresh.provinces)
+        UserDefaults.standard.set(offeredProvinces.map(\.rawValue), forKey: Self.offeredProvincesKey)
     }
 
     /// Loads what the followed rows show: the divers' newest results and, with a club followed, the
@@ -252,7 +299,9 @@ final class AppModel {
     }
 
     private func refreshFollowedClubs(keepingLoaded: Bool) async {
-        guard !clubFollows.ids.isEmpty, let next = await fetch({ try await $0.clubs() }) else { return }
+        let ids = clubFollows.ids
+        let provinces = self.provinces
+        guard !ids.isEmpty, let next = await fetch({ try await $0.clubs(holding: ids, in: provinces) }) else { return }
         if keepingLoaded, case .failed = next, case .loaded = clubList { return }
         clubList = next
     }
@@ -320,14 +369,21 @@ final class AppModel {
         #if DEBUG
         if let uiTestWidgetFixtures {
             Keychain.save(token: Keychain.widgetFixturesPrefix + uiTestWidgetFixtures)
-            Keychain.save(WidgetSettings(follows: follows.ids, language: language.rawValue))
+            saveWidgetSettings(language: language)
             WidgetCenter.shared.reloadAllTimelines()
             return
         }
         #endif
         guard !isUITesting, !isSampleMode else { return }
-        Keychain.save(WidgetSettings(follows: follows.ids, language: language.rawValue))
+        saveWidgetSettings(language: language)
         WidgetCenter.shared.reloadAllTimelines()
+    }
+
+    private func saveWidgetSettings(language: LanguageChoice) {
+        Keychain.save(
+            WidgetSettings(
+                follows: follows.ids, language: language.rawValue,
+                province: province == .qc ? nil : province.rawValue))
     }
 
     /// The reply's results of divers this device still follows, in the reply's order.
@@ -514,8 +570,10 @@ final class AppModel {
         info = nil
         followed = .loading
         clubList = .loading
+        offeredProvinces = [.qc]
+        UserDefaults.standard.removeObject(forKey: Self.offeredProvincesKey)
         store.removeAll()
-        diverIndex.remove()
+        Self.removeDiverIndexes()
     }
 
     /// Access refused the token (its session ended): forgets it in memory and in the Keychain, with

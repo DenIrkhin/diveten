@@ -25,9 +25,9 @@ function isDiverIndex(value) {
   );
 }
 
-async function readIndex() {
+async function readIndex(indexUrl) {
   try {
-    const saved = await (await caches.open(INDEX_CACHE)).match(INDEX_URL);
+    const saved = await (await caches.open(INDEX_CACHE)).match(indexUrl);
     if (!saved) return null;
     const value = await saved.json();
     return isDiverIndex(value) ? value : null;
@@ -38,11 +38,11 @@ async function readIndex() {
 
 // Downloads the index when none is saved, or the saved one is over a day old, and the browser is
 // online. An expired Access session answers with a redirect, which is never saved.
-async function refreshIndex(current) {
+async function refreshIndex(current, indexUrl) {
   if (!navigator.onLine) return current;
   if (current && Date.now() - Date.parse(current.generatedAt) < INDEX_MAX_AGE_MS) return current;
   try {
-    const response = await fetch(INDEX_URL, {
+    const response = await fetch(indexUrl, {
       credentials: "same-origin",
       redirect: "manual",
       headers: { accept: "application/json" },
@@ -50,7 +50,7 @@ async function refreshIndex(current) {
     if (response.status !== 200) return current;
     const value = await response.clone().json();
     if (!isDiverIndex(value)) return current;
-    await (await caches.open(INDEX_CACHE)).put(INDEX_URL, response);
+    await (await caches.open(INDEX_CACHE)).put(indexUrl, response);
     return value;
   } catch {
     return current;
@@ -119,7 +119,9 @@ if (location.pathname === "/athletes" && "caches" in window) {
     const results = document.getElementById("athlete-results");
     if (!form || !results) return;
     const input = form.querySelector('input[name="q"]');
-    let index = await readIndex();
+    // A province other than Quebec has its own list, named by the page.
+    const indexUrl = form.dataset.index || INDEX_URL;
+    let index = await readIndex(indexUrl);
     const urlQuery = (new URLSearchParams(location.search).get("q") ?? "").trim();
     if (urlQuery !== form.dataset.query) {
       if (input) input.value = urlQuery;
@@ -135,6 +137,6 @@ if (location.pathname === "/athletes" && "caches" in window) {
       history.replaceState(null, "", next);
       showOfflineResults(form, results, index, query);
     });
-    index = await refreshIndex(index);
+    index = await refreshIndex(index, indexUrl);
   });
 }

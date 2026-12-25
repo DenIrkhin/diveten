@@ -5,6 +5,7 @@ const ORIGIN = "https://diveten.test";
 
 type FetchListener = (event: {
   request: Request;
+  waitUntil(promise: Promise<unknown>): void;
   respondWith(promise: Promise<Response>): void;
 }) => void;
 
@@ -42,6 +43,7 @@ async function answered(path: string, referrer: string): Promise<boolean> {
   let pending: Promise<Response> | undefined;
   listener({
     request,
+    waitUntil() {},
     respondWith(promise) {
       called = true;
       pending = promise;
@@ -65,7 +67,7 @@ describe("service worker fetch handler", () => {
     expect(await answered("/meets", "https://other.test/")).toBe(true);
   });
 
-  for (const name of ["follow", "unfollow", "rail"]) {
+  for (const name of ["follow", "unfollow", "rail", "province"]) {
     test(`a ${name} link follows the same referrer rule`, async () => {
       expect(await answered(`/meets?${name}=x`, "https://other.test/")).toBe(false);
       expect(await answered(`/meets?${name}=x`, `${ORIGIN}/meets`)).toBe(true);
