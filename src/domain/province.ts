@@ -1,0 +1,169 @@
+// The provinces DiveTen covers. Quebec is the default view and also holds the meets that are no
+// one province's: national and international ones. A meet's province is where it is held; a
+// diver's and a club's is the club's home. Names are matched within one province only, so
+// same-named divers or clubs of two provinces stay two records.
+
+import { normalizeClub } from "../match/clubs.ts";
+
+export const PROVINCES = ["QC", "ON", "BC", "AB", "SK", "MB", "NL"] as const;
+export type Province = (typeof PROVINCES)[number];
+/** A set of provinces a request reads. */
+export type Provinces = readonly Province[];
+export const DEFAULT_PROVINCE: Province = "QC";
+/** What everyone reads while the other provinces are not open. */
+export const PUBLIC_PROVINCES: Provinces = [DEFAULT_PROVINCE];
+
+export function parseProvince(value: string | null): Province | null {
+  return PROVINCES.find((p) => p === value) ?? null;
+}
+
+// Each club code booklets print, by the province the club is from. Booklets name visiting clubs by
+// the same codes, so a listed club keeps its province wherever it dives. Migration 0020 holds the
+// same list for the rows stored before it.
+export const CLUB_HOMES: Record<Province, readonly string[]> = {
+  QC: [
+    "AGAMI",
+    "ARO",
+    "BOIS",
+    "BOIS FRANC",
+    "BOURASSA",
+    "CAMO",
+    "CAPITALE",
+    "CASO",
+    "CHAUDIERE",
+    "CLUB AQUAT",
+    "CLUB MUSTA",
+    "CPVD",
+    "DRUMMONDVI",
+    "EAULAVAL",
+    "ENVOL",
+    "GAT",
+    "GATINEAU",
+    "GATINEAU Q",
+    "LANAUDIERE",
+    "LAURENTIDE",
+    "LAVAL",
+    "LSL",
+    "MONTREAL",
+    "MUSTANG",
+    "PCDC",
+    "POINTE CLA",
+    "REPENTIGNY",
+    "RICHELIEU",
+    "RIVE SUD",
+    "TEAM QUEBEC",
+    "TROIS",
+  ],
+  ON: [
+    "6IX",
+    "ETOBICOKE",
+    "FCDC",
+    "FOREST CTY",
+    "GATQUATIC",
+    "KWDC",
+    "NEPEAN OTT",
+    "ONDC",
+    "OPT",
+    "OPTIMAL",
+    "SUNSHINE D",
+    "TBDC",
+    "TDA",
+    "TEAM ONTARIO",
+    "WINDSOR",
+  ],
+  BC: [
+    "BDA",
+    "BOARDWORKS",
+    "DIVE VIC",
+    "DIVE VICTO",
+    "EMERALD",
+    "FR VALLEY",
+    "IDIVE",
+    "KELOWNA",
+    "KGTC",
+    "KGTC DIVIN",
+    "KSDC",
+    "NORTH SHOR",
+    "SS/WR",
+    "SSWR",
+    "SSWRD",
+    "TEAM BRITISH COLUMBIA",
+    "VICTORIA D",
+    "WHITE ROCK",
+    "WRD",
+  ],
+  AB: ["CALGARY", "DIVE CALGA", "DIVE CALGARY", "EKDC", "ESPDC", "SFEC", "TEAM ALBERTA"],
+  SK: ["REGINA", "SASKATOON", "TEAM SASKATCHEWAN"],
+  MB: ["REV", "REVOLUTION", "TEAM MANITOBA"],
+  NL: ["EDGE", "TEAM NEWFOUNDLAND AND LAB"],
+};
+
+const HOME_BY_CLUB: ReadonlyMap<string, Province> = new Map(
+  PROVINCES.flatMap((p) => CLUB_HOMES[p].map((code) => [code, p] as const)),
+);
+
+/**
+ * The home province of a printed club label; null when DiveTen does not know the club. A label
+ * naming several clubs (`REGINA,YEL`) reads as its first.
+ */
+export function clubHome(rawClub: string): Province | null {
+  const first = normalizeClub(rawClub).split(",")[0].replace("(CAN)", "").trim();
+  return HOME_BY_CLUB.get(first) ?? null;
+}
+
+// A national or international meet, wherever it is held.
+const NATIONAL =
+  /\b(national|nationals|nationaux|canada cup|coupe canada|canada games|jeux du canada|international|invitation internationale)\b/i;
+
+export function isNationalMeet(name: string): boolean {
+  return NATIONAL.test(name);
+}
+
+// The province a venue line ends with: "Victoria, BC", "St Johns, NL", "Etobicoke, Ontario".
+const VENUE_SUFFIX: readonly (readonly [Province, RegExp])[] = [
+  ["QC", /,\s*(qc|qu[eé]bec)\b/i],
+  ["ON", /,\s*(on|ont\.?|ontario)\b/i],
+  ["BC", /,\s*(bc|b\.c\.|british columbia)(?![a-z])/i],
+  ["AB", /,\s*(ab|alberta)\b/i],
+  ["SK", /,\s*(sk|sask\.?|saskatchewan)\b/i],
+  ["MB", /,\s*(mb|manitoba)\b/i],
+  ["NL", /,\s*(nl|newfoundland)\b/i],
+];
+
+// A province or one of its pool cities named anywhere in the meet's name, venue or file name.
+const NAMED: readonly (readonly [Province, RegExp])[] = [
+  [
+    "ON",
+    /\b(ontario|etobicoke|toronto|scarborough|ottawa|nepean|windsor|london|thunder bay|kitchener|waterloo|mississauga|markham)\b/i,
+  ],
+  [
+    "BC",
+    /\b(bc|british columbia|victoria|surrey|vancouver|kelowna|kamloops|white rock|saanich)\b/i,
+  ],
+  ["AB", /\b(alberta|calgary|edmonton)\b/i],
+  ["SK", /\b(sk|sask|saskatchewan|regina|saskatoon)\b/i],
+  ["MB", /\b(manitoba|winnipeg)\b/i],
+  ["NL", /\b(nl|newfoundland|st\.? john'?s)\b/i],
+];
+
+/**
+ * Where a booklet's meet belongs. Plongeon Québec's own files and national or international meets
+ * are Quebec's (the default view). Otherwise the venue line's province, then a province or pool
+ * city named in the meet's name, venue or file name; Quebec when none is named.
+ */
+export function meetProvince(
+  meet: { name: string; venue: string | null },
+  sourceUrl: string,
+): Province {
+  const url = new URL(sourceUrl);
+  if (url.hostname.endsWith("plongeon.qc.ca") || url.hostname.endsWith("squarespace.com")) {
+    return "QC";
+  }
+  if (isNationalMeet(meet.name)) return "QC";
+  const venue = meet.venue ?? "";
+  const suffix = VENUE_SUFFIX.find(([, re]) => re.test(venue));
+  if (suffix) return suffix[0];
+  const file = url.pathname.slice(url.pathname.lastIndexOf("/") + 1).replace(/[-_.]|%20/g, " ");
+  const text = `${meet.name} ${venue} ${file}`;
+  return NAMED.find(([, re]) => re.test(text))?.[0] ?? "QC";
+}

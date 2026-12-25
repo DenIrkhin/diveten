@@ -1,8 +1,30 @@
+import {
+  DEFAULT_PROVINCE,
+  type Province,
+  type Provinces,
+  PUBLIC_PROVINCES,
+} from "../../src/domain/province.ts";
 import type { EntryTable, EventTable } from "../db.ts";
 import { type ClubStats, type ClubStatsRow, clubStats, type FinalRow } from "./club-stats.ts";
 import { applyMerges } from "./follow.ts";
 import { type RankingList, type RankingSourceRow, rankingLists, topOfEach } from "./rankings.ts";
 import { seasonBounds } from "./season.ts";
+
+// Every read of results takes the provinces the request may see, Quebec alone unless it says so.
+
+/** A published meet of the provinces a query reads; `within` fills them in. */
+const PUBLISHED = "m.published = 1 AND m.province IN (__PROVINCES__)";
+
+/** `sql` reading these provinces. They are from a closed list of codes, so safe inline. */
+function within(sql: string, provinces: Provinces): string {
+  return sql.replaceAll("__PROVINCES__", provinces.map((p) => `'${p}'`).join(", "));
+}
+
+/** What sets a stored copy's key apart from Quebec's; empty for Quebec alone. */
+function keySuffix(provinces: Provinces): string {
+  const key = provinces.join("-");
+  return key === DEFAULT_PROVINCE ? "" : `.${key}`;
+}
 
 const NOT_HIDDEN =
   "NOT EXISTS (SELECT 1 FROM entry_diver hx JOIN diver hd ON hd.id = hx.diver_id WHERE hx.entry_id = en.id AND hd.hidden = 1)";
@@ -19,7 +41,7 @@ const SELECTED_EVENT_DIVES_SQL =
 const VISIBLE_DIVER = `d.hidden = 0
   AND EXISTS (SELECT 1 FROM entry_diver px JOIN entry en ON en.id = px.entry_id
               JOIN event e ON e.id = en.event_id JOIN meet m ON m.id = e.meet_id
-              WHERE px.diver_id = d.id AND m.published = 1 AND ${NOT_HIDDEN})`;
+              WHERE px.diver_id = d.id AND ${PUBLISHED} AND ${NOT_HIDDEN})`;
 
 /**
  * The club code of diver `d`'s newest visible result outside team events that names a club, in
@@ -32,7 +54,7 @@ const DIVER_CLUB = `(SELECT COALESCE(c.code, en.raw_club)
    JOIN event e ON e.id = en.event_id
    JOIN meet m ON m.id = e.meet_id
    LEFT JOIN club c ON c.id = en.club_id
-   WHERE cx.diver_id = d.id AND m.published = 1 AND ${NOT_HIDDEN}
+   WHERE cx.diver_id = d.id AND ${PUBLISHED} AND ${NOT_HIDDEN}
      AND e.apparatus IS NOT 'team' AND COALESCE(c.code, en.raw_club) IS NOT NULL
    ORDER BY date(m.start_date) IS NULL, date(m.start_date) DESC, m.name, m.slug, e.source_ordinal, en.source_ordinal
    LIMIT 1)`;
@@ -140,6 +162,9 @@ export interface DiverResultRow {
   has_dives: number;
 }
 
+/** A diver's result with the province of its meet. */
+export type DiverResultsRow = DiverHistoryRow & { province: Province };
+
 /** One result of one diver, with what its total is made of (`worker/app/personal-best.ts`). */
 export interface DiverHistoryRow extends DiverResultRow {
   city: string | null;
@@ -178,7 +203,7 @@ const PUBLISHED_MEETS_SQL = `SELECT m.slug, m.name, m.venue, m.city, m.start_dat
        LEFT JOIN event e ON e.meet_id = m.id
        LEFT JOIN entry en ON en.event_id = e.id AND ${NOT_HIDDEN}
        LEFT JOIN entry_diver ed ON ed.entry_id = en.id
-       WHERE m.published = 1
+       WHERE ${PUBLISHED}
        GROUP BY m.id
        ORDER BY date(m.start_date) IS NULL, date(m.start_date) DESC, m.name, m.slug`;
 
@@ -219,8 +244,10 @@ const MEETS_LIST: StoredCopy<PublishedMeetRow> = {
 export async function listPublishedMeets(
   db: D1Database,
   raw: R2Bucket,
+  provinces: Provinces = PUBLIC_PROVINCES,
 ): Promise<PublishedMeetRow[]> {
-  const { body } = await storedForDataVersion(db, raw, MEETS_LIST, await readDataVersion(db));
+  const copy = scopedCopy(MEETS_LIST, provinces);
+  const { body } = await storedForDataVersion(db, raw, copy, await readDataVersion(db));
   return JSON.parse(body) as PublishedMeetRow[];
 }
 
@@ -232,15 +259,19 @@ export async function listPublishedMeets(
 export async function getPublishedMeet(
   db: D1Database,
   slugOrSourceHash: string,
+  provinces: Provinces = PUBLIC_PROVINCES,
 ): Promise<PublishedMeetDetail | null> {
   return db
     .prepare(
-      `SELECT m.id, m.slug, m.name, m.venue, m.city, m.start_date, m.end_date, sf.url AS source_url
+      within(
+        `SELECT m.id, m.slug, m.name, m.venue, m.city, m.start_date, m.end_date, sf.url AS source_url
        FROM meet m JOIN source_file sf ON sf.id = m.source_file_id
-       WHERE m.published = 1
+       WHERE ${PUBLISHED}
          AND (m.slug = ?1 OR m.id IN (SELECT ms.meet_id FROM meet_source ms WHERE ms.source_file_id = ?1))
        ORDER BY m.slug = ?1 DESC
        LIMIT 1`,
+        provinces,
+      ),
     )
     .bind(slugOrSourceHash)
     .first<PublishedMeetDetail>();
@@ -408,6 +439,16 @@ async function storedCopy(
   return { body, version };
 }
 
+/** `copy` reading these provinces, stored under their own key. */
+function scopedCopy<Row>(copy: StoredCopy<Row>, provinces: Provinces): StoredCopy<Row> {
+  return {
+    ...copy,
+    key: copy.key.replace(/\.json$/, `${keySuffix(provinces)}.json`),
+    query: within(copy.query, provinces),
+    also: copy.also?.map((query) => within(query, provinces)),
+  };
+}
+
 /**
  * `storedCopy` built from `copy`'s queries, run in one batch with the version read, so the tag
  * always matches the rows it labels. A missing version row never matches a tag, so it rebuilds.
@@ -469,8 +510,13 @@ const DIVER_INDEX: StoredCopy<Omit<DiverIndexRow, "aliases"> & { aliases: string
  * device for offline search; `searchVisibleDivers` reads it too. Built once per data version and
  * stored in R2 (`storedForDataVersion`).
  */
-export async function diverIndexJson(db: D1Database, raw: R2Bucket): Promise<string> {
-  return (await storedForDataVersion(db, raw, DIVER_INDEX, await readDataVersion(db))).body;
+export async function diverIndexJson(
+  db: D1Database,
+  raw: R2Bucket,
+  provinces: Provinces = PUBLIC_PROVINCES,
+): Promise<string> {
+  const copy = scopedCopy(DIVER_INDEX, provinces);
+  return (await storedForDataVersion(db, raw, copy, await readDataVersion(db))).body;
 }
 
 // One more than a page of search results (`SEARCH_LIMIT` in worker/api/v1.ts, and the
@@ -491,9 +537,10 @@ interface SearchIndex {
   divers: { id: string; name: string; club: string | null; folded: string[] }[];
 }
 
-// The parsed diver index this isolate searches, kept between requests until the database, the
-// data version or the format changes. A cold isolate builds it on its first search.
-let searchIndex: SearchIndex | null = null;
+// The parsed diver index this isolate searches for each set of provinces, kept between requests
+// until the database, the data version or the format changes. A cold isolate builds it on its
+// first search.
+const searchIndexes = new Map<string, SearchIndex>();
 
 /**
  * Up to `DIVER_SEARCH_ROWS` divers with an alias that contains `normalized` (ASCII letters in
@@ -506,11 +553,14 @@ export async function searchVisibleDivers(
   db: D1Database,
   raw: R2Bucket,
   normalized: string,
+  provinces: Provinces = PUBLIC_PROVINCES,
 ): Promise<DiverSearchRow[]> {
   const current = await readDataVersion(db);
-  let index = searchIndex;
-  if (index === null || index.db !== db || index.tag !== `${DIVER_INDEX_FORMAT}:${current}`) {
-    const { body, version } = await storedForDataVersion(db, raw, DIVER_INDEX, current);
+  const read = keySuffix(provinces);
+  let index = searchIndexes.get(read);
+  if (index?.db !== db || index.tag !== `${DIVER_INDEX_FORMAT}:${current}`) {
+    const copy = scopedCopy(DIVER_INDEX, provinces);
+    const { body, version } = await storedForDataVersion(db, raw, copy, current);
     const { divers } = JSON.parse(body) as {
       divers: [string, string, string | null, string[]][];
     };
@@ -524,7 +574,7 @@ export async function searchVisibleDivers(
         folded: aliases.map(foldAscii),
       })),
     };
-    searchIndex = index;
+    searchIndexes.set(read, index);
   }
   const needle = foldAscii(normalized);
   const rows: DiverSearchRow[] = [];
@@ -546,10 +596,12 @@ export async function getVisibleDiver(db: D1Database, id: string): Promise<Diver
 export async function listDiverResults(
   db: D1Database,
   diverId: string,
-): Promise<DiverHistoryRow[]> {
+  provinces: Provinces = PUBLIC_PROVINCES,
+): Promise<DiverResultsRow[]> {
   const res = await db
     .prepare(
-      `SELECT m.slug, m.name, m.start_date, m.end_date,
+      within(
+        `SELECT m.slug, m.name, m.start_date, m.end_date, m.province,
               e.source_ordinal AS event_ordinal, e.title, e.sex, e.age_group, e.apparatus, e.round,
               en.source_ordinal AS entry_ordinal, en.rank, en.total, en.status,
               COALESCE(c.code, en.raw_club) AS club,
@@ -564,11 +616,13 @@ export async function listDiverResults(
        JOIN event e ON e.id = en.event_id
        JOIN meet m ON m.id = e.meet_id
        LEFT JOIN club c ON c.id = en.club_id
-       WHERE ed.diver_id = ?1 AND m.published = 1 AND ${NOT_HIDDEN}
+       WHERE ed.diver_id = ?1 AND ${PUBLISHED} AND ${NOT_HIDDEN}
        ORDER BY date(m.start_date) IS NULL, date(m.start_date) DESC, m.name, m.slug, e.source_ordinal`,
+        provinces,
+      ),
     )
     .bind(diverId)
-    .all<DiverHistoryRow>();
+    .all<DiverResultsRow>();
   return res.results;
 }
 
@@ -596,7 +650,7 @@ const POOL_RESULTS_SQL = `SELECT m.slug, m.name, m.start_date, m.end_date,
        LEFT JOIN club c ON c.id = en.club_id
        WHERE e.apparatus = ?1 AND e.sex IS ?2
          AND e.age_group IN (SELECT value FROM json_each(?3))
-         AND m.published = 1 AND ${NOT_HIDDEN}`;
+         AND ${PUBLISHED} AND ${NOT_HIDDEN}`;
 
 /**
  * `encode` of every visible result of published meets on one board by events of one sex, for the
@@ -614,10 +668,11 @@ export async function getPlacePool(
   },
   keep: (ageGroup: string) => boolean,
   encode: (rows: PoolResultRow[]) => string,
+  provinces: Provinces = PUBLIC_PROVINCES,
 ): Promise<string> {
   const { apparatus, sex, ageGroup } = pool;
   const copy = {
-    key: `derived/place-pool/${apparatus}/${sex}/${encodeURIComponent(ageGroup)}.json`,
+    key: `derived/place-pool/${apparatus}/${sex}/${encodeURIComponent(ageGroup)}${keySuffix(provinces)}.json`,
     format: PLACE_POOL_FORMAT,
   };
   // The version is read before the rows, so a write between them leaves an older tag (rebuilt on
@@ -630,7 +685,7 @@ export async function getPlacePool(
       .all<{ age_group: string }>();
     const ageGroups = groups.results.map((g) => g.age_group).filter(keep);
     const res = await db
-      .prepare(POOL_RESULTS_SQL)
+      .prepare(within(POOL_RESULTS_SQL, provinces))
       .bind(apparatus, sex, JSON.stringify(ageGroups))
       .all<PoolResultRow>();
     return { body: encode(res.results), version: String(current ?? "missing") };
@@ -713,11 +768,13 @@ export async function getLatestCalendar(
 export async function listFollowedResults(
   db: D1Database,
   ids: string[],
+  provinces: Provinces = PUBLIC_PROVINCES,
 ): Promise<FollowedResultRow[]> {
   if (ids.length === 0) return [];
   const res = await db
     .prepare(
-      `WITH ranked AS (
+      within(
+        `WITH ranked AS (
          SELECT m.slug, m.name, m.start_date, m.end_date,
                 e.source_ordinal AS event_ordinal, e.title, e.sex, e.age_group, e.apparatus, e.round,
                 en.source_ordinal AS entry_ordinal, en.rank, en.total, en.status,
@@ -736,12 +793,14 @@ export async function listFollowedResults(
          JOIN meet m ON m.id = e.meet_id
          LEFT JOIN club c ON c.id = en.club_id
          WHERE ed.diver_id IN (SELECT value FROM json_each(?1))
-           AND d.hidden = 0 AND m.published = 1 AND ${NOT_HIDDEN}
+           AND d.hidden = 0 AND ${PUBLISHED} AND ${NOT_HIDDEN}
        )
        SELECT slug, name, start_date, end_date, event_ordinal, title, sex, age_group, apparatus, round,
               entry_ordinal, rank, total, status, club, club_id, has_dives, diver_id, display_name
        FROM ranked
        WHERE rn = 1`,
+        provinces,
+      ),
     )
     .bind(JSON.stringify(ids))
     .all<FollowedResultRow>();
@@ -759,7 +818,7 @@ const VISIBLE_CLUBS_SQL = `SELECT c.id, c.code, c.name,
        JOIN event e ON e.id = en.event_id
        JOIN meet m ON m.id = e.meet_id
        JOIN entry_diver ed ON ed.entry_id = en.id
-       WHERE m.published = 1 AND ${NOT_HIDDEN}
+       WHERE ${PUBLISHED} AND ${NOT_HIDDEN}
        GROUP BY c.id, c.code, c.name
        HAVING COUNT(DISTINCT ed.diver_id) > 0
        ORDER BY c.code ASC, c.name ASC`;
@@ -783,8 +842,13 @@ const CLUBS_LIST: StoredCopy<ClubRow> = {
  * Clubs with a visible athlete in a published meet. Built once per data version and stored in R2
  * (`storedForDataVersion`).
  */
-export async function listVisibleClubs(db: D1Database, raw: R2Bucket): Promise<ClubRow[]> {
-  const { body } = await storedForDataVersion(db, raw, CLUBS_LIST, await readDataVersion(db));
+export async function listVisibleClubs(
+  db: D1Database,
+  raw: R2Bucket,
+  provinces: Provinces = PUBLIC_PROVINCES,
+): Promise<ClubRow[]> {
+  const copy = scopedCopy(CLUBS_LIST, provinces);
+  const { body } = await storedForDataVersion(db, raw, copy, await readDataVersion(db));
   return JSON.parse(body) as ClubRow[];
 }
 
@@ -793,8 +857,9 @@ export async function getVisibleClub(
   db: D1Database,
   raw: R2Bucket,
   id: string,
+  provinces: Provinces = PUBLIC_PROVINCES,
 ): Promise<ClubRow | null> {
-  return (await listVisibleClubs(db, raw)).find((club) => club.id === id) ?? null;
+  return (await listVisibleClubs(db, raw, provinces)).find((club) => club.id === id) ?? null;
 }
 
 const CLUB_ATHLETES_SQL = `WITH ranked_entries AS (
@@ -815,7 +880,7 @@ const CLUB_ATHLETES_SQL = `WITH ranked_entries AS (
          JOIN entry_diver ed ON ed.entry_id = en.id
          JOIN diver d ON d.id = ed.diver_id
          WHERE en.club_id = ?1
-           AND m.published = 1
+           AND ${PUBLISHED}
            AND d.hidden = 0
            AND ${NOT_HIDDEN}
        )
@@ -835,7 +900,7 @@ const DIVE_DD_SQL = `SELECT d.code, ${DIVE_BOARD} AS board, d.dd, COUNT(*) AS di
        CROSS JOIN meet m ON m.id = e.meet_id
        CROSS JOIN entry en ON en.event_id = e.id
        CROSS JOIN dive d ON d.entry_id = en.id
-       WHERE m.published = 1 AND e.apparatus IN ('1m', '3m', 'platform', 'handstand', 'high_diving')
+       WHERE ${PUBLISHED} AND e.apparatus IN ('1m', '3m', 'platform', 'handstand', 'high_diving')
        GROUP BY d.code, board, d.dd
        HAVING board IS NOT NULL
        ORDER BY d.code, CAST(board AS REAL), dives DESC, d.dd`;
@@ -900,22 +965,26 @@ async function diverDiveRecord(
   db: D1Database,
   diver: DiverSummaryRow,
   code: string,
+  provinces: Provinces,
 ): Promise<DiverDiveRecord> {
   const res = await db
     .prepare(
-      `SELECT ${DIVE_BOARD} AS height, COUNT(*) AS count, MAX(d.points) AS best, SUM(d.points) AS total
+      within(
+        `SELECT ${DIVE_BOARD} AS height, COUNT(*) AS count, MAX(d.points) AS best, SUM(d.points) AS total
        FROM entry_diver ed
        CROSS JOIN entry en ON en.id = ed.entry_id
        CROSS JOIN dive d ON d.entry_id = en.id
        CROSS JOIN event e ON e.id = en.event_id
        CROSS JOIN meet m ON m.id = e.meet_id
-       WHERE ed.diver_id = ?1 AND d.code = ?2 AND d.performed = 1 AND m.published = 1 AND ${NOT_HIDDEN}
+       WHERE ed.diver_id = ?1 AND d.code = ?2 AND d.performed = 1 AND ${PUBLISHED} AND ${NOT_HIDDEN}
          AND (e.apparatus IS NULL OR e.apparatus NOT IN ('synchro_3m', 'synchro_10m', 'rip'))
          AND (d.diver_positions IS NULL
               OR (json_array_length(d.diver_positions) = 1
                   AND d.diver_positions ->> 0 = ed.position))
        GROUP BY ${DIVE_BOARD}
        ORDER BY CAST(${DIVE_BOARD} AS REAL)`,
+        provinces,
+      ),
     )
     .bind(diver.id, code)
     .all<{ height: string | null; count: number; best: number; total: number }>();
@@ -956,21 +1025,24 @@ export async function getDiveDetail(
   raw: R2Bucket,
   code: string,
   diverIds: string[],
+  provinces: Provinces = PUBLIC_PROVINCES,
 ): Promise<{ dd: BoardDds[]; athletes: DiverDiveRecord[] }> {
+  const copy = scopedCopy(DIVE_DDS, provinces);
+  const visible = within(
+    `SELECT d.id, d.display_name FROM diver d WHERE d.id = ?1 AND ${VISIBLE_DIVER}`,
+    provinces,
+  );
   const [{ body }, merges] = await Promise.all([
-    readDataVersion(db).then((version) => storedForDataVersion(db, raw, DIVE_DDS, version)),
+    readDataVersion(db).then((version) => storedForDataVersion(db, raw, copy, version)),
     listDiverMerges(db, diverIds.slice(0, DIVE_DIVERS_LIMIT)),
   ]);
   const divers = await Promise.all(
     applyMerges(diverIds.slice(0, DIVE_DIVERS_LIMIT), merges).map((id) =>
-      db
-        .prepare(`SELECT d.id, d.display_name FROM diver d WHERE d.id = ?1 AND ${VISIBLE_DIVER}`)
-        .bind(id)
-        .first<DiverSummaryRow>(),
+      db.prepare(visible).bind(id).first<DiverSummaryRow>(),
     ),
   );
   const athletes = await Promise.all(
-    divers.filter((d) => d !== null).map((d) => diverDiveRecord(db, d, code)),
+    divers.filter((d) => d !== null).map((d) => diverDiveRecord(db, d, code, provinces)),
   );
   return { dd: (JSON.parse(body) as Record<string, BoardDds[]>)[code] ?? [], athletes };
 }
@@ -980,7 +1052,7 @@ const CLUB_MEETS_SQL = `SELECT DISTINCT m.slug, m.name, m.venue, m.city, m.start
        JOIN event e ON e.meet_id = m.id
        JOIN entry en ON en.event_id = e.id
        WHERE en.club_id = ?1
-         AND m.published = 1
+         AND ${PUBLISHED}
          AND ${NOT_HIDDEN}
        ORDER BY date(m.start_date) IS NULL, date(m.start_date) DESC, m.name, m.slug`;
 
@@ -1004,7 +1076,7 @@ const rankingSql = (where: string, eventDives: string) =>
    JOIN entry_diver ed ON ed.entry_id = en.id
    JOIN diver d ON d.id = ed.diver_id
    LEFT JOIN club c ON c.id = en.club_id
-   WHERE ${where} AND m.published = 1 AND e.apparatus IS NOT 'team' AND ${NOT_HIDDEN}
+   WHERE ${where} AND ${PUBLISHED} AND e.apparatus IS NOT 'team' AND ${NOT_HIDDEN}
    ORDER BY m.start_date, m.slug, e.source_ordinal, en.source_ordinal, ed.position`;
 
 const SEASON_RANKING_SQL = rankingSql(
@@ -1037,6 +1109,7 @@ export async function getSeasonRanking(
   db: D1Database,
   raw: R2Bucket,
   season: string,
+  provinces: Provinces = PUBLIC_PROVINCES,
 ): Promise<RankingList[]> {
   const copy: StoredCopy<RankingSourceRow> = {
     key: `derived/season-ranking/${season}.json`,
@@ -1045,7 +1118,8 @@ export async function getSeasonRanking(
     params: seasonBounds(season),
     encode: (rows) => JSON.stringify(rankingLists(rows)),
   };
-  const { body } = await storedForDataVersion(db, raw, copy, await readDataVersion(db));
+  const scoped = scopedCopy(copy, provinces);
+  const { body } = await storedForDataVersion(db, raw, scoped, await readDataVersion(db));
   return JSON.parse(body) as RankingList[];
 }
 
@@ -1058,6 +1132,7 @@ export async function getClubBests(
   db: D1Database,
   raw: R2Bucket,
   clubId: string,
+  provinces: Provinces = PUBLIC_PROVINCES,
 ): Promise<RankingList[]> {
   const copy: StoredCopy<RankingSourceRow> = {
     key: `derived/club-bests/${clubId}.json`,
@@ -1066,7 +1141,8 @@ export async function getClubBests(
     params: [clubId],
     encode: (rows) => JSON.stringify(topOfEach(rankingLists(rows))),
   };
-  const { body } = await storedForDataVersion(db, raw, copy, await readDataVersion(db));
+  const scoped = scopedCopy(copy, provinces);
+  const { body } = await storedForDataVersion(db, raw, scoped, await readDataVersion(db));
   return JSON.parse(body) as RankingList[];
 }
 
@@ -1103,7 +1179,7 @@ const CLUB_STATS_SQL = `SELECT en.id AS entry_id, en.rank, en.status, d.id AS di
          JOIN meet m ON m.id = e.meet_id
          JOIN entry_diver ed ON ed.entry_id = en.id
          JOIN diver d ON d.id = ed.diver_id
-         WHERE en.club_id = ?1 AND m.published = 1 AND ${NOT_HIDDEN}`;
+         WHERE en.club_id = ?1 AND ${PUBLISHED} AND ${NOT_HIDDEN}`;
 
 const CLUB_FINALS_SQL = finalsSql(
   "SELECT ce.meet_id FROM entry cn JOIN event ce ON ce.id = cn.event_id WHERE cn.club_id = ?1",
@@ -1132,6 +1208,7 @@ export async function getClubPage(
   db: D1Database,
   raw: R2Bucket,
   clubId: string,
+  provinces: Provinces = PUBLIC_PROVINCES,
 ): Promise<ClubPage> {
   const copy: StoredCopy<ClubAthleteRow> = {
     key: `derived/club-page/${clubId}.json`,
@@ -1146,6 +1223,7 @@ export async function getClubPage(
         stats: clubStats(rows as ClubStatsRow[], finals as FinalRow[]),
       } satisfies ClubPage),
   };
-  const { body } = await storedForDataVersion(db, raw, copy, await readDataVersion(db));
+  const scoped = scopedCopy(copy, provinces);
+  const { body } = await storedForDataVersion(db, raw, scoped, await readDataVersion(db));
   return JSON.parse(body) as ClubPage;
 }

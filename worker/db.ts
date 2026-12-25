@@ -7,6 +7,7 @@ import {
   sql,
 } from "kysely";
 import { D1Dialect } from "kysely-d1";
+import type { Province } from "../src/domain/province.ts";
 
 export interface SourceFileTable {
   id: string;
@@ -34,6 +35,7 @@ export interface MeetTable {
   results_fingerprint: Generated<string | null>;
   edited: Generated<number>; // 0 | 1: set by an /admin edit
   dates_from_print: Generated<number>; // 0 | 1: the dates are the results pages' print stamps
+  province: Generated<Province>; // where the meet is held; 'QC' for national and international ones
 }
 
 export interface MeetSourceTable {
@@ -68,12 +70,14 @@ export interface ClubTable {
   id: string;
   code: string;
   name: string;
+  province: Generated<Province>; // the club's home
 }
 
 export interface ClubAliasTable {
   club_id: string;
   raw_code: string;
   normalized: string;
+  province: Generated<Province>; // unique with `normalized`
 }
 
 export interface DiverTable {
@@ -82,6 +86,7 @@ export interface DiverTable {
   sex: "F" | "M" | "X";
   hidden: number; // 0 | 1
   hidden_by_reread: Generated<number>; // 0 | 1: hidden by a re-read, waiting on /admin/status
+  province: Generated<Province>; // the home of their club
 }
 
 export interface DiverAliasTable {
@@ -90,6 +95,7 @@ export interface DiverAliasTable {
   raw_name: string;
   normalized: string;
   unmatched: Generated<number>; // 0 | 1: stored and not yet matched by the ingest pass
+  province: Generated<Province>; // unique with `normalized`
 }
 
 export interface EntryTable {

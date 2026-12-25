@@ -2,6 +2,7 @@
 // have the same board, event kind (individual, synchro, mixed synchro), age group, number of dives
 // and dive heights.
 
+import type { Provinces } from "../../src/domain/province.ts";
 import { normalizeName } from "../../src/match/names.ts";
 import { APPARATUS_ORDER, cleanAgeGroup, type Lang } from "../i18n.ts";
 import { finalAgeGroup } from "./club-stats.ts";
@@ -332,12 +333,13 @@ export async function entryPersonalBests(
   event: EventDetail,
   entry: EntryRow,
   divers: EntryDiverRow[],
+  provinces: Provinces,
 ): Promise<Array<{ diver: EntryDiverRow; dives: number }>> {
   if (event.apparatus === null || event.apparatus === "team") return [];
   if (entry.status === "exhibition" || entry.has_dives !== 1) return [];
   const found = await Promise.all(
     divers.map(async (diver) => {
-      const best = personalBests(await listDiverResults(db, diver.diver_id), "en").find(
+      const best = personalBests(await listDiverResults(db, diver.diver_id, provinces), "en").find(
         (b) =>
           b.result.slug === meetSlug &&
           b.result.event_ordinal === event.source_ordinal &&

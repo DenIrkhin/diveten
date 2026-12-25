@@ -704,14 +704,20 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
 
     // Verify both clubs exist
     const [cFrom, cTo] = await Promise.all([
-      db.selectFrom("club").select("id").where("id", "=", fromClubId).executeTakeFirst(),
-      db.selectFrom("club").select("id").where("id", "=", toClubId).executeTakeFirst(),
+      db.selectFrom("club").select("province").where("id", "=", fromClubId).executeTakeFirst(),
+      db.selectFrom("club").select("province").where("id", "=", toClubId).executeTakeFirst(),
     ]);
 
     if (!cFrom || !cTo) {
       return Response.json(
         { error: "One or both clubs do not exist" },
         { status: 404, headers: ADMIN_HEADERS },
+      );
+    }
+    if (cFrom.province !== cTo.province) {
+      return Response.json(
+        { error: "Clubs of two provinces are never merged" },
+        { status: 400, headers: ADMIN_HEADERS },
       );
     }
 
@@ -1070,8 +1076,9 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
 
     const statements: CompiledQuery[] = [
       // 1. Re-create the discarded diver; the checks above repeat inside the batch
-      sql`INSERT INTO diver (id, display_name, sex, hidden)
-         SELECT u.discarded_id, u.discarded_name, u.discarded_sex, u.discarded_hidden
+      sql`INSERT INTO diver (id, display_name, sex, hidden, province)
+         SELECT u.discarded_id, u.discarded_name, u.discarded_sex, u.discarded_hidden,
+                COALESCE((SELECT province FROM diver_alias WHERE id IN (SELECT value FROM json_each(u.alias_ids)) LIMIT 1), 'QC')
          FROM diver_merge_undo u
          WHERE u.id = ${undoId}
            AND EXISTS (SELECT 1 FROM diver WHERE id = u.kept_id)
@@ -1212,8 +1219,9 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
       AND EXISTS (SELECT 1 FROM club_merge_undo WHERE id = ${undoId})`;
     const statements: CompiledQuery[] = [
       // 1. Re-create the source club, only while no results write happened since the checks above
-      sql`INSERT INTO club (id, code, name)
-         SELECT u.from_club_id, u.from_code, u.from_name
+      sql`INSERT INTO club (id, code, name, province)
+         SELECT u.from_club_id, u.from_code, u.from_name,
+                (SELECT province FROM club WHERE id = u.to_club_id)
          FROM club_merge_undo u
          WHERE u.id = ${undoId}
            AND EXISTS (SELECT 1 FROM club WHERE id = u.to_club_id)

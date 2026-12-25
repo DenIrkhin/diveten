@@ -1,3 +1,4 @@
+import type { Province, Provinces } from "../../src/domain/province.ts";
 import { droppedScoreIndexes, droppedSynchroScoreIndexes } from "../../src/domain/scoring.ts";
 import { DEFAULT_SOURCE_PAGES } from "../../src/ingest/source-pages.ts";
 import { normalizeName } from "../../src/match/names.ts";
@@ -72,6 +73,10 @@ export interface AppPageContext {
   url: URL;
   railCollapsed: boolean;
   followedIds: string[];
+  /** The province the lists show. */
+  province: Province;
+  /** The provinces this reader may choose; Quebec alone while the others are closed. */
+  provinces: Provinces;
 }
 
 export interface MeetsListState {

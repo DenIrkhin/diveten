@@ -106,11 +106,23 @@ legacy route.
 - `apiVersion` rises only for a change that breaks the app (a removed or retyped key). A new key
   does not change it.
 
+## Provinces
+
+Codes are `QC`, `ON`, `BC`, `AB`, `SK`, `MB` and `NL`. `info` lists in `provinces` those this
+account may read: `["QC"]`, or all seven for the owner and, once `PROVINCES_PUBLIC` is `on`, for
+everyone. Offer a choice only when there is more than one.
+
+- `meets`, `rankings`, `clubs`, `athletes`, `athletes/index` and `calendar` take `province`, `QC`
+  when absent. A code the account may not read, or any other value, is `404`. `QC` holds national
+  and international meets too; only it has a calendar.
+- A meet, athlete, club or dive asked for by id needs no `province`: it answers with what the
+  account may read.
+
 ## Routes
 
 | Route | Query | Fixture | Reply |
 |---|---|---|---|
-| `GET /api/v1/info` | | `info.json` | `apiVersion` (1) and `signedInAs`, the Access email or `null` |
+| `GET /api/v1/info` | | `info.json` | `apiVersion` (1), `signedInAs`, the Access email or `null`, and `provinces` (Provinces, above) |
 | `GET /api/v1/app-sign-in/start` | `state` (64 lower-case hex), `code_challenge` (43 base64url), `code_challenge_method=S256`; exactly one of each, others ignored | | `302` to the fixed HTTPS callback with `code` and `state` in the fragment; `400` `invalid_request` (App sign-in) |
 | `POST /api/v1/app-sign-in/exchange` | JSON body `code`, `code_verifier`; public | | `200` `{ "token": … }`; `400` `invalid_request` or `invalid_grant`; `405` with `allow: POST` |
 | `GET /api/v1/app-sign-in/callback` | public | | `200` page "Open DiveTen to sign in."; nothing from the request is reflected |

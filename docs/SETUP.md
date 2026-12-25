@@ -141,6 +141,7 @@ GET and HEAD to `diveten.com`, which serves the pages.
    - `DIVETEN_ACCESS_ADMIN_AUD`: the AUD of the separate admin application; required, and different from `DIVETEN_ACCESS_AUD`, when the mode is `separate`
    - `DIVETEN_LEGACY_APP_SIGNIN`: `on` at the first deploy, `off` at the retirement date
    - `DIVETEN_OWNER_EMAIL`: repository secret holding the owner's Access login email
+   - `DIVETEN_PROVINCES_PUBLIC`: leave unset. Only the owner's account then reads Ontario, British Columbia, Alberta, Saskatchewan, Manitoba and Newfoundland and Labrador; everyone else reads Quebec. Set it to `on` and deploy to open them to everyone.
    - `DIVETEN_ACCESS_MLDSA_ALG`: leave unset. Access signs its tokens with RS256. As soon as `/cdn-cgi/access/certs` lists an ML-DSA key, set it to that key's algorithm (`ML-DSA-44`, `ML-DSA-65` or `ML-DSA-87`) and deploy; RS256 stays accepted, so setting it before Access signs with it is safe
 
    ```bash

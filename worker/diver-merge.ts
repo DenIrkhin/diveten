@@ -143,6 +143,7 @@ interface AliasRow {
   sex: string;
   display_name: string;
   last_date: string | null;
+  province: string;
 }
 
 function skippedPair(
@@ -178,7 +179,7 @@ export async function mergeSameNamePair(
   const { aliasA, aliasB } = pair;
   const rows = await d1
     .prepare(
-      `SELECT da.id AS alias_id, da.raw_name, da.normalized, d.id AS diver_id, d.sex, d.display_name,
+      `SELECT da.id AS alias_id, da.raw_name, da.normalized, da.province, d.id AS diver_id, d.sex, d.display_name,
          (SELECT MAX(COALESCE(m.end_date, m.start_date)) FROM entry_diver ed
             JOIN entry e ON e.id = ed.entry_id JOIN event ev ON ev.id = e.event_id
             JOIN meet m ON m.id = ev.meet_id WHERE ed.diver_id = d.id) AS last_date
@@ -191,6 +192,8 @@ export async function mergeSameNamePair(
   const b = rows.results.find((row) => row.alias_id === aliasB);
   if (!a || !b) return skippedPair(pair, "missing");
   if (a.diver_id === b.diver_id) return skippedPair(pair, "same_diver");
+  // Same-named divers of two provinces are two people; only the owner joins them, in /admin.
+  if (a.province !== b.province) return skippedPair(pair, "doubt");
   const relation = sameFrenchName(a.normalized, b.normalized)
     ? "same"
     : athleteNameRelation(a.raw_name, b.raw_name);
