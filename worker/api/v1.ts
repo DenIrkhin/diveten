@@ -348,8 +348,8 @@ export async function handleApiV1(request: Request, env: Bindings): Promise<Resp
 
   if (pathname === "/api/v1/app-sign-in/start") return handleAppSignInStart(request, env, auth);
 
-  // Legacy route, kept while LEGACY_APP_SIGNIN is `on` for builds 1.0.0-1.0.3 and never a fallback
-  // for an error on the new route. Safari's login sheet in those builds opens this page once Access
+  // Legacy route, kept while LEGACY_APP_SIGNIN is `on` for build 1.0.3 and never a fallback for an
+  // error on the new route. Safari's login sheet in that build opens this page once Access
   // has let the person in: it hands the verified Access token back on the app's URL scheme, with
   // the state the app sent and checks. Only the app checks the state: see api/v1/README.md, App
   // sign-in, for the known risk.

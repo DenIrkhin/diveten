@@ -59,8 +59,8 @@ A browser that opens the callback shows only the page "Open DiveTen to sign in."
 request is reflected.
 
 Legacy route: while `LEGACY_APP_SIGNIN` is `on`, `GET /api/v1/app-sign-in?state=<state>` still
-answers `302` to `diveten://signed-in?state=<state>&token=<the Cf-Access-Jwt-Assertion value>` on
-for builds 1.0.0 to 1.0.3, which sign in only that way. While it is `on`, the risk
+answers `302` to `diveten://signed-in?state=<state>&token=<the Cf-Access-Jwt-Assertion value>`
+for build 1.0.3, which signs in only that way. While it is `on`, the risk
 remains for every signed-in Access user, whatever app version they run: the route
 hands the token to whichever app claims `diveten://`, and a signed-in person who accepts the "Open
 in …?" prompt gives it away. We propose to retire the route 30 days after the fixed release; the
@@ -112,7 +112,7 @@ legacy route.
 | `GET /api/v1/app-sign-in/start` | `state` (64 lower-case hex), `code_challenge` (43 base64url), `code_challenge_method=S256`; exactly one of each, others ignored | | `302` to the fixed HTTPS callback with `code` and `state` in the fragment; `400` `invalid_request` (App sign-in) |
 | `POST /api/v1/app-sign-in/exchange` | JSON body `code`, `code_verifier`; public | | `200` `{ "token": … }`; `400` `invalid_request` or `invalid_grant`; `405` with `allow: POST` |
 | `GET /api/v1/app-sign-in/callback` | public | | `200` page "Open DiveTen to sign in."; nothing from the request is reflected |
-| `GET /api/v1/app-sign-in` | `state`, 64 lower-case hex | | Legacy, for builds 1.0.0 to 1.0.3: `302` to `diveten://signed-in?state=…&token=…` while `LEGACY_APP_SIGNIN` is `on`; `410` update page when it is not; `400` `bad_state` |
+| `GET /api/v1/app-sign-in` | `state`, 64 lower-case hex | | Legacy, for build 1.0.3: `302` to `diveten://signed-in?state=…&token=…` while `LEGACY_APP_SIGNIN` is `on`; `410` update page when it is not; `400` `bad_state` |
 | `GET /api/v1/meets` | | `meets.json` | Published meets, newest start date first, undated last, each with its `level` |
 | `GET /api/v1/meets/{slug}` | | `meet.json` | The meet and its events in booklet order |
 | `GET /api/v1/meets/{slug}/events/{ordinal}` | | `event.json`, `event-standings.json` | The event and its visible entries, ranked and visitor by rank, then exhibition |

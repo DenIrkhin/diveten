@@ -458,7 +458,7 @@ Replaces the earlier "App Store and Google Play through Capacitor" line (Den, 20
 - **Name.** The public name is DiveTen. On 2026-11-08 `diveten.app`, `diveten.ca` and `diveten.com`
   were unregistered, and no app or brand used the name. On 2026-11-22 the team registered
   `diveten.com` (Cloudflare Registrar, zone on the same account); it is the public site name since
-  then, and `diveten.i-den.click` keeps answering for the installed 1.0.0 to 1.0.2 apps.
+  then. The old name `diveten.i-den.click` is retired; app versions 1.0.0 to 1.0.2 must be updated.
   "Perfect 10" was dropped: Perfect 10, Inc. was an adult magazine known for copyright and
   trademark suits, and the name says nothing about diving. "Dive" also means scuba, so the app shows
   the subtitle "Springboard & platform results" next to the name. The folder was `725perfect10`

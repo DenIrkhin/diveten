@@ -48,9 +48,6 @@ describe("diveten.com routing", () => {
     return {
       status: res.status,
       location: res.headers.get("location"),
-      cacheControl: res.headers.get("cache-control"),
-      robots: res.headers.get("x-robots-tag"),
-      contentType: res.headers.get("content-type"),
       body: await res.text(),
     };
   }

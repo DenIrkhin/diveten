@@ -42,7 +42,7 @@ gh secret set CF_ACCOUNT_ID -R DenIrkhin/diveten
 ```
 
 `CF_ACCOUNT_ID` is the personal Cloudflare account ID (the same value `005ultra` holds). From then
-on, every push to `main` runs `.github/workflows/deploy.yml`. The Worker serves the custom domains
+on, every push to `main` runs `.github/workflows/deploy.yml`. The Worker serves the custom domain
 `diveten.com`.
 Alternate URLs `workers_dev` and `preview_urls` are disabled to avoid admin authentication bypasses.
 
@@ -284,7 +284,7 @@ Migrations live in `db/migrations/*.sql` and are applied before running code:
   review on `formik-diveten`. The review starts when a pull request opens, reopens or leaves draft,
   not on a push: a `/claude-review delta-since <sha>` comment asks for the re-check. A Renovate pull request skips the `ios` test job even when it
   changes `ios.yml`. An ordinary eligible pull request that changes `ios.yml` still gets the
-  Xcode checks on the self-hosted Mac mini Mixik.
+  Xcode checks in a throwaway macOS VM on the Mac mini Mixik.
   The reviewer separately checks that the pull request is from this repository and checks the
   comment author's association for `/claude-review` requests. The comment guard and the review
   run on `formik-diveten` too. GitHub runs

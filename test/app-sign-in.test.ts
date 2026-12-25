@@ -289,7 +289,7 @@ describe("app sign-in: start, exchange, callback, association", () => {
     expect(res.cacheControl).toBe("no-store");
   });
 
-  test("legacy route is the same 302 for the app scheme while on", async () => {
+  test("legacy route answers 302 to the app scheme while on", async () => {
     const res = await answer(worker, COM, `/api/v1/app-sign-in?state=${STATE}`, signedIn());
     expect(res.status).toBe(302);
     expect(res.location).toStartWith(`diveten://signed-in?state=${STATE}&token=`);
