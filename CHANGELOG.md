@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- The support page no longer says the iPhone app is on the App Store in Canada only.
 - The iOS app is version 1.1.0: the next App Store update after 1.0.4.
 - In the iOS app, the share sheet of a result's picture offers "Save Image", which keeps it in
   Photos.
