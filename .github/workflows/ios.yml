@@ -57,7 +57,7 @@ jobs:
         run: taskpolicy -b xcodebuild build -project ios/DiveTen.xcodeproj -scheme DiveTen -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO
 
       - name: Archive the app (Release, unsigned)
-        run: taskpolicy -b xcodebuild archive -project ios/DiveTen.xcodeproj -scheme DiveTen -configuration Release -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/DiveTen.xcarchive" CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION=${{ github.run_number }}
+        run: taskpolicy -b xcodebuild archive -project ios/DiveTen.xcodeproj -scheme DiveTen -configuration Release -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/DiveTen.xcarchive" -scmProvider system -packageAuthorizationProvider netrc -disableAutomaticPackageResolution CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION=${{ github.run_number }}
 
       - name: Check the archived app
         run: bash ios/scripts/check-archive.sh "$RUNNER_TEMP/DiveTen.xcarchive" "${{ github.run_number }}"
@@ -164,9 +164,10 @@ jobs:
           umask 077
           printf '%s\n' "$APP_STORE_CONNECT_KEY_P8" > "$RUNNER_TEMP/AuthKey.p8"
 
-      # Fetching a Swift package from GitHub can ask the login keychain for a GitHub account, which
-      # opens a window on the screen of this Mac's user. So git gets no configuration and no
-      # credential helper here, and xcodebuild resolves nothing on its own.
+      # A precaution. Fetching a Swift package from GitHub can ask the login keychain for a GitHub
+      # account, which opens a window on the screen of this Mac's user. The app's one package today
+      # (DiveTenKit) is local, so nothing is fetched; should a remote one be added, git gets no
+      # configuration and no credential helper here, and xcodebuild resolves nothing on its own.
       - name: Archive the app (Release, unsigned)
         env:
           GIT_CONFIG_NOSYSTEM: '1'
