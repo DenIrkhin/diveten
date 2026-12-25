@@ -7,9 +7,6 @@ import {
   type TestWorker,
 } from "./helpers/worker.ts";
 
-const NOTE_FR = "(diveten.i-den.click dans les versions de l'application avant 1.0.3)";
-const NOTE_EN = "(diveten.i-den.click in app versions before 1.0.3)";
-
 describe("public /privacy and /support pages", () => {
   let jwtIssuer: TestJwtIssuer;
   let worker: TestWorker;
@@ -55,23 +52,14 @@ describe("public /privacy and /support pages", () => {
     );
   });
 
-  test("/privacy names the site diveten.com, never the old host", async () => {
-    const body = await (await worker.fetch("/privacy")).text();
-    expect(body).toContain("sur le site diveten.com");
-    expect(body).toContain("on the diveten.com website");
-    expect(body).not.toContain("diveten.i-den.click");
-  });
-
-  test("/support opens diveten.com; the old name shows only in the note for apps before 1.0.3", async () => {
-    const body = await (await worker.fetch("/support")).text();
-    expect(body).toContain('Ouvrez <a href="/">diveten.com</a>');
-    expect(body).toContain('Open <a href="/">diveten.com</a>');
-    expect(body).toContain(`à utiliser diveten.com ${NOTE_FR}`);
-    expect(body).toContain(`allow iOS to use diveten.com ${NOTE_EN}`);
-    // The note strings are removed first, because support@i-den.click also contains i-den.click.
-    expect(body.replaceAll(NOTE_FR, "").replaceAll(NOTE_EN, "")).not.toContain(
-      "diveten.i-den.click",
-    );
+  test("/privacy and /support name diveten.com, never the retired name", async () => {
+    const privacy = await (await worker.fetch("/privacy")).text();
+    expect(privacy).toContain("sur le site diveten.com");
+    expect(privacy).toContain("on the diveten.com website");
+    const support = await (await worker.fetch("/support")).text();
+    expect(support).toContain('Ouvrez <a href="/">diveten.com</a>');
+    expect(support).toContain('Open <a href="/">diveten.com</a>');
+    expect(`${privacy}${support}`).not.toContain("diveten.i-den.click");
   });
 
   test.each([

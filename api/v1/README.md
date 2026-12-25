@@ -12,10 +12,9 @@ as the app pages: the same people who can open the site. The app signs in throug
 login sheet, gets its Access token from the one-time code at `/api/v1/app-sign-in/exchange` (App
 sign-in, below), and sends it as the `cf-access-token` header; Access then adds
 `Cf-Access-Jwt-Assertion`, which the Worker checks as for the pages (`worker/admin/auth.ts:44`).
-The API answers under `https://diveten.com` and `https://diveten.i-den.click`: both names are in
-the same Access application and neither redirects to the other. App versions 1.0.0 to 1.0.2 call
-`diveten.i-den.click`; 1.0.3 and later call `diveten.com`.
-Three exact paths on `diveten.com` only are public, through a Cloudflare Access bypass:
+The API answers under `https://diveten.com`. App versions 1.0.0 to 1.0.2 called a retired name
+and must be updated.
+Three exact paths are public, through a Cloudflare Access bypass:
 `/.well-known/apple-app-site-association` (Apple fetches the file without a login),
 `/api/v1/app-sign-in/callback` (the universal link must not bounce to a login page) and
 `/api/v1/app-sign-in/exchange` (the app holds no token yet at that step). There is no wildcard
@@ -57,13 +56,12 @@ wrong verifier does not use up the code. The reply has `cache-control: no-store`
 headers.
 
 A browser that opens the callback shows only the page "Open DiveTen to sign in."; nothing from the
-request is reflected. The start, the exchange, the callback and
-`/.well-known/apple-app-site-association` answer `404` on `diveten.i-den.click`.
+request is reflected.
 
 Legacy route: while `LEGACY_APP_SIGNIN` is `on`, `GET /api/v1/app-sign-in?state=<state>` still
-answers `302` to `diveten://signed-in?state=<state>&token=<the Cf-Access-Jwt-Assertion value>` on
-both hosts, for builds 1.0.0 to 1.0.3, which sign in only that way. While it is `on`, the risk
-remains for every signed-in Access user on both hosts, whatever app version they run: the route
+answers `302` to `diveten://signed-in?state=<state>&token=<the Cf-Access-Jwt-Assertion value>`
+for build 1.0.3, which signs in only that way. While it is `on`, the risk
+remains for every signed-in Access user, whatever app version they run: the route
 hands the token to whichever app claims `diveten://`, and a signed-in person who accepts the "Open
 in …?" prompt gives it away. We propose to retire the route 30 days after the fixed release; the
 team then sets `LEGACY_APP_SIGNIN` to `off`. After that the route answers `410` with the page
@@ -114,7 +112,7 @@ legacy route.
 | `GET /api/v1/app-sign-in/start` | `state` (64 lower-case hex), `code_challenge` (43 base64url), `code_challenge_method=S256`; exactly one of each, others ignored | | `302` to the fixed HTTPS callback with `code` and `state` in the fragment; `400` `invalid_request` (App sign-in) |
 | `POST /api/v1/app-sign-in/exchange` | JSON body `code`, `code_verifier`; public | | `200` `{ "token": … }`; `400` `invalid_request` or `invalid_grant`; `405` with `allow: POST` |
 | `GET /api/v1/app-sign-in/callback` | public | | `200` page "Open DiveTen to sign in."; nothing from the request is reflected |
-| `GET /api/v1/app-sign-in` | `state`, 64 lower-case hex | | Legacy, for builds 1.0.0 to 1.0.3: `302` to `diveten://signed-in?state=…&token=…` while `LEGACY_APP_SIGNIN` is `on`; `410` update page when it is not; `400` `bad_state` |
+| `GET /api/v1/app-sign-in` | `state`, 64 lower-case hex | | Legacy, for build 1.0.3: `302` to `diveten://signed-in?state=…&token=…` while `LEGACY_APP_SIGNIN` is `on`; `410` update page when it is not; `400` `bad_state` |
 | `GET /api/v1/meets` | | `meets.json` | Published meets, newest start date first, undated last, each with its `level` |
 | `GET /api/v1/meets/{slug}` | | `meet.json` | The meet and its events in booklet order |
 | `GET /api/v1/meets/{slug}/events/{ordinal}` | | `event.json`, `event-standings.json` | The event and its visible entries, ranked and visitor by rank, then exhibition |

@@ -3,7 +3,6 @@ import { ADMIN_HEADERS, fromOtherSite, verifyAccessAssertion } from "../admin/au
 import { diveCodeFromPath } from "../dive-code.ts";
 import { type Lang, resolveLang } from "../i18n.ts";
 import type { Bindings } from "../index.ts";
-import { redirectOldHostPage } from "../old-host-redirect.ts";
 import { parseCalendarState, torontoToday } from "./calendar.ts";
 import { compareDivers } from "./compare.ts";
 import {
@@ -161,16 +160,6 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
   const url = new URL(request.url);
   const { pathname } = url;
   const isStaticFile = Object.hasOwn(APP_STATIC_FILES, pathname);
-  if (
-    !isStaticFile &&
-    pathname !== "/athletes/index.json" &&
-    pathname !== "/api" &&
-    pathname !== "/cdn-cgi/access" &&
-    !pathname.startsWith("/cdn-cgi/access/")
-  ) {
-    const redirect = redirectOldHostPage(request, url);
-    if (redirect) return redirect;
-  }
 
   const { lang, setCookie } = resolveLang(request);
 

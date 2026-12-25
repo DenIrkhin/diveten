@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- DiveTen answers at `diveten.com` only: the old name `diveten.i-den.click` is removed. App
+  versions 1.0.0 to 1.0.2 no longer work; update from the App Store.
 - The support page no longer says the iPhone app is on the App Store in Canada only.
 - The iOS app is version 1.1.0: the next App Store update after 1.0.4.
 - In the iOS app, the share sheet of a result's picture offers "Save Image", which keeps it in
@@ -64,9 +66,6 @@
 - The nightly ingest no longer fails when a booklet link answers with a web page instead of the
   PDF. Such a booklet counts as "not a PDF", is neither read nor stored, and the report shows
   "<n> not a PDF". The run still fails when more than 10% of a pass's booklets are not a PDF.
-- Browser pages on `diveten.i-den.click` redirect to the same address on `diveten.com`,
-  preserving the path and query. Protected pages still require sign-in.
-- Installed apps 1.0.0–1.0.2 keep using the old host for data and sign-in.
 - In the iOS app, the ranking, a diver's dives, a diver's page and the followed divers keep whole
   names and event labels at the largest text sizes, with the rank and total on the next line, and
   the month calendar fits the screen with clear space between its days. VoiceOver reads ranks as

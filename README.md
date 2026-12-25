@@ -2,7 +2,6 @@
 
 Results for springboard and platform diving, Quebec first. DiveTen reads the results booklets that
 meets publish, stores them as structured data, and shows them on a phone at `diveten.com`.
-`diveten.i-den.click` still answers for app versions 1.0.0 to 1.0.2.
 
 Built by [Denis Irkhin](https://ai-prod.i-den.click/diveten).
 

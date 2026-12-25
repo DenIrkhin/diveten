@@ -1,17 +1,15 @@
 // DiveTen Worker. Runs first for every path: GET /api/health and /api/ingest* sit behind the
-// Access bypass app, as do the public /privacy and /support pages; on diveten.com only, the Apple
+// Access bypass app, as do the public /privacy and /support pages; the Apple
 // app site association file and the two public app sign-in paths (/api/v1/app-sign-in/callback and
 // /exchange) are public too; /admin* requires the owner's Access token, /api/v1/* is the iOS app's
 // read-only JSON API behind Access, and every other path checks Access and serves published
 // results or static assets through handleApp.
-// Eligible old-host pages redirect to diveten.com, after auth for private pages.
 // email() takes the mail Email Routing sends for the test address (test-mail.ts).
 
 import { handleAdmin } from "./admin/index.ts";
-import { handleApiV1, OLD_HOST } from "./api/v1.ts";
+import { handleApiV1 } from "./api/v1.ts";
 import { handleApp } from "./app/index.ts";
 import { handleIngest } from "./ingest.ts";
-import { redirectOldHostPage } from "./old-host-redirect.ts";
 import { handlePublicPage } from "./public-pages.ts";
 import { receiveTestMail } from "./test-mail.ts";
 export interface Bindings extends Env {
@@ -69,15 +67,13 @@ const PRIVATE_ERROR_HEADERS: Record<string, string> = {
 };
 
 // Apple fetches this file without a login. The file has no extension, so the asset service's
-// content type is not trusted: the Worker sets application/json itself. diveten.i-den.click
-// answers 404, as for the other app sign-in paths.
+// content type is not trusted: the Worker sets application/json itself.
 async function appleAppSiteAssociation(request: Request, env: Bindings): Promise<Response> {
   const notFound = () =>
     new Response(request.method === "HEAD" ? null : JSON.stringify({ error: "not_found" }), {
       status: 404,
       headers: PRIVATE_ERROR_HEADERS,
     });
-  if (new URL(request.url).hostname === OLD_HOST) return notFound();
   if (request.method !== "GET" && request.method !== "HEAD") {
     return new Response("Method Not Allowed", { status: 405, headers: { allow: "GET, HEAD" } });
   }
@@ -110,7 +106,7 @@ export default {
     }
 
     if (pathname === "/privacy" || pathname === "/support") {
-      return redirectOldHostPage(request, url) ?? handlePublicPage(request, pathname);
+      return handlePublicPage(request, pathname);
     }
 
     if (pathname.startsWith("/admin")) {

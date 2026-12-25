@@ -582,12 +582,7 @@ describe("ingest sources discovery and download", () => {
     // 7. Production mode refuses non-HTTPS or unapproved source page
     expect(() =>
       parseCliArgs(
-        [
-          "--api-url",
-          "https://diveten.i-den.click",
-          "--source-page",
-          "http://plongeon.qc.ca/results",
-        ],
+        ["--api-url", "https://diveten.com", "--source-page", "http://plongeon.qc.ca/results"],
         { INGEST_TOKEN: "tok" },
       ),
     ).toThrow("Refusing non-HTTPS source page in production mode");
@@ -596,7 +591,7 @@ describe("ingest sources discovery and download", () => {
       parseCliArgs(
         [
           "--api-url",
-          "https://diveten.i-den.click",
+          "https://diveten.com",
           "--source-page",
           "https://unapproved.example.com/results",
         ],
@@ -608,7 +603,7 @@ describe("ingest sources discovery and download", () => {
       parseCliArgs(
         [
           "--api-url",
-          "https://diveten.i-den.click",
+          "https://diveten.com",
           "--source-page",
           "https://static1.squarespace.com/static/fictif/t/fictif/3/saison.html",
         ],
@@ -616,11 +611,11 @@ describe("ingest sources discovery and download", () => {
       ),
     ).toThrow("Refusing non-approved source page host in production mode");
 
-    const prodParsed = parseCliArgs(["--api-url", "https://diveten.i-den.click"], {
+    const prodParsed = parseCliArgs(["--api-url", "https://diveten.com"], {
       INGEST_TOKEN: "tok",
     });
     expect(prodParsed.local).toBe(false);
-    expect(prodParsed.apiUrl).toBe("https://diveten.i-den.click");
+    expect(prodParsed.apiUrl).toBe("https://diveten.com");
     // With no --source-page, the nightly expands the results index and reads both diving.ca pages.
     expect(prodParsed.sourcePages).toEqual(DEFAULT_SOURCE_PAGES);
     expect(prodParsed.seasonIndex).toBe(SEASON_INDEX_PAGE);
@@ -629,7 +624,7 @@ describe("ingest sources discovery and download", () => {
     const prodSingle = parseCliArgs(
       [
         "--api-url",
-        "https://diveten.i-den.click",
+        "https://diveten.com",
         "--source-page",
         "https://www.plongeon.qc.ca/saison-2025-2026",
       ],
@@ -659,7 +654,7 @@ describe("ingest sources discovery and download", () => {
   });
 
   test("Access service token: parseCliArgs turns both variables into the two headers in production only", () => {
-    const prod = ["--api-url", "https://diveten.i-den.click"];
+    const prod = ["--api-url", "https://diveten.com"];
     const local = ["--local", "--api-url", "http://127.0.0.1:8787", "--reread"];
     const id = ACCESS_ID;
     const secret = ACCESS_SECRET;
