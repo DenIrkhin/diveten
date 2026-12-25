@@ -4,7 +4,7 @@
 // record that was kept (the web redirects instead).
 
 import { normalizeName } from "../../src/match/names.ts";
-import { ADMIN_HEADERS, verifyAccessAssertion } from "../admin/auth.ts";
+import { ADMIN_HEADERS } from "../admin/auth.ts";
 import { type Comparison, compareDivers, type TotalsPair } from "../app/compare.ts";
 import {
   type ClubRow,
@@ -54,6 +54,7 @@ import { type RankingList, sortRankingLists } from "../app/rankings.ts";
 import { seasonsOf } from "../app/season.ts";
 import { decodeDiveCode, diveCodeFromPath } from "../dive-code.ts";
 import type { Bindings } from "../index.ts";
+import { authenticateViewer, signInRedirect } from "../signin/session.ts";
 import {
   handleAppSignInCallback,
   handleAppSignInExchange,
@@ -342,8 +343,13 @@ export async function handleApiV1(request: Request, env: Bindings): Promise<Resp
     return handleAppSignInCallback(request);
   }
 
-  const auth = await verifyAccessAssertion(request, env);
-  if (!auth.ok) return auth.response;
+  const auth = await authenticateViewer(request, env);
+  if (!auth.ok) {
+    // The two paths the app's sign-in sheet opens are pages: a browser gets /signin, not JSON.
+    const sheet =
+      pathname === "/api/v1/app-sign-in" || (pathname === "/api/v1/app-sign-in/start" && !oldHost);
+    return (sheet && signInRedirect(request, env, auth.response, oldHost)) || auth.response;
+  }
 
   if (pathname === "/api/v1/app-sign-in/start" && oldHost) return notFound(request);
 

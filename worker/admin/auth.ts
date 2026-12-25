@@ -34,14 +34,16 @@ export function clearRemoteJWKSetCache(): void {
   jwksCache.clear();
 }
 
+/** A signed-in caller with the token that proves it, or the refusal to send. */
+export type ViewerAuth =
+  | { ok: true; email?: string; token: string; expiresAt?: number }
+  | { ok: false; response: Response };
+
 export async function verifyAccessAssertion(
   request: Request,
   env: Bindings,
   audienceOverride?: string,
-): Promise<
-  | { ok: true; email?: string; token: string; expiresAt?: number }
-  | { ok: false; response: Response }
-> {
+): Promise<ViewerAuth> {
   const issuer = env.ACCESS_ISSUER;
   const audience = audienceOverride ?? env.ACCESS_AUD;
 

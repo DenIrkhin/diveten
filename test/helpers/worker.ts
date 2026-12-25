@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { exportJWK, generateKeyPair, type KeyLike, SignJWT } from "jose";
-import { Miniflare } from "miniflare";
+import { Miniflare, Response as OutboundResponse } from "miniflare";
 import { unstable_readConfig, unstable_splitSqlQuery } from "wrangler";
 import { clearRemoteJWKSetCache } from "../../worker/admin/auth.ts";
 
@@ -19,6 +19,13 @@ export interface TestWorkerOptions {
   accessMldsaAlg?: string;
   /** Legacy app sign-in flag; `on` when unset, binding omitted when `null` (set with `accessAud`). */
   legacyAppSignin?: string | null;
+  /** DiveTen's own sign-in; each binding is omitted when unset. */
+  signinMode?: string;
+  sessionSecret?: string;
+  appleClientId?: string;
+  googleClientId?: string;
+  /** Answers the Worker's outgoing requests (the providers' public keys), as JSON; undefined is 404. */
+  outbound?: (url: string) => unknown;
 }
 
 const MIGRATIONS_DIR = resolve(__dirname, "../../db/migrations");
@@ -212,6 +219,16 @@ export async function createTestWorker(options: TestWorkerOptions = {}): Promise
     envBindings.ACCESS_MLDSA_ALG = { type: "text", value: options.accessMldsaAlg };
   }
 
+  for (const [binding, value] of Object.entries({
+    SIGNIN_MODE: options.signinMode,
+    SESSION_SECRET: options.sessionSecret,
+    APPLE_CLIENT_ID: options.appleClientId,
+    GOOGLE_CLIENT_ID: options.googleClientId,
+  })) {
+    if (value !== undefined) envBindings[binding] = { type: "text", value };
+  }
+
+  const { outbound } = options;
   const mf = new Miniflare({
     // Serves /cdn-cgi/local/email, which runs the Worker's email() handler.
     unsafeTriggerHandlers: true,
@@ -232,6 +249,19 @@ export async function createTestWorker(options: TestWorkerOptions = {}): Promise
           },
           env: envBindings as Record<string, unknown>,
         },
+        ...(outbound && {
+          dev: {
+            outboundService: {
+              type: "fetcher" as const,
+              handler: (request: { url: string }) => {
+                const body = outbound(request.url);
+                return body === undefined
+                  ? new OutboundResponse(null, { status: 404 })
+                  : OutboundResponse.json(body);
+              },
+            },
+          },
+        }),
       },
       {
         config: {

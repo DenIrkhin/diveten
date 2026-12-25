@@ -10,6 +10,9 @@ name: deploy (diveten Worker)
 # variables DIVETEN_ACCESS_ISSUER, DIVETEN_ACCESS_AUD, DIVETEN_ACCESS_ADMIN_MODE (shared or
 # separate), DIVETEN_ACCESS_ADMIN_AUD (separate mode only) and DIVETEN_LEGACY_APP_SIGNIN (on or
 # off); optional DIVETEN_ACCESS_MLDSA_ALG (unset until Access signs with ML-DSA); see docs/SETUP.md.
+# DiveTen's own sign-in is off unless DIVETEN_SIGNIN_MODE is own (unset or access: Cloudflare
+# Access); it takes the variables DIVETEN_APPLE_CLIENT_ID and DIVETEN_GOOGLE_CLIENT_ID and the
+# secret DIVETEN_SESSION_SECRET, all three required in own mode.
 
 on:
   workflow_dispatch:
@@ -61,6 +64,35 @@ jobs:
       - name: Build (web/public -> web/dist)
         run: bun run build
 
+      - name: Validate sign-in variables
+        env:
+          SIGNIN_MODE: ${{ vars.DIVETEN_SIGNIN_MODE }}
+          APPLE_CLIENT_ID: ${{ vars.DIVETEN_APPLE_CLIENT_ID }}
+          GOOGLE_CLIENT_ID: ${{ vars.DIVETEN_GOOGLE_CLIENT_ID }}
+          SESSION_SECRET: ${{ secrets.DIVETEN_SESSION_SECRET }}
+        run: |
+          case "$SIGNIN_MODE" in
+            ''|access) ;;
+            own)
+              if [ -z "$APPLE_CLIENT_ID" ] || [ -z "$GOOGLE_CLIENT_ID" ]; then
+                echo "::error::DIVETEN_APPLE_CLIENT_ID and DIVETEN_GOOGLE_CLIENT_ID must be set when DIVETEN_SIGNIN_MODE is own."
+                exit 1
+              fi
+              if [ -z "$SESSION_SECRET" ]; then
+                echo "::error::DIVETEN_SESSION_SECRET must be set when DIVETEN_SIGNIN_MODE is own."
+                exit 1
+              fi
+              ;;
+            *)
+              echo "::error::DIVETEN_SIGNIN_MODE must be unset, access or own."
+              exit 1
+              ;;
+          esac
+          if [ -n "$SESSION_SECRET" ] && [ "${#SESSION_SECRET}" -lt 32 ]; then
+            echo "::error::DIVETEN_SESSION_SECRET must have at least 32 characters."
+            exit 1
+          fi
+
       - name: Validate Cloudflare Access variables
         env:
           ACCESS_ISSUER: ${{ vars.DIVETEN_ACCESS_ISSUER }}
@@ -110,6 +142,7 @@ jobs:
       - name: Write Worker binding file
         env:
           DIVETEN_OWNER_EMAIL: ${{ secrets.DIVETEN_OWNER_EMAIL }}
+          DIVETEN_SESSION_SECRET: ${{ secrets.DIVETEN_SESSION_SECRET }}
         run: |
           umask 077
           bun --no-env-file -e '
@@ -123,7 +156,10 @@ jobs:
             }
             writeFileSync(
               join(process.env.RUNNER_TEMP, "diveten-secrets.json"),
-              JSON.stringify({ OWNER_EMAIL: ownerEmail }),
+              JSON.stringify({
+                OWNER_EMAIL: ownerEmail,
+                SESSION_SECRET: process.env.DIVETEN_SESSION_SECRET || undefined,
+              }),
               { mode: 0o600, flag: "wx" },
             );
           '
@@ -145,8 +181,11 @@ jobs:
           DIVETEN_ACCESS_ADMIN_AUD: ${{ vars.DIVETEN_ACCESS_ADMIN_AUD }}
           DIVETEN_LEGACY_APP_SIGNIN: ${{ vars.DIVETEN_LEGACY_APP_SIGNIN }}
           DIVETEN_ACCESS_MLDSA_ALG: ${{ vars.DIVETEN_ACCESS_MLDSA_ALG }}
+          DIVETEN_SIGNIN_MODE: ${{ vars.DIVETEN_SIGNIN_MODE }}
+          DIVETEN_APPLE_CLIENT_ID: ${{ vars.DIVETEN_APPLE_CLIENT_ID }}
+          DIVETEN_GOOGLE_CLIENT_ID: ${{ vars.DIVETEN_GOOGLE_CLIENT_ID }}
           WRANGLER_SEND_METRICS: 'false'
-        run: bunx wrangler deploy --var "ACCESS_ISSUER:$DIVETEN_ACCESS_ISSUER" --var "ACCESS_AUD:$DIVETEN_ACCESS_AUD" --var "ACCESS_ADMIN_MODE:$DIVETEN_ACCESS_ADMIN_MODE" --var "ACCESS_ADMIN_AUD:$DIVETEN_ACCESS_ADMIN_AUD" --var "LEGACY_APP_SIGNIN:$DIVETEN_LEGACY_APP_SIGNIN" --var "ACCESS_MLDSA_ALG:$DIVETEN_ACCESS_MLDSA_ALG" --secrets-file "$RUNNER_TEMP/diveten-secrets.json"
+        run: bunx wrangler deploy --var "ACCESS_ISSUER:$DIVETEN_ACCESS_ISSUER" --var "ACCESS_AUD:$DIVETEN_ACCESS_AUD" --var "ACCESS_ADMIN_MODE:$DIVETEN_ACCESS_ADMIN_MODE" --var "ACCESS_ADMIN_AUD:$DIVETEN_ACCESS_ADMIN_AUD" --var "LEGACY_APP_SIGNIN:$DIVETEN_LEGACY_APP_SIGNIN" --var "ACCESS_MLDSA_ALG:$DIVETEN_ACCESS_MLDSA_ALG" --var "SIGNIN_MODE:$DIVETEN_SIGNIN_MODE" --var "APPLE_CLIENT_ID:$DIVETEN_APPLE_CLIENT_ID" --var "GOOGLE_CLIENT_ID:$DIVETEN_GOOGLE_CLIENT_ID" --secrets-file "$RUNNER_TEMP/diveten-secrets.json"
 
       - name: Delete Worker binding file
         if: always()

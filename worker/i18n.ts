@@ -1014,6 +1014,7 @@ export type AppKey =
   | "privacyPolicyLink"
   | "supportLink"
   | "appStoreLink"
+  | "signOut"
   | "previewNote"
   | "metaDescription"
   | "following"
@@ -1262,6 +1263,7 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     privacyPolicyLink: "Politique de confidentialité",
     supportLink: "Aide",
     appStoreLink: "Télécharger DiveTen sur l'App Store",
+    signOut: "Se déconnecter",
     previewNote: "Aperçu non officiel, non affilié à Plongeon Québec ni à Diving Plongeon Canada",
     metaDescription: "Résultats de plongeon\u00A0: compétitions, épreuves, plongeons et athlètes.",
     following: "Suivis",
@@ -1493,6 +1495,7 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     privacyPolicyLink: "Privacy policy",
     supportLink: "Support",
     appStoreLink: "Get DiveTen on the App Store",
+    signOut: "Sign out",
     previewNote:
       "Unofficial preview, not affiliated with Plongeon Québec or Diving Plongeon Canada",
     metaDescription: "Diving results: meets, events, dives and athletes.",

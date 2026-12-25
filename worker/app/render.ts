@@ -72,6 +72,7 @@ export interface AppPageContext {
   url: URL;
   railCollapsed: boolean;
   followedIds: string[];
+  ownSignIn: boolean;
 }
 
 export interface MeetsListState {
@@ -2530,7 +2531,7 @@ export function renderSettingsPage(ctx: AppPageContext, followed: FollowedResult
   <h2>${escapeHtml(t.privacy)}</h2>
   <p class="settings-privacy">${escapeHtml(t.privacyNoticeSettings)}</p>
   <ul class="settings-list"><li><a href="${escapeHtml(publicPageHref("/privacy", ctx.lang))}">${escapeHtml(t.privacyPolicyLink)}</a></li><li><a href="${escapeHtml(publicPageHref("/support", ctx.lang))}">${escapeHtml(t.supportLink)}</a></li><li><a href="${escapeHtml(APP_STORE_URL)}">${escapeHtml(t.appStoreLink)}</a></li></ul>
-</section>`;
+</section>${ctx.ownSignIn ? `\n<p><a href="/signout">${escapeHtml(t.signOut)}</a></p>` : ""}`;
 
   return layout(ctx, { title: t.navSettings, activeNav: "settings", body });
 }

@@ -154,6 +154,50 @@ GET and HEAD to `diveten.com`, which serves the pages.
 
    The deploy uploads the GitHub secret `DIVETEN_OWNER_EMAIL` as the Worker secret `OWNER_EMAIL` through `--secrets-file`. The email never appears on the Wrangler command line. To change it, update the GitHub secret and deploy again. The next deploy overwrites any dashboard edit to `OWNER_EMAIL` because the GitHub secret is the source.
 
+### DiveTen's own sign-in (no 50-user limit)
+
+Cloudflare Zero Trust Free stops new sign-ins at 50 users. With `SIGNIN_MODE=own` the Worker signs
+people in itself, with Sign in with Apple or Google, and Access stays only on `/admin` and on the
+nightly's `DiveTen API` application. The Worker checks the provider's ID token (signature, issuer,
+audience, expiry, nonce) and issues its own 30-day session: a cookie on the web, the same
+`cf-access-token` header from the iPhone app, which needs no new version. No provider secret and no
+Apple key are needed, and nothing about a signed-in person is stored in D1. Changing
+`DIVETEN_SESSION_SECRET` signs everyone out.
+
+1. **Apple** (developer account → Certificates, Identifiers & Profiles): enable Sign in with Apple
+   on the App ID `click.i-den.diveten`, then create a Services ID, enable Sign in with Apple on it
+   with that primary App ID, domain `diveten.com` and return URL
+   `https://diveten.com/signin/apple/callback`.
+2. **Google** (Google Cloud console → Google Auth Platform): an External app, published to
+   production, scopes `openid` and `email` only; a Web application client with the redirect URI
+   `https://diveten.com/signin/google/callback`. No billing account.
+3. **GitHub**:
+
+   ```bash
+   gh variable set DIVETEN_APPLE_CLIENT_ID --body "<Services ID>" -R DenIrkhin/diveten
+   gh variable set DIVETEN_GOOGLE_CLIENT_ID --body "<client id>.apps.googleusercontent.com" -R DenIrkhin/diveten
+   openssl rand -base64 48 | gh secret set DIVETEN_SESSION_SECRET -R DenIrkhin/diveten
+   ```
+
+4. **Try both providers with the switch off.** Add `diveten.com` paths `signin` and `signin/*` to
+   `DiveTen API bypass` (Access would drop the provider's cross-site POST), deploy, and sign in at
+   `https://diveten.com/signin` with each: the page names who is signed in. The site still uses
+   Access.
+
+**Switch, in this order** (the Worker requires its own session before Access is narrowed):
+
+1. Set `DIVETEN_ACCESS_ADMIN_MODE=separate` first if it is still `shared` ("Admin cutover" below).
+2. `gh variable set DIVETEN_SIGNIN_MODE --body own -R DenIrkhin/diveten` and run the deploy.
+3. In the `DiveTen` Access application, replace the whole-host destinations with nothing but what
+   `/admin` still needs: delete the application when the separate admin application already covers
+   `/admin` and `/admin/*`, else narrow it to those paths. Keep `DiveTen API`.
+4. Check: signed out, `/meets` returns `302` to `/signin`; `/api/v1/info` returns `401`; an iPhone
+   that was signed in shows "Sign in" and signs in again with its follows kept; `/admin` still asks
+   for Access; the nightly reports `ok` or `update`; the Zero Trust seat count stops growing.
+
+**Rollback:** restore the whole-host destinations in Access first, then set
+`DIVETEN_SIGNIN_MODE=access` and deploy.
+
 ### Service token for the nightly
 
 **What it does.** Access refuses `/api/health` and `/api/ingest*` to everything except the service token

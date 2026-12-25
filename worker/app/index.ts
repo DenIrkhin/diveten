@@ -1,9 +1,11 @@
 import { normalizeName } from "../../src/match/names.ts";
-import { ADMIN_HEADERS, fromOtherSite, verifyAccessAssertion } from "../admin/auth.ts";
+import { ADMIN_HEADERS, fromOtherSite } from "../admin/auth.ts";
+import { OLD_HOST } from "../api/v1.ts";
 import { diveCodeFromPath } from "../dive-code.ts";
 import { type Lang, resolveLang } from "../i18n.ts";
 import type { Bindings } from "../index.ts";
 import { redirectOldHostPage } from "../old-host-redirect.ts";
+import { authenticateViewer, signInMode, signInRedirect } from "../signin/session.ts";
 import { parseCalendarState, torontoToday } from "./calendar.ts";
 import { compareDivers } from "./compare.ts";
 import {
@@ -148,8 +150,15 @@ function compareMeetDates(
 }
 
 export async function handleApp(request: Request, env: Bindings): Promise<Response> {
-  const auth = await verifyAccessAssertion(request, env);
-  if (!auth.ok) return auth.response;
+  const auth = await authenticateViewer(request, env);
+  if (!auth.ok) {
+    // Pages open /signin; files and the diver index, which scripts fetch, keep the 401.
+    const { pathname, hostname } = new URL(request.url);
+    const page = !Object.hasOwn(APP_STATIC_FILES, pathname) && pathname !== "/athletes/index.json";
+    return (
+      (page && signInRedirect(request, env, auth.response, hostname === OLD_HOST)) || auth.response
+    );
+  }
 
   if (request.method !== "GET" && request.method !== "HEAD") {
     return Response.json(
@@ -309,6 +318,8 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
     url,
     railCollapsed: getRailCollapsed(request),
     followedIds: applyMerges(cookieIds, await listDiverMerges(env.DB, cookieIds)),
+    // Access has no sign-out link here; DiveTen's own sign-in does.
+    ownSignIn: signInMode(env) === "own",
   };
 
   if (pathname === "/meets") {

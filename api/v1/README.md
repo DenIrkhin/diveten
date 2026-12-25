@@ -12,6 +12,9 @@ as the app pages: the same people who can open the site. The app signs in throug
 login sheet, gets its Access token from the one-time code at `/api/v1/app-sign-in/exchange` (App
 sign-in, below), and sends it as the `cf-access-token` header; Access then adds
 `Cf-Access-Jwt-Assertion`, which the Worker checks as for the pages (`worker/admin/auth.ts:44`).
+With `SIGNIN_MODE=own` (docs/SETUP.md) there is no Access in front: the app sends DiveTen's own
+session token in the same header, `start` without a session opens `/signin` first, and
+`signedInAs` is the Apple or Google email. The handoff, the codes and the `401` stay as below.
 The API answers under `https://diveten.com` and `https://diveten.i-den.click`: both names are in
 the same Access application and neither redirects to the other. App versions 1.0.0 to 1.0.2 call
 `diveten.i-den.click`; 1.0.3 and later call `diveten.com`.

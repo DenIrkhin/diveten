@@ -1,9 +1,10 @@
 // DiveTen Worker. Runs first for every path: GET /api/health and /api/ingest* sit behind the
 // Access bypass app, as do the public /privacy and /support pages; on diveten.com only, the Apple
 // app site association file and the two public app sign-in paths (/api/v1/app-sign-in/callback and
-// /exchange) are public too; /admin* requires the owner's Access token, /api/v1/* is the iOS app's
-// read-only JSON API behind Access, and every other path checks Access and serves published
-// results or static assets through handleApp.
+// /exchange) are public too; /signin* and /signout are DiveTen's own sign-in (signin/index.ts);
+// /admin* requires the owner's Access token, /api/v1/* is the iOS app's read-only JSON API, and
+// every other path serves published results or static assets through handleApp. Both need a
+// signed-in reader: Access, or DiveTen's own session when SIGNIN_MODE is `own` (signin/session.ts).
 // Eligible old-host pages redirect to diveten.com, after auth for private pages.
 // email() takes the mail Email Routing sends for the test address (test-mail.ts).
 
@@ -13,6 +14,8 @@ import { handleApp } from "./app/index.ts";
 import { handleIngest } from "./ingest.ts";
 import { redirectOldHostPage } from "./old-host-redirect.ts";
 import { handlePublicPage } from "./public-pages.ts";
+import { handleSignIn, isSignInPath } from "./signin/index.ts";
+import { signInMode } from "./signin/session.ts";
 import { receiveTestMail } from "./test-mail.ts";
 export interface Bindings extends Env {
   INGEST_TOKEN?: string;
@@ -23,6 +26,10 @@ export interface Bindings extends Env {
   ACCESS_ADMIN_AUD?: string;
   ACCESS_MLDSA_ALG?: string;
   LEGACY_APP_SIGNIN?: string;
+  SIGNIN_MODE?: string;
+  SESSION_SECRET?: string;
+  APPLE_CLIENT_ID?: string;
+  GOOGLE_CLIENT_ID?: string;
 }
 
 type Part = "d1" | "r2";
@@ -110,7 +117,22 @@ export default {
     }
 
     if (pathname === "/privacy" || pathname === "/support") {
-      return redirectOldHostPage(request, url) ?? handlePublicPage(request, pathname);
+      return (
+        redirectOldHostPage(request, url) ??
+        handlePublicPage(request, pathname, signInMode(env) === "own")
+      );
+    }
+
+    if (isSignInPath(pathname)) {
+      try {
+        return await handleSignIn(request, env);
+      } catch {
+        console.error("Sign-in handler error");
+        return Response.json(
+          { error: "Internal Server Error" },
+          { status: 500, headers: PRIVATE_ERROR_HEADERS },
+        );
+      }
     }
 
     if (pathname.startsWith("/admin")) {

@@ -64,13 +64,15 @@ self.addEventListener("fetch", (event) => {
   ) {
     return;
   }
-  // Owner pages, the ingest API and Cloudflare's `/cdn-cgi/` endpoints (Access login, challenges)
-  // never go through the worker (the Worker routes `/admin*`). The diver index goes straight to
-  // the network too: the page keeps its own copy in INDEX_CACHE, never in the page cache.
+  // Owner pages, the ingest API, sign-in and Cloudflare's `/cdn-cgi/` endpoints (Access login,
+  // challenges) never go through the worker (the Worker routes `/admin*`). The diver index goes
+  // straight to the network too: the page keeps its own copy in INDEX_CACHE, never in the page
+  // cache.
   if (
     url.pathname.startsWith("/admin") ||
     url.pathname.startsWith("/api/") ||
     url.pathname.startsWith("/cdn-cgi/") ||
+    url.pathname.startsWith("/sign") ||
     url.pathname === INDEX_URL
   ) {
     return;
