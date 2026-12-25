@@ -7,5 +7,7 @@
 		<string>applinks:diveten.com</string>
 		<string>webcredentials:diveten.com</string>
 	</array>
+	<key>com.apple.developer.declared-age-range</key>
+	<true/>
 </dict>
 </plist>

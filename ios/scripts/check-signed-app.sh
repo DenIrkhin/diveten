@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Checks the signed app inside an exported DiveTen .ipa: its entitlements list exactly the two
-# associated domains, its application identifier is the one web/public/.well-known/
-# apple-app-site-association lists, its Info.plist registers no custom URL scheme, and its widget
-# may read the app's Keychain access group. The ios workflow runs this on the exported artifact
-# before it uploads that same artifact.
+# associated domains and allow the age range request, its application identifier is the one
+# web/public/.well-known/apple-app-site-association lists, its Info.plist registers no custom URL
+# scheme, and its widget may read the app's Keychain access group. The ios workflow runs this on the
+# exported artifact before it uploads that same artifact.
 # Usage: bash ios/scripts/check-signed-app.sh <path/to/DiveTen.ipa>
 set -euo pipefail
 
@@ -32,6 +32,8 @@ codesign -d --entitlements :- "$app" >"$entitlements" 2>/dev/null || true
 
 [ "$(plutil -extract 'com\.apple\.developer\.associated-domains' json -o - "$entitlements" 2>/dev/null || true)" = "$expected_domains" ] ||
   fail "com.apple.developer.associated-domains must be exactly $expected_domains"
+[ "$(plutil -extract 'com\.apple\.developer\.declared-age-range' raw -o - "$entitlements" 2>/dev/null || true)" = "true" ] ||
+  fail "com.apple.developer.declared-age-range must be true: turn the Declared Age Range capability on for the App ID"
 [ "$(plutil -extract application-identifier raw -o - "$entitlements" 2>/dev/null || true)" = "$expected_id" ] ||
   fail "application-identifier must be $expected_id, the id in the association file"
 if /usr/libexec/PlistBuddy -c "Print :CFBundleURLTypes" "$app/Info.plist" >/dev/null 2>&1; then

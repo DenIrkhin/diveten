@@ -99,6 +99,19 @@ Follows stay on the device (`UserDefaults`, 30 divers and 30 clubs at most, newe
 clubs are picked on the device out of the club list, so no request names them. When the server says a
 followed diver was merged into another, the app follows the kept diver instead.
 
+## Age check
+
+Texas (SB 2420) and California (AB 1043) require an app from an app store to ask for the user's age
+category. At launch, on iOS 26.2 or later, the app asks Apple whether the person is where such a law
+applies (`isEligibleForAgeFeatures`); only then does it request the age range, with the ages 13, 16
+and 18 (`AgeCheck` in `DiveTenKit`). The answer is dropped: nothing is read, stored or sent, and
+the app works the same whatever it is. It needs the Declared Age Range capability
+(`com.apple.developer.declared-age-range` in `Config/DiveTen.entitlements`, and on the App ID).
+
+Apple's sheet shows only on a real device: sign in under Settings > Developer > Sandbox Apple
+Account, choose Manage > Age Assurance and a scenario, then launch the app
+([Testing age assurance in sandbox](https://developer.apple.com/documentation/storekit/testing-age-assurance-in-sandbox)).
+
 ## Widget
 
 "Dernier résultat" / "Latest result", small or medium, shows one diver's newest result: the name, the
@@ -307,7 +320,7 @@ The replies are the JSON files in `api/v1/fixtures/`, described in `api/v1/READM
   than `click.i-den.diveten`, a wrong build or version number, or lacks the export answer, the Photos
   text, the icon or the privacy manifest. It also fails when the app registers a custom URL scheme
   (`CFBundleURLTypes`), when `Config/DiveTen.entitlements` does not list exactly the two associated
-  domains, or when the app holds UI-test code. It fails too when the widget extension is missing, has
+  domains and Declared Age Range, or when the app holds UI-test code. It fails too when the widget extension is missing, has
   another bundle id or version, lacks its privacy manifest, or
   `Config/DiveTenWidget.entitlements` lists anything but the app's Keychain access group.
 - **Listing.** The listing went out with 1.0.0 (build 37), released on 2026-11-19 (UTC); 1.0.1
@@ -333,8 +346,8 @@ changes `ios/` (Markdown aside) or `api/`.
   domains and the widget's Keychain access group to sign with.
 - `xcodebuild -exportArchive` with `Config/ExportOptionsExport.plist` (destination `export`) then
   writes the signed `.ipa` without uploading it.
-- `scripts/check-signed-app.sh` checks that `.ipa`: the entitlements are exactly the two associated
-  domains, the signed application identifier matches the one in the association file, the
+- `scripts/check-signed-app.sh` checks that `.ipa`: the entitlements list exactly the two associated
+  domains and Declared Age Range, the signed application identifier matches the one in the association file, the
   Info.plist has no custom URL scheme, and the widget is signed as `click.i-den.diveten.widget` with
   the app's Keychain access group. A failure stops the job before any upload.
 - `xcrun altool` then uploads that same `.ipa` to App Store Connect. `altool` is deprecated by
@@ -359,7 +372,7 @@ changes `ios/` (Markdown aside) or `api/`.
   1.0.4 has been on the App Store since Nov 29, 2026, so the one-tap sign-in raises
   `MARKETING_VERSION` to 1.0.5. The App Store update with the widget, the club page, follow a club,
   add to calendar, share as a picture, personal bests, progress, season ranking and compare is
-  version 1.1.0.
+  version 1.1.0. The age check is version 1.1.1.
 
 The TestFlight job runs on formik and uses formik's shared Swift build lock, which local Swift builds on formik also take; the `test` job runs in a throwaway VM and takes no lock. Swift and Xcode build commands run at background priority. The TestFlight job releases the lock at the end, even on failure. It removes a lock left by an earlier run of this repository once GitHub's API says that run has finished and the lock is over 90 minutes old; it asks with `curl` and `jq`, which formik has in `/usr/bin`. A person must remove a stuck lock left by a chat or another repository.
 
@@ -383,5 +396,5 @@ To upload again without a code change, or after a change to the workflow alone, 
 Actions, then `ios`, then Run workflow on `main`. Pull requests never upload.
 
 The app has `Config/DiveTen.entitlements` (the associated domains `applinks:diveten.com` and
-`webcredentials:diveten.com`). The export keeps its entitlements because the archive is signed;
-`scripts/check-signed-app.sh` proves it on the exported `.ipa`.
+`webcredentials:diveten.com`, and Declared Age Range). The export keeps its entitlements because the
+archive is signed; `scripts/check-signed-app.sh` proves it on the exported `.ipa`.

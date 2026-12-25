@@ -110,6 +110,8 @@ final class AppModel {
     private(set) var reviewAsks = 0
     /// When this run's last sign-in finished: no rating prompt within `ReviewPrompt.quietAfterSignIn`.
     private var signedInAt: Date? = nil
+    /// The launch's age check (`RootView`); one per run of the app, so it asks once.
+    let ageCheck = AgeCheck()
     /// The newest result of each followed diver, for Athlètes, Rechercher and Réglages.
     private(set) var followed: Fetch<LatestResultsReply> = .loading
     /// The club list, for the followed clubs' rows in Athlètes, Rechercher and Réglages. The request

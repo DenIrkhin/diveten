@@ -49,7 +49,7 @@ const MARK =
   '<svg viewBox="0 0 64 64" width="32" height="32" aria-hidden="true" focusable="false"><rect width="64" height="64" rx="14" fill="#0c4a6e"/><text x="32" y="33" text-anchor="middle" dominant-baseline="central" fill="#ffffff" font-family="Arial, Helvetica, sans-serif" font-size="38" font-weight="700" letter-spacing="-1">10</text></svg>';
 
 const PRIVACY_FR = `<h1>Politique de confidentialité</h1>
-<p class="meta">Mise à jour le 8&nbsp;décembre 2026 · <a href="#en">English</a></p>
+<p class="meta">Mise à jour le 25&nbsp;décembre 2026 · <a href="#en">English</a></p>
 <p>DiveTen présente les résultats publiés des compétitions de plongeon (tremplin et haut-vol) sur le site diveten.com et dans l'application iPhone DiveTen. Pendant la période d'aperçu, toute personne peut s'y connecter avec son courriel et un code à usage unique. Cette page dit quelles données DiveTen traite, où elles sont gardées et comment demander une correction ou un retrait.</p>
 <h2>Période d'aperçu</h2>
 <ul>
@@ -67,6 +67,7 @@ const PRIVACY_FR = `<h1>Politique de confidentialité</h1>
 <li><strong>Votre jeton de connexion.</strong> Sur le web, Cloudflare Access le garde dans un témoin (cookie) de votre navigateur. Sur iPhone, l'application le garde dans le trousseau de l'appareil et l'efface quand vous vous déconnectez. Depuis la version 1.0.4 de l'application, la fenêtre de connexion est privée&nbsp;: elle ne partage aucun témoin avec Safari. Se déconnecter ferme donc la session dans l'application, et chaque connexion redemande l'identification. Avant la version 1.0.4, une connexion laissait un témoin Cloudflare Access dans Safari, où il reste jusqu'à ce qu'Access le fasse expirer.</li>
 <li><strong>Les plongeurs que vous suivez et les copies hors ligne.</strong> Ils restent sur votre appareil, et DiveTen ne les garde pas sur ses serveurs. Sur le web, la liste suivie est dans un témoin de votre navigateur, et le navigateur garde les pages déjà ouvertes pour la consultation hors ligne, ainsi que la liste des noms et des clubs des plongeurs pour la recherche hors ligne. Sur iPhone, la liste suivie est dans les réglages de l'application, et les copies hors ligne dans son cache. Le site garde aussi votre langue et l'état du menu dans des témoins.</li>
 <li><strong>Les résultats.</strong> Les noms des athlètes, leurs clubs, leurs catégories et leurs notes, tels qu'imprimés dans les livrets de résultats publiés en ligne après les compétitions, par exemple sur les sites de Plongeon Québec et de Diving Plongeon Canada. DiveTen lit ces livrets chaque nuit et ne montre les résultats qu'aux personnes connectées.</li>
+<li><strong>Votre tranche d'âge.</strong> Là où la loi l'exige, l'application iPhone demande à Apple votre tranche d'âge au lancement&nbsp;; DiveTen ne la garde pas et ne l'envoie nulle part.</li>
 </ul>
 <h2>Ce que DiveTen n'utilise pas</h2>
 <p>DiveTen n'utilise ni statistiques d'audience, ni publicité, ni pistage. L'application iPhone n'intègre aucune bibliothèque tierce, et le site ne charge rien depuis d'autres sites.</p>
@@ -82,7 +83,7 @@ const PRIVACY_FR = `<h1>Politique de confidentialité</h1>
 <p>Écrivez à ${CONTACT}.</p>`;
 
 const PRIVACY_EN = `<h2 class="lang-title">Privacy policy</h2>
-<p class="meta">Updated December 8, 2026</p>
+<p class="meta">Updated December 25, 2026</p>
 <p>DiveTen shows published springboard and platform diving results on the diveten.com website and in the DiveTen iPhone app. During the preview period, anyone can sign in with their email and a one-time code. This page says what data DiveTen handles, where it is kept, and how to ask for a correction or a removal.</p>
 <h3>Preview period</h3>
 <ul>
@@ -100,6 +101,7 @@ const PRIVACY_EN = `<h2 class="lang-title">Privacy policy</h2>
 <li><strong>Your sign-in token.</strong> On the web, Cloudflare Access keeps it in a cookie in your browser. On iPhone, the app keeps it in the device's keychain and erases it when you sign out. From app version 1.0.4, the sign-in sheet is private: it shares no cookies with Safari. Signing out therefore ends the session in the app, and every sign-in asks you to identify yourself again. Before version 1.0.4, a sign-in left a Cloudflare Access cookie in Safari until Access expires it.</li>
 <li><strong>The divers you follow and offline copies.</strong> They stay on your device, and DiveTen does not keep them on its servers. On the web, the follow list is in a browser cookie, and the browser keeps pages you have opened for offline reading, along with the list of divers' names and clubs for offline search. On iPhone, the follow list is in the app's settings, and offline copies are in its cache. The site also keeps your language and the menu state in cookies.</li>
 <li><strong>Results.</strong> Athletes' names, clubs, categories and scores, as printed in the results booklets published online after competitions, for example on the Plongeon Québec and Diving Plongeon Canada websites. DiveTen reads these booklets every night and shows the results only to signed-in people.</li>
+<li><strong>Your age range.</strong> Where the law requires it, the iPhone app asks Apple for your age range at launch; DiveTen does not keep it or send it anywhere.</li>
 </ul>
 <h3>What DiveTen does not use</h3>
 <p>DiveTen uses no audience analytics, no advertising and no tracking. The iPhone app includes no third-party library, and the website loads nothing from other sites.</p>

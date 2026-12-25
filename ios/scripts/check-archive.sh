@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Checks an archived DiveTen app before it can go to App Store Connect: the bundle id, the build and
 # version numbers, the export answer, the icon, the privacy manifest, no custom URL scheme, the
-# configured associated domains, the widget extension, and no UI-test code in the binary.
+# configured associated domains and age range capability, the widget extension, and no UI-test code
+# in the binary.
 # Usage: bash ios/scripts/check-archive.sh <path/to/DiveTen.xcarchive> <build number>
 set -euo pipefail
 
@@ -46,6 +47,8 @@ fi
 entitlements="$(cd "$(dirname "$0")/.." && pwd)/Config/DiveTen.entitlements"
 [ "$(plutil -extract 'com\.apple\.developer\.associated-domains' json -o - "$entitlements" 2>/dev/null)" = '["applinks:diveten.com","webcredentials:diveten.com"]' ] ||
   fail "Config/DiveTen.entitlements must list exactly applinks:diveten.com and webcredentials:diveten.com"
+[ "$(plutil -extract 'com\.apple\.developer\.declared-age-range' raw -o - "$entitlements" 2>/dev/null)" = "true" ] ||
+  fail "Config/DiveTen.entitlements must set com.apple.developer.declared-age-range: the launch's age check needs it"
 [ "$(value CFBundleIcons:CFBundlePrimaryIcon:CFBundleIconName)" = "AppIcon" ] ||
   fail "CFBundleIcons names no AppIcon"
 if [ ! -f "$app/PrivacyInfo.xcprivacy" ]; then

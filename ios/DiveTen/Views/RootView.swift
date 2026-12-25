@@ -1,3 +1,4 @@
+import DeclaredAgeRange
 import DiveTenKit
 import StoreKit
 import SwiftUI
@@ -11,6 +12,7 @@ struct RootView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.requestReview) private var requestReview
+    @Environment(\.requestAgeRange) private var requestAgeRange
     @AppStorage("language") private var language: LanguageChoice = .system
     /// The result a tap on the widget opens; with no token it waits for the sign-in.
     @State private var openedResult: OpenedResult?
@@ -34,6 +36,9 @@ struct RootView: View {
         .onChange(of: [model.token ?? "", language.rawValue] + model.follows.ids, initial: true) {
             model.updateWidget(language: language)
         }
+        .task {
+            await checkAge()
+        }
         .task(id: model.token) {
             await model.refreshInfo()
         }
@@ -45,6 +50,17 @@ struct RootView: View {
         }
         .reviewProofBackground(model)
         .announcementsProofBackground(model)
+    }
+
+    /// The launch's age check (`AgeCheck`), with Apple's age categories: under 13, 13-15, 16-17, 18 or
+    /// older. Apple says where a law applies from iOS 26.2.
+    private func checkAge() async {
+        guard #available(iOS 26.2, *) else { return }
+        await model.ageCheck.run {
+            try await AgeRangeService.shared.isEligibleForAgeFeatures
+        } request: {
+            _ = try await requestAgeRange(ageGates: 13, 16, 18)
+        }
     }
 
     /// Apple's rating prompt, `ReviewPrompt.delay` after the model asked, so it never covers the tap
