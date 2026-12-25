@@ -1195,16 +1195,17 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
       .bind(record.to_club_id)
       .all<{ normalized: string }>();
     const targetKeys = new Set(targetCodes.results.map((row) => row.normalized));
-    // A tier print (`T1 CAMO`) joined its club under the code without the tier, unless it has a
-    // code of its own.
+    // A tier print (`T1 CAMO`) joins its club under the code without the tier; rows stored before
+    // that reading sit under a code with the tier. A row the merge did not record, printed with a
+    // tier, never moved if the code without the tier is the target's own.
     const underSourceCodes = onTarget.results.filter((row) => {
       if (row.raw_club === null) return false;
       const printed = normalizeClub(row.raw_club);
-      return (
-        aliasKeys.has(printed) ||
-        ((recorded.has(row.id) || !targetKeys.has(printed)) &&
-          aliasKeys.has(normalizeClub(withoutTierMark(row.raw_club))))
-      );
+      const bare = normalizeClub(withoutTierMark(row.raw_club));
+      if (aliasKeys.has(bare)) {
+        return recorded.has(row.id) || aliasKeys.has(printed) || !targetKeys.has(printed);
+      }
+      return aliasKeys.has(printed) && (recorded.has(row.id) || !targetKeys.has(bare));
     });
     if (
       record.aliases_on_target !== aliasKeys.size ||

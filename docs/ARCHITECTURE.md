@@ -254,7 +254,9 @@ Parser rules taken from real booklets:
     exactly the recorded codes and results in one batch, then deletes the row.
   - **Limits.** Undo answers 409 `club_undo_later_merge` while a later club merge involves either
     club, and `club_undo_rows_changed` once the target club's results under the recorded codes
-    are not exactly the recorded rows (a booklet read again or added). Neither the merge nor the
+    are not exactly the recorded rows (a booklet read again or added). A tier print (`T1 CAMO`) the
+    merge did not record stays on the target without blocking the undo when the target has that
+    exact code, or the code without the tier, of its own. Neither the merge nor the
     undo is charged to `ingest_write_budget`. Club merges made before `0017` cannot be undone.
 - Status page (migration `0008`): `/admin/status` reads `GET /admin/api/status`.
   - **Nightly runs.** The Worker writes one `ingest_log` row per ingest request that passes the

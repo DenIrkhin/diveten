@@ -9074,6 +9074,44 @@ describe("Worker re-read of stored booklets and one meet per set of results", ()
     expect(await printed()).toBe(joined);
   });
 
+  test("a merge of a club left with its tier in the name can be undone", async () => {
+    // The older reading left a club named `T1 ESPCLUBX` holding one result; the newer one stores
+    // the same print under `ESPCLUBX`.
+    const tiered = fresh();
+    for (const event of tiered.events) {
+      for (const entry of event.entries) {
+        if (entry.club === "ESPCLUBX") entry.club = "T1 ESPCLUBX";
+      }
+    }
+    expect((await post(SHA_A, tiered, { version: "1.0.0" })).status).toBe(201);
+    const bare = await worker.db
+      .prepare("SELECT id FROM club WHERE code = 'ESPCLUBX'")
+      .first<{ id: string }>();
+    await worker.db
+      .prepare("INSERT INTO club (id, code, name) VALUES ('old-tier', 'T1 ESPCLUBX', 'Old')")
+      .run();
+    await worker.db
+      .prepare(
+        "INSERT INTO club_alias (club_id, raw_code, normalized) VALUES ('old-tier', 'T1 ESPCLUBX', 'T1 ESPCLUBX')",
+      )
+      .run();
+    await worker.db
+      .prepare(
+        "UPDATE entry SET club_id = 'old-tier', raw_club = 'T1 ESPCLUBX' WHERE id = (SELECT id FROM entry WHERE raw_club = 'CLUBX' LIMIT 1)",
+      )
+      .run();
+
+    expect(
+      (await adminPost("/admin/api/clubs/merge", { fromClubId: "old-tier", toClubId: bare?.id }))
+        .status,
+    ).toBe(200);
+    const record = await worker.db
+      .prepare("SELECT id FROM club_merge_undo WHERE from_club_id = 'old-tier'")
+      .first<{ id: number }>();
+    expect((await adminPost(`/admin/api/club-merges/${record?.id}/undo`, {})).status).toBe(200);
+    expect(await count("entry", "club_id = 'old-tier'")).toBe(1);
+  });
+
   test("a club merge undo survives a re-read of the same booklet and is refused once a re-read adds a result under the source club's code", async () => {
     expect((await post(SHA_A, fresh(), { version: "1.0.0" })).status).toBe(201);
     const clubIdOf = async (code: string) =>
