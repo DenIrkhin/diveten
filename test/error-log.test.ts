@@ -20,6 +20,7 @@ describe("handler error log", () => {
     [`/api/ingest/raw/${ID}`, "ingest", "/api/ingest/raw/:sha"],
     [`/api/v1/athletes/${ID}`, "API", "/api/v1/athletes/:id"],
     [`/athletes/${ID}/compare`, "app", "/athletes/:id/compare"],
+    ["/sw.js", "app", "/sw.js"],
     [`/${QUERY}/${ID}`, "app", "unmatched"],
   ])("%s logs the error's name and the route pattern only", async (path, handler, route) => {
     const log = spyOn(console, "error").mockImplementation(() => {});

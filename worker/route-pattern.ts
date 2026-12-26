@@ -1,3 +1,5 @@
+import { APP_STATIC_FILES } from "./app/index.ts";
+
 // The route of a request as the error log names it: one of these strings or "unmatched", never the
 // path itself, which carries ids. A path spelled out here comes before a `:` pattern that fits it too.
 const ROUTES = [
@@ -78,6 +80,7 @@ const ROUTES = [
   "/ranking",
   "/calendar",
   "/settings",
+  ...Object.keys(APP_STATIC_FILES),
 ].map((route) => ({ route, parts: route.split("/") }));
 
 export function routePattern(pathname: string): string {

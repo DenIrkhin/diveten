@@ -407,7 +407,7 @@ Parser rules taken from real booklets:
   preserved evidence for the names in the new results and for the current owner of every alias the old
   entries used; that owner is resolved inside the batch, so an admin merge that moved the alias to
   another diver in the meantime is still refreshed. The response reports the batch's D1 `rows_written`.
-- Private handler failures log fixed operation context only, omitting exception objects, stack traces, database diagnostics, and personal data. Handled failures return generic error payloads marked `no-store` with `X-Robots-Tag: noindex`.
+- Private handler failures log the handler, the error's name and the route pattern (`/athletes/:id`, or `unmatched`) only, never the error's message, stack or database diagnostics, the path, the query or personal data. Handled failures return generic error payloads marked `no-store` with `X-Robots-Tag: noindex`.
 
 ## Live meets
 
