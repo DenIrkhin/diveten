@@ -370,8 +370,10 @@ Migrations live in `db/migrations/*.sql` and are applied before running code:
   it for 7 days on Workers Free and 30 on Workers Paid), exports the
   database, restores the export into a throwaway SQLite file, compares the row counts with the
   live ones, prints the
-  numbers of `scripts/mixed-pages-count.sql` (a warning if that query no longer runs), and applies
-  the pending migrations to a copy. A
+  numbers of `scripts/mixed-pages-count.sql` (a warning if that query no longer runs), whether each
+  twin meet of migration `0024` is published, and how many pages of `scripts/mixed-pages-apart.sql`
+  there are (with a code for each when the repository secret `DIVETEN_PAGE_CODE_KEY` is set), and
+  applies the pending migrations to a copy. A
   migration named `*_data_fixes.sql` fails the deploy if it would move any result to another
   athlete. The database answers nothing else while it is exported, so merge a migration at a quiet
   hour. The export holds personal data: it serves that restore only, is deleted when the job ends

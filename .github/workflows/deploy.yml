@@ -140,16 +140,9 @@ jobs:
             );
           '
 
-      # One-off: the copy of the export that a cancelled run left in the private bucket.
-      - name: Delete the stored database export
-        continue-on-error: true
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.DIVETEN_CF_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
-          WRANGLER_SEND_METRICS: 'false'
-        run: bunx wrangler r2 object delete diveten-raw/d1-backups/2026-12-26T10-39-37.719Z.sql --remote
-
       # Before the live database is migrated: bookmark, export, restore of the export, dry run.
+      # Only when a migration is pending or the run was started by hand: an export stops the
+      # database for some seconds.
       # The export holds personal data: it stays on the runner until the job ends, never stored
       # elsewhere, an artifact or a log line.
       - name: Back up D1 and prove the backup
@@ -160,6 +153,8 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.DIVETEN_CF_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
           WRANGLER_SEND_METRICS: 'false'
+          # Keys the codes of the visible mixed pages; unset, the log gives their count alone.
+          DIVETEN_PAGE_CODE_KEY: ${{ secrets.DIVETEN_PAGE_CODE_KEY }}
         run: bun scripts/d1-backup.ts
 
       - name: Delete the database export

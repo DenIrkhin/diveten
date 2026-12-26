@@ -5,12 +5,13 @@
 //      (Cloudflare holds it for 7 days on Workers Free, 30 on Workers Paid);
 //   2. exports the database, restores the export into a throwaway SQLite file and compares its
 //      row counts with the live ones; the export and the copies are deleted when it ends;
-//   3. prints the numbers of scripts/mixed-pages-count.sql, read on that copy;
+//   3. prints the numbers of scripts/mixed-pages-count.sql, read on that copy, the published flag of
+//      a few meets, and a code for each page of scripts/mixed-pages-apart.sql;
 //   4. applies the pending migrations to the copy, and fails when a data fix (*_data_fixes.sql)
 //      would give a result to another athlete, or split or join athletes.
 // `report` prints, after the migrations, how many rows the data fixes changed on the live database.
-// The repository and its logs are public: this prints numbers only, never a row, a name, what
-// wrangler said (an export prints a download address) or what SQLite said.
+// The repository and its logs are public: this prints numbers and codes only, never a row, a name,
+// initials, what wrangler said (an export prints a download address) or what SQLite said.
 import { Database } from "bun:sqlite";
 import { copyFileSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -44,6 +45,9 @@ const COUNT_LABELS: Record<string, true> = {
   stored: true,
 };
 
+/** The six booklets of the meets stored twice (0024), by the start of their digest. */
+const TWIN_FILES = ["dc6abaac", "1acd74a7", "f177c6ac", "af2b77d1", "b2f3b49c", "7cdb466f"];
+
 export class BackupError extends Error {}
 
 export interface Deps {
@@ -57,6 +61,8 @@ export interface Deps {
   now: () => Date;
   /** The run was started by hand: back up and count even with no migration pending. */
   byHand: boolean;
+  /** Keys the page codes, or nothing: the log then gives their count alone. */
+  codeKey?: string;
 }
 
 type Row = Record<string, unknown>;
@@ -179,6 +185,53 @@ function printCounts(deps: Deps, copy: string): void {
   }
 }
 
+/**
+ * The code of one page of mixed-pages-apart.sql: the same page gives it on any copy. Keyed, because
+ * initials and clubs are few enough to try them all against a plain digest.
+ */
+export function pageCode(key: string, initials: string, ...sides: string[]): string {
+  const clubs = sides.map((side) => [...new Set(side.split(",").map((s) => s.trim()))].sort());
+  return new Bun.CryptoHasher("sha256", key)
+    .update(JSON.stringify([initials, ...clubs]))
+    .digest("hex")
+    .slice(0, 8);
+}
+
+/** Whether each twin meet is published, and which pages with no club in common are seen today. */
+function printPages(deps: Deps, copy: string): void {
+  const flags = `SELECT substr(f.sha256, 1, 8) AS file, m.published FROM meet m
+    JOIN source_file f ON f.id = m.source_file_id
+    WHERE substr(f.sha256, 1, 8) IN (${TWIN_FILES.map((file) => `'${file}'`).join()})`;
+  const apart = readFileSync(join(deps.root, "scripts/mixed-pages-apart.sql"), "utf8");
+  let meets: Row[];
+  let pages: Row[];
+  try {
+    [meets, pages] = onCopy("pages", copy, (db) => [
+      db.query<Row, []>(flags).all(),
+      db.query<Row, []>(apart).all(),
+    ]);
+  } catch {
+    deps.log("::warning::pages: a query no longer runs on this database");
+    return;
+  }
+  for (const file of TWIN_FILES) {
+    const meet = meets.find((row) => row.file === file);
+    deps.log(`meet of file ${file}: published=${meet ? Number(meet.published) : "not stored"}`);
+  }
+  deps.log(`pages seen today with no club in common: ${pages.length}`);
+  const key = deps.codeKey;
+  if (!key) return;
+  const codes = pages.map((page) =>
+    pageCode(
+      key,
+      String(page.initials),
+      String(page.quebec_or_national),
+      String(page.other_province),
+    ),
+  );
+  for (const code of codes.sort()) deps.log(`page code ${code}`);
+}
+
 /** Applies the pending migrations to `copy` and compares it with the untouched `original`. */
 function dryRun(deps: Deps, original: string, copy: string, pending: string[]): void {
   onCopy("dry run", copy, (db) => {
@@ -271,6 +324,7 @@ export async function check(deps: Deps): Promise<void> {
     restore(exportFile, original);
     await compareRowCounts(deps, original);
     printCounts(deps, original);
+    printPages(deps, original);
     copyFileSync(original, copy);
     dryRun(deps, original, copy, pending);
   } finally {
@@ -308,6 +362,7 @@ if (import.meta.main) {
     temp: process.env.RUNNER_TEMP ?? join(import.meta.dir, "..", "temp"),
     now: () => new Date(),
     byHand: process.env.GITHUB_EVENT_NAME === "workflow_dispatch",
+    codeKey: process.env.DIVETEN_PAGE_CODE_KEY,
   };
   try {
     await (process.argv[2] === "report" ? report(deps) : check(deps));
