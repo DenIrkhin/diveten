@@ -148,7 +148,8 @@ function peopleOf(
 /**
  * Matches one booklet's results under one name to the stored divers who have it. A diver is taken
  * when exactly one of those the results fit has dived for the club; or, when either side prints no
- * club, when exactly one diver fits at all. Each stored diver is at most one person of a booklet.
+ * club, when exactly one diver fits at all and the result fits no two people of the booklet. Each
+ * stored diver is at most one person of a booklet.
  * A label naming two clubs (a synchro pair) is neither's history, but results whose labels share no
  * club are never one diver's. A pair that either of two children can be is a diver of its own, for
  * the owner to place; `either` are those the caller already found to be such a pair, from results

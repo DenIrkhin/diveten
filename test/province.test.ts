@@ -516,6 +516,18 @@ describe("children who share a name", () => {
     expect(new Set(stored.map((r) => r.diver_id)).size).toBe(3);
   });
 
+  test("a namesake's result stays on its page when its club is read as none", async () => {
+    const booklet = (second: string) =>
+      meetOf("Coupe Six", "Laval, Qc", [
+        ["MOREL, Ida", "CAMO"],
+        ["MOREL, Ida", second],
+      ]);
+    await read("3", booklet("PCDC"));
+    const before = (await pages()).map((r) => r.diver_id);
+    await read("3", booklet("CAN"), "1.13.0");
+    expect((await pages()).map((r) => r.diver_id).sort()).toEqual(before.sort());
+  });
+
   test("a re-read leaves every result on the page it was on", async () => {
     const before = await pages();
     const booklet = meetOf("Coupe Printemps", "Laval, Qc", [["CÔTÉ, Léa", "PCDC"]]);
