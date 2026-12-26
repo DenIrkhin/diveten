@@ -385,7 +385,9 @@ async function reportOpening(deps: Deps, watched: typeof WATCHED): Promise<void>
     `SELECT DISTINCT date(m.start_date) AS day, ed.diver_id AS diver, ed.raw_name AS name
      FROM ${results} WHERE m.province = 'QC' AND date(m.start_date) IN (${days})`,
   );
-  const found = rows.filter((row) => pageCode(key, normalizeName(String(row.name))) === watched.code);
+  const found = rows.filter(
+    (row) => pageCode(key, normalizeName(String(row.name))) === watched.code,
+  );
   for (const day of watched.days) {
     const listedThen = found.some((row) => row.day === day) ? "yes" : "no";
     deps.log(`watched athlete in a Quebec meet of ${day}: ${listedThen}`);
