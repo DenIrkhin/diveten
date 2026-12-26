@@ -366,7 +366,8 @@ Migrations live in `db/migrations/*.sql` and are applied before running code:
   `deploy.yml` applies remote migrations (`--remote`) before running
   `wrangler deploy`. If a migration fails, deployment halts. Deployments do not cancel in-progress runs.
   Before that step, `bun scripts/d1-backup.ts` runs when a migration is pending, and on every
-  manual run: it prints the database's Time Travel bookmark (the backup that lasts), exports the
+  manual run: it prints the database's Time Travel bookmark (the only backup kept: Cloudflare holds
+  it for 7 days on Workers Free and 30 on Workers Paid), exports the
   database, restores the export into a throwaway SQLite file, compares the row counts with the
   live ones, prints the
   numbers of `scripts/mixed-pages-count.sql` (a warning if that query no longer runs), and applies

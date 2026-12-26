@@ -1,7 +1,8 @@
 // Runs in the deploy job before the live database is migrated, and fails the deploy when the
 // database cannot be backed up and the backup proven. `check` (the default) does something only
 // when a migration is pending or the run was started by hand:
-//   1. prints the Time Travel bookmark: the way back to this moment, and the only backup kept;
+//   1. prints the Time Travel bookmark: the way back to this moment, and the only backup kept
+//      (Cloudflare holds it for 7 days on Workers Free, 30 on Workers Paid);
 //   2. exports the database, restores the export into a throwaway SQLite file and compares its
 //      row counts with the live ones; the export and the copies are deleted when it ends;
 //   3. prints the numbers of scripts/mixed-pages-count.sql, read on that copy;
