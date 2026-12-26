@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- When a page or the app's data fails to load, the server log now says what kind of error it was and
+  on which kind of page. It never holds search words, ids or other details of the request.
 - DiveTen can be opened without sign-in, on the web and in the iOS app, behind a switch that is off:
   nothing is open today. Open, it stays out of search engines and limits how fast one address can
   read; the admin pages keep their sign-in.

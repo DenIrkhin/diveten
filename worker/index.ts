@@ -15,6 +15,7 @@ import { handleIngest } from "./ingest.ts";
 import { redirectOldHostPage } from "./old-host-redirect.ts";
 import { isOpen } from "./open-mode.ts";
 import { handlePublicPage } from "./public-pages.ts";
+import { routePattern } from "./route-pattern.ts";
 import { receiveTestMail } from "./test-mail.ts";
 export interface Bindings extends Env {
   INGEST_TOKEN?: string;
@@ -74,6 +75,17 @@ const PRIVATE_ERROR_HEADERS: Record<string, string> = {
   "x-robots-tag": "noindex",
 };
 
+// The log gets the error's name and the route pattern only: a message or a path can carry search
+// words, ids or other data of the request.
+function handlerError(handler: string, error: unknown, pathname: string): Response {
+  const name = error instanceof Error ? error.name : typeof error;
+  console.error(`Private ${handler} handler error: ${name} on ${routePattern(pathname)}`);
+  return Response.json(
+    { error: "Internal Server Error" },
+    { status: 500, headers: PRIVATE_ERROR_HEADERS },
+  );
+}
+
 // Apple fetches this file without a login. The file has no extension, so the asset service's
 // content type is not trusted: the Worker sets application/json itself. diveten.i-den.click
 // answers 404, as for the other app sign-in paths.
@@ -125,36 +137,24 @@ export default {
     if (pathname.startsWith("/admin")) {
       try {
         return await handleAdmin(request, env);
-      } catch {
-        console.error("Private admin handler error");
-        return Response.json(
-          { error: "Internal Server Error" },
-          { status: 500, headers: PRIVATE_ERROR_HEADERS },
-        );
+      } catch (error) {
+        return handlerError("admin", error, pathname);
       }
     }
 
     if (pathname === "/api/ingest" || pathname.startsWith("/api/ingest/")) {
       try {
         return await handleIngest(request, env);
-      } catch {
-        console.error("Private ingest handler error");
-        return Response.json(
-          { error: "Internal Server Error" },
-          { status: 500, headers: PRIVATE_ERROR_HEADERS },
-        );
+      } catch (error) {
+        return handlerError("ingest", error, pathname);
       }
     }
 
     if (pathname === "/api/v1" || pathname.startsWith("/api/v1/")) {
       try {
         return await handleApiV1(request, env);
-      } catch {
-        console.error("Private API handler error");
-        return Response.json(
-          { error: "Internal Server Error" },
-          { status: 500, headers: PRIVATE_ERROR_HEADERS },
-        );
+      } catch (error) {
+        return handlerError("API", error, pathname);
       }
     }
 
@@ -174,12 +174,8 @@ export default {
 
     try {
       return await handleApp(request, env);
-    } catch {
-      console.error("Private app handler error");
-      return Response.json(
-        { error: "Internal Server Error" },
-        { status: 500, headers: PRIVATE_ERROR_HEADERS },
-      );
+    } catch (error) {
+      return handlerError("app", error, pathname);
     }
   },
 
