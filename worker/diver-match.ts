@@ -3,7 +3,7 @@
 
 import { clubHome, isNationalMeet, type Province } from "../src/domain/province.ts";
 import type { BookletEntry, ParsedBooklet } from "../src/domain/types.ts";
-import { normalizeClub } from "../src/match/clubs.ts";
+import { normalizeClub, withoutTierMark } from "../src/match/clubs.ts";
 import { type Appearance, assignDivers, type KnownDiver } from "../src/match/identity.ts";
 import { normalizeName } from "../src/match/names.ts";
 import { birthYearConflict, clubsApart, namedClubs } from "../src/match/same-athlete.ts";
@@ -48,7 +48,7 @@ export const slotKey = (event: number, entry: number, position: number) =>
 function diverPools(booklet: ParsedBooklet, meet: Province) {
   // A label naming two clubs (a synchro pair) says nothing about one diver's home.
   const entryHome = (entry: BookletEntry) =>
-    entry.club.includes(",") ? null : clubHome(entry.club);
+    entry.club.includes(",") ? null : clubHome(withoutTierMark(entry.club));
   const homes = new Map<string, Province>();
   for (const event of booklet.events) {
     for (const entry of event.entries) {

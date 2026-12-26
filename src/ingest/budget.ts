@@ -1,5 +1,5 @@
 import type { ParsedBooklet } from "../domain/types.ts";
-import { isCategoryCountClub, normalizeClub } from "../match/clubs.ts";
+import { isCategoryCountClub, normalizeClub, withoutTierMark } from "../match/clubs.ts";
 import { normalizeName } from "../match/names.ts";
 
 /**
@@ -48,8 +48,8 @@ export function countPlannedBookletRows(booklet: ParsedBooklet): PlannedBookletR
             entry.dives.length > 0 ? entry.dives.length : null,
           )
         ) {
-          const rawTrim = entry.club.trim();
-          if (rawTrim) clubs.add(normalizeClub(rawTrim));
+          const club = withoutTierMark(entry.club);
+          if (club) clubs.add(normalizeClub(club));
         }
       }
       for (const diver of entry.divers) {

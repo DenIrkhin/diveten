@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- A new or changed booklet is read more completely: a club printed after its tier mark ("T1")
+  is the club itself, a group code with a tier is no longer taken for a club, and dive lines with
+  no position letter, a dot for the difficulty or a score run into it are read. Booklets already
+  stored are not read again.
 - Ontario, British Columbia, Alberta, Saskatchewan, Manitoba and Newfoundland and Labrador: each
   meet, club and diver now has a province, and same-named divers or clubs of two provinces stay
   apart. Only the owner's account sees a new province until it is opened, one by one; everyone else
@@ -11,7 +15,8 @@
   they have dived for and an age that fits. A diver who changes club appears twice until the owner
   merges the two records in admin > Duplicates. Records already stored stay as they are.
 - The support page no longer says the iPhone app is on the App Store in Canada only.
-- The iOS app is version 1.1.0: the next App Store update after 1.0.4.
+- The iOS app is version 1.1.1: version 1.1.0 is approved, so App Store Connect takes no more builds
+  of it.
 - In the iOS app, the share sheet of a result's picture offers "Save Image", which keeps it in
   Photos.
 - In the iOS app, the note on hiding a profile points to diveten.com/support instead of "the person

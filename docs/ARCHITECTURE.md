@@ -160,6 +160,13 @@ Parser rules taken from real booklets:
   dive codes, one per diver; they are stored as one code, `401C/201B`.
 - Platform dives start with the height (`5M`, `7.5M`, `10M`). `pdftotext` glues a `10.0` to the
   score before it (`9.510.0`) and sometimes prints a dot before the dive code.
+- A dive code printed without its position letter (`5221`) is stored as printed. A failed dive whose
+  DD is a lone dot (`5132A .`), its code sometimes short a digit (`31B`), is read when it scored
+  0.00, with DD 0 (`skipped`); its running total and a final's carry are checked as on any dive. A
+  first score glued to the DD (`2.65.5`) is read as DD 2.6 and score 5.5. Every stored code has a
+  `/dives/{code}` page; its DD table leaves out a DD of 0.
+- A tier event prints its tier before the club (`T1 CAMO`): the club is stored under the code and
+  name without it, and `entry.raw_club` keeps the print.
 - Each event prints twice: dive by dive, then a standings page with only rank, name, club and total.
   The dive-by-dive pages are read and the standings page is skipped; an event printed only as
   standings keeps its standings rows as entries with their printed totals and no dives (parser
@@ -192,9 +199,10 @@ Parser rules taken from real booklets:
   home of the entry's club (`src/domain/province.ts`), so clubs of one province do not partition
   diver identity.
 - Effective individual sex is derived from preserved event evidence across all ingested booklets (F only => F, M only => M, both => X, neither => X). Mixed and null event sexes contribute neither, preserving a known sex when later events are ungendered. Value X represents either no known gender evidence or conflicting evidence, distinguished by preserved event history.
-- Category/count tokens in the club column (`FB 5`, `ME 3`, `MOpen 5`, `GOpen 5`) are detected by group
-  letter/Open and dive count (an entry read from a standings page has no dives and is matched on the group
-  alone), preserved as `raw_club` with a null `club_id` rather than inventing bogus clubs.
+- Category/count tokens in the club column (`FB 5`, `ME 3`, `MOpen 5`, `GOpen 5`, also with a second
+  tier, `FC2 5`, `FC2T2 5`, or `Mixe`) are detected by group letter, Open or Mixed and dive count (an
+  entry read from a standings page has no dives and is matched on the group alone), preserved as
+  `raw_club` with a null `club_id` rather than inventing bogus clubs.
 - Matching runs in the Bun ingest job, comparing observations in the same source file, known F/M sex and
   canonical club. Candidates with distance 1 (substitutions, insertions, deletions) are created; transpositions
   count as two edits. A second rule, across all files and clubs, pairs a name printed without a comma
@@ -263,7 +271,9 @@ Parser rules taken from real booklets:
     exactly the recorded codes and results in one batch, then deletes the row.
   - **Limits.** Undo answers 409 `club_undo_later_merge` while a later club merge involves either
     club, and `club_undo_rows_changed` once the target club's results under the recorded codes
-    are not exactly the recorded rows (a booklet read again or added). Neither the merge nor the
+    are not exactly the recorded rows (a booklet read again or added). A tier print (`T1 CAMO`) the
+    merge did not record stays on the target without blocking the undo when the target has that
+    exact code, or the code without the tier, of its own. Neither the merge nor the
     undo is charged to `ingest_write_budget`. Club merges made before `0017` cannot be undone.
 - Status page (migration `0008`): `/admin/status` reads `GET /admin/api/status`.
   - **Nightly runs.** The Worker writes one `ingest_log` row per ingest request that passes the
@@ -337,6 +347,11 @@ Parser rules taken from real booklets:
   the same divers, whose totals carry the first page's, as that event's final. The version is
   `BOOKLET_PARSER_VERSION` in
   `src/ingest/booklet.ts`; the CLI stamps it on every parse. Unknown lines stay in `problems`.
+  The tier mark, the tiered and mixed group codes, and the dive lines with no position letter, a dot
+  for the DD or a glued first score were added without a version rise, so stored booklets are not
+  re-read: they apply to new and changed booklets. A new file that reprints a stored meet holding
+  one of those lines has another results fingerprint and becomes a second meet, and `parser_version`
+  `1.12.0` does not show which of the two readings a file had.
 - The nightly run re-reads stored booklets first, then stores new booklets with the rows left, so after
   a reload migration the published meets come back before new, unpublished booklets use the day's
   writes. `scripts/nightly.ts` runs `bun run ingest --reread --max-rows <left>`, where `<left>` is what
