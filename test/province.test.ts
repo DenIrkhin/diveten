@@ -397,15 +397,18 @@ describe("meets published before provinces", () => {
         "INSERT INTO event (id, meet_id, source_ordinal, source_line, title, age_group) VALUES ('e', ?1, 0, 1, 't', 'A')",
         shown,
       );
-      await run("INSERT INTO diver (id, display_name, sex) VALUES ('d', 'OLD, Sam', 'F')");
+      const diver = "11111111-1111-4111-8111-111111111111";
+      await run("INSERT INTO diver (id, display_name, sex) VALUES (?1, 'OLD, Sam', 'F')", diver);
       await run(
-        "INSERT INTO diver_alias (id, diver_id, raw_name, normalized) VALUES ('d', 'd', 'OLD, Sam', 'OLD, SAM')",
+        "INSERT INTO diver_alias (id, diver_id, raw_name, normalized) VALUES (?1, ?1, 'OLD, Sam', 'OLD, SAM')",
+        diver,
       );
       await run(
         "INSERT INTO entry (id, event_id, source_ordinal, source_line, group_name, raw_club, total, status) VALUES ('n', 'e', 0, 1, 'A', 'REV', 1, 'ranked')",
       );
       await run(
-        "INSERT INTO entry_diver (entry_id, position, diver_id, alias_id, raw_name) VALUES ('n', 0, 'd', 'd', 'OLD, Sam')",
+        "INSERT INTO entry_diver (entry_id, position, diver_id, alias_id, raw_name) VALUES ('n', 0, ?1, ?1, 'OLD, Sam')",
+        diver,
       );
 
       await applyMigration(worker.db, "0020_province.sql");
@@ -425,7 +428,7 @@ describe("meets published before provinces", () => {
 
       expect(await names("/api/v1/meets", parent)).toEqual(["Polar Bear Winter Provincials"]);
       expect((await read(`/api/v1/meets/${shown}`, parent)).status).toBe(200);
-      expect((await read("/api/v1/athletes/d", parent)).status).toBe(200);
+      expect((await read(`/api/v1/athletes/${diver}`, parent)).status).toBe(200);
       for (const id of [unshown, later]) {
         expect((await read(`/api/v1/meets/${id}`, parent)).status).toBe(404);
       }
