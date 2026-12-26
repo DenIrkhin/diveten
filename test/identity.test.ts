@@ -163,6 +163,20 @@ describe("one name, which diver", () => {
     )) {
       newToBoth(assignDivers(read, [open]));
     }
+    // One goes to a diver by club: that leaves the other no surer of the diver still open.
+    const camo = diver("a", result("CAMO", "B - Group", 2025));
+    const other = diver("b", result("CAN", "B - Group", 2025));
+    for (const read of booklets(
+      result("CAMO", "B - Group", 2026),
+      result("PCDC", "B - Group", 2026),
+    )) {
+      const people = assignDivers(read, [camo, other]);
+      expect(
+        Object.fromEntries(
+          people.map((p) => [p.appearances[0]?.clubName, [p.aliasId, p.namesakes]]),
+        ),
+      ).toEqual({ CAMO: ["a", []], PCDC: [null, ["a", "b"]] });
+    }
     // Two results without a club whose ages conflict.
     for (const read of booklets(result("", "E - Group", 2026), result("", "A - Group", 2026))) {
       newToBoth(assignDivers(read, [open]));

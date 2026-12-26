@@ -186,9 +186,10 @@ export function assignDivers(
       const elsewhere = fitting[o].some((j) => hasClubOf(other.clubs, knownClubs[j] as string[]));
       return !elsewhere && !clubsApart(other.appearances, (known[i] as KnownDiver).entries);
     });
-  const taken = new Set<number>();
+  // Each person is matched alone: what another picked never narrows their choice, and `rivalled`
+  // keeps two of them off one diver.
   const chosen = clusters.map((cluster, c) => {
-    const free = (fitting[c] as number[]).filter((i) => !taken.has(i) && !known[i]?.taken);
+    const free = (fitting[c] as number[]).filter((i) => !known[i]?.taken);
     const sameHistory = free.filter((i) => hasClubOf(cluster.clubs, knownClubs[i] as string[]));
     let pick: number | undefined;
     if (cluster.pair !== undefined) return pick;
@@ -205,7 +206,6 @@ export function assignDivers(
       if (own && possible.length === 1 && possible[0] === only) pick = only;
     }
     if (pick !== undefined && rivalled(c, pick, byClub)) pick = undefined;
-    if (pick !== undefined) taken.add(pick);
     return pick;
   });
   return clusters.map((cluster, c) => {
