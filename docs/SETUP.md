@@ -413,7 +413,8 @@ Migrations live in `db/migrations/*.sql` and are applied before running code:
   labels and removes the emptied club row, sets two meets' venues and hides five region team rows
   stored as athletes; logged the same way, and it changes nothing on an empty database) and
   `0028_diver_joins` (joins 25 listed pairs of one athlete's records as a merge in /admin would, so
-  /admin can undo each; a pair is joined only while its listed results are as they were. It is not
+  /admin can undo each; a pair is joined only while its listed results are as they were, and never
+  when /admin rejected it. It is not
   named `*_data_fixes.sql`, whose check forbids a join. It changes nothing on an empty database).
   `0003` adds
   `meet.results_fingerprint` (NULL until a real parse supplies it) and the `meet_source` table, and
