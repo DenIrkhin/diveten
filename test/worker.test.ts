@@ -9198,7 +9198,8 @@ describe("Worker re-read of stored booklets and one meet per set of results", ()
     // `meet.dates_from_print`, which every ingest and merge writes. 0013 only adds the
     // `results_change` table, which every ingest and merge fills. 0017 only adds
     // `club_merge_undo`, which the club merge below writes. 0018 only adds
-    // `diver_alias.unmatched`, which every ingest writes.
+    // `diver_alias.unmatched`, which every ingest writes. 0020 adds the province columns every
+    // ingest writes.
     await applyMigration(worker.db, "0018_diver_alias_unmatched.sql");
     await applyMigration(worker.db, "0006_calendar_diver_merge.sql");
     await applyMigration(worker.db, "0007_admin_edits.sql");
@@ -9210,6 +9211,7 @@ describe("Worker re-read of stored booklets and one meet per set of results", ()
     await applyMigration(worker.db, "0014_hidden_by_reread.sql");
     await applyMigration(worker.db, "0016_ingest_write_budget.sql");
     await applyMigration(worker.db, "0017_club_merge_undo.sql");
+    await applyMigration(worker.db, "0020_province.sql");
     const eventSql = async () =>
       (
         await worker.db
@@ -9367,6 +9369,7 @@ describe("Worker re-read of stored booklets and one meet per set of results", ()
     await applyMigration(worker.db, "0014_hidden_by_reread.sql");
     await applyMigration(worker.db, "0016_ingest_write_budget.sql");
     await applyMigration(worker.db, "0017_club_merge_undo.sql");
+    await applyMigration(worker.db, "0020_province.sql");
     expect((await post(SHA_A, fresh(), { version: "1.2.0" })).status).toBe(201);
     const zoe = await aliasOf("CALQUE, ZOE");
     const zo = await aliasOf("CALQUE, ZO");

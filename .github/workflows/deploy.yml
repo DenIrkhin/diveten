@@ -9,7 +9,9 @@ name: deploy (diveten Worker)
 # Needs repo secrets DIVETEN_CF_API_TOKEN, CF_ACCOUNT_ID, DIVETEN_OWNER_EMAIL, and repository
 # variables DIVETEN_ACCESS_ISSUER, DIVETEN_ACCESS_AUD, DIVETEN_ACCESS_ADMIN_MODE (shared or
 # separate), DIVETEN_ACCESS_ADMIN_AUD (separate mode only) and DIVETEN_LEGACY_APP_SIGNIN (on or
-# off); optional DIVETEN_ACCESS_MLDSA_ALG (unset until Access signs with ML-DSA); see docs/SETUP.md.
+# off); optional DIVETEN_ACCESS_MLDSA_ALG (unset until Access signs with ML-DSA) and
+# DIVETEN_PROVINCES_PUBLIC (unset: only the owner reads provinces other than Quebec); see
+# docs/SETUP.md.
 
 on:
   workflow_dispatch:
@@ -145,8 +147,9 @@ jobs:
           DIVETEN_ACCESS_ADMIN_AUD: ${{ vars.DIVETEN_ACCESS_ADMIN_AUD }}
           DIVETEN_LEGACY_APP_SIGNIN: ${{ vars.DIVETEN_LEGACY_APP_SIGNIN }}
           DIVETEN_ACCESS_MLDSA_ALG: ${{ vars.DIVETEN_ACCESS_MLDSA_ALG }}
+          DIVETEN_PROVINCES_PUBLIC: ${{ vars.DIVETEN_PROVINCES_PUBLIC }}
           WRANGLER_SEND_METRICS: 'false'
-        run: bunx wrangler deploy --var "ACCESS_ISSUER:$DIVETEN_ACCESS_ISSUER" --var "ACCESS_AUD:$DIVETEN_ACCESS_AUD" --var "ACCESS_ADMIN_MODE:$DIVETEN_ACCESS_ADMIN_MODE" --var "ACCESS_ADMIN_AUD:$DIVETEN_ACCESS_ADMIN_AUD" --var "LEGACY_APP_SIGNIN:$DIVETEN_LEGACY_APP_SIGNIN" --var "ACCESS_MLDSA_ALG:$DIVETEN_ACCESS_MLDSA_ALG" --secrets-file "$RUNNER_TEMP/diveten-secrets.json"
+        run: bunx wrangler deploy --var "ACCESS_ISSUER:$DIVETEN_ACCESS_ISSUER" --var "ACCESS_AUD:$DIVETEN_ACCESS_AUD" --var "ACCESS_ADMIN_MODE:$DIVETEN_ACCESS_ADMIN_MODE" --var "ACCESS_ADMIN_AUD:$DIVETEN_ACCESS_ADMIN_AUD" --var "LEGACY_APP_SIGNIN:$DIVETEN_LEGACY_APP_SIGNIN" --var "ACCESS_MLDSA_ALG:$DIVETEN_ACCESS_MLDSA_ALG" --var "PROVINCES_PUBLIC:$DIVETEN_PROVINCES_PUBLIC" --secrets-file "$RUNNER_TEMP/diveten-secrets.json"
 
       - name: Delete Worker binding file
         if: always()

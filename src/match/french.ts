@@ -5,7 +5,7 @@ import type {
   DiverDates,
   DiverObservation,
 } from "../ingest/types.ts";
-import { normalizeName, oneEditApart } from "./names.ts";
+import { byProvince, normalizeName, oneEditApart } from "./names.ts";
 
 /** Whitespace, commas, periods, apostrophes and hyphens all separate words (hyphen last in the class). */
 const BREAKS = /[\s,.'’‘ʼ`‐‑–—-]+/u;
@@ -139,6 +139,17 @@ interface Edge {
 
 /** Same-key diver merges to run: a spanning tree of alias pairs per group, and the divers left out. */
 export function planFrenchMerges(
+  observations: DiverObservation[],
+  candidatePairs: AliasPair[],
+): FrenchMergePlan {
+  const plans = byProvince(observations).map((group) => provinceMerges(group, candidatePairs));
+  return {
+    pairs: plans.flatMap((plan) => plan.pairs),
+    skipped: plans.reduce((n, plan) => n + plan.skipped, 0),
+  };
+}
+
+function provinceMerges(
   observations: DiverObservation[],
   candidatePairs: AliasPair[],
 ): FrenchMergePlan {
@@ -287,6 +298,12 @@ interface NearAlias {
 
 /** Near-match candidates: two divers one edit apart in any meets (D3), scored 0.6, 0.8 or 1. */
 export function frenchNearCandidates(input: FrenchNearInput): CandidatePairInput[] {
+  return byProvince(input.observations).flatMap((observations) =>
+    provinceNearCandidates({ ...input, observations }),
+  );
+}
+
+function provinceNearCandidates(input: FrenchNearInput): CandidatePairInput[] {
   const root = (id: string): string => {
     let current = id;
     const seen = new Set<string>();

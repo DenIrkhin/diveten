@@ -803,6 +803,7 @@ async function routeIngest(request: Request, env: Bindings): Promise<Response> {
       .select([
         "m.source_file_id as sourceFileId",
         "ed.alias_id as aliasId",
+        "da.province as province",
         "da.normalized as normalized",
         "ed.diver_id as diverId",
         "d.sex as sex",
@@ -963,6 +964,7 @@ async function routeIngest(request: Request, env: Bindings): Promise<Response> {
            AND (SELECT diver_id FROM diver_alias WHERE id = json_extract(value, '$.aliasA')) IS NOT NULL
            AND (SELECT diver_id FROM diver_alias WHERE id = json_extract(value, '$.aliasB')) IS NOT NULL
            AND (SELECT diver_id FROM diver_alias WHERE id = json_extract(value, '$.aliasA')) != (SELECT diver_id FROM diver_alias WHERE id = json_extract(value, '$.aliasB'))
+           AND (SELECT province FROM diver_alias WHERE id = json_extract(value, '$.aliasA')) = (SELECT province FROM diver_alias WHERE id = json_extract(value, '$.aliasB'))
            ${nearGuard}
          ON CONFLICT (alias_a, alias_b) DO NOTHING`.compile(db),
     );

@@ -23,6 +23,8 @@ export interface Bindings extends Env {
   ACCESS_ADMIN_AUD?: string;
   ACCESS_MLDSA_ALG?: string;
   LEGACY_APP_SIGNIN?: string;
+  /** "on" opens every province to everyone; otherwise only the owner reads them (province.ts). */
+  PROVINCES_PUBLIC?: string;
 }
 
 type Part = "d1" | "r2";

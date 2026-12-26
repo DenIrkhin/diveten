@@ -1,8 +1,14 @@
 // A diver's totals over time, and the place of one total among stored results. Both compare totals
 // only as worker/app/personal-best.ts keys them.
 
+import { DEFAULT_PROVINCE } from "../../src/domain/province.ts";
 import type { Lang } from "../i18n.ts";
-import { type DiverHistoryRow, getPlacePool, type PoolResultRow } from "./data.ts";
+import {
+  type DiverHistoryRow,
+  type DiverResultsRow,
+  getPlacePool,
+  type PoolResultRow,
+} from "./data.ts";
 import {
   carryAgeGroup,
   comparableTotals,
@@ -98,7 +104,7 @@ function poolTotals(rows: PoolResultRow[]): Record<string, PoolTotal[]> {
 export async function bestPlace(
   db: D1Database,
   raw: R2Bucket,
-  history: readonly DiverHistoryRow[],
+  history: readonly DiverResultsRow[],
   slug: string,
   eventOrdinal: number,
   entryOrdinal: number,
@@ -109,6 +115,8 @@ export async function bestPlace(
   );
   if (!best) return null;
   const own = best.result;
+  // A total is placed among the results of its own meet's province.
+  const province = history.find((r) => r.slug === slug)?.province ?? DEFAULT_PROVINCE;
   const ageGroup = comparisonAgeGroup(best.ageGroup);
   // The C1 and C2 prelims too for a C total: a C final's carried dives are counted from them. And
   // events whose title names no group: their entries can print this one.
@@ -121,6 +129,7 @@ export async function bestPlace(
       comparisonAgeGroup(stored) === ageGroup ||
       carryAgeGroup(stored) === ageGroup,
     (rows) => JSON.stringify(poolTotals(rows)),
+    [province],
   );
   const results = (JSON.parse(body) as Record<string, PoolTotal[]>)[comparisonKey(best)] ?? [];
 
