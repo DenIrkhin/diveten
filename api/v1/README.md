@@ -25,6 +25,14 @@ token (Den, 2026-11-14). A missing or expired session gets Access's redirect to 
 A request that reaches the Worker without a valid assertion gets `401` JSON, and `503` when the
 Worker's Access settings are missing.
 
+### Open mode
+
+With the open switch on and Access no longer in front of the API (`docs/SETUP.md`, section 10),
+every read route also answers a request with no token, or with one the Worker cannot verify, as a
+reader with no email: `/api/v1/info` answers `"signedInAs": null`, which is how the app knows to
+show its tabs without a sign-in. Such requests are limited to 300 a minute per IP address; over
+that, `429` with `Retry-After: 60`. The start and legacy sign-in routes still need Access.
+
 ## App sign-in
 
 The app's "Se connecter" opens `GET /api/v1/app-sign-in/start` in Safari's login sheet
