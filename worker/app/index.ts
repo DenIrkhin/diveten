@@ -422,7 +422,14 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
     });
 
     const state: MeetsListState = { query, sort, dir, level, earlierSeasons };
-    return htmlResponse(renderMeetsPage(ctx, meets, state), 200, request.method, setCookie, lang);
+    return htmlResponse(
+      renderMeetsPage(ctx, meets, state),
+      200,
+      request.method,
+      setCookie,
+      lang,
+      province,
+    );
   }
 
   // A source file whose meet was merged into another keeps its URL: send it to the canonical slug.
@@ -454,6 +461,7 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
       request.method,
       setCookie,
       lang,
+      province,
     );
   }
 
@@ -483,6 +491,7 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
       request.method,
       setCookie,
       lang,
+      province,
     );
   }
 
@@ -520,6 +529,7 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
       request.method,
       setCookie,
       lang,
+      province,
     );
   }
 
@@ -534,6 +544,7 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
       request.method,
       setCookie,
       lang,
+      province,
     );
   }
 
@@ -548,7 +559,14 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
       .map(parseDiverId)
       .filter((id) => id !== null);
     const detail = await getDiveDetail(env.DB, env.RAW, code, athleteIds, open);
-    return htmlResponse(renderDivePage(ctx, code, detail), 200, request.method, setCookie, lang);
+    return htmlResponse(
+      renderDivePage(ctx, code, detail),
+      200,
+      request.method,
+      setCookie,
+      lang,
+      province,
+    );
   }
 
   if (pathname === "/clubs") {
@@ -594,7 +612,14 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
     });
 
     const state: ClubsListState = { query, sort, dir };
-    return htmlResponse(renderClubsPage(ctx, clubs, state), 200, request.method, setCookie, lang);
+    return htmlResponse(
+      renderClubsPage(ctx, clubs, state),
+      200,
+      request.method,
+      setCookie,
+      lang,
+      province,
+    );
   }
 
   const clubMatch = pathname.match(
@@ -616,6 +641,7 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
       request.method,
       setCookie,
       lang,
+      province,
     );
   }
 
@@ -630,6 +656,7 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
         request.method,
         setCookie,
         lang,
+        province,
       );
     }
     const rows = await searchVisibleDivers(env.DB, env.RAW, normalized, view);
@@ -641,6 +668,7 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
       request.method,
       setCookie,
       lang,
+      province,
     );
   }
 
@@ -689,6 +717,7 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
         request.method,
         setCookie,
         lang,
+        province,
       );
     }
     const query = (url.searchParams.get("q") ?? "").trim();
@@ -707,6 +736,7 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
       request.method,
       setCookie,
       lang,
+      province,
     );
   }
 
@@ -749,8 +779,15 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
         Number(athleteMatch[5]),
       );
       return place
-        ? htmlResponse(renderPlacePage(ctx, athlete, place), 200, request.method, setCookie, lang)
-        : htmlResponse(renderNotFoundPage(ctx), 404, request.method, setCookie, lang);
+        ? htmlResponse(
+            renderPlacePage(ctx, athlete, place),
+            200,
+            request.method,
+            setCookie,
+            lang,
+            province,
+          )
+        : htmlResponse(renderNotFoundPage(ctx), 404, request.method, setCookie, lang, province);
     }
     const view: AthleteView = url.searchParams.get("view") === "board" ? "board" : "meets";
     return htmlResponse(
@@ -761,6 +798,7 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
       request.method,
       setCookie,
       lang,
+      province,
     );
   }
 
@@ -778,12 +816,20 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
       request.method,
       setCookie,
       lang,
+      province,
     );
   }
 
   if (pathname === "/settings") {
     const followed = await listFollowedResults(env.DB, ctx.followedIds, open);
-    return htmlResponse(renderSettingsPage(ctx, followed), 200, request.method, setCookie, lang);
+    return htmlResponse(
+      renderSettingsPage(ctx, followed),
+      200,
+      request.method,
+      setCookie,
+      lang,
+      province,
+    );
   }
 
   return htmlResponse(renderNotFoundPage(ctx), 404, request.method, setCookie, lang, province);
