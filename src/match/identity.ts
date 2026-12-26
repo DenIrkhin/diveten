@@ -27,6 +27,8 @@ export interface KnownDiver {
   aliasId: string;
   sex: Sex;
   entries: Appearance[];
+  /** Their results in the meets being read again: no history, only whose clubs a pair can name. */
+  reread?: Appearance[];
   /** Never picked, only offered to the owner: someone else in this booklet, or held apart. */
   taken?: boolean;
   /** Has results in the booklet's province: wins among namesakes of one club. */
@@ -52,20 +54,25 @@ interface Cluster {
   clubs: string[];
   sex: Sex | null;
   couldBe: Cluster[];
+  /** Set for a synchro pair that either of two children can be: its clubs, never a stored diver. */
+  pair?: string;
+}
+
+/** What one child of the name has dived. */
+export interface Child {
+  sex: Sex | null;
+  entries: Appearance[];
 }
 
 const hasClubOf = (clubs: string[], others: string[]) =>
   clubs.some((club) => others.some((other) => sameClub(club, other)));
-
-const namedBy = (appearances: Appearance[]) =>
-  appearances.flatMap((a) => namedClubs(a.clubName, a.group));
 
 /** True when the result can be this person's: one sex, one birth year, no other club. */
 function fits(appearance: Appearance, cluster: Cluster) {
   return (
     !sexesClash(appearance.sex, cluster.sex) &&
     !birthYearConflict([...cluster.appearances, appearance]) &&
-    !clubsApart(namedBy([appearance]), namedBy(cluster.appearances))
+    !clubsApart([appearance], cluster.appearances)
   );
 }
 
@@ -76,11 +83,31 @@ function add(cluster: Cluster, appearance: Appearance, clubs: string[]) {
 }
 
 /**
+ * True when a label naming two clubs (a synchro pair) names the own club of more than one child of
+ * the name, so either can be the one and the other club the partner's. `stored` are separate
+ * divers; a result of `read`, from this booklet, may be any of them that shares its club.
+ */
+export function pairOfTwo(pair: Appearance, stored: Child[], read: Child[]): boolean {
+  const named = namedClubs(pair.clubName, pair.group);
+  if (named.length < 2 || realClubs(pair.clubName, pair.group).length > 0) return false;
+  const claims = (children: Child[]) =>
+    children.flatMap(({ sex, entries }) => {
+      if (sexesClash(sex, pair.sex) || birthYearConflict([...entries, pair])) return [];
+      const own = entries.flatMap((entry) => realClubs(entry.clubName, entry.group));
+      return hasClubOf(own, named) ? [own] : [];
+    });
+  const divers = claims(stored);
+  const all = [...divers, ...claims(read)];
+  return divers.length > 1 || all.some((a) => all.some((b) => !hasClubOf(a, b)));
+}
+
+/**
  * The people one booklet's results under one name are. Two clubs at one meet are two people, and so
  * are age groups no birth year fits. A result without a club of its own (none printed, a country, a
- * provincial team or a synchro pair's two) goes with the only person it fits.
+ * provincial team or a synchro pair's two) goes with the only person it fits, except a pair that
+ * two children's clubs are in.
  */
-function peopleOf(appearances: Appearance[]): Cluster[] {
+function peopleOf(appearances: Appearance[], stored: Child[]): Cluster[] {
   const clubbed: Array<[Appearance, string[]]> = [];
   const clubless: Appearance[] = [];
   for (const appearance of appearances) {
@@ -100,8 +127,17 @@ function peopleOf(appearances: Appearance[]): Cluster[] {
     else open(appearance, clubs);
   }
   for (const appearance of clubless) {
-    const homes = clusters.filter((c) => fits(appearance, c));
-    if (homes.length === 1) add(homes[0] as Cluster, appearance, []);
+    const homes = clusters.filter((c) => c.pair === undefined && fits(appearance, c));
+    const read = clusters.map((c) => ({ sex: c.sex, entries: c.appearances }));
+    if (pairOfTwo(appearance, stored, read)) {
+      const pair = namedClubs(appearance.clubName, appearance.group).sort().join();
+      const same = clusters.find((c) => c.pair === pair && fits(appearance, c));
+      if (same) add(same, appearance, []);
+      else {
+        open(appearance, [], homes);
+        (clusters.at(-1) as Cluster).pair = pair;
+      }
+    } else if (homes.length === 1) add(homes[0] as Cluster, appearance, []);
     else open(appearance, [], homes);
   }
   return clusters;
@@ -112,13 +148,17 @@ function peopleOf(appearances: Appearance[]): Cluster[] {
  * when exactly one of those the results fit has dived for the club; or, when either side prints no
  * club, when exactly one diver fits at all. Each stored diver is at most one person of a booklet.
  * A label naming two clubs (a synchro pair) is neither's history, but results whose labels share no
- * club are never one diver's.
+ * club are never one diver's. A pair that either of two children can be is a diver of its own, for
+ * the owner to place.
  */
 export function assignDivers(appearances: Appearance[], known: KnownDiver[]): Person[] {
   const knownClubs = known.map((diver) =>
     diver.entries.flatMap((entry) => realClubs(entry.clubName, entry.group)),
   );
-  const clusters = peopleOf(appearances);
+  const clusters = peopleOf(
+    appearances,
+    known.map(({ sex, entries, reread = [] }) => ({ sex, entries: [...entries, ...reread] })),
+  );
   const fitting = clusters.map((cluster) =>
     known.flatMap((diver, i) => {
       if (sexesClash(diver.sex, cluster.sex)) return [];
@@ -132,12 +172,18 @@ export function assignDivers(appearances: Appearance[], known: KnownDiver[]): Pe
     const local = sameHistory.filter((i) => known[i]?.local);
     if (local.length === 1) sameHistory = local;
     let pick: number | undefined;
+    if (cluster.pair !== undefined) return pick;
     if (sameHistory.length === 1) pick = sameHistory[0];
-    else if (sameHistory.length === 0 && free.length === 1) {
-      const only = free[0] as number;
-      const own = cluster.clubs.length === 0 || (knownClubs[only] as string[]).length === 0;
-      const stored = (known[only] as KnownDiver).entries;
-      if (own && !clubsApart(namedBy(cluster.appearances), namedBy(stored))) pick = only;
+    else if (sameHistory.length === 0) {
+      // With no club to tell them apart, the one who has dived in this province.
+      const rest =
+        free.length > 1 && cluster.clubs.length === 0 ? free.filter((i) => known[i]?.local) : free;
+      if (rest.length === 1) {
+        const only = rest[0] as number;
+        const own = cluster.clubs.length === 0 || (knownClubs[only] as string[]).length === 0;
+        const stored = (known[only] as KnownDiver).entries;
+        if (own && !clubsApart(cluster.appearances, stored)) pick = only;
+      }
     }
     if (pick !== undefined) taken.add(pick);
     return pick;

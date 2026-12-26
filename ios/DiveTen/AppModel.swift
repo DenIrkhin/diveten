@@ -32,6 +32,7 @@ final class AppModel {
     private static let clubFollowsKey = "followedClubs"
     private static let reviewPromptKey = "reviewPrompt"
     private static let provinceKey = "province"
+    private static let openKey = "openAccess"
     private static let offeredProvincesKey = "offeredProvinces"
     /// This build's version (`MARKETING_VERSION`): the rating prompt asks at most once per version.
     private static let appVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
@@ -99,6 +100,11 @@ final class AppModel {
     private let fixedToday: String?
     private(set) var token: String? = nil
     private(set) var info: Info? = nil
+    /// The site answers without a sign-in: the last `/api/v1/info` reply named nobody. Kept in
+    /// `UserDefaults`, so a launch offline opens on the tabs; Access's refusal of any request ends it.
+    private(set) var isOpen = false
+    /// The tabs show with a token, or without one while the site is open; else the welcome page.
+    var showsTabs: Bool { token != nil || isOpen }
     /// The province last chosen in Réglages, kept in `UserDefaults`.
     private var chosenProvince: Province
     /// The provinces the signed-in account may pick, from the last `/api/v1/info` reply: kept in
@@ -151,6 +157,7 @@ final class AppModel {
                 Self.removeDiverIndexes()
             }
             isUITesting = true
+            let open = arguments.contains("-ui-testing-open")
             let signInRequested = ["-ui-testing-signin-callback", "-ui-testing-signin-cancel", "-ui-testing-signin-rejected"]
                 .contains(where: arguments.contains)
             if let flag = arguments.firstIndex(of: "-AppleLanguages"), arguments.indices.contains(flag + 1) {
@@ -161,6 +168,7 @@ final class AppModel {
                 signedOut: arguments.contains("-ui-testing-signed-out"),
                 offline: offline,
                 signIn: signInRequested,
+                open: open,
                 requestLog: uiTestRequestLog)
             fixedToday = environment["DIVETEN_TODAY"]
             if arguments.contains("-ui-testing-widget") { uiTestWidgetFixtures = environment["DIVETEN_FIXTURES"] }
@@ -184,7 +192,7 @@ final class AppModel {
             // `-ui-testing-token-expired` it starts with a token the test network refuses, as when
             // Access ends a session, so the first load's 401 brings the welcome page back.
             let expired = arguments.contains("-ui-testing-token-expired")
-            token = signInRequested && !expired ? nil : "ui-testing"
+            token = open || signInRequested && !expired ? nil : "ui-testing"
             uiTestStartedWithoutToken = token == nil
             return
         }
@@ -193,6 +201,7 @@ final class AppModel {
         transport = URLSessionTransport()
         fixedToday = nil
         token = Keychain.readToken()
+        isOpen = UserDefaults.standard.bool(forKey: Self.openKey)
     }
 
     /// The API client. In sample-data mode it uses the sample transport and no offline store or diver list, so no
@@ -202,7 +211,8 @@ final class AppModel {
             return APIClient(baseURL: Site.url, token: token, transport: Self.sampleTransport)
         }
         return APIClient(
-            baseURL: Site.url, token: token, province: province, transport: transport, store: store,
+            baseURL: Site.url, token: token, isOpen: isOpen, province: province, transport: transport,
+            store: store,
             diverIndex: DiverIndexStore(file: Self.diverIndexFile(province)))
     }
 
@@ -271,13 +281,15 @@ final class AppModel {
         }
     }
 
-    /// Asks `/api/v1/info` who is signed in; Réglages shows the email.
+    /// Asks `/api/v1/info` who is signed in; Réglages shows the email. A reply that names nobody,
+    /// with or without a token sent, means the site is open without a sign-in.
     func refreshInfo() async {
-        guard token != nil, case .success(let fresh)? = await load({ try await $0.info() }) else {
+        guard case .success(let fresh)? = await load({ try await $0.info() }) else {
             return
         }
         info = fresh
         guard !isSampleMode else { return }
+        setOpen(fresh.signedInAs == nil)
         offeredProvinces = Province.offered(fresh.provinces)
         UserDefaults.standard.set(offeredProvinces.map(\.rawValue), forKey: Self.offeredProvincesKey)
     }
@@ -351,7 +363,7 @@ final class AppModel {
     /// old (`APIClient.refreshDiverIndex`). Never in sample-data mode or signed out; a failure
     /// changes nothing and shows no sign-in.
     func refreshDiverIndex() async {
-        guard !isSampleMode, token != nil else { return }
+        guard !isSampleMode, showsTabs else { return }
         await client.refreshDiverIndex()
     }
 
@@ -376,7 +388,8 @@ final class AppModel {
         Keychain.save(
             WidgetSettings(
                 follows: follows.ids, language: language.rawValue,
-                province: province == .qc ? nil : province.rawValue))
+                province: province == .qc ? nil : province.rawValue,
+                open: isOpen ? true : nil))
     }
 
     /// The reply's results of divers this device still follows, in the reply's order.
@@ -447,7 +460,7 @@ final class AppModel {
     /// Keeps that the app asked in this version and counts the ask; `RootView` then shows Apple's
     /// prompt. Never on the welcome page, while a sign-in runs, or with the sample data.
     private func askForReview() {
-        guard token != nil, !isSigningIn, !isSampleMode else { return }
+        guard showsTabs, !isSigningIn, !isSampleMode else { return }
         reviewPrompt.asked(in: Self.appVersion)
         saveReviewPrompt()
         reviewAsks += 1
@@ -574,10 +587,16 @@ final class AppModel {
     /// follows stay: the same person signs in again.
     private func forgetToken() {
         if !isUITesting { Keychain.deleteToken() }
+        setOpen(false)
         token = nil
         info = nil
         followed = .loading
         clubList = .loading
+    }
+
+    private func setOpen(_ open: Bool) {
+        isOpen = open
+        if !isUITesting { UserDefaults.standard.set(open, forKey: Self.openKey) }
     }
 
     /// Saves a follow list on the device; never in sample-data mode.

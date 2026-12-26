@@ -21,11 +21,13 @@ export interface TestWorkerOptions {
   legacyAppSignin?: string | null;
   /** The switch that opens every province to everyone; binding omitted when unset. */
   provincesPublic?: string;
+  /** The open-mode switch; binding omitted when unset. */
+  openAccess?: string;
 }
 
 const MIGRATIONS_DIR = resolve(__dirname, "../../db/migrations");
-// The test Worker runs with the flags production deploys with.
-const { compatibility_flags: COMPATIBILITY_FLAGS } = unstable_readConfig({
+// The test Worker runs with the flags and request limits production deploys with.
+const { compatibility_flags: COMPATIBILITY_FLAGS, ratelimits: RATE_LIMITS } = unstable_readConfig({
   config: resolve(__dirname, "../../wrangler.jsonc"),
 });
 
@@ -188,6 +190,9 @@ export async function createTestWorker(options: TestWorkerOptions = {}): Promise
     RAW: { type: "r2", name: `m2-test-raw-${id}` },
     ASSETS: { type: "worker", worker: "assets" },
   };
+  for (const { name, namespace_id, simple } of RATE_LIMITS) {
+    envBindings[name] = { type: "rate-limit", namespace: namespace_id, simple };
+  }
 
   if (options.ingestToken !== undefined) {
     envBindings.INGEST_TOKEN = { type: "text", value: options.ingestToken };
@@ -212,6 +217,9 @@ export async function createTestWorker(options: TestWorkerOptions = {}): Promise
   }
   if (options.provincesPublic !== undefined) {
     envBindings.PROVINCES_PUBLIC = { type: "text", value: options.provincesPublic };
+  }
+  if (options.openAccess !== undefined) {
+    envBindings.OPEN_ACCESS = { type: "text", value: options.openAccess };
   }
   if (options.accessMldsaAlg !== undefined) {
     envBindings.ACCESS_MLDSA_ALG = { type: "text", value: options.accessMldsaAlg };

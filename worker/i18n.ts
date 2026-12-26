@@ -1028,6 +1028,7 @@ export type AppKey =
   | "languageHint"
   | "province"
   | "calendarNoProvince"
+  | "noMeetsProvince"
   | "offline"
   | "offlineNote"
   | "dataSources"
@@ -1129,14 +1130,19 @@ export type AppKey =
   | "diveRecordNote"
   | "diveNeverDone";
 
-export const PROVINCE_NAMES: Record<Province, Record<Lang, string>> = {
-  QC: { fr: "Québec", en: "Quebec" },
-  ON: { fr: "Ontario", en: "Ontario" },
-  BC: { fr: "Colombie-Britannique", en: "British Columbia" },
-  AB: { fr: "Alberta", en: "Alberta" },
-  SK: { fr: "Saskatchewan", en: "Saskatchewan" },
-  MB: { fr: "Manitoba", en: "Manitoba" },
-  NL: { fr: "Terre-Neuve-et-Labrador", en: "Newfoundland and Labrador" },
+/** Each province's name, and `inFr`, the French "in that province". */
+export const PROVINCE_NAMES: Record<Province, Record<Lang | "inFr", string>> = {
+  QC: { fr: "Québec", en: "Quebec", inFr: "au Québec" },
+  ON: { fr: "Ontario", en: "Ontario", inFr: "en Ontario" },
+  BC: { fr: "Colombie-Britannique", en: "British Columbia", inFr: "en Colombie-Britannique" },
+  AB: { fr: "Alberta", en: "Alberta", inFr: "en Alberta" },
+  SK: { fr: "Saskatchewan", en: "Saskatchewan", inFr: "en Saskatchewan" },
+  MB: { fr: "Manitoba", en: "Manitoba", inFr: "au Manitoba" },
+  NL: {
+    fr: "Terre-Neuve-et-Labrador",
+    en: "Newfoundland and Labrador",
+    inFr: "à Terre-Neuve-et-Labrador",
+  },
 };
 
 export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
@@ -1291,6 +1297,7 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
       "Changez de langue avec FR ou EN, dans la barre du haut ou en bas du menu latéral.",
     province: "Province",
     calendarNoProvince: "Pas encore de calendrier pour cette province.",
+    noMeetsProvince: "Aucune compétition publiée {province} pour l'instant.",
     offline: "Hors ligne",
     offlineNote:
       "Les pages que vous ouvrez sont gardées sur cet appareil pour les consulter hors ligne. La recherche d'athlètes marche aussi hors ligne une fois Athlètes ouvert en ligne.",
@@ -1523,6 +1530,7 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
       "Change the language with FR or EN, in the top bar or at the bottom of the side menu.",
     province: "Province",
     calendarNoProvince: "No calendar for this province yet.",
+    noMeetsProvince: "No {province} meets published yet.",
     offline: "Offline",
     offlineNote:
       "Pages you open are kept on this device so you can read them offline. Athlete search also works offline once you have opened Athletes online.",

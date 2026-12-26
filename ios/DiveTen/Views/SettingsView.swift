@@ -58,7 +58,8 @@ struct SettingsView: View {
                         SectionTitle(text: t(.sampleData))
                     }
                     .surfaceRow()
-                } else {
+                } else if !model.isOpen {
+                    // An open site has no account to show or leave.
                     Section {
                         if let info = model.info {
                             if let email = info.signedInAs {

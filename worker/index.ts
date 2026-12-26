@@ -3,7 +3,8 @@
 // app site association file and the two public app sign-in paths (/api/v1/app-sign-in/callback and
 // /exchange) are public too; /admin* requires the owner's Access token, /api/v1/* is the iOS app's
 // read-only JSON API behind Access, and every other path checks Access and serves published
-// results or static assets through handleApp.
+// results or static assets through handleApp. In open mode (open-mode.ts) the app pages and the
+// read API also answer without Access.
 // Eligible old-host pages redirect to diveten.com, after auth for private pages.
 // email() takes the mail Email Routing sends for the test address (test-mail.ts).
 
@@ -12,6 +13,7 @@ import { handleApiV1, OLD_HOST } from "./api/v1.ts";
 import { handleApp } from "./app/index.ts";
 import { handleIngest } from "./ingest.ts";
 import { redirectOldHostPage } from "./old-host-redirect.ts";
+import { isOpen } from "./open-mode.ts";
 import { handlePublicPage } from "./public-pages.ts";
 import { receiveTestMail } from "./test-mail.ts";
 export interface Bindings extends Env {
@@ -25,6 +27,8 @@ export interface Bindings extends Env {
   LEGACY_APP_SIGNIN?: string;
   /** "on" opens every province to everyone; otherwise only the owner reads them (province.ts). */
   PROVINCES_PUBLIC?: string;
+  /** "on" lets the site and the read API answer without a sign-in (open-mode.ts). */
+  OPEN_ACCESS?: string;
 }
 
 type Part = "d1" | "r2";
@@ -112,7 +116,10 @@ export default {
     }
 
     if (pathname === "/privacy" || pathname === "/support") {
-      return redirectOldHostPage(request, url) ?? handlePublicPage(request, pathname);
+      return (
+        redirectOldHostPage(request, url) ??
+        handlePublicPage(request, pathname, isOpen(request, env))
+      );
     }
 
     if (pathname.startsWith("/admin")) {

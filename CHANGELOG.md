@@ -3,6 +3,9 @@
 ## Unreleased
 - Results of a meet in a province other than Quebec no longer join an athlete known only from
   elsewhere: they start their own record, listed in admin > Duplicates for the owner to join.
+- DiveTen can be opened without sign-in, on the web and in the iOS app, behind a switch that is off:
+  nothing is open today. Open, it stays out of search engines and limits how fast one address can
+  read; the admin pages keep their sign-in.
 - A new or changed booklet is read more completely: a club printed after its tier mark ("T1")
   is the club itself, a group code with a tier is no longer taken for a club, and dive lines with
   no position letter, a dot for the difficulty or a score run into it are read. Booklets already
