@@ -229,8 +229,9 @@ async function eitherPairs(
 
 /**
  * The aliases a re-read keeps, so a stored page stays as it is: who held this name under this club
- * label, and among several namesakes the one with this group and total; else who alone held the
- * name, unless another of its results keeps its label and this one's club, sex or age says it is
+ * label, and among several namesakes the one with this group and total, also under a label read
+ * differently; else who alone held the name, unless another of its results keeps its label and this
+ * one's club, sex or age says it is
  * someone else's. A result under no old label that is in `either` is nobody's.
  */
 function keptAliases(printed: Printed[], held: HeldResult[], either: ReadonlySet<string>) {
@@ -251,6 +252,24 @@ function keptAliases(printed: Printed[], held: HeldResult[], either: ReadonlySet
       (r) => !matched.has(r) && r.group_name === p.appearance.group && r.total === p.total,
     );
     if (row) keep(p, row);
+  }
+  // Several divers held the name: a result under a label read differently is still the one stored
+  // result with its group and total, when only one of each is left.
+  const alike = (p: Printed, name: string, group: string, total: number) =>
+    !labelled(p) && name === p.normalized && group === p.appearance.group && total === p.total;
+  const unread = printed.filter((p) => !kept.has(p.slot) && !either.has(p.slot));
+  for (const p of unread) {
+    const named = byName.get(p.normalized) ?? [];
+    if (new Set(named.map((r) => r.alias_id)).size < 2) continue;
+    const rows = named.filter(
+      (r) => !matched.has(r) && alike(p, r.normalized, r.group_name, r.total),
+    );
+    const twin = unread.some((o) => o !== p && alike(p, o.normalized, o.appearance.group, o.total));
+    const row = rows[0];
+    if (rows.length !== 1 || !row || twin) continue;
+    // Every result that diver had in the meet must allow it, not only the matched one.
+    const theirs = named.filter((r) => r.alias_id === row.alias_id);
+    if (!anothers(p.appearance, theirs)) keep(p, row);
   }
   for (const p of printed) {
     if (kept.has(p.slot)) continue;
