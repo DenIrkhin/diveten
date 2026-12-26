@@ -734,6 +734,7 @@ describe("migration 0023 on stored links", () => {
         ["on", "away", "aw"],
         ["on2", "away", "aw"],
         ["mb", "away", "aw"],
+        ["mb", "known", "ka"],
       ];
       for (const [i, [meet, diver, alias]] of results.entries()) {
         statements.push(
@@ -752,26 +753,32 @@ describe("migration 0023 on stored links", () => {
            JOIN diver_alias a ON a.id = ed.alias_id ORDER BY en.id`,
       );
       expect(links.every((l) => l.owner === l.diver)).toBe(true);
-      const [qc, on, kept, awayOn, awayOn2, awayMb] = links;
-      // Quebec and public results stay; the Ontario one moved to a record of its own.
+      const [qc, on, kept, awayOn, awayOn2, awayMb, mb] = links;
+      // Quebec and public results stay; each other province's moved to a record of its own.
       expect([qc.diver, kept.diver]).toEqual(["known", "known"]);
-      expect(on.diver).not.toBe("known");
+      expect(new Set([on.diver, mb.diver, "known"]).size).toBe(3);
       // A record known from no staying meet keeps its home province's results.
       expect([awayOn.diver, awayOn2.diver]).toEqual(["away", "away"]);
       expect(awayMb.diver).not.toBe("away");
       expect(await all("SELECT hidden FROM diver ORDER BY hidden")).toEqual([
         { hidden: 0 },
         { hidden: 0 },
+        { hidden: 0 },
         { hidden: 1 },
         { hidden: 1 },
       ]);
-      expect(await all("SELECT status, alias_a, alias_b FROM merge_candidate ORDER BY 2")).toEqual(
+      const offered = await all<{ status: string; alias_a: string; alias_b: string }>(
+        "SELECT status, alias_a, alias_b FROM merge_candidate",
+      );
+      expect(offered.map((c) => `${c.status} ${[c.alias_a, c.alias_b].sort()}`).sort()).toEqual(
         [
           ["ka", on.alias],
+          ["ka", mb.alias],
+          [on.alias, mb.alias],
           ["aw", awayMb.alias],
         ]
-          .map(([a, b]) => ({ status: "open", alias_a: a < b ? a : b, alias_b: a < b ? b : a }))
-          .sort((x, y) => (x.alias_a < y.alias_a ? -1 : 1)),
+          .map((pair) => `open ${pair.sort()}`)
+          .sort(),
       );
       expect(await all("SELECT * FROM pragma_foreign_key_check")).toEqual([]);
     } finally {

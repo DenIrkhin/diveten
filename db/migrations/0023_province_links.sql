@@ -3,7 +3,8 @@
 -- the record of a diver who is known elsewhere, for a record of their own, offered as a duplicate.
 -- A record keeps its Quebec and national results and those of meets public before provinces; a
 -- record with neither keeps its home province's, or else its largest one's. Each split is undone by
--- merging the pair in admin > Duplicates.
+-- merging the pair in admin > Duplicates. Two new records of one diver are offered to each other
+-- too, so the reconcile pass leaves them to the owner as well.
 
 -- Where each result was, and whether its meet is one that always stays on the record.
 CREATE TABLE split_row AS
@@ -74,7 +75,11 @@ WHERE (entry_id, position) IN (SELECT entry_id, position FROM split_row);
 
 INSERT INTO merge_candidate (id, alias_a, alias_b, score, status)
 SELECT lower(hex(randomblob(16))), MIN(alias_id, new_id), MAX(alias_id, new_id), 1, 'open'
-FROM split_alias;
+FROM split_alias
+UNION ALL
+SELECT lower(hex(randomblob(16))), a.new_id, b.new_id, 1, 'open'
+FROM split_alias a JOIN split_alias b
+  ON b.diver_id = a.diver_id AND b.province <> a.province AND a.new_id < b.new_id;
 
 UPDATE data_version SET version = version + 1, results_version = results_version + 1 WHERE id = 1;
 
