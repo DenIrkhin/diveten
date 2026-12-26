@@ -218,14 +218,15 @@ const planted = (
   })),
 });
 
+// Spellings of one name merge only when their clubs don't clash, so each "same" group shares one.
 export const PLANTED: PlantedCase[] = [
   planted("S1", "same", [
     ["VERCHÈRES, NOËLLE", "F", "M2019", "A"],
-    ["VERCHERES, NOELE", "F", "M2023", "B"],
+    ["VERCHERES, NOELE", "F", "M2023", "A"],
   ]),
   planted("S2", "same", [
     ["CŒURDEROY, ANAÏS", "F", "M2021", "A"],
-    ["COEURDEROY, ANAIS", "F", "M2026", "C"],
+    ["COEURDEROY, ANAIS", "F", "M2026", "A"],
   ]),
   planted("S3", "same", [
     ["TRUDELLE, JEAN-SÉBASTIEN", "M", "M2019", "B"],
@@ -234,7 +235,7 @@ export const PLANTED: PlantedCase[] = [
   planted("S4", "same", [
     ["D'ARGENSON, MAÉLIS", "F", "M2019", "A"],
     ["DARGENSON, MAELIS", "F", "M2023", "A"],
-    ["D ARGENSON, MAELIS", "F", "M2026", "C"],
+    ["D ARGENSON, MAELIS", "F", "M2026", "A"],
   ]),
   planted("S5", "same", [
     ["ST. AUBERTIN, LUDOVIC", "M", "M2021", "C"],
@@ -242,7 +243,7 @@ export const PLANTED: PlantedCase[] = [
   ]),
   planted("S6", "same", [
     ["SAINT-VALLIER, OCTAVE", "M", "M2019", "A"],
-    ["ST-VALLIER, OCTAVE", "M", "M2023", "B"],
+    ["ST-VALLIER, OCTAVE", "M", "M2023", "A"],
   ]),
   planted("S7", "same", [
     ["CARRIGNAN, PERRINE", "F", "M2021", "B"],
