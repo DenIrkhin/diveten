@@ -379,7 +379,8 @@ DROP TABLE fix_dive_entry;
 DROP TABLE fix_dive;
 
 -- 4. A meet published twice: the second copy is unpublished while the first is published and holds
---    every one of its results (same diver, same total).
+--    every one of its results (same diver, same total). All three start before 2026-08-15, so the
+--    nightly never publishes them again (worker/auto-publish.ts).
 CREATE TABLE fix_hide (file TEXT, keep TEXT);
 INSERT INTO fix_hide VALUES
   ('dc6abaac1583b1ef96f05d3cf0a20273a8f5ef6651c5823ef0d2eab09491caee', '1acd74a72d49ff2a9dbf439d27a0ac72836348118fab42654e80322f49b62dea'),

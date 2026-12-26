@@ -11,7 +11,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { BackupError, check, type Deps } from "../scripts/d1-backup.ts";
+import { BackupError, check, type Deps, report } from "../scripts/d1-backup.ts";
 
 const REPO = resolve(__dirname, "..");
 const ADDRESS = "https://signed.example/export?key=abc";
@@ -102,7 +102,7 @@ function setUp(migration?: { name: string; sql: string }) {
     ["d1-export.sql", "d1-original.sqlite", "d1-copy.sqlite"].filter((file) =>
       existsSync(join(temp, file)),
     );
-  return { deps, calls, lines, answers, leftovers };
+  return { deps, live, calls, lines, answers, leftovers };
 }
 
 describe("D1 backup before a migration", () => {
@@ -139,6 +139,30 @@ describe("D1 backup before a migration", () => {
     expect(leftovers()).toEqual([]);
   });
 
+  test("stops when the restored copy holds other row counts than the live database", async () => {
+    const { deps, live, leftovers } = setUp({ name: "a.sql", sql: "SELECT 1;" });
+    const run = deps.wrangler;
+    deps.wrangler = async (args) => {
+      const answer = await run(args);
+      // A row that the export, already written, does not hold.
+      if (args[1] === "export") {
+        live.exec("INSERT INTO diver (id, display_name, sex) VALUES ('d3','LATE, C','F')");
+      }
+      return answer;
+    };
+    await expect(check(deps)).rejects.toThrow("diver 2 of 3");
+    expect(leftovers()).toEqual([]);
+  });
+
+  test("reads back how many rows each data fix changed", async () => {
+    const { deps, live, lines } = setUp();
+    live.exec(
+      "INSERT INTO data_fix_log VALUES ('0024','entry','n1','c1','c2'), ('0024','entry','n2','c1','c2')",
+    );
+    await report(deps);
+    expect(lines).toEqual(["live data fix 0024: entry rows changed: 2"]);
+  });
+
   test("stops when the export fails, without repeating what wrangler printed", async () => {
     const { deps, answers, leftovers } = setUp({ name: "a.sql", sql: "SELECT 1;" });
     answers["d1 export diveten"] = 1;
@@ -147,4 +171,37 @@ describe("D1 backup before a migration", () => {
     expect(String(error)).not.toContain(ADDRESS);
     expect(leftovers()).toEqual([]);
   });
+});
+
+test("0024 changes a listed result's club only while the result is as it was listed", () => {
+  const db = new Database(":memory:");
+  const migrations = join(REPO, "db/migrations");
+  const files = [...new Bun.Glob("*.sql").scanSync(migrations)].sort();
+  for (const name of files.filter((file) => file < "0024")) {
+    db.exec(readFileSync(join(migrations, name), "utf8"));
+  }
+  // The first listed result, as it was stored, and a second one whose total has changed since.
+  db.exec(`
+    INSERT INTO source_file VALUES ('s1','u',
+      'a6494d41e4e6152ae4abaff59ef1c889b66cdd12815f6c7f9e41df9014760192',
+      '2026-01-01','iss_booklet','1','ingested','k','[]');
+    INSERT INTO meet (id, slug, name, source_file_id) VALUES ('m1','m','M','s1');
+    INSERT INTO event (id, meet_id, source_ordinal, source_line, title, age_group)
+      VALUES ('e1','m1',1,1,'T','A');
+    INSERT INTO club (id, code, name) VALUES ('c1','T1 FR VALLEY','x'), ('c2','FR VALLEY','y');
+    INSERT INTO club_alias (club_id, raw_code, normalized)
+      VALUES ('c1','T1 FR VALLEY','T1 FR VALLEY'), ('c2','FR VALLEY','FR VALLEY');
+    INSERT INTO entry (id, event_id, source_ordinal, source_line, group_name, club_id, raw_club, total, status)
+      VALUES ('n1','e1',1,3507,'G','c1','T1 FR VALLEY',241.1,'ranked'),
+             ('n2','e1',2,4435,'G','c1','T1 BOARDWORKS',1,'ranked');
+  `);
+  db.exec(readFileSync(join(migrations, "0024_booklet_data_fixes.sql"), "utf8"));
+  expect(db.query("SELECT id, club_id FROM entry ORDER BY id").all()).toEqual([
+    { id: "n1", club_id: "c2" },
+    { id: "n2", club_id: "c1" },
+  ]);
+  expect(db.query("SELECT id, old, new FROM data_fix_log WHERE kind = 'entry'").all()).toEqual([
+    { id: "n1", old: "c1", new: "c2" },
+  ]);
+  db.close();
 });

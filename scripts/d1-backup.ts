@@ -154,9 +154,16 @@ async function compareRowCounts(deps: Deps, copy: string): Promise<void> {
   deps.log(`restored copy: ${COUNTED.length} tables, ${total} rows, as many as the live ones`);
 }
 
+/** The numbers are for the reader of the log: a query that no longer runs stops nothing. */
 function printCounts(deps: Deps, copy: string): void {
   const sql = readFileSync(join(deps.root, "scripts/mixed-pages-count.sql"), "utf8");
-  const rows = onCopy("page counts", copy, (db) => db.query<Row, []>(sql).all());
+  let rows: Row[];
+  try {
+    rows = onCopy("page counts", copy, (db) => db.query<Row, []>(sql).all());
+  } catch {
+    deps.log("::warning::page counts: the query no longer runs on this database");
+    return;
+  }
   deps.log(`page counts: ${rows.length} rows (a scope with no row counts zero)`);
   for (const row of rows) {
     const cells = Object.entries(row).map(([column, value]) => {
@@ -296,9 +303,8 @@ export async function report(deps: Deps): Promise<void> {
     "SELECT fix, kind, COUNT(*) AS n FROM data_fix_log GROUP BY fix, kind ORDER BY fix, kind",
   );
   for (const row of rows) {
-    deps.log(
-      `live data fix ${Number(row.fix)}: ${String(row.kind)} rows changed: ${Number(row.n)}`,
-    );
+    const fix = /^\d{4}$/.test(String(row.fix)) ? String(row.fix) : "?";
+    deps.log(`live data fix ${fix}: ${String(row.kind)} rows changed: ${Number(row.n)}`);
   }
 }
 
