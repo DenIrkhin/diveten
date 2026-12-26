@@ -376,6 +376,16 @@ export async function discoverPdfs(
     .map(([url]) => url);
 }
 
+/** The listed booklets a pass still has to fetch: neither linked by a source page nor stored. */
+export function unreadListedBooklets(
+  linked: readonly string[],
+  listed: readonly string[],
+  stored: readonly { url: string }[],
+): string[] {
+  const seen = new Set([...linked, ...stored.map((file) => file.url)]);
+  return listed.filter((url) => !seen.has(url));
+}
+
 /** The source pages after the season index is expanded, and the seasons found, newest first. */
 export interface ExpandedSeasons {
   pages: string[];
@@ -1152,8 +1162,7 @@ export async function runIngest(
       if (pdfUrls.length === 0) {
         throw new Error("no supported booklets: zero PDF links discovered");
       }
-      const linked = new Set(pdfUrls);
-      pdfUrls.push(...opts.listedBooklets.filter((url) => !linked.has(url)));
+      pdfUrls.push(...unreadListedBooklets(pdfUrls, opts.listedBooklets, state.files));
 
       // 3. Process each PDF, newest season first (see discoverPdfs)
       for (let i = 0; i < pdfUrls.length; i++) {
@@ -1259,6 +1268,15 @@ export async function runIngest(
             if (postUnanswered) rowsUsed += BOOKLET_ROW_CEILING;
             if (http?.signal?.aborted) {
               throw err;
+            }
+            // A listed booklet its site has removed: nothing to read there, and nothing to fix nightly.
+            if (
+              err instanceof HttpStatusError &&
+              (err.status === 404 || err.status === 410) &&
+              opts.listedBooklets.includes(pdfUrl)
+            ) {
+              console.error(`Listed booklet gone: HTTP ${err.status} (${pdfUrl})`);
+              continue;
             }
             if (err instanceof NotPdfError) {
               console.error(`Booklet not a PDF (${pdfUrl}): ${err.message}`);

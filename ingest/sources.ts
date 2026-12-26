@@ -323,7 +323,7 @@ const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 
 export interface RedirectFetchOptions {
   maxRedirects?: number;
-  /** A booklet download: may follow a redirect to Squarespace's file host, or start at a Plongeon Québec file there. */
+  /** A booklet download: may follow a redirect to Squarespace's file host, or start at a Plongeon Québec file there or at a listed booklet. */
   allowFileHostRedirects?: boolean;
   http?: HttpRetryOptions;
 }

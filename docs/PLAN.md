@@ -202,7 +202,7 @@ Healthchecks flag it.
 ## Past seasons
 
 The nightly reads the season pages the Plongeon Québec results index links, the older season pages it no
-longer links (`ARCHIVE_SEASON_PAGES`, 2010-11 to 2021-22; 2011-12 has no page) and the diving.ca links from
+longer links (`ARCHIVE_SEASON_PAGES`, 2010-11 to 2021-22) and the diving.ca links from
 2010-11 on (`FIRST_SEASON_START_YEAR = 2010`). A season runs 1 September to 31 August: a new booklet whose
 meet starts before 2010-09-01 is read but never stored, and counts as `outOfSeason` in the ingest
 summary; a booklet with no date is kept. New booklets are tried newest season first, so the current
@@ -296,7 +296,7 @@ parser 1.6.0.
 
 A booklet takes the start year of the season page that links it; a diving.ca link takes the newest year
 its path or text names, so the rows are sort keys, not the meets' own seasons. The 2023-24 row holds the
-22 spring and summer 2023 meets that the 2023 floor skipped. 2011-12 has no page, so it has no row. The
+22 spring and summer 2023 meets that the 2023 floor skipped. 2011-12 was found later and has no row. The
 2014-15 page links 14 of its booklets straight at Squarespace's file host; they are read under the
 Plongeon Québec file rule (`docs/SETUP.md`, acquisition modes).
 

@@ -25,6 +25,7 @@ import {
   parseCliArgs,
   problemsLogLine,
   runIngest,
+  unreadListedBooklets,
 } from "../ingest/index.ts";
 import {
   extractPdfLinksFromHtml,
@@ -131,6 +132,20 @@ describe("ingest sources discovery and download", () => {
       "Disallowed host",
     );
     expect(requested).toEqual([listed]);
+  });
+
+  test("only listed booklets that no page links and that are not stored are fetched", () => {
+    expect(
+      unreadListedBooklets(
+        ["https://a.invalid/linked.pdf"],
+        [
+          "https://a.invalid/linked.pdf",
+          "https://b.invalid/stored.pdf",
+          "https://b.invalid/new.pdf",
+        ],
+        [{ url: "https://b.invalid/stored.pdf" }],
+      ),
+    ).toEqual(["https://b.invalid/new.pdf"]);
   });
 
   test("relative and duplicate links deduplication and HTTP-to-HTTPS upgrade", async () => {
