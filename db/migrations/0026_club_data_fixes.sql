@@ -42,9 +42,10 @@ GROUP BY en.id;
 DROP TABLE fix_result;
 
 -- 2. One club under two labels. The first label's club is the one with a result in a booklet the
---    pair was read from. It joins the other label's club of its province, or the only club with that
---    label: a label DiveTen did not know got a province from the meets alone. `only_file` moves that
---    meet's results and nothing else.
+--    pair was read from. It joins the other label's club of its province. Else it joins the other
+--    label's only club, when the booklets read show one club under the first label: a label
+--    DiveTen did not know got a province from the meets alone. `only_file` moves that meet's
+--    results and nothing else.
 CREATE TABLE fix_merge (from_code TEXT, to_code TEXT, only_file TEXT);
 INSERT INTO fix_merge VALUES
   ('DIVE VICTO', 'DIVE VIC', NULL),
@@ -177,12 +178,8 @@ INSERT INTO fix_merge_file VALUES
   ('UNATTACHED', '53ad703f72c978b0fdfa5718d711d6bfb8b6daa83125f6fcef2cbbb0a2bbe15d'),
   ('UNATTACHED', 'ec5b7d08093ed1a78039c0ab088e8cbb04fe8a5419647c07f0a5fcbba6617516'),
   ('UNATTACHED', '025d287c617789abf4e481afd53abbd2599d001b2e2661f983c88c0a4158e40e');
-CREATE TABLE fix_pair AS
-SELECT s.id AS from_id, g.only_file AS only_file,
-  (SELECT t.id FROM club t
-   WHERE t.code = g.to_code COLLATE NOCASE AND t.id <> s.id
-     AND (t.province = s.province OR (SELECT COUNT(*) FROM club u WHERE u.code = g.to_code COLLATE NOCASE) = 1)
-   ORDER BY t.province <> s.province LIMIT 1) AS to_id
+CREATE TABLE fix_source AS
+SELECT s.id AS from_id, s.province AS province, g.from_code, g.to_code, g.only_file
 FROM fix_merge g
 JOIN club s ON s.code = g.from_code COLLATE NOCASE
 WHERE EXISTS (
@@ -192,7 +189,22 @@ WHERE EXISTS (
   JOIN source_file sf ON sf.id = m.source_file_id
   JOIN fix_merge_file f ON f.file = sf.sha256 AND f.from_code = g.from_code
   WHERE en.club_id = s.id);
+CREATE TABLE fix_pair AS
+SELECT x.from_id, x.only_file,
+  (SELECT t.id FROM club t
+   WHERE t.code = x.to_code COLLATE NOCASE AND t.id <> x.from_id
+     AND (t.province = x.province OR (
+       (SELECT COUNT(*) FROM club u WHERE u.code = x.to_code COLLATE NOCASE) = 1 AND
+       (SELECT COUNT(*) FROM fix_source y WHERE y.from_code = x.from_code) = 1))
+   ORDER BY t.province <> x.province LIMIT 1) AS to_id
+FROM fix_source x;
+DROP TABLE fix_source;
 DELETE FROM fix_pair WHERE to_id IS NULL;
+-- A club holds a printed label once: a pair whose label the other club already holds is left.
+DELETE FROM fix_pair WHERE only_file IS NULL AND EXISTS (
+  SELECT 1 FROM club_alias a
+  JOIN club_alias held ON held.raw_code = a.raw_code
+  WHERE a.club_id = fix_pair.from_id AND held.club_id = fix_pair.to_id);
 INSERT INTO data_fix_log (fix, kind, id, old, new)
 SELECT '0026', 'merge-result', en.id, p.from_id, p.to_id
 FROM fix_pair p
@@ -202,7 +214,7 @@ WHERE p.only_file IS NULL OR EXISTS (
   JOIN meet m ON m.id = ev.meet_id
   JOIN source_file sf ON sf.id = m.source_file_id
   WHERE ev.id = en.event_id AND sf.sha256 = p.only_file);
--- The label's alias follows, so a later booklet joins the one club too.
+-- The label's alias follows, so a later booklet of the alias's province joins the one club too.
 INSERT INTO data_fix_log (fix, kind, id, old, new)
 SELECT '0026', 'merge-alias', json_array(a.normalized, a.province), p.from_id, p.to_id
 FROM fix_pair p
