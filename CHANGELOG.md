@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- A province other than Quebec that is open to everyone now publishes its earlier seasons by itself:
+  the nightly publishes each complete meet that passes the admin's checks, whatever its date.
 - Ontario, British Columbia, Alberta, Saskatchewan, Manitoba and Newfoundland and Labrador: each
   meet, club and diver now has a province, and same-named divers or clubs of two provinces stay
   apart. Only the owner's account sees the other provinces for now; everyone else sees Quebec and

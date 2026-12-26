@@ -541,6 +541,33 @@ describe("Publishing the ready fall 2026 meets", () => {
     );
   });
 
+  test("an opened province publishes every season; Quebec and closed provinces keep the window", async () => {
+    await seed([
+      { n: 2, startDate: "2019-02-08" },
+      { n: 3, startDate: "2019-02-09" },
+      { n: 4, startDate: "2019-02-10" },
+      { n: 5, startDate: null },
+      { n: 6, startDate: "2019-02-11", venue: null },
+    ]);
+    // 2, 5 and 6 are Manitoba's, 3 is Ontario's, 4 stays Quebec's.
+    await worker.db.batch([
+      worker.db.prepare("UPDATE meet SET province = 'MB' WHERE id IN ('m-2', 'm-5', 'm-6')"),
+      worker.db.prepare("UPDATE meet SET province = 'ON' WHERE id = 'm-3'"),
+    ]);
+    const reply = await publishReadyMeets({
+      DB: worker.db,
+      RAW: worker.raw,
+      PROVINCES_PUBLIC: "MB",
+    } as unknown as Pick<Bindings, "DB" | "RAW" | "PROVINCES_PUBLIC">);
+    check("opened province published", reply.published, 1);
+    check("opened province held", reply.reasons, { noVenue: 1 });
+    check("opened province left alone", reply.outOfScopeReasons, {
+      [`starts before ${AUTO_PUBLISH_FROM}`]: 2,
+      "no start date": 1,
+    });
+    check("opened province meets", await published(), [slugOf(1), slugOf(2)]);
+  });
+
   test("the route needs the ingest token and POST", async () => {
     const noToken = await worker.fetch("/api/ingest/publish", { method: "POST" });
     check("a1 route without token", noToken.status, 401);

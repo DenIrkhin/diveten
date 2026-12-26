@@ -1,6 +1,8 @@
+import { DEFAULT_PROVINCE, type Province } from "../src/domain/province.ts";
 import { type AdminMeet, listAdminMeets } from "./admin/meets.ts";
 import { createDb, executeBatch, publishManyStatements } from "./db.ts";
 import type { Bindings } from "./index.ts";
+import { openProvinces } from "./province.ts";
 
 /** Unpublished meets that start on or after this day (ISO date) publish by themselves once complete. */
 export const AUTO_PUBLISH_FROM = "2026-08-15";
@@ -28,10 +30,16 @@ export interface PublishReply {
   heldMeets: { slug: string; name: string; reasons: string[] }[];
 }
 
-/** Why the step never touches an unpublished meet, or null when the meet is in scope. */
-export function scopeReason(meet: AdminMeet): string | null {
+/**
+ * Why the step never touches an unpublished meet, or null when the meet is in scope.
+ * `openedProvince` marks a meet of a province other than Quebec that everyone may read: every
+ * season of it publishes.
+ */
+export function scopeReason(meet: AdminMeet, openedProvince = false): string | null {
   if (meet.startDate === null) return "no start date";
-  if (meet.startDate < AUTO_PUBLISH_FROM) return `starts before ${AUTO_PUBLISH_FROM}`;
+  if (meet.startDate < AUTO_PUBLISH_FROM && !openedProvince) {
+    return `starts before ${AUTO_PUBLISH_FROM}`;
+  }
   return null;
 }
 
@@ -51,21 +59,30 @@ export function heldReasons(meet: AdminMeet, hasFingerprint: boolean): string[] 
 }
 
 /**
- * Publishes every unpublished meet that starts on or after AUTO_PUBLISH_FROM, is parsed, has an
- * event and passes the admin Meets list's own checks. Never unpublishes and never touches a meet
- * outside the scope. It also counts the published meets in scope and changes none of them.
+ * Publishes every unpublished meet that is parsed, has an event, passes the admin Meets list's own
+ * checks and starts on or after AUTO_PUBLISH_FROM, or on any date in a province that
+ * `PROVINCES_PUBLIC` opens. Never unpublishes and never touches a meet outside the scope. It also
+ * counts the published meets that start on or after AUTO_PUBLISH_FROM and changes none of them.
  * Changes only `meet.published` and the data version in D1, one batch per at most PUBLISH_BATCH
  * meets; nothing is written when no meet is ready. The admin checks copy in R2 may be refreshed,
  * but the change log rows (`results_change`) are kept for the next admin load.
  */
-export async function publishReadyMeets(env: Pick<Bindings, "DB" | "RAW">): Promise<PublishReply> {
+export async function publishReadyMeets(
+  env: Pick<Bindings, "DB" | "RAW" | "PROVINCES_PUBLIC" | "OWNER_EMAIL">,
+): Promise<PublishReply> {
   const meets = await listAdminMeets(env.DB, env.RAW, { keepChangeLog: true });
-  const unparsed = new Set(
-    (
-      await env.DB.prepare("SELECT slug FROM meet WHERE results_fingerprint IS NULL").all<{
-        slug: string;
-      }>()
-    ).results.map((row) => row.slug),
+  const rows = (
+    await env.DB.prepare(
+      "SELECT slug, province, results_fingerprint IS NULL AS unparsed FROM meet",
+    ).all<{ slug: string; province: Province; unparsed: number }>()
+  ).results;
+  const unparsed = new Set(rows.filter((row) => row.unparsed).map((row) => row.slug));
+  // What an account that is not the owner reads; Quebec's older meets stay the owner's to publish.
+  const everyone = openProvinces(env, undefined);
+  const inOpenedProvince = new Set(
+    rows
+      .filter((row) => row.province !== DEFAULT_PROVINCE && everyone.includes(row.province))
+      .map((row) => row.slug),
   );
 
   let outOfScope = 0;
@@ -80,7 +97,7 @@ export async function publishReadyMeets(env: Pick<Bindings, "DB" | "RAW">): Prom
       if (scopeReason(meet) === null) alreadyPublished++;
       continue;
     }
-    const outside = scopeReason(meet);
+    const outside = scopeReason(meet, inOpenedProvince.has(meet.slug));
     if (outside !== null) {
       outOfScope++;
       outOfScopeReasons[outside] = (outOfScopeReasons[outside] ?? 0) + 1;
