@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { type Appearance, assignDivers, type KnownDiver } from "../src/match/identity.ts";
+import {
+  type Appearance,
+  assignDivers,
+  type KnownDiver,
+  type Person,
+} from "../src/match/identity.ts";
 import { athleteDoubt } from "../src/match/same-athlete.ts";
 
 let events = 0;
@@ -130,6 +135,52 @@ describe("one name, which diver", () => {
       [b],
     );
     expect(unseen[2]).toMatchObject({ aliasId: null, namesakes: ["b"], couldBe: [0, 1] });
+  });
+
+  test("print order never chooses between two people who fit a stored diver alike", () => {
+    const booklets = (first: Appearance, second: Appearance) => [
+      [first, second],
+      [second, first],
+    ];
+    const newToBoth = (people: Person[]) =>
+      expect(people.map((p) => [p.aliasId, p.namesakes])).toEqual([
+        [null, ["a"]],
+        [null, ["a"]],
+      ]);
+    // A stored diver with no club history, and a booklet with two clubs.
+    const blank = diver("a", result("CAN", "B - Group", 2025));
+    for (const read of booklets(
+      result("CAMO", "B - Group", 2026),
+      result("PCDC", "B - Group", 2026),
+    )) {
+      newToBoth(assignDivers(read, [blank]));
+    }
+    // One club, two ages the stored diver's own result cannot tell apart.
+    const open = diver("a", result("CAMO", "Open", 2026));
+    for (const read of booklets(
+      result("CAMO", "E - Group", 2026),
+      result("CAMO", "A - Group", 2026),
+    )) {
+      newToBoth(assignDivers(read, [open]));
+    }
+    // One goes to a diver by club: that leaves the other no surer of the diver still open.
+    const camo = diver("a", result("CAMO", "B - Group", 2025));
+    const other = diver("b", result("CAN", "B - Group", 2025));
+    for (const read of booklets(
+      result("CAMO", "B - Group", 2026),
+      result("PCDC", "B - Group", 2026),
+    )) {
+      const people = assignDivers(read, [camo, other]);
+      expect(
+        Object.fromEntries(
+          people.map((p) => [p.appearances[0]?.clubName, [p.aliasId, p.namesakes]]),
+        ),
+      ).toEqual({ CAMO: ["a", []], PCDC: [null, ["a", "b"]] });
+    }
+    // Two results without a club whose ages conflict.
+    for (const read of booklets(result("", "E - Group", 2026), result("", "A - Group", 2026))) {
+      newToBoth(assignDivers(read, [open]));
+    }
   });
 
   test("a result that fits two people is offered against both", () => {
