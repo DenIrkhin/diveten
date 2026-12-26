@@ -10,8 +10,8 @@ name: deploy (diveten Worker)
 # variables DIVETEN_ACCESS_ISSUER, DIVETEN_ACCESS_AUD, DIVETEN_ACCESS_ADMIN_MODE (shared or
 # separate), DIVETEN_ACCESS_ADMIN_AUD (separate mode only) and DIVETEN_LEGACY_APP_SIGNIN (on or
 # off); optional DIVETEN_ACCESS_MLDSA_ALG (unset until Access signs with ML-DSA) and
-# DIVETEN_PROVINCES_PUBLIC (unset: only the owner reads provinces other than Quebec); see
-# docs/SETUP.md.
+# DIVETEN_PROVINCES_PUBLIC (unset: only the owner reads provinces other than Quebec) and
+# DIVETEN_OPEN (unset or off: every page and API reply needs Access); see docs/SETUP.md.
 
 on:
   workflow_dispatch:
@@ -71,6 +71,7 @@ jobs:
           ACCESS_ADMIN_AUD: ${{ vars.DIVETEN_ACCESS_ADMIN_AUD }}
           LEGACY_APP_SIGNIN: ${{ vars.DIVETEN_LEGACY_APP_SIGNIN }}
           ACCESS_MLDSA_ALG: ${{ vars.DIVETEN_ACCESS_MLDSA_ALG }}
+          OPEN_ACCESS: ${{ vars.DIVETEN_OPEN }}
           OWNER_EMAIL: ${{ secrets.DIVETEN_OWNER_EMAIL }}
         run: |
           if [ -z "$ACCESS_ISSUER" ] || [ -z "$ACCESS_AUD" ] || [ -z "$OWNER_EMAIL" ]; then
@@ -98,6 +99,13 @@ jobs:
             on|off) ;;
             *)
               echo "::error::DIVETEN_LEGACY_APP_SIGNIN must be on or off."
+              exit 1
+              ;;
+          esac
+          case "$OPEN_ACCESS" in
+            ''|on|off) ;;
+            *)
+              echo "::error::DIVETEN_OPEN must be unset, on or off."
               exit 1
               ;;
           esac
@@ -148,8 +156,9 @@ jobs:
           DIVETEN_LEGACY_APP_SIGNIN: ${{ vars.DIVETEN_LEGACY_APP_SIGNIN }}
           DIVETEN_ACCESS_MLDSA_ALG: ${{ vars.DIVETEN_ACCESS_MLDSA_ALG }}
           DIVETEN_PROVINCES_PUBLIC: ${{ vars.DIVETEN_PROVINCES_PUBLIC }}
+          DIVETEN_OPEN: ${{ vars.DIVETEN_OPEN }}
           WRANGLER_SEND_METRICS: 'false'
-        run: bunx wrangler deploy --var "ACCESS_ISSUER:$DIVETEN_ACCESS_ISSUER" --var "ACCESS_AUD:$DIVETEN_ACCESS_AUD" --var "ACCESS_ADMIN_MODE:$DIVETEN_ACCESS_ADMIN_MODE" --var "ACCESS_ADMIN_AUD:$DIVETEN_ACCESS_ADMIN_AUD" --var "LEGACY_APP_SIGNIN:$DIVETEN_LEGACY_APP_SIGNIN" --var "ACCESS_MLDSA_ALG:$DIVETEN_ACCESS_MLDSA_ALG" --var "PROVINCES_PUBLIC:$DIVETEN_PROVINCES_PUBLIC" --secrets-file "$RUNNER_TEMP/diveten-secrets.json"
+        run: bunx wrangler deploy --var "ACCESS_ISSUER:$DIVETEN_ACCESS_ISSUER" --var "ACCESS_AUD:$DIVETEN_ACCESS_AUD" --var "ACCESS_ADMIN_MODE:$DIVETEN_ACCESS_ADMIN_MODE" --var "ACCESS_ADMIN_AUD:$DIVETEN_ACCESS_ADMIN_AUD" --var "LEGACY_APP_SIGNIN:$DIVETEN_LEGACY_APP_SIGNIN" --var "ACCESS_MLDSA_ALG:$DIVETEN_ACCESS_MLDSA_ALG" --var "PROVINCES_PUBLIC:$DIVETEN_PROVINCES_PUBLIC" --var "OPEN_ACCESS:$DIVETEN_OPEN" --secrets-file "$RUNNER_TEMP/diveten-secrets.json"
 
       - name: Delete Worker binding file
         if: always()

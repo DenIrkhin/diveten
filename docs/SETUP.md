@@ -604,3 +604,33 @@ On desktop screens (`1280 px` and wider), a sticky `240 px` left sidebar lists t
 
   Undo answers 409 once a later merge involves either diver, and the page says to undo that one
   first. Merges made before migration `0007` cannot be undone.
+
+## 10. Open without sign-in
+
+Off by default, and opened only on the owner's decision. Open, anyone reads the published results,
+with divers' names and clubs, without signing in; `/admin`, `/api/health` and `/api/ingest*` stay
+behind Access. What the switch changes is in [ARCHITECTURE.md](ARCHITECTURE.md).
+
+**Open:**
+
+1. Turn the switch on and deploy. Nothing changes for readers while Access is in front, except the
+   text of `/privacy` and `/support`, so do step 2 right after.
+
+   ```bash
+   gh variable set DIVETEN_OPEN --body on -R DenIrkhin/diveten
+   gh workflow run deploy.yml -R DenIrkhin/diveten
+   ```
+
+2. Zero Trust → Access controls → Applications → `DiveTen` → replace the destination `diveten.com`
+   (the whole host) with the path `diveten.com/api/v1/app-sign-in/start`, keep
+   `diveten.i-den.click`, and save. Keep the application itself, so its Audience tag stays; the path
+   keeps sign-in working for app versions already installed.
+
+Check, logged out: `https://diveten.com/meets` answers `200`, `/admin` still redirects to the
+Access login, and `GET /api/ingest/state` is still refused.
+
+**Close:** put `diveten.com` back as a destination of `DiveTen`. It takes effect at once, with no
+deploy. Then set the variable to `off` and run the deploy, so `/privacy` and `/support` describe
+the sign-in again.
+
+The App Store description and review notes mention the sign-in: update them when opening.

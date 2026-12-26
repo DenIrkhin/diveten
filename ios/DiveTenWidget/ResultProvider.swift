@@ -94,14 +94,15 @@ struct ResultProvider: AppIntentTimelineProvider {
     private func entry(for configuration: SelectDiverIntent) async -> ResultTimelineEntry {
         let settings = Keychain.readWidgetSettings()
         let lang = Lang.chosen(settings.language)
-        let content = await content(diver: configuration.diver?.diverID ?? settings.follows.first, lang: lang)
+        let content = await content(
+            diver: configuration.diver?.diverID ?? settings.follows.first, open: settings.open == true, lang: lang)
         return ResultTimelineEntry(date: .now, lang: lang, content: content)
     }
 
-    private func content(diver: String?, lang: Lang) async -> ResultTimelineEntry.Content {
+    private func content(diver: String?, open: Bool, lang: Lang) async -> ResultTimelineEntry.Content {
         let client = WidgetAPI.client()
         // Signed out: nothing read with the old sign-in stays on the device, as in the app.
-        guard client.token != nil else {
+        guard client.token != nil || open else {
             WidgetAPI.store.removeAll()
             return .signIn
         }

@@ -2,7 +2,8 @@ import DiveTenKit
 import StoreKit
 import SwiftUI
 
-/// The welcome page while there is no token (sample-data mode keeps one in memory), else the four
+/// The welcome page while there is no token (sample-data mode keeps one in memory) and the site is
+/// not open without one, else the four
 /// tabs in the web app's order and Rechercher, the tab bar's search tab. Réglages opens from the gear
 /// at the top right of each tab's first screen (`SettingsButton`).
 /// Each return to the foreground tells the model (days of use); when the model asks for a rating,
@@ -18,7 +19,7 @@ struct RootView: View {
     var body: some View {
         let t = AppText.of(language.lang)
         Group {
-            if model.token == nil {
+            if !model.showsTabs {
                 SignInView(t: t)
             } else {
                 MainTabs(t: t)
@@ -31,14 +32,17 @@ struct RootView: View {
         .onOpenURL { url in
             if let link = ResultLink(url) { openedResult = OpenedResult(link) }
         }
-        .onChange(of: [model.token ?? "", language.rawValue, model.province.rawValue] + model.follows.ids, initial: true) {
+        .onChange(of: [model.token ?? "", "\(model.isOpen)", language.rawValue, model.province.rawValue] + model.follows.ids, initial: true) {
             model.updateWidget(language: language)
         }
         .task(id: model.token) {
             await model.refreshInfo()
         }
-        .onChange(of: scenePhase, initial: true) { _, phase in
-            if phase == .active { model.appOpened() }
+        .onChange(of: scenePhase, initial: true) { previous, phase in
+            guard phase == .active else { return }
+            model.appOpened()
+            // Back on the welcome page: the site may have opened meanwhile, or the first ask was offline.
+            if previous != phase, !model.showsTabs { Task { await model.refreshInfo() } }
         }
         .task(id: model.reviewAsks) {
             await showReviewPrompt()
@@ -56,7 +60,7 @@ struct RootView: View {
         } catch {
             return
         }
-        guard model.token != nil, !model.isSampleMode else { return }
+        guard model.showsTabs, !model.isSampleMode else { return }
         #if DEBUG
         if model.isUITesting {
             model.uiTestReviewPrompts += 1

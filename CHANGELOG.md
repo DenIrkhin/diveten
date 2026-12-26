@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- DiveTen can be opened without sign-in, on the web and in the iOS app, behind a switch that is off:
+  nothing is open today. Open, it stays out of search engines and limits how fast one address can
+  read; the admin pages keep their sign-in.
 - Ontario, British Columbia, Alberta, Saskatchewan, Manitoba and Newfoundland and Labrador: each
   meet, club and diver now has a province, and same-named divers or clubs of two provinces stay
   apart. Only the owner's account sees the other provinces for now; everyone else sees Quebec and

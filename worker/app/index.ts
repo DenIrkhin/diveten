@@ -1,10 +1,11 @@
 import { DEFAULT_PROVINCE, type Province, type Provinces } from "../../src/domain/province.ts";
 import { normalizeName } from "../../src/match/names.ts";
-import { ADMIN_HEADERS, fromOtherSite, verifyAccessAssertion } from "../admin/auth.ts";
+import { ADMIN_HEADERS, fromOtherSite } from "../admin/auth.ts";
 import { diveCodeFromPath } from "../dive-code.ts";
 import { type Lang, resolveLang } from "../i18n.ts";
 import type { Bindings } from "../index.ts";
 import { redirectOldHostPage } from "../old-host-redirect.ts";
+import { isOpen, ROBOTS_TXT, verifyReader } from "../open-mode.ts";
 import { openProvinces } from "../province.ts";
 import { parseCalendarState, torontoToday } from "./calendar.ts";
 import { compareDivers } from "./compare.ts";
@@ -162,7 +163,16 @@ function compareMeetDates(
 }
 
 export async function handleApp(request: Request, env: Bindings): Promise<Response> {
-  const auth = await verifyAccessAssertion(request, env);
+  const url = new URL(request.url);
+  const { pathname } = url;
+  const isStaticFile = Object.hasOwn(APP_STATIC_FILES, pathname);
+  if (pathname === "/robots.txt" && isOpen(request, env)) {
+    return new Response(ROBOTS_TXT, {
+      headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" },
+    });
+  }
+  // A page load fetches the style, the script and the icons too: they are not counted.
+  const auth = await verifyReader(request, env, !isStaticFile);
   if (!auth.ok) return auth.response;
 
   if (request.method !== "GET" && request.method !== "HEAD") {
@@ -172,9 +182,6 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
     );
   }
 
-  const url = new URL(request.url);
-  const { pathname } = url;
-  const isStaticFile = Object.hasOwn(APP_STATIC_FILES, pathname);
   if (
     !isStaticFile &&
     pathname !== "/athletes/index.json" &&
