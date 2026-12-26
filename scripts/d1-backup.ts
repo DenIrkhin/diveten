@@ -5,12 +5,13 @@
 //      (Cloudflare holds it for 7 days on Workers Free, 30 on Workers Paid);
 //   2. exports the database, restores the export into a throwaway SQLite file and compares its
 //      row counts with the live ones; the export and the copies are deleted when it ends;
-//   3. prints the numbers of scripts/mixed-pages-count.sql, read on that copy;
+//   3. prints the numbers of scripts/mixed-pages-count.sql, read on that copy, the published flag of
+//      a few meets, and a code for each page of scripts/mixed-pages-apart.sql;
 //   4. applies the pending migrations to the copy, and fails when a data fix (*_data_fixes.sql)
 //      would give a result to another athlete, or split or join athletes.
 // `report` prints, after the migrations, how many rows the data fixes changed on the live database.
-// The repository and its logs are public: this prints numbers only, never a row, a name, what
-// wrangler said (an export prints a download address) or what SQLite said.
+// The repository and its logs are public: this prints numbers and codes only, never a row, a name,
+// initials, what wrangler said (an export prints a download address) or what SQLite said.
 import { Database } from "bun:sqlite";
 import { copyFileSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -271,6 +272,7 @@ export async function check(deps: Deps): Promise<void> {
     restore(exportFile, original);
     await compareRowCounts(deps, original);
     printCounts(deps, original);
+    printPages(deps, original);
     copyFileSync(original, copy);
     dryRun(deps, original, copy, pending);
   } finally {
