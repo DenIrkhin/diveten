@@ -14,6 +14,7 @@ import {
   type ArchiveSeasonPage,
   DEFAULT_SOURCE_PAGES,
   isBeforeFirstSeason,
+  LISTED_BOOKLETS,
   SEASON_INDEX_PAGE,
   seasonStartYearBounds,
 } from "../src/ingest/source-pages.ts";
@@ -62,6 +63,8 @@ export interface IngestCliOptions {
   sourcePages: string[];
   /** A source page to expand into its season pages instead of reading it for PDFs. */
   seasonIndex: string | null;
+  /** Booklets read after the pages' links: `LISTED_BOOKLETS` on the default sources, else none. */
+  listedBooklets: readonly string[];
   token: string;
   /** Re-read stored booklets with an older parser version from the Worker's R2 (the nightly's first pass). */
   reread: boolean;
@@ -277,6 +280,7 @@ export function parseCliArgs(
     apiUrl,
     sourcePages: finalPages,
     seasonIndex,
+    listedBooklets: local || sourcePages.length > 0 ? [] : LISTED_BOOKLETS,
     token,
     reread,
     mergeExistingNames,
@@ -1148,6 +1152,8 @@ export async function runIngest(
       if (pdfUrls.length === 0) {
         throw new Error("no supported booklets: zero PDF links discovered");
       }
+      const linked = new Set(pdfUrls);
+      pdfUrls.push(...opts.listedBooklets.filter((url) => !linked.has(url)));
 
       // 3. Process each PDF, newest season first (see discoverPdfs)
       for (let i = 0; i < pdfUrls.length; i++) {

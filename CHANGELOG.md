@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- The nightly also reads the province results booklets that no results page links: federation and
+  club uploads, archived copies of removed ones, and Plongeon Québec's 2011-2012 season page.
 - Ontario, British Columbia, Alberta, Saskatchewan, Manitoba and Newfoundland and Labrador: each
   meet, club and diver now has a province, and same-named divers or clubs of two provinces stay
   apart. Only the owner's account sees the other provinces for now; everyone else sees Quebec and

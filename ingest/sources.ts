@@ -1,4 +1,4 @@
-import { FIRST_SEASON_START_YEAR } from "../src/ingest/source-pages.ts";
+import { FIRST_SEASON_START_YEAR, LISTED_BOOKLETS } from "../src/ingest/source-pages.ts";
 import {
   cancelResponseBody,
   type FetchLike,
@@ -36,6 +36,8 @@ const SQUARESPACE_FILE_HOSTS: Record<string, true> = {
   "static.squarespace.com": true,
   "static1.squarespace.com": true,
 };
+
+const LISTED_BOOKLET_URLS: ReadonlySet<string> = new Set(LISTED_BOOKLETS);
 
 /** A PDF Plongeon Québec stored on Squarespace's file host. */
 function isPlongeonQuebecFile(url: URL): boolean {
@@ -300,12 +302,13 @@ function validateRequestUrl(
         `Refusing non-HTTPS source request in production mode: ${url.hostname}`,
       );
     }
-    // A booklet download may follow a redirect to the file host, or start at a Plongeon Québec file.
+    // A booklet download may follow a redirect to the file host, start at a Plongeon Québec file,
+    // or start at a listed booklet.
     const bookletFileHost =
       allowFileHostRedirects &&
       (isRedirect
         ? Object.hasOwn(REDIRECT_ONLY_FILE_HOSTS, url.hostname.toLowerCase())
-        : isPlongeonQuebecFile(url));
+        : isPlongeonQuebecFile(url) || LISTED_BOOKLET_URLS.has(url.href));
     if (!isHostAllowed(url.hostname, false) && !bookletFileHost) {
       throw new NonRetriableError(
         isRedirect
