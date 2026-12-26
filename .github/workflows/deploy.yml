@@ -1,7 +1,8 @@
 name: deploy (diveten Worker)
 
 # Builds the placeholder page (web/public -> web/dist), applies remote D1 migrations,
-# and deploys the `diveten` Worker with its static assets and bindings.
+# and deploys the `diveten` Worker with its static assets and bindings. Before a pending migration
+# (and on a run by hand) the database is backed up and the backup proven (scripts/d1-backup.ts).
 # Runs on every push to main, or by hand; a manual run also needs `main` (the job's `if`).
 # The job wipes the workspace before checkout, reinstalls Bun and uses a runner-temp Bun install
 # cache. Its GitHub credential has read-only contents access and checkout does not persist it.
@@ -29,7 +30,8 @@ jobs:
     name: Build & deploy the diveten Worker
     if: github.ref == 'refs/heads/main'
     runs-on: formik-diveten
-    timeout-minutes: 10
+    # A pending migration adds a database export, a restore of it and a dry run.
+    timeout-minutes: 30
 
     steps:
       - name: Wipe the workspace before checkout
@@ -138,6 +140,20 @@ jobs:
             );
           '
 
+      # Before the live database is migrated: bookmark, export, restore of the export, dry run.
+      # The export holds personal data: it stays on the runner and in the private bucket, never
+      # an artifact or a log line.
+      - name: Back up D1 and prove the backup
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.DIVETEN_CF_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+          WRANGLER_SEND_METRICS: 'false'
+        run: bun scripts/d1-backup.ts
+
+      - name: Delete the database export
+        if: always()
+        run: rm -f "$RUNNER_TEMP"/d1-export.sql "$RUNNER_TEMP"/d1-original.sqlite "$RUNNER_TEMP"/d1-copy.sqlite
+
       - name: Apply remote D1 migrations
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.DIVETEN_CF_API_TOKEN }}
@@ -159,6 +175,15 @@ jobs:
           DIVETEN_OPEN: ${{ vars.DIVETEN_OPEN }}
           WRANGLER_SEND_METRICS: 'false'
         run: bunx wrangler deploy --var "ACCESS_ISSUER:$DIVETEN_ACCESS_ISSUER" --var "ACCESS_AUD:$DIVETEN_ACCESS_AUD" --var "ACCESS_ADMIN_MODE:$DIVETEN_ACCESS_ADMIN_MODE" --var "ACCESS_ADMIN_AUD:$DIVETEN_ACCESS_ADMIN_AUD" --var "LEGACY_APP_SIGNIN:$DIVETEN_LEGACY_APP_SIGNIN" --var "ACCESS_MLDSA_ALG:$DIVETEN_ACCESS_MLDSA_ALG" --var "PROVINCES_PUBLIC:$DIVETEN_PROVINCES_PUBLIC" --var "OPEN_ACCESS:$DIVETEN_OPEN" --secrets-file "$RUNNER_TEMP/diveten-secrets.json"
+
+      # Numbers only, and after the deploy: a failed read leaves the deploy as it is.
+      - name: Read back the data fixes
+        continue-on-error: true
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.DIVETEN_CF_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+          WRANGLER_SEND_METRICS: 'false'
+        run: bun scripts/d1-backup.ts report
 
       - name: Delete Worker binding file
         if: always()
