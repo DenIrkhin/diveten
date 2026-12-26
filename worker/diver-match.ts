@@ -252,6 +252,20 @@ function keptAliases(printed: Printed[], held: HeldResult[], either: ReadonlySet
     );
     if (row) keep(p, row);
   }
+  // Several divers held the name: a result under a label read differently is still the one stored
+  // result with its group and total, when only one of each is left.
+  const alike = (p: Printed, name: string, group: string, total: number) =>
+    !labelled(p) && name === p.normalized && group === p.appearance.group && total === p.total;
+  const unread = printed.filter((p) => !kept.has(p.slot) && !either.has(p.slot));
+  for (const p of unread) {
+    const rows = held.filter(
+      (r) => !matched.has(r) && alike(p, r.normalized, r.group_name, r.total),
+    );
+    const twin = unread.some((o) => o !== p && alike(p, o.normalized, o.appearance.group, o.total));
+    if (rows.length === 1 && !twin && !anothers(p.appearance, rows)) {
+      keep(p, rows[0] as HeldResult);
+    }
+  }
   for (const p of printed) {
     if (kept.has(p.slot)) continue;
     const label = labelled(p);
