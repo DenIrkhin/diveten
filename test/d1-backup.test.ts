@@ -11,7 +11,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { BackupError, check, type Deps, report } from "../scripts/d1-backup.ts";
+import { BackupError, check, type Deps, pageCode, report } from "../scripts/d1-backup.ts";
 
 const REPO = resolve(__dirname, "..");
 const ADDRESS = "https://signed.example/export?key=abc";
@@ -51,7 +51,9 @@ function setUp(migration?: { name: string; sql: string }) {
   const dir = mkdtempSync(join(tmpdir(), "d1-backup-"));
   made.push(dir);
   cpSync(join(REPO, "db/migrations"), join(dir, "db/migrations"), { recursive: true });
-  cpSync(join(REPO, "scripts/mixed-pages-count.sql"), join(dir, "scripts/mixed-pages-count.sql"));
+  for (const file of ["mixed-pages-count.sql", "mixed-pages-apart.sql"]) {
+    cpSync(join(REPO, "scripts", file), join(dir, "scripts", file));
+  }
   const temp = join(dir, "temp");
   mkdirSync(temp);
 
@@ -125,6 +127,40 @@ describe("D1 backup before a migration", () => {
     expect(log).not.toContain("NAME");
     expect(log).not.toContain(ADDRESS);
     expect(leftovers()).toEqual([]);
+  });
+
+  test("codes a page with no club in common and flags the twin meets, printing no initials", async () => {
+    const { deps, live, lines } = setUp();
+    deps.byHand = true;
+    deps.codeKey = "test-key";
+    // The athlete dived for CAMO in Quebec and for TDA at a public Ontario meet.
+    live.exec(`
+      UPDATE source_file SET sha256 = 'dc6abaac' || substr(sha256, 9);
+      UPDATE meet SET published = 1;
+      UPDATE entry SET raw_club = 'CAMO';
+      INSERT INTO source_file VALUES ('s2','u2','h2','2026-01-01','iss_booklet','1','ingested','k','[]');
+      INSERT INTO meet (id, slug, name, source_file_id, province, kept_public, published)
+        VALUES ('m2','n','N','s2','ON',1,1);
+      INSERT INTO event (id, meet_id, source_ordinal, source_line, title, age_group)
+        VALUES ('e2','m2',1,1,'T','A');
+      INSERT INTO entry (id, event_id, source_ordinal, source_line, group_name, total, status, raw_club)
+        VALUES ('n2','e2',1,2,'G',10,'ranked','TDA');
+      INSERT INTO entry_diver VALUES ('n2',0,'d1','a1','SEEDNAME, A');
+    `);
+    await check(deps);
+    expect(lines).toContain("meet of file dc6abaac: published=1");
+    expect(lines).toContain("meet of file 1acd74a7: published=not stored");
+    expect(lines).toContain("pages seen today with no club in common: 1");
+    expect(lines).toContain(`page code ${pageCode("test-key", "S. A.", "CAMO", "ON TDA")}`);
+    expect(lines.join("\n")).not.toContain("S. A.");
+    expect(lines.join("\n")).not.toContain("NAME");
+
+    // With no key, the count alone: a plain digest of initials and clubs could be reversed.
+    lines.length = 0;
+    deps.codeKey = undefined;
+    await check(deps);
+    expect(lines).toContain("pages seen today with no club in common: 1");
+    expect(lines.join("\n")).not.toContain("page code");
   });
 
   test("stops a data fix that gives a result to another athlete", async () => {

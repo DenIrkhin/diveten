@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { type Appearance, assignDivers, type KnownDiver } from "../src/match/identity.ts";
+import {
+  type Appearance,
+  assignDivers,
+  type KnownDiver,
+  type Person,
+} from "../src/match/identity.ts";
 import { athleteDoubt } from "../src/match/same-athlete.ts";
 
 let events = 0;
@@ -130,6 +135,100 @@ describe("one name, which diver", () => {
       [b],
     );
     expect(unseen[2]).toMatchObject({ aliasId: null, namesakes: ["b"], couldBe: [0, 1] });
+  });
+
+  test("print order never chooses between two people who fit a stored diver alike", () => {
+    const booklets = (first: Appearance, second: Appearance) => [
+      [first, second],
+      [second, first],
+    ];
+    const newToBoth = (people: Person[]) =>
+      expect(people.map((p) => [p.aliasId, p.namesakes])).toEqual([
+        [null, ["a"]],
+        [null, ["a"]],
+      ]);
+    // A stored diver with no club history, and a booklet with two clubs.
+    const blank = diver("a", result("CAN", "B - Group", 2025));
+    for (const read of booklets(
+      result("CAMO", "B - Group", 2026),
+      result("PCDC", "B - Group", 2026),
+    )) {
+      newToBoth(assignDivers(read, [blank]));
+    }
+    // One club, two ages the stored diver's own result cannot tell apart.
+    const open = diver("a", result("CAMO", "Open", 2026));
+    for (const read of booklets(
+      result("CAMO", "E - Group", 2026),
+      result("CAMO", "A - Group", 2026),
+    )) {
+      newToBoth(assignDivers(read, [open]));
+    }
+    // One goes to a diver by club: that leaves the other no surer of the diver still open.
+    const camo = diver("a", result("CAMO", "B - Group", 2025));
+    const other = diver("b", result("CAN", "B - Group", 2025));
+    for (const read of booklets(
+      result("CAMO", "B - Group", 2026),
+      result("PCDC", "B - Group", 2026),
+    )) {
+      const people = assignDivers(read, [camo, other]);
+      expect(
+        Object.fromEntries(
+          people.map((p) => [p.appearances[0]?.clubName, [p.aliasId, p.namesakes]]),
+        ),
+      ).toEqual({ CAMO: ["a", []], PCDC: [null, ["a", "b"]] });
+    }
+    // Two results without a club whose ages conflict.
+    for (const read of booklets(result("", "E - Group", 2026), result("", "A - Group", 2026))) {
+      newToBoth(assignDivers(read, [open]));
+    }
+  });
+
+  test("an ageless result beside two age groups of a club is neither's, in any order", () => {
+    const e = result("CAMO", "E - Group", 2026);
+    const a = result("CAMO", "A - Group", 2026);
+    const open = result("CAMO", "Open", 2026);
+    const final = result("CAMO", "Open", 2026);
+    const orders = [
+      [e, a, open, final],
+      [open, e, final, a],
+      [a, open, e, final],
+      [final, open, a, e],
+    ];
+    const stored = diver("a", result("CAMO", "E - Group", 2025));
+    for (const read of orders) {
+      const people = assignDivers(read, [stored]);
+      const groups = people.map((p) => p.appearances.map((r) => r.group));
+      expect(groups.map(String).sort()).toEqual(["A - Group", "E - Group", "Open,Open"]);
+      const apart = people.find((p) => p.appearances[0]?.group === "Open") as Person;
+      expect(apart).toMatchObject({ aliasId: null, namesakes: ["a"] });
+      expect(apart.couldBe.map((i) => people[i]?.appearances[0]?.group).sort()).toEqual([
+        "A - Group",
+        "E - Group",
+      ]);
+      expect(people.find((p) => p.appearances[0]?.group === "E - Group")?.aliasId).toBe("a");
+    }
+  });
+
+  test("results set apart are offered against each other, however their club is spelled", () => {
+    const spelled = assignDivers(
+      [
+        result("DIVEVIC", "E - Group", 2026),
+        result("DIVEVIC", "A - Group", 2026),
+        result("DIVEVIC", "Open", 2026),
+        result("DIVE VICTORIA", "Open", 2026),
+      ],
+      [],
+    );
+    expect(spelled.map((p) => p.appearances.length)).toEqual([1, 1, 2]);
+    // D fits E and B, B fits D and A: both are apart, and may be one child.
+    const people = assignDivers(
+      ["E", "D", "B", "A"].map((age) => result("CAMO", `${age} - Group`, 2026)),
+      [],
+    );
+    const at = (age: string) =>
+      people.findIndex((p) => p.appearances[0]?.group === `${age} - Group`);
+    expect(people).toHaveLength(4);
+    expect([...(people[at("B")]?.couldBe ?? [])].sort()).toEqual([at("A"), at("D")].sort());
   });
 
   test("a result that fits two people is offered against both", () => {
