@@ -4,6 +4,10 @@
 - DiveTen can be opened without sign-in, on the web and in the iOS app, behind a switch that is off:
   nothing is open today. Open, it stays out of search engines and limits how fast one address can
   read; the admin pages keep their sign-in.
+- A new or changed booklet is read more completely: a club printed after its tier mark ("T1")
+  is the club itself, a group code with a tier is no longer taken for a club, and dive lines with
+  no position letter, a dot for the difficulty or a score run into it are read. Booklets already
+  stored are not read again.
 - Ontario, British Columbia, Alberta, Saskatchewan, Manitoba and Newfoundland and Labrador: each
   meet, club and diver now has a province, and same-named divers or clubs of two provinces stay
   apart. Only the owner's account sees the other provinces for now; everyone else sees Quebec and
@@ -11,7 +15,8 @@
 - That account picks the province in Settings, on the web and in the iOS app: Quebec first, and the
   last choice is kept.
 - The support page no longer says the iPhone app is on the App Store in Canada only.
-- The iOS app is version 1.1.0: the next App Store update after 1.0.4.
+- The iOS app is version 1.1.1: version 1.1.0 is approved, so App Store Connect takes no more builds
+  of it.
 - In the iOS app, the share sheet of a result's picture offers "Save Image", which keeps it in
   Photos.
 - In the iOS app, the note on hiding a profile points to diveten.com/support instead of "the person

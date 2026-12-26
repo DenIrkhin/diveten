@@ -361,8 +361,11 @@ Edge cases learned (parsers 1.5.0 to 1.12.0):
   2 events, 6 entries; no diver twice in one event).
 - High-diving totals over several days, semifinal-to-final carries and the Western Canada Summer Games
   export: left as problems or unsupported (a dialect each).
-- Other pdftotext collisions (a DD glued to a judge's score), void dives, cut codes and one-booklet
-  group words: left as problems.
+- A first score glued to the DD, a code with no position letter, and a scoreless dive with a dot for
+  the DD (its code sometimes cut): read in new and changed booklets; stored booklets are not re-read
+  (no version rise).
+- Other pdftotext collisions, void dives, other cut codes and one-booklet group words: left as
+  problems.
 
 Backfilled meets stay unpublished until Den publishes them in `/admin`.
 
