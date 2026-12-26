@@ -52,10 +52,6 @@ self.addEventListener("fetch", (event) => {
   if (request.method !== "GET") return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
-  // `?province=` changes the province every page shows: the saved pages are the last one's.
-  if (url.searchParams.has("province") && url.pathname !== INDEX_URL) {
-    event.waitUntil(caches.delete(PAGE_CACHE));
-  }
   // A navigation carrying a follow, unfollow, lang, rail or province parameter that was not started
   // from one of DiveTen's own pages is left to the browser: only then does the Worker see
   // the browser's real Sec-Fetch-Site. (Safari and Firefox report "same-origin" for a
@@ -107,12 +103,14 @@ async function networkFirst(event, request, url) {
   }
   if (response.status === 200 && response.type === "basic") {
     const copy = response.clone();
-    // Pages are saved by URL, but the language is a cookie that `?lang=` on any page sets,
-    // `/admin` included, which this worker never sees. Each page names its language in
-    // Content-Language: one in another language than the saved pages drops them first, so
-    // offline never shows the old language.
+    // Pages are saved by URL, but the language and the province are cookies that `?lang=` or
+    // `?province=` on any page sets, and `?lang=` on `/admin` too, which this worker never sees.
+    // Each page names both (Content-Language, X-DiveTen-Province): one in another language or
+    // province than the saved pages drops them first, so offline never shows the old ones.
     const lang = request.mode === "navigate" ? response.headers.get("content-language") : null;
-    const ready = lang === "fr" || lang === "en" ? keepPagesIn(lang) : Promise.resolve();
+    const province = response.headers.get("x-diveten-province") ?? "QC";
+    const ready =
+      lang === "fr" || lang === "en" ? keepPagesIn(`${lang} ${province}`) : Promise.resolve();
     event.waitUntil(ready.then(() => store(cacheName, request, copy)));
   } else if (response.status === 404 || response.status === 410) {
     // A hidden athlete or an unpublished meet now answers 404: forget the copy saved earlier.
@@ -132,13 +130,13 @@ async function store(cacheName, request, response) {
   );
 }
 
-/** Before a page is saved: drop the saved pages when they are in another language. */
-async function keepPagesIn(lang) {
+/** Before a page is saved: drop the saved pages when they are in another language or province. */
+async function keepPagesIn(view) {
   const marker = await caches.match(PAGE_LANG_KEY, { cacheName: PAGE_CACHE });
-  if (marker && (await marker.text()) === lang) return;
+  if (marker && (await marker.text()) === view) return;
   await caches.delete(PAGE_CACHE);
   const cache = await caches.open(PAGE_CACHE);
-  await cache.put(PAGE_LANG_KEY, new Response(lang));
+  await cache.put(PAGE_LANG_KEY, new Response(view));
 }
 
 async function savedAthletesPage(url) {

@@ -136,13 +136,6 @@ final class AppModel {
     ) {
         let folder = URL.cachesDirectory.appending(path: "offline-replies")
         store = OfflineStore(folder: folder)
-        #if DEBUG
-        // An online UI test run starts on Quebec with no choice offered.
-        if arguments.contains("-ui-testing"), !arguments.contains("-ui-testing-offline") {
-            UserDefaults.standard.removeObject(forKey: Self.provinceKey)
-            UserDefaults.standard.removeObject(forKey: Self.offeredProvincesKey)
-        }
-        #endif
         chosenProvince = UserDefaults.standard.string(forKey: Self.provinceKey).flatMap(Province.init(rawValue:)) ?? .qc
         offeredProvinces = Province.offered(UserDefaults.standard.stringArray(forKey: Self.offeredProvincesKey))
         follows = Self.savedFollows(Self.followsKey)

@@ -1608,9 +1608,10 @@ export function renderAthletesPage(
       : "";
 
   // The data attributes give app.js the query this page was rendered with, the messages for an
-  // offline search of the diver index and, for a province other than Quebec, that index's URL.
+  // offline search of the diver index and, for a reader who may choose a province, the URL of the
+  // index of the one shown.
   const indexAttribute =
-    ctx.province === "QC" ? "" : ` data-index="/athletes/index.json?province=${ctx.province}"`;
+    ctx.provinces.length > 1 ? ` data-index="/athletes/index.json?province=${ctx.province}"` : "";
   const body = `<h1>${escapeHtml(t.navAthletes)}</h1>
 ${followedHtml}<form method="get" action="/athletes" class="search-form" id="athlete-search"${indexAttribute} data-query="${escapeHtml(query)}" data-hint="${escapeHtml(t.searchHint)}" data-none="${escapeHtml(t.noAthletes)}" data-more="${escapeHtml(t.tooMany)}" data-offline-note="${escapeHtml(t.offlineSearchNote)}" data-offline-missing="${escapeHtml(t.offlineSearchMissing)}">
   <input type="hidden" name="lang" value="${escapeHtml(ctx.lang)}">

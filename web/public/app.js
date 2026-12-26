@@ -119,7 +119,7 @@ if (location.pathname === "/athletes" && "caches" in window) {
     const results = document.getElementById("athlete-results");
     if (!form || !results) return;
     const input = form.querySelector('input[name="q"]');
-    // A province other than Quebec has its own list, named by the page.
+    // Each province has its own list, named by the page when the reader may choose one.
     const indexUrl = form.dataset.index || INDEX_URL;
     let index = await readIndex(indexUrl);
     const urlQuery = (new URLSearchParams(location.search).get("q") ?? "").trim();
