@@ -94,6 +94,7 @@ interface HistoryRow {
   event_id: string;
   apparatus: string | null;
   meet_id: string;
+  province: Province;
   year: number | null;
 }
 
