@@ -73,9 +73,13 @@ export async function publishReadyMeets(
   const meets = await listAdminMeets(env.DB, env.RAW, { keepChangeLog: true });
   const rows = (
     await env.DB.prepare(
-      "SELECT slug, province, results_fingerprint IS NULL AS unparsed FROM meet",
-    ).all<{ slug: string; province: Province; unparsed: number }>()
+      `SELECT slug, province, results_fingerprint IS NULL AS unparsed,
+         id IN (SELECT id FROM data_fix_log WHERE kind = 'hide') AS copy
+       FROM meet`,
+    ).all<{ slug: string; province: Province; unparsed: number; copy: number }>()
   ).results;
+  // Second copies of a meet that a data fix unpublished stay so, in an opened province too.
+  const copies = new Set(rows.filter((row) => row.copy).map((row) => row.slug));
   const unparsed = new Set(rows.filter((row) => row.unparsed).map((row) => row.slug));
   // What an account that is not the owner reads; Quebec's older meets stay the owner's to publish.
   const everyone = openProvinces(env, undefined);
@@ -97,7 +101,9 @@ export async function publishReadyMeets(
       if (scopeReason(meet) === null) alreadyPublished++;
       continue;
     }
-    const outside = scopeReason(meet, inOpenedProvince.has(meet.slug));
+    const outside = copies.has(meet.slug)
+      ? "second copy"
+      : scopeReason(meet, inOpenedProvince.has(meet.slug));
     if (outside !== null) {
       outOfScope++;
       outOfScopeReasons[outside] = (outOfScopeReasons[outside] ?? 0) + 1;

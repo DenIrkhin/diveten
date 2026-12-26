@@ -548,11 +548,16 @@ describe("Publishing the ready fall 2026 meets", () => {
       { n: 4, startDate: "2019-02-10" },
       { n: 5, startDate: null },
       { n: 6, startDate: "2019-02-11", venue: null },
+      { n: 7, startDate: "2019-02-12" },
     ]);
-    // 2, 5 and 6 are Manitoba's, 3 is Ontario's, 4 stays Quebec's.
+    // 2, 5, 6 and 7 are Manitoba's, 3 is Ontario's, 4 stays Quebec's; a data fix unpublished 7 as a
+    // second copy.
     await worker.db.batch([
-      worker.db.prepare("UPDATE meet SET province = 'MB' WHERE id IN ('m-2', 'm-5', 'm-6')"),
+      worker.db.prepare("UPDATE meet SET province = 'MB' WHERE id IN ('m-2', 'm-5', 'm-6', 'm-7')"),
       worker.db.prepare("UPDATE meet SET province = 'ON' WHERE id = 'm-3'"),
+      worker.db.prepare(
+        "INSERT INTO data_fix_log (fix, kind, id, old, new) VALUES ('0024', 'hide', 'm-7', 1, 0)",
+      ),
     ]);
     const reply = await publishReadyMeets({
       DB: worker.db,
@@ -564,6 +569,7 @@ describe("Publishing the ready fall 2026 meets", () => {
     check("opened province left alone", reply.outOfScopeReasons, {
       [`starts before ${AUTO_PUBLISH_FROM}`]: 2,
       "no start date": 1,
+      "second copy": 1,
     });
     check("opened province meets", await published(), [slugOf(1), slugOf(2)]);
   });
