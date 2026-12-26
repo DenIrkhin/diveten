@@ -1,11 +1,10 @@
-import { type CompiledQuery, type Kysely, type RawBuilder, sql } from "kysely";
-import { clubHome, isNationalMeet, meetProvince, type Province } from "../src/domain/province.ts";
-import type { BookletEntry, BookletEvent, ParsedBooklet } from "../src/domain/types.ts";
+import { type CompiledQuery, type Kysely, sql } from "kysely";
+import { clubHome, meetProvince, type Province } from "../src/domain/province.ts";
+import type { BookletEvent, ParsedBooklet } from "../src/domain/types.ts";
 import { compareParserVersions, resultsFingerprint } from "../src/ingest/booklet.ts";
 import { countPlannedBookletRows, INGEST_REQUEST_ROW_CEILING } from "../src/ingest/budget.ts";
 import type { IngestResponse, IngestSource } from "../src/ingest/types.ts";
 import { isCategoryCountClub, normalizeClub, withoutTierMark } from "../src/match/clubs.ts";
-import { normalizeName } from "../src/match/names.ts";
 import {
   buildSexRefreshQuery,
   createDb,
@@ -14,6 +13,7 @@ import {
   resultsChanged,
   sumRowsWritten,
 } from "./db.ts";
+import { type DiverMatches, type HeldResult, matchDivers, slotKey } from "./diver-match.ts";
 export class PayloadTooLargeError extends Error {
   constructor(message: string) {
     super(message);
@@ -85,38 +85,8 @@ interface ResultStatements {
   dives: number;
 }
 
-/**
- * The province whose names each diver of each entry is matched among: the entry club's home; else
- * the home of a listed club the booklet prints beside the same name; else the meet's province, or
- * null at a national meet, where the name joins the diver already stored under it (Quebec's first).
- */
-function diverPools(booklet: ParsedBooklet, meet: Province) {
-  // A label naming two clubs (a synchro pair) says nothing about one diver's home.
-  const entryHome = (entry: BookletEntry) =>
-    entry.club.includes(",") ? null : clubHome(withoutTierMark(entry.club));
-  const homes = new Map<string, Province>();
-  for (const event of booklet.events) {
-    for (const entry of event.entries) {
-      const home = entryHome(entry);
-      if (home === null) continue;
-      for (const name of entry.divers) {
-        const normalized = normalizeName(name);
-        if (homes.get(normalized) !== "QC") homes.set(normalized, home);
-      }
-    }
-  }
-  const fallback = isNationalMeet(booklet.meet.name) ? null : meet;
-  return (entry: BookletEntry, normalized: string): Province | null =>
-    entryHome(entry) ?? homes.get(normalized) ?? fallback;
-}
-
-/** The province each diver and club name already has in the meets a re-read replaces. */
-interface HeldNames {
-  divers: ReadonlyMap<string, Province>;
-  clubs: ReadonlyMap<string, Province>;
-}
-
-const NOTHING_HELD: HeldNames = { divers: new Map(), clubs: new Map() };
+/** The province each club name already has in the meets a re-read replaces. */
+type HeldClubs = ReadonlyMap<string, Province>;
 
 /** Each name's province; a name those meets hold in two provinces says nothing. */
 function soleProvinces(rows: Array<{ normalized: string; province: Province }>) {
@@ -130,9 +100,9 @@ function soleProvinces(rows: Array<{ normalized: string; province: Province }>) 
 
 /**
  * Club, diver, event, entry, entry-diver and dive inserts for one parsed booklet. Result ids start
- * with `slug`; divers and clubs are matched through their current aliases of one province, never
- * recreated. A re-read keeps the diver or club who held a name in the meet (`held`), so one who has
- * changed province since is not split.
+ * with `slug`. Who each printed name is comes decided in `divers`; clubs are matched through their
+ * current aliases of one province, never recreated. A re-read keeps the club who held a name in the
+ * meet (`heldClubs`).
  */
 function buildResultStatements(
   db: Kysely<Database>,
@@ -140,21 +110,19 @@ function buildResultStatements(
   province: Province,
   slug: string,
   meetId: string,
+  divers: DiverMatches,
   oldAliasIds: string[] = [],
-  held: HeldNames = NOTHING_HELD,
+  heldClubs: HeldClubs = new Map(),
 ): ResultStatements {
   const queries: CompiledQuery[] = [];
   // Keyed like the stored club: the print without its tier mark.
   const clubPool = (rawClub: string) => {
     const club = withoutTierMark(rawClub);
-    return held.clubs.get(normalizeClub(club)) ?? clubHome(club) ?? province;
+    return heldClubs.get(normalizeClub(club)) ?? clubHome(club) ?? province;
   };
-  // Rows carry `p` only when their province is not the meet's ("*": any), so a meet at home adds
-  // no bytes to the chunks.
-  const sent = (pool: Province | null) => (pool === province ? undefined : (pool ?? "*"));
-  // True of a diver_alias row in the province `value.p` names.
-  const inPool = (p: RawBuilder<unknown>) =>
-    sql`(${p} = '*' OR province = COALESCE(${p}, ${province}))`;
+  // Rows carry `p` only when their province is not the meet's, so a meet at home adds no bytes to
+  // the chunks.
+  const sent = (pool: Province) => (pool === province ? undefined : pool);
 
   // 3. Clubs and club aliases
   const clubMap = new Map<
@@ -221,63 +189,15 @@ function buildResultStatements(
     }
   }
 
-  // 4. Divers and diver aliases
-  interface DiverAccumulator {
-    rawName: string;
-    normalized: string;
-    pool: Province | null;
-    seenF: boolean;
-    seenM: boolean;
-  }
-  const printedPool = diverPools(booklet, province);
-  const poolOf = (entry: BookletEntry, normalized: string) =>
-    held.divers.get(normalized) ?? printedPool(entry, normalized);
-  const diverMap = new Map<string, DiverAccumulator>();
-
-  for (const event of booklet.events) {
-    const isFemale = event.sex === "F";
-    const isMale = event.sex === "M";
-    for (const entry of event.entries) {
-      for (const diverName of entry.divers) {
-        const normalized = normalizeName(diverName);
-        if (!normalized) continue;
-        const pool = poolOf(entry, normalized);
-        const key = `${pool} ${normalized}`;
-        let acc = diverMap.get(key);
-        if (!acc) {
-          acc = {
-            rawName: diverName,
-            normalized,
-            pool,
-            seenF: isFemale,
-            seenM: isMale,
-          };
-          diverMap.set(key, acc);
-        } else {
-          if (isFemale) acc.seenF = true;
-          if (isMale) acc.seenM = true;
-        }
-      }
-    }
-  }
-
-  const diverList = Array.from(diverMap.values()).map((acc) => {
-    let observedSex: "F" | "M" | "X" | null = null;
-    if (acc.seenF && !acc.seenM) observedSex = "F";
-    else if (acc.seenM && !acc.seenF) observedSex = "M";
-    else if (acc.seenF && acc.seenM) observedSex = "X";
-
-    const initialSex: "F" | "M" | "X" = observedSex ?? "X";
-    return {
-      alias_id: crypto.randomUUID(),
-      diver_id: crypto.randomUUID(),
-      raw_name: acc.rawName,
-      normalized: acc.normalized,
-      p: sent(acc.pool),
-      initial_sex: initialSex,
-      observed_sex: observedSex,
-    };
-  });
+  // 4. New divers and their aliases
+  const diverList = divers.newDivers.map((diver) => ({
+    alias_id: diver.aliasId,
+    diver_id: diver.diverId,
+    raw_name: diver.rawName,
+    normalized: diver.normalized,
+    p: sent(diver.province),
+    sex: diver.sex,
+  }));
 
   if (diverList.length > 0) {
     // A diver this insert creates in a meet that held a hidden athlete is created hidden, flagged
@@ -288,28 +208,32 @@ function buildResultStatements(
       (chunk) =>
         sql`EXISTS (SELECT 1 FROM json_each(${chunk}) j JOIN diver_alias da ON da.id = j.value JOIN diver d ON d.id = da.diver_id WHERE d.hidden = 1)`,
     );
-    // So is a new diver whose name a hidden athlete of another province has: it may be them.
+    // So is a new diver whose name a hidden athlete has: it may be them.
     heldHidden.push(
       sql`EXISTS (SELECT 1 FROM diver_alias ha JOIN diver hd ON hd.id = ha.diver_id WHERE ha.normalized = json_extract(value, '$.normalized') AND hd.hidden = 1)`,
     );
     const flag = sql`CASE WHEN ${sql.join(heldHidden, sql` OR `)} THEN 1 ELSE 0 END`;
-    const stored = sql`EXISTS (SELECT 1 FROM diver_alias WHERE normalized = json_extract(value, '$.normalized') AND ${inPool(sql`json_extract(value, '$.p')`)})`;
-    // A new diver's province: a name joining any province is created in Quebec's.
-    const created = sql`CASE json_extract(value, '$.p') WHEN '*' THEN 'QC' ELSE COALESCE(json_extract(value, '$.p'), ${province}) END`;
+    const created = sql`COALESCE(json_extract(value, '$.p'), ${province})`;
     for (const chunk of chunkJsonArray(diverList)) {
       queries.push(
         sql`INSERT INTO diver (id, display_name, sex, hidden, hidden_by_reread, province)
-             SELECT json_extract(value, '$.diver_id'), json_extract(value, '$.raw_name'), json_extract(value, '$.initial_sex'), ${flag}, ${flag}, ${created}
-             FROM json_each(${chunk})
-             WHERE NOT ${stored}`.compile(db),
+             SELECT json_extract(value, '$.diver_id'), json_extract(value, '$.raw_name'), json_extract(value, '$.sex'), ${flag}, ${flag}, ${created}
+             FROM json_each(${chunk})`.compile(db),
       );
       queries.push(
         sql`INSERT INTO diver_alias (id, diver_id, raw_name, normalized, unmatched, province)
              SELECT json_extract(value, '$.alias_id'), json_extract(value, '$.diver_id'), json_extract(value, '$.raw_name'), json_extract(value, '$.normalized'), 1, ${created}
-             FROM json_each(${chunk})
-             WHERE NOT ${stored}`.compile(db),
+             FROM json_each(${chunk})`.compile(db),
       );
     }
+  }
+  const doubts = divers.doubts.map((pair) => ({ id: crypto.randomUUID(), ...pair }));
+  for (const chunk of chunkJsonArray(doubts)) {
+    queries.push(
+      sql`INSERT INTO merge_candidate (id, alias_a, alias_b, score, status)
+           SELECT json_extract(value, '$.id'), json_extract(value, '$.aliasA'), json_extract(value, '$.aliasB'), 1, 'open'
+           FROM json_each(${chunk})`.compile(db),
+    );
   }
 
   // 5. Events
@@ -360,8 +284,7 @@ function buildResultStatements(
   interface EntryDiverRow {
     entry_id: string;
     position: number;
-    normalized_name: string;
-    p: string | undefined;
+    alias_id: string | undefined;
     raw_name: string;
   }
   const entryDiverRows: EntryDiverRow[] = [];
@@ -418,12 +341,10 @@ function buildResultStatements(
       });
 
       for (let p = 0; p < entry.divers.length; p++) {
-        const normalized = normalizeName(entry.divers[p]);
         entryDiverRows.push({
           entry_id: entryId,
           position: p,
-          normalized_name: normalized,
-          p: sent(poolOf(entry, normalized)),
+          alias_id: divers.aliasOf.get(slotKey(i, j, p)),
           raw_name: entry.divers[p],
         });
       }
@@ -473,11 +394,7 @@ function buildResultStatements(
                   da.diver_id, da.id,
                   json_extract(value, '$.raw_name')
            FROM json_each(${chunk}) j
-           JOIN diver_alias da ON da.id = (
-             SELECT id FROM diver_alias
-             WHERE normalized = json_extract(j.value, '$.normalized_name')
-               AND ${inPool(sql`json_extract(j.value, '$.p')`)}
-             ORDER BY province <> 'QC', province LIMIT 1)`.compile(db),
+           JOIN diver_alias da ON da.id = json_extract(j.value, '$.alias_id')`.compile(db),
     );
   }
 
@@ -503,7 +420,7 @@ function buildResultStatements(
 
   return {
     queries,
-    normalizedNames: [...new Set(diverList.map((d) => d.normalized))],
+    normalizedNames: divers.normalizedNames,
     entries: entryRows.length,
     dives: diveRows.length,
   };
@@ -623,7 +540,8 @@ export async function storeBookletAtomic(
     if (countPlannedBookletRows(booklet).incomingRows + 5 > INGEST_REQUEST_ROW_CEILING) {
       throw new IngestRequestRowCeilingError();
     }
-    results = buildResultStatements(db, booklet, province, slug, meetId);
+    const divers = await matchDivers(d1, booklet, province);
+    results = buildResultStatements(db, booklet, province, slug, meetId, divers);
     queries.push(
       db
         .insertInto("source_file")
@@ -721,11 +639,19 @@ export async function storeBookletAtomic(
         .innerJoin("entry as en", "en.id", "ed.entry_id")
         .innerJoin("event as ev", "ev.id", "en.event_id")
         .innerJoin("diver_alias as da", "da.id", "ed.alias_id")
-        .select(["ed.alias_id", "da.normalized", "da.province"])
+        .select([
+          "ed.alias_id",
+          "da.normalized",
+          "en.raw_club",
+          "en.group_name",
+          "en.total",
+          "ev.apparatus",
+          "ev.sex",
+        ])
         .distinct()
         .where("ev.meet_id", "in", affected)
         .execute();
-      oldAliasIds = oldAliases.map((row) => row.alias_id);
+      oldAliasIds = [...new Set(oldAliases.map((row) => row.alias_id))];
       const oldClubs = await db
         .selectFrom("entry as en")
         .innerJoin("event as ev", "ev.id", "en.event_id")
@@ -734,7 +660,7 @@ export async function storeBookletAtomic(
         .distinct()
         .where("ev.meet_id", "in", affected)
         .execute();
-      const held = { divers: soleProvinces(oldAliases), clubs: soleProvinces(oldClubs) };
+      const held: HeldResult[] = oldAliases;
       // The guard also pins the loser's fingerprint through the matching-meet check above.
       const entryIds = sql`SELECT en.id FROM entry en JOIN event ev ON ev.id = en.event_id WHERE ev.meet_id IN (${sql.join(affected)})`;
       const fixedPlanned =
@@ -806,7 +732,17 @@ export async function storeBookletAtomic(
                 province = ${province}
             WHERE id = ${survivor.id}`.compile(db),
       );
-      results = buildResultStatements(db, booklet, province, slug, meetId, oldAliasIds, held);
+      const divers = await matchDivers(d1, booklet, province, held, affected);
+      results = buildResultStatements(
+        db,
+        booklet,
+        province,
+        slug,
+        meetId,
+        divers,
+        oldAliasIds,
+        soleProvinces(oldClubs),
+      );
       queries.push(...results.queries);
     }
   }

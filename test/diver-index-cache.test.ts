@@ -187,7 +187,8 @@ describe("The stored diver index", () => {
       endDate: "2026-04-12",
     };
     april.events = [april.events[0]];
-    april.events[0].entries = [{ ...april.events[0].entries[2], club: "CLUBN" }];
+    // The same club under another label, so it is still her.
+    april.events[0].entries = [{ ...april.events[0].entries[2], club: "CLUBY(CAN)" }];
     await ingestBooklet(april, SHA_D);
     const pair = parseIssBooklet(fixtureText);
     pair.meet = {
@@ -216,7 +217,7 @@ describe("The stored diver index", () => {
     expect(listed(idx, zoe)).toBeUndefined();
 
     // Edit a meet's dates: Chloé's newest club is now February's.
-    expect(listed(idx, chloe)?.[2]).toBe("CLUBN");
+    expect(listed(idx, chloe)?.[2]).toBe("CLUBY(CAN)");
     const meet = await worker.db
       .prepare("SELECT name, venue FROM meet WHERE slug = ?")
       .bind(SHA_D)

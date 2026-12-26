@@ -3,7 +3,7 @@
 
 import type { Sex } from "../domain/types.ts";
 import type { AliasPair, DiverObservation } from "../ingest/types.ts";
-import { normalizeClub, withoutTierMark } from "./clubs.ts";
+import { isCategoryCountClub, normalizeClub, withoutTierMark } from "./clubs.ts";
 import { accentCount, frenchKeys } from "./french.ts";
 import { byProvince } from "./names.ts";
 
@@ -154,11 +154,94 @@ export function sharedClub(a: Athlete, b: Athlete): string | null {
   return null;
 }
 
+// Printed where a club goes, but naming none, by `clubKey`: a country, a Jeux du Québec region
+// (their qualifying meets print it for the club), or a name cut before it says which club. A label
+// starting with `TEAM` and a category count (`MC28`, `FC1 8`) name none either.
+const NOT_CLUBS = new Set(
+  (
+    "AUS AUT BEL BRA CAN CDA CHN COL CUB CZE DEN ESP FIN FRA GBR GER GRE HKG HUN IND IRL ITA " +
+    "JAM JPN KOR MAS MEX NED NOR NZL PHI POL PUR ROU RSA SGP SUI SWE TPE UKR USA VEN " +
+    "BOURASSA CAPITALE CHAUDIERE LANAUDIERE LAURENTIDE LAVAL LSL MONTREAL OUTAOUAI RICHELIEU " +
+    "RIVESUD CLUBDEPL"
+  ).split(" "),
+);
+
+/** Spellings booklets print for one club, by `clubKey`. */
+const CLUB_SPELLINGS: Record<string, string> = {
+  BDA: "BOARDWORK",
+  BOI: "BOISFRANC",
+  CLUBMUSTA: "MUSTANG",
+  DIVECALGA: "CALGARY",
+  DIVECALGARY: "CALGARY",
+  FCDC: "FORESTCTY",
+  GATINEAU: "GAT",
+  GATINEAUQ: "GAT",
+  KGTCDIVIN: "KGTC",
+  OPTIMAL: "OPT",
+  POINTECLA: "PCDC",
+  REVOLUTION: "REV",
+  SSWRD: "SSWR",
+  VICTORIAD: "DIVEVIC",
+  WHITEROCK: "SSWR",
+  WRD: "SSWR",
+};
+
+/**
+ * The one club a printed label says the diver dives for, as keys; none for a non-club, or for a
+ * label naming two clubs (a synchro pair), which says nothing about which is whose.
+ */
+export function realClubs(label: string, group: string): string[] {
+  const clubs = [...new Set(namedClubs(label, group))];
+  return clubs.length === 1 ? clubs : [];
+}
+
+/** Every club a printed label names, as keys. */
+export function namedClubs(label: string, group: string): string[] {
+  if (isCategoryCountClub(label, group, null)) return [];
+  return label.split(",").flatMap((part) => {
+    if (/^\s*TEAM\b|^\s*[FMG][A-F]\s*\d[\d\s]*$/iu.test(part)) return [];
+    const key = clubKey(part);
+    if (!key || NOT_CLUBS.has(key)) return [];
+    return [CLUB_SPELLINGS[key] ?? key];
+  });
+}
+
+/** One club; booklets cut a long name short, so six letters in common at the start are enough. */
+export function sameClub(a: string, b: string): boolean {
+  if (a === b) return true;
+  const [short, long] = a.length < b.length ? [a, b] : [b, a];
+  return short.length >= 6 && long.startsWith(short);
+}
+
+const noneShared = (a: string[], b: string[]) =>
+  a.length > 0 && b.length > 0 && !a.some((club) => b.some((other) => sameClub(club, other)));
+
+/**
+ * True when the club labels of two sets of results say they are two people's: they name no club in
+ * common, or one side's own club (not a synchro partner's) is none the other side names.
+ */
+export function clubsApart(a: ClubLabel[], b: ClubLabel[]): boolean {
+  const named = (results: ClubLabel[]) =>
+    results.flatMap((r) => namedClubs(r.clubName ?? "", r.group));
+  const own = (results: ClubLabel[]) =>
+    results.flatMap((r) => realClubs(r.clubName ?? "", r.group));
+  return (
+    noneShared(named(a), named(b)) || noneShared(own(a), named(b)) || noneShared(named(a), own(b))
+  );
+}
+
+/** One result's printed club label. */
+export interface ClubLabel {
+  clubName: string | null;
+  group: string;
+}
+
 export type AthleteDoubt = "sex" | "same-event" | "age" | "accent" | "club" | "same-meet";
 
 /**
  * Why two records with related names may be two people, or null. A broken accent is always a
- * doubt: `LIA` for `LÉA` are also two real first names, of two sisters. The other variants need a
+ * doubt: `LIA` for `LÉA` are also two real first names, of two sisters. One name under two
+ * unrelated clubs is two people until the owner says otherwise. The other variants need a
  * shared club, and reversed names must never be at one meet, where `MARTIN, THOMAS` and
  * `THOMAS, MARTIN` would both be.
  */
@@ -167,7 +250,7 @@ export function athleteDoubt(relation: NameRelation, a: Athlete, b: Athlete): At
   const events = new Set(a.entries.map((entry) => entry.eventId));
   if (b.entries.some((entry) => events.has(entry.eventId))) return "same-event";
   if (birthYearConflict([...a.entries, ...b.entries])) return "age";
-  if (relation === "same") return null;
+  if (relation === "same") return clubsApart(a.entries, b.entries) ? "club" : null;
   if (relation === "broken-accent") return "accent";
   if (sharedClub(a, b) === null) return "club";
   if (relation === "reversed") {

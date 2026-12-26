@@ -79,7 +79,7 @@ D1 (SQLite). Migrations in `db/migrations/*.sql`, applied with `wrangler d1 migr
 source_file      id (sha256), url, sha256, fetched_at, kind, parser_version, status, raw_key, problems
 meet             id, slug (sha256), name, city, venue, start_date, end_date, level, source_file_id (the file whose result rows are shown), published (0|1), results_fingerprint (sha256 of the parsed results, NULL until a parse supplies it), edited (0|1, 1 once an /admin edit changes name, venue, start_date or end_date: a re-read then keeps name, venue and dates; a save that changes nothing, or only level or city, leaves it as it was), dates_from_print (0|1, 1 when the dates are the shown file's print stamps; a re-read writes it with the dates, never on an edited meet; any /admin save sets it to 0 and marks a meet that had it edited)
 meet_source      meet_id, source_file_id (every file that printed the meet's results; source_file_id is unique)
-(province)       meet.province (where the meet is held; QC for national and international meets), club.province and diver.province (the club's home), club_alias.province and diver_alias.province (unique with normalized): QC, ON, BC, AB, SK, MB or NL (migration 0020; rules in src/domain/province.ts). Only the owner reads provinces other than QC until PROVINCES_PUBLIC is on
+(province)       meet.province (where the meet is held; QC for national and international meets), club.province and diver.province (the club's home), club_alias.province (unique with normalized) and diver_alias.province (not unique, migration 0021): QC, ON, BC, AB, SK, MB or NL (migration 0020; rules in src/domain/province.ts). A province other than QC is read by the owner alone until PROVINCES_PUBLIC lists it (`ON,MB`) or is `all`
 (kept_public)    meet.kept_public (0|1): 1 for a meet that was published when migration 0020 ran; every account keeps reading it in the default (QC) view, even if a re-read moves it to another province
 event            id, meet_id, source_ordinal, source_line, title, sex, age_group, apparatus (1m | 3m | platform | synchro_3m | synchro_10m | team | handstand | high_diving | rip), round (prelim | semi | final | repechage), judges
 club             id, code, name
@@ -195,9 +195,9 @@ Parser rules taken from real booklets:
 - The same diver can appear twice in one booklet with a different spelling or club code (with and
   without an accent, `CLUBX` and `ESPCLUBX`). One source file is one immutable transaction identified
   by its lowercase SHA-256. Nonempty normalized names (`Unicode NFKD`, stripped combining marks, upper-cased,
-  trimmed, collapsed spaces) establish identity across booklets of one province: the province is the
-  home of the entry's club (`src/domain/province.ts`), so clubs of one province do not partition
-  diver identity.
+  trimmed, collapsed spaces) find the divers a result can be, across booklets of one province: the
+  province is the home of the entry's club (`src/domain/province.ts`). A name alone never joins two
+  results (see Children who share a name below).
 - Effective individual sex is derived from preserved event evidence across all ingested booklets (F only => F, M only => M, both => X, neither => X). Mixed and null event sexes contribute neither, preserving a known sex when later events are ungendered. Value X represents either no known gender evidence or conflicting evidence, distinguished by preserved event history.
 - Category/count tokens in the club column (`FB 5`, `ME 3`, `MOpen 5`, `GOpen 5`, also with a second
   tier, `FC2 5`, `FC2T2 5`, or `Mixe`) are detected by group letter, Open or Mixed and dive count (an
@@ -226,6 +226,22 @@ Parser rules taken from real booklets:
   broken accent is never merged: `LÉA` and `LIA` are also two names. Every refused pair becomes a
   candidate scored 0.7. Reversed names keep the order that other stored names support. Every rule
   pairs names of one province only; same-named divers of two provinces are not even candidates.
+- **Children who share a name** (`src/match/identity.ts`, decided as a booklet is read): a name alone
+  never joins two results. A stored diver is taken when exactly one of those whose sex and age
+  groups fit has dived for the printed club. A result without a club (none, a country, a
+  provincial team, a Jeux du Québec region, a category count) goes with the only other results of
+  its booklet it fits; else it joins a stored diver only when one diver of the name fits at all. A
+  synchro pair printed with two clubs does not say which is the diver's own: when each is the own
+  club of a different child of the name in that province (two stored divers, or one and another child
+  in the booklet), it is a diver of its own. Two clubs at one meet are two people. Anything else is a new diver with an open
+  candidate against each namesake it could be, so a diver who changes club waits for the owner in
+  `/admin`. The same-name merge pass also leaves two records with unrelated clubs apart. A re-read
+  keeps each result on the diver who held it, except a synchro result whose label now reads
+  differently and that either of two children can be. Booklets print no birth date, so two children
+  of one name, club and age cannot be told apart, even when one event lists both.
+- **Short names** (`worker/app/shown-name.ts`, migration 0022): `name_display.short_under14`, 0 by
+  default. At 1, a diver whose age groups say they may be under 14 is shown outside `/admin` as
+  `Léa T.`, and search finds only that. Changing it raises the data version.
 - The whole site sits behind one Cloudflare Access application (`DiveTen`), with a Bypass application covering the public `/privacy` and `/support` pages, which the Worker answers before any Access check (`worker/public-pages.ts`: French then English, inline CSS, no script), and a Service Auth application, `DiveTen API`, covering `/api/health` and `/api/ingest*`, so Formik nightly ingestion reaches them with one Access service token instead of a login. On `diveten.com` only, the bypass also covers three exact app sign-in paths: `/.well-known/apple-app-site-association`, `/api/v1/app-sign-in/callback` and `/api/v1/app-sign-in/exchange`. Every other page and asset—including the shared pool-blue `"10"` mark at `/favicon.svg`, `/favicon.png` (32×32), and `/apple-touch-icon.png` (180×180)—checks the Cloudflare Access JWT assertion (RS256, plus the ML-DSA algorithm named in `ACCESS_MLDSA_ALG` when set, keys from `/cdn-cgi/access/certs`), and `/admin*` additionally requires the JWT `email` claim to match `OWNER_EMAIL` (returning 403 for other signed-in viewers, or 503 if unset). In `separate` mode (`ACCESS_ADMIN_MODE`) `/admin*` requires a distinct admin audience (`ACCESS_ADMIN_AUD`) instead of the site's, so a site token is not an admin credential; a missing or unknown mode, or a bad admin audience, answers 503. The iOS app's JSON API under `/api/v1/*` sits under the main application too (no bypass except the three paths above): the app signs in through Access in Safari's login sheet, gets a one-time code on the HTTPS callback, exchanges it at `/api/v1/app-sign-in/exchange` for its Access token, and sends it as the `cf-access-token` header, which Access turns into the `Cf-Access-Jwt-Assertion` the Worker checks.
 - Open mode (`worker/open-mode.ts`) is a switch, off by default: `DIVETEN_OPEN=on` lets the app pages and the read API on `diveten.com` also answer a request with no valid Access assertion, as a reader with no email (Quebec only while the other provinces are closed). Such requests are limited to 300 a minute per IP address (the Workers rate limiting binding `OPEN_LIMIT`; style, script and icon files are not counted), every reply stays `noindex`, `/robots.txt` refuses data-collecting crawlers, and `/privacy` and `/support` describe a site without sign-in. `/admin`, `/api/ingest*`, the app sign-in start and legacy routes and the old host still need Access. The switch alone opens nothing while Access stands in front of the site ([SETUP.md](SETUP.md), section 10). The iOS app opens its tabs without a token when `/api/v1/info` answers it.
 - The old host redirects browser GET and HEAD requests to the same path and query on `https://diveten.com` with a non-cacheable `308`. The public pages redirect without sign-in; protected pages redirect after Access, and admin pages also require owner authorization. The old origin still handles the data API, legacy app sign-in, health and ingest, and protected assets and offline index data. The modern sign-in endpoints and Apple association file keep their existing host checks.
