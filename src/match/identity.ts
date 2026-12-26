@@ -159,7 +159,8 @@ function peopleOf(
 /**
  * Matches one booklet's results under one name to the stored divers who have it. A diver is taken
  * when exactly one of those the results fit has dived for the club; or, when either side prints no
- * club, when exactly one diver fits at all. Each stored diver is at most one person of a booklet.
+ * club, when exactly one diver fits at all and the result fits no two people of the booklet. Each
+ * stored diver is at most one person of a booklet.
  * A label naming two clubs (a synchro pair) is neither's history, but results whose labels share no
  * club are never one diver's. A pair that either of two children can be is a diver of its own, for
  * the owner to place; `either` are those the caller already found to be such a pair, from results
@@ -197,15 +198,19 @@ export function assignDivers(
     let pick: number | undefined;
     if (cluster.pair !== undefined) return pick;
     if (sameHistory.length === 1) pick = sameHistory[0];
-    else if (sameHistory.length === 0) {
-      // With no club to tell them apart, the one who has dived in this province.
-      const rest =
-        free.length > 1 && cluster.clubs.length === 0 ? free.filter((i) => known[i]?.local) : free;
-      if (rest.length === 1) {
-        const only = rest[0] as number;
-        const own = cluster.clubs.length === 0 || (knownClubs[only] as string[]).length === 0;
-        const stored = (known[only] as KnownDiver).entries;
-        if (own && !clubsApart(cluster.appearances, stored)) pick = only;
+    // Never by elimination: a result that fits two people of the booklet, or a second stored diver
+    // who already has another result of it, is not the last one's.
+    else if (sameHistory.length === 0 && cluster.couldBe.length === 0) {
+      let possible = (fitting[c] as number[]).filter(
+        (i) => !clubsApart(cluster.appearances, (known[i] as KnownDiver).entries),
+      );
+      // With no club to tell them apart, only those who have dived in this province stay possible.
+      if (possible.length > 1 && cluster.clubs.length === 0) {
+        possible = possible.filter((i) => known[i]?.local);
+      }
+      const [only] = possible;
+      if (only !== undefined && possible.length === 1 && free.includes(only)) {
+        if (cluster.clubs.length === 0 || (knownClubs[only] as string[]).length === 0) pick = only;
       }
     }
     if (pick !== undefined) taken.add(pick);

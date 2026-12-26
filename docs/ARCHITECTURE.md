@@ -231,13 +231,14 @@ Parser rules taken from real booklets:
   never joins two results. A stored diver is taken when exactly one of those whose sex and age
   groups fit has dived for the printed club. A result without a club (none, a country, a
   provincial team, a Jeux du Québec region, a category count) goes with the only other results of
-  its booklet it fits; else it joins a stored diver only when one diver of the name fits at all, or
-  one of those who fit has dived in the meet's province (at a national meet, only when the namesakes
-  share a home province). A synchro pair printed with two clubs does not say which is the diver's
-  own: when each is the own club of a different child of the name in that province (two stored
-  divers, or one and another child in the booklet), it is a diver of its own; of one diver's records
-  under that club, only the one that has dived in the meet's province counts. Two clubs at one meet
-  are two people. Anything else is a new diver with an open
+  its booklet it fits; else it joins a stored diver only when it fits no two people of the booklet
+  and one diver of the name fits at all, or only one of those who fit has dived in the meet's
+  province (at a national meet, when the namesakes share a home province), never one that is merely
+  the last left. A synchro pair printed with two clubs does not say which is the diver's own: when
+  each is the own club of a different child of the name in that province (two stored divers, or one
+  and another child in the booklet), it is a diver of its own; of one diver's records under that
+  club, only the one that has dived in the meet's province counts. Two clubs at one meet are two
+  people. Anything else is a new diver with an open
   candidate against each namesake it could be, so a diver who changes club waits for the owner in
   `/admin`. At a meet of a province other than Quebec, a diver with results elsewhere and none in
   that province is offered, never taken: the results start their own record, later ones of that
