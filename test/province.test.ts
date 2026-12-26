@@ -356,6 +356,92 @@ describe("the public switch", () => {
   });
 });
 
+describe("meets published before provinces", () => {
+  test("stay visible to everyone; another province's meet published later is the owner's only", async () => {
+    resetWorkerBundleCache();
+    const jwtIssuer = await createTestJwtIssuer("kept-aud");
+    const worker = await createTestWorker({
+      accessIssuer: jwtIssuer.issuer,
+      accessAud: jwtIssuer.audience,
+      ownerEmail: "owner@example.com",
+      migrationsThrough: "0018_test_mail.sql",
+    });
+    try {
+      const owner = { "cf-access-jwt-assertion": await jwtIssuer.signToken() };
+      const parent = {
+        "cf-access-jwt-assertion": await jwtIssuer.signToken({ email: "parent@example.com" }),
+      };
+      const run = (sql: string, ...values: unknown[]) =>
+        worker.db
+          .prepare(sql)
+          .bind(...values)
+          .run();
+      const [shown, unshown, later] = ["a", "b", "c"].map((c) => c.repeat(64));
+      for (const [sha, name, published] of [
+        [shown, "Polar Bear Winter Provincials", 1],
+        [unshown, "Manitoba Spring Provincials", 0],
+      ] as const) {
+        await run(
+          "INSERT INTO source_file (id, url, sha256, fetched_at, kind, parser_version, status, raw_key, problems) VALUES (?1, ?2, ?1, '', 'iss_booklet', '1.12.0', 'ingested', '', '[]')",
+          sha,
+          URL_UNTOLD,
+        );
+        await run(
+          "INSERT INTO meet (id, slug, name, venue, start_date, source_file_id, published) VALUES (?1, ?1, ?2, 'Winnipeg, MB', '2026-10-03', ?1, ?3)",
+          sha,
+          name,
+          published,
+        );
+      }
+      await run(
+        "INSERT INTO event (id, meet_id, source_ordinal, source_line, title, age_group) VALUES ('e', ?1, 0, 1, 't', 'A')",
+        shown,
+      );
+      await run("INSERT INTO diver (id, display_name, sex) VALUES ('d', 'OLD, Sam', 'F')");
+      await run(
+        "INSERT INTO diver_alias (id, diver_id, raw_name, normalized) VALUES ('d', 'd', 'OLD, Sam', 'OLD, SAM')",
+      );
+      await run(
+        "INSERT INTO entry (id, event_id, source_ordinal, source_line, group_name, raw_club, total, status) VALUES ('n', 'e', 0, 1, 'A', 'REV', 1, 'ranked')",
+      );
+      await run(
+        "INSERT INTO entry_diver (entry_id, position, diver_id, alias_id, raw_name) VALUES ('n', 0, 'd', 'd', 'OLD, Sam')",
+      );
+
+      await applyMigration(worker.db, "0020_province.sql");
+      await storeBookletAtomic(
+        worker.db,
+        { url: URL_UNTOLD, sha256: later, fetchedAt: "", parserVersion: "1.12.0" },
+        meetOf("Manitoba Summer Provincials", "Winnipeg, MB", [["NEW, Pat", "REV"]]),
+      );
+      await run("UPDATE meet SET published = 1 WHERE id <> ?1", shown);
+
+      const read = async (path: string, headers: Record<string, string>) => {
+        const res = await worker.fetch(path, { headers });
+        return { status: res.status, body: (await res.json()) as Record<string, never> };
+      };
+      const names = async (path: string, headers: Record<string, string>) =>
+        ((await read(path, headers)).body.meets as Array<{ name: string }>).map((m) => m.name);
+
+      expect(await names("/api/v1/meets", parent)).toEqual(["Polar Bear Winter Provincials"]);
+      expect((await read(`/api/v1/meets/${shown}`, parent)).status).toBe(200);
+      expect((await read("/api/v1/athletes/d", parent)).status).toBe(200);
+      for (const id of [unshown, later]) {
+        expect((await read(`/api/v1/meets/${id}`, parent)).status).toBe(404);
+      }
+      expect((await names("/api/v1/meets?province=MB", owner)).sort()).toEqual([
+        "Manitoba Spring Provincials",
+        "Manitoba Summer Provincials",
+        "Polar Bear Winter Provincials",
+      ]);
+      expect(await names("/api/v1/meets", owner)).toEqual(["Polar Bear Winter Provincials"]);
+    } finally {
+      jwtIssuer.close();
+      await worker.dispose();
+    }
+  });
+});
+
 describe("migration 0020 on stored rows", () => {
   // [meet name, venue, address]
   const MEETS: Array<[string, string, string]> = [

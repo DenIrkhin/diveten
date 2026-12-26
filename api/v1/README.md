@@ -114,7 +114,8 @@ everyone. Offer a choice only when there is more than one.
 
 - `meets`, `rankings`, `clubs`, `athletes`, `athletes/index` and `calendar` take `province`, `QC`
   when absent. A code the account may not read, or any other value, is `404`. `QC` holds national
-  and international meets too; only it has a calendar.
+  and international meets too, and the other provinces' meets that were published before provinces
+  existed; only it has a calendar.
 - A meet, athlete, club or dive asked for by id needs no `province`: it answers with what the
   account may read.
 

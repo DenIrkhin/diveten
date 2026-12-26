@@ -385,7 +385,8 @@ Migrations live in `db/migrations/*.sql` and are applied before running code:
   `0014_hidden_by_reread`, `0015_app_signin_code`, `0016_ingest_write_budget`, `0017_club_merge_undo`,
   `0018_test_mail` (only adds the `test_mail` table), then `0020_province` (adds the province of
   each meet, club and diver from the stored names, and rebuilds `club_alias`, `diver_alias`,
-  `entry_diver` and `merge_candidate` so a name is unique within one province; every id is kept). `0003` adds
+  `entry_diver` and `merge_candidate` so a name is unique within one province; every id is kept, and
+  another province's meet already published is marked to stay visible to everyone). `0003` adds
   `meet.results_fingerprint` (NULL until a real parse supplies it) and the `meet_source` table, and
   links every existing meet to its file. `0004` rebuilds `event`, `entry`, `entry_diver` and `dive` to
   allow the `handstand` event kind, the `visitor` entry status and team members past position 1, and
