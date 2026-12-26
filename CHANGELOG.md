@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- Stored results of other provinces' meets move off the record of an athlete known elsewhere, onto
+  one of their own listed in admin > Duplicates; merging the pair joins them again.
 - Results of a meet in a province other than Quebec no longer join an athlete known only from
   elsewhere: they start their own record, listed in admin > Duplicates for the owner to join.
 - DiveTen can be opened without sign-in, on the web and in the iOS app, behind a switch that is off:
@@ -23,7 +25,7 @@
   last choice is kept.
 - Two children with the same name stay two divers: a new result joins a diver only through a club
   they have dived for and an age that fits. A diver who changes club appears twice until the owner
-  merges the two records in admin > Duplicates. Records already stored stay as they are.
+  merges the two records in admin > Duplicates. Stored records are not split by club.
 - The support page no longer says the iPhone app is on the App Store in Canada only.
 - The iOS app is version 1.1.1: version 1.1.0 is approved, so App Store Connect takes no more builds
   of it.

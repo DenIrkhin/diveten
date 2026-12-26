@@ -402,11 +402,15 @@ Migrations live in `db/migrations/*.sql` and are applied before running code:
   every meet already published is marked to stay visible to everyone), then `0021_namesakes` (rebuilds
   `diver_alias`, `entry_diver` and `merge_candidate` so two divers of a province can share a name;
   every id and result is kept), `0022_short_names` (the short-name switch, off; to turn it on, run
-  `UPDATE name_display SET short_under14 = 1 WHERE id = 1` in the D1 console) and
-  `0024_booklet_data_fixes` (corrects listed stored results, club links, dives and two meets' dates,
-  and unpublishes three second copies of meets, each only where the row still holds its old value;
-  records old and new values in `data_fix_log`, from which a later migration can take them back;
-  changes nothing on an empty database). `0003` adds
+  `UPDATE name_display SET short_under14 = 1 WHERE id = 1` in the D1 console),
+  `0023_province_links`, which rewrites stored results once: another province's results leave the
+  record of a diver known elsewhere for a new one, offered in admin > Duplicates, and merging the pair
+  undoes it (note the database's restore point first: `wrangler d1 time-travel info diveten`;
+  `diver_split` keeps what was copied from what, so undoing an older merge still returns every
+  result), and `0024_booklet_data_fixes` (corrects listed stored results, club links, dives and two
+  meets' dates, and unpublishes three second copies of meets, each only where the row still holds its
+  old value; records old and new values in `data_fix_log`, from which a later migration can take them
+  back; changes nothing on an empty database). `0003` adds
   `meet.results_fingerprint` (NULL until a real parse supplies it) and the `meet_source` table, and
   links every existing meet to its file. `0004` rebuilds `event`, `entry`, `entry_diver` and `dive` to
   allow the `handstand` event kind, the `visitor` entry status and team members past position 1, and
@@ -618,7 +622,8 @@ On desktop screens (`1280 px` and wider), a sticky `240 px` left sidebar lists t
 - **Unhide diver**: sets `hidden = 0` (`POST /admin/api/divers/<id>/unhide`). It also clears `hidden_by_reread`.
 - **Undo a merge**: Duplicates lists every diver merge, from candidates or by hand. Undo
   (`POST /admin/api/merges/<id>/undo`):
-  - brings the merged diver back with its name, sex, hidden flag, aliases and results;
+  - brings the merged diver back with its name, sex, hidden flag, aliases and results, those a
+    province split moved since (migration `0023`) included unless their record was merged elsewhere;
   - restores the kept diver's sex and hidden flag;
   - reopens the candidates the merge closed.
 
