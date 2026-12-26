@@ -213,10 +213,21 @@ export function sameClub(a: string, b: string): boolean {
   return short.length >= 6 && long.startsWith(short);
 }
 
-/** True when both sides name clubs and share none. */
-export function clubsApart(a: string[], b: string[]): boolean {
-  if (a.length === 0 || b.length === 0) return false;
-  return !a.some((club) => b.some((other) => sameClub(club, other)));
+const noneShared = (a: string[], b: string[]) =>
+  a.length > 0 && b.length > 0 && !a.some((club) => b.some((other) => sameClub(club, other)));
+
+/**
+ * True when the club labels of two sets of results say they are two people's: they name no club in
+ * common, or one side's own club (not a synchro partner's) is none the other side names.
+ */
+export function clubsApart(a: ClubLabel[], b: ClubLabel[]): boolean {
+  const named = (results: ClubLabel[]) =>
+    results.flatMap((r) => namedClubs(r.clubName ?? "", r.group));
+  const own = (results: ClubLabel[]) =>
+    results.flatMap((r) => realClubs(r.clubName ?? "", r.group));
+  return (
+    noneShared(named(a), named(b)) || noneShared(own(a), named(b)) || noneShared(named(a), own(b))
+  );
 }
 
 /** One result's printed club label. */
