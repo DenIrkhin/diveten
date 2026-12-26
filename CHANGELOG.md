@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- Stored results of other provinces' meets move off the record of an athlete known elsewhere, onto
+  one of their own listed in admin > Duplicates; merging the pair joins them again.
 - Results of a meet in a province other than Quebec no longer join an athlete known only from
   elsewhere: they start their own record, listed in admin > Duplicates for the owner to join.
 - Ontario, British Columbia, Alberta, Saskatchewan, Manitoba and Newfoundland and Labrador: each

@@ -639,6 +639,83 @@ describe("meets published before provinces", () => {
   });
 });
 
+describe("migration 0023 on stored links", () => {
+  test("another province's results leave a known diver's record for one of their own", async () => {
+    const worker = await createTestWorker({ migrationsThrough: "0022_short_names.sql" });
+    try {
+      // 'known' has Quebec, Ontario and public-before-provinces Alberta results; 'away' has
+      // Ontario and Manitoba ones only, and is hidden.
+      const meets: Array<[string, Province, 0 | 1]> = [
+        ["qc", "QC", 0],
+        ["on", "ON", 0],
+        ["kept", "AB", 1],
+        ["on2", "ON", 0],
+        ["mb", "MB", 0],
+      ];
+      const statements = meets.flatMap(([id, province, kept]) => [
+        `INSERT INTO source_file (id, url, sha256, fetched_at, kind, parser_version, status, raw_key, problems) VALUES ('${id}', '${id}', '${id}', '', 'iss_booklet', '1.12.0', 'ingested', '', '[]')`,
+        `INSERT INTO meet (id, slug, name, source_file_id, province, kept_public) VALUES ('${id}', '${id}', '${id}', '${id}', '${province}', ${kept})`,
+        `INSERT INTO event (id, meet_id, source_ordinal, source_line, title, age_group) VALUES ('${id}', '${id}', 0, 1, 't', 'A')`,
+      ]);
+      statements.push(
+        "INSERT INTO diver (id, display_name, sex, hidden, province) VALUES ('known', 'ROY, Kim', 'F', 0, 'QC')",
+        "INSERT INTO diver (id, display_name, sex, hidden, province) VALUES ('away', 'CÔTÉ, Sam', 'M', 1, 'ON')",
+        "INSERT INTO diver_alias (id, diver_id, raw_name, normalized, province) VALUES ('ka', 'known', 'ROY, Kim', 'ROY, KIM', 'QC')",
+        "INSERT INTO diver_alias (id, diver_id, raw_name, normalized, province) VALUES ('aw', 'away', 'CÔTÉ, Sam', 'COTE, SAM', 'ON')",
+      );
+      const results: Array<[string, string, string]> = [
+        ["qc", "known", "ka"],
+        ["on", "known", "ka"],
+        ["kept", "known", "ka"],
+        ["on", "away", "aw"],
+        ["on2", "away", "aw"],
+        ["mb", "away", "aw"],
+      ];
+      for (const [i, [meet, diver, alias]] of results.entries()) {
+        statements.push(
+          `INSERT INTO entry (id, event_id, source_ordinal, source_line, group_name, total, status) VALUES ('r${i}', '${meet}', ${i}, 1, 'A', 1, 'ranked')`,
+          `INSERT INTO entry_diver (entry_id, position, diver_id, alias_id, raw_name) VALUES ('r${i}', 0, '${diver}', '${alias}', 'x')`,
+        );
+      }
+      await worker.db.batch(statements.map((sql) => worker.db.prepare(sql)));
+
+      await applyMigration(worker.db, "0023_province_links.sql");
+
+      const all = async <T>(sql: string) => (await worker.db.prepare(sql).all<T>()).results;
+      const links = await all<{ meet: string; diver: string; alias: string; owner: string }>(
+        `SELECT en.event_id AS meet, ed.diver_id AS diver, ed.alias_id AS alias, a.diver_id AS owner
+         FROM entry_diver ed JOIN entry en ON en.id = ed.entry_id
+           JOIN diver_alias a ON a.id = ed.alias_id ORDER BY en.id`,
+      );
+      expect(links.every((l) => l.owner === l.diver)).toBe(true);
+      const [qc, on, kept, awayOn, awayOn2, awayMb] = links;
+      // Quebec and public results stay; the Ontario one moved to a record of its own.
+      expect([qc.diver, kept.diver]).toEqual(["known", "known"]);
+      expect(on.diver).not.toBe("known");
+      // A record known from no staying meet keeps its home province's results.
+      expect([awayOn.diver, awayOn2.diver]).toEqual(["away", "away"]);
+      expect(awayMb.diver).not.toBe("away");
+      expect(await all("SELECT hidden FROM diver ORDER BY hidden")).toEqual([
+        { hidden: 0 },
+        { hidden: 0 },
+        { hidden: 1 },
+        { hidden: 1 },
+      ]);
+      expect(await all("SELECT status, alias_a, alias_b FROM merge_candidate ORDER BY 2")).toEqual(
+        [
+          ["ka", on.alias],
+          ["aw", awayMb.alias],
+        ]
+          .map(([a, b]) => ({ status: "open", alias_a: a < b ? a : b, alias_b: a < b ? b : a }))
+          .sort((x, y) => (x.alias_a < y.alias_a ? -1 : 1)),
+      );
+      expect(await all("SELECT * FROM pragma_foreign_key_check")).toEqual([]);
+    } finally {
+      await worker.dispose();
+    }
+  });
+});
+
 describe("migration 0020 on stored rows", () => {
   // [meet name, venue, address]
   const MEETS: Array<[string, string, string]> = [

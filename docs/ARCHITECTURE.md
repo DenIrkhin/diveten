@@ -227,6 +227,8 @@ Parser rules taken from real booklets:
   `/admin`. At a meet of a province other than Quebec, a diver with results elsewhere and none in
   that province is offered, never taken: the results start their own record, later ones of that
   province join it (it wins among namesakes of one club), and the owner joins the two in `/admin`.
+  Migration 0023 splits the links stored before this rule the same way: results of another
+  province's meets not public before provinces leave the record of a diver known elsewhere.
   The same-name merge pass also leaves two records with unrelated clubs apart. A re-read
   keeps each result on the diver who held it. Booklets print no birth date, so two children of one
   name, club and age cannot be told apart, even when one event lists both.
