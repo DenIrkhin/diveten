@@ -358,7 +358,11 @@ export async function matchDivers(
     const { pool, normalized } = group[0] as Printed;
     const known = knownDivers(byName.get(normalized) ?? [], history, heldBy, year, pool, taken);
     const slots = new Map(group.map((p) => [p.appearance, p.slot]));
-    const people = assignDivers([...slots.keys()], [...known.values()]);
+    const people = assignDivers(
+      [...slots.keys()],
+      [...known.values()],
+      new Set(group.filter((p) => either.has(p.slot)).map((p) => p.appearance)),
+    );
     const aliasIds: string[] = [];
     const created: Array<[NewDiver, number[], string[]]> = [];
     for (const person of people) {
