@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- Results of a meet in a province other than Quebec no longer join an athlete known only from
+  elsewhere: they start their own record, listed in admin > Duplicates for the owner to join.
 - Ontario, British Columbia, Alberta, Saskatchewan, Manitoba and Newfoundland and Labrador: each
   meet, club and diver now has a province, and same-named divers or clubs of two provinces stay
   apart. Only the owner's account sees a new province until it is opened, one by one; everyone else

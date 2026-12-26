@@ -26,8 +26,10 @@ export interface KnownDiver {
   aliasId: string;
   sex: Sex;
   entries: Appearance[];
-  /** Already someone else's result in this booklet: offered to the owner, never picked. */
+  /** Never picked, only offered to the owner: someone else in this booklet, or held apart. */
   taken?: boolean;
+  /** Has results in the booklet's province: wins among namesakes of one club. */
+  local?: boolean;
 }
 
 /** The appearances of one person in one booklet. */
@@ -121,7 +123,9 @@ export function assignDivers(appearances: Appearance[], known: KnownDiver[]): Pe
   const taken = new Set<number>();
   const chosen = clusters.map((cluster, c) => {
     const free = (fitting[c] as number[]).filter((i) => !taken.has(i) && !known[i]?.taken);
-    const sameHistory = free.filter((i) => hasClubOf(cluster.clubs, knownClubs[i] as string[]));
+    let sameHistory = free.filter((i) => hasClubOf(cluster.clubs, knownClubs[i] as string[]));
+    const local = sameHistory.filter((i) => known[i]?.local);
+    if (local.length === 1) sameHistory = local;
     let pick: number | undefined;
     if (sameHistory.length === 1) pick = sameHistory[0];
     else if (sameHistory.length === 0 && free.length === 1) {

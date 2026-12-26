@@ -224,7 +224,10 @@ Parser rules taken from real booklets:
   provincial team, a Jeux du Québec region, a category count) joins only when one diver of the name
   fits at all. Two clubs at one meet are two people. Anything else is a new diver with an open
   candidate against each namesake it could be, so a diver who changes club waits for the owner in
-  `/admin`. The same-name merge pass also leaves two records with unrelated clubs apart. A re-read
+  `/admin`. At a meet of a province other than Quebec, a diver with results elsewhere and none in
+  that province is offered, never taken: the results start their own record, later ones of that
+  province join it (it wins among namesakes of one club), and the owner joins the two in `/admin`.
+  The same-name merge pass also leaves two records with unrelated clubs apart. A re-read
   keeps each result on the diver who held it. Booklets print no birth date, so two children of one
   name, club and age cannot be told apart, even when one event lists both.
 - **Short names** (`worker/app/shown-name.ts`, migration 0022): `name_display.short_under14`, 0 by

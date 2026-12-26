@@ -170,8 +170,9 @@ describe("provinces in the Worker", () => {
         "SELECT a.normalized, a.province, COUNT(ed.entry_id) AS entries FROM diver_alias a JOIN entry_diver ed ON ed.alias_id = a.id GROUP BY a.id ORDER BY a.normalized, a.province",
       ),
     ).toEqual([
-      // A listed Quebec club's diver is one record at the Ontario meet too.
-      { normalized: "GAGNON, LEA", province: "QC", entries: 2 },
+      // Another province's meet never adds to a record known only from elsewhere.
+      { normalized: "GAGNON, LEA", province: "QC", entries: 1 },
+      { normalized: "GAGNON, LEA", province: "QC", entries: 1 },
       { normalized: "ROY, ANA", province: "ON", entries: 1 },
       { normalized: "ROY, ANA", province: "QC", entries: 1 },
       // An unlisted club at a national meet joins the diver already stored under the name.
@@ -450,6 +451,46 @@ describe("children who share a name", () => {
     expect(await athletes("ana")).toEqual(["Ana R."]);
     // An A-group diver is 14 or older.
     expect(await athletes("cote")).toHaveLength(2);
+  });
+});
+
+describe("results of another province's meets", () => {
+  test("stay off a known diver's page, then follow their own record until the owner joins them", async () => {
+    resetWorkerBundleCache();
+    const worker = await createTestWorker({});
+    const read = (hash: string, booklet: ParsedBooklet) =>
+      storeBookletAtomic(
+        worker.db,
+        { url: URL_UNTOLD, sha256: hash.repeat(64), fetchedAt: "", parserVersion: "1.12.0" },
+        booklet,
+      );
+    const diversOf = async (meet: string) =>
+      (
+        await worker.db
+          .prepare(
+            `SELECT ed.diver_id FROM entry_diver ed JOIN entry en ON en.id = ed.entry_id
+               JOIN event e ON e.id = en.event_id JOIN meet m ON m.id = e.meet_id
+             WHERE m.slug = ?1`,
+          )
+          .bind(meet.repeat(64))
+          .all<{ diver_id: string }>()
+      ).results.map((r) => r.diver_id);
+    const meet = (name: string, venue: string) => meetOf(name, venue, [["ROY, Kim", "CAMO"]]);
+    try {
+      await read("a", meet("Coupe Agami", "Brossard, Qc"));
+      await read("b", meet("Summer Provincials", "Etobicoke, Ontario"));
+      await read("c", meet("Spring Provincials", "Etobicoke, Ontario"));
+      await read("d", meet("Coupe Automne", "Laval, Qc"));
+      const [quebec] = await diversOf("a");
+      const [ontario] = await diversOf("b");
+      expect(ontario).not.toBe(quebec);
+      expect(await diversOf("c")).toEqual([ontario]);
+      expect(await diversOf("d")).toEqual([quebec]);
+      const candidates = await worker.db.prepare("SELECT status FROM merge_candidate").all();
+      expect(candidates.results).toEqual([{ status: "open" }]);
+    } finally {
+      await worker.dispose();
+    }
   });
 });
 
