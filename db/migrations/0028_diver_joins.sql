@@ -1,8 +1,9 @@
 -- One athlete stored as two records: a booklet printed the given name first without a comma, or
 -- spelled a family name two ways between a preliminary and a final. Each of the 25 pairs was checked
 -- in its booklets. A pair is joined only while each listed result (booklet, line, total) is stored
--- as it was listed, each side is one record, the record that goes holds no other result, and the two
--- were never in one event. The join writes what a merge by hand in /admin writes, so /admin can undo
+-- as it was listed, each side is one record, the record that goes holds no other result, the two
+-- were never in one event, and /admin holds no rejected candidate between them: that says they are
+-- two people. The join writes what a merge by hand in /admin writes, so /admin can undo
 -- each one, and data_fix_log keeps which record went into which. No name is in this migration.
 -- On an empty database this changes nothing.
 CREATE TABLE fix_result (pair INTEGER, side TEXT, file TEXT, line INTEGER, total REAL);
@@ -156,7 +157,14 @@ WHERE g.side = 'goes' AND g.diver_id <> k.diver_id
     JOIN entry xa ON xa.id = ea.entry_id
     JOIN entry xb ON xb.event_id = xa.event_id
     JOIN entry_diver eb ON eb.entry_id = xb.id
-    WHERE ea.diver_id = g.diver_id AND eb.diver_id = k.diver_id);
+    WHERE ea.diver_id = g.diver_id AND eb.diver_id = k.diver_id)
+  AND NOT EXISTS (
+    SELECT 1 FROM merge_candidate mc
+    JOIN diver_alias a ON a.id = mc.alias_a
+    JOIN diver_alias b ON b.id = mc.alias_b
+    WHERE mc.status = 'rejected'
+      AND ((a.diver_id = g.diver_id AND b.diver_id = k.diver_id)
+        OR (a.diver_id = k.diver_id AND b.diver_id = g.diver_id)));
 
 -- The statements of a merge by hand (worker/diver-merge.ts), in its order, for every joined pair.
 INSERT INTO diver_merge_undo (candidate_id, resolution_key, merged_at, kept_id, discarded_id,
