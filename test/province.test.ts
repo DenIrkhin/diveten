@@ -715,6 +715,7 @@ describe("migration 0023 on stored links", () => {
         ["kept", "AB", 1],
         ["on2", "ON", 0],
         ["mb", "MB", 0],
+        ["sk", "SK", 0],
       ];
       const statements = meets.flatMap(([id, province, kept]) => [
         `INSERT INTO source_file (id, url, sha256, fetched_at, kind, parser_version, status, raw_key, problems) VALUES ('${id}', '${id}', '${id}', '', 'iss_booklet', '1.12.0', 'ingested', '', '[]')`,
@@ -735,6 +736,7 @@ describe("migration 0023 on stored links", () => {
         ["on2", "away", "aw"],
         ["mb", "away", "aw"],
         ["mb", "known", "ka"],
+        ["sk", "known", "ka"],
       ];
       for (const [i, [meet, diver, alias]] of results.entries()) {
         statements.push(
@@ -742,6 +744,11 @@ describe("migration 0023 on stored links", () => {
           `INSERT INTO entry_diver (entry_id, position, diver_id, alias_id, raw_name) VALUES ('r${i}', 0, '${diver}', '${alias}', 'x')`,
         );
       }
+      // The Ontario and Saskatchewan results are an Alberta club's.
+      statements.push(
+        "INSERT INTO club (id, code, name, province) VALUES ('c', 'CALGARY', 'CALGARY', 'AB')",
+        "UPDATE entry SET club_id = 'c', raw_club = 'CALGARY' WHERE id IN ('r1', 'r7')",
+      );
       await worker.db.batch(statements.map((sql) => worker.db.prepare(sql)));
 
       await applyMigration(worker.db, "0023_province_links.sql");
@@ -753,14 +760,28 @@ describe("migration 0023 on stored links", () => {
            JOIN diver_alias a ON a.id = ed.alias_id ORDER BY en.id`,
       );
       expect(links.every((l) => l.owner === l.diver)).toBe(true);
-      const [qc, on, kept, awayOn, awayOn2, awayMb, mb] = links;
+      const [qc, on, kept, awayOn, awayOn2, awayMb, mb, sk] = links;
       // Quebec and public results stay; each other province's moved to a record of its own.
       expect([qc.diver, kept.diver]).toEqual(["known", "known"]);
-      expect(new Set([on.diver, mb.diver, "known"]).size).toBe(3);
+      expect(new Set([on.diver, mb.diver, sk.diver, "known"]).size).toBe(4);
+      // A new record's home is its listed club's, else its meet's province, under which the next
+      // booklet finds it.
+      expect(
+        await all(
+          `SELECT d.province AS home, a.province AS alias FROM diver d
+             JOIN diver_alias a ON a.diver_id = d.id
+           WHERE d.id IN ('${on.diver}', '${mb.diver}', '${sk.diver}') ORDER BY 1`,
+        ),
+      ).toEqual([
+        { home: "AB", alias: "AB" },
+        { home: "AB", alias: "AB" },
+        { home: "MB", alias: "MB" },
+      ]);
       // A record known from no staying meet keeps its home province's results.
       expect([awayOn.diver, awayOn2.diver]).toEqual(["away", "away"]);
       expect(awayMb.diver).not.toBe("away");
       expect(await all("SELECT hidden FROM diver ORDER BY hidden")).toEqual([
+        { hidden: 0 },
         { hidden: 0 },
         { hidden: 0 },
         { hidden: 0 },
@@ -774,7 +795,8 @@ describe("migration 0023 on stored links", () => {
         [
           ["ka", on.alias],
           ["ka", mb.alias],
-          [on.alias, mb.alias],
+          ["ka", sk.alias],
+          [on.alias, sk.alias],
           ["aw", awayMb.alias],
         ]
           .map((pair) => `open ${pair.sort()}`)
