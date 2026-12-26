@@ -81,6 +81,17 @@ describe("one name, which diver", () => {
     expect(athleteDoubt("same", athlete("TDA"), athlete("CAMO,PCDC"))).toBe("club");
   });
 
+  test("a partner's club does not let another child in, alone or in a pair", () => {
+    const stored = diver("a", result("CAMO", "B - Group", 2025), result("CAMO,PCDC", "B", 2025));
+    expect(chosen([result("PCDC,TDA", "B - Group", 2026)], [stored])).toEqual([[null, ["a"]]]);
+    const entries = (...clubs: string[]) => ({
+      sex: "F" as const,
+      entries: clubs.map((club) => result(club, "B - Group", 2026)),
+    });
+    expect(athleteDoubt("same", entries("CAMO", "CAMO,PCDC"), entries("PCDC,TDA"))).toBe("club");
+    expect(athleteDoubt("same", entries("CAMO", "CAMO,PCDC"), entries("PCDC"))).toBe("club");
+  });
+
   test("a result that fits two people is offered against both", () => {
     const known = [
       diver("a", result("CAMO", "B - Group", 2025)),

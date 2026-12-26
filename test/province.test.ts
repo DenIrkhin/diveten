@@ -457,6 +457,29 @@ describe("children who share a name", () => {
     ).toEqual([{ divers: 3 }]);
   });
 
+  test("a re-read gives a partner's club no hold on the diver", async () => {
+    const booklet = (extra: boolean) => {
+      const b = meetOf("Coupe Duo", "Laval, Qc", [
+        ["LEDUC, Ema", "CAMO"],
+        ["LEDUC, Ema", "CAMO,PCDC"],
+      ]);
+      if (extra) {
+        b.events.push({
+          ...meetOf("Coupe Duo", "Laval, Qc", [["LEDUC, Ema", "PCDC"]]).events[0],
+          line: 20,
+        });
+      }
+      return b;
+    };
+    await read("8", booklet(false));
+    await read("8", booklet(true), "1.13.0");
+    expect(
+      await rows(
+        "SELECT COUNT(DISTINCT ed.diver_id) AS divers FROM entry_diver ed JOIN diver_alias a ON a.id = ed.alias_id WHERE a.normalized = 'LEDUC, EMA'",
+      ),
+    ).toEqual([{ divers: 2 }]);
+  });
+
   test("a re-read leaves every result on the page it was on", async () => {
     const before = await pages();
     const booklet = meetOf("Coupe Printemps", "Laval, Qc", [["CÔTÉ, Léa", "PCDC"]]);

@@ -219,13 +219,10 @@ export function clubsApart(a: string[], b: string[]): boolean {
   return !a.some((club) => b.some((other) => sameClub(club, other)));
 }
 
-/** True when the two records' clubs say they are two people: by every label, or by their own. */
-function clubsClash(a: Athlete, b: Athlete): boolean {
-  return [namedClubs, realClubs].some((clubsOf) => {
-    const of = (athlete: Athlete) =>
-      athlete.entries.flatMap((entry) => clubsOf(entry.clubName ?? "", entry.group));
-    return clubsApart(of(a), of(b));
-  });
+/** One result's printed club label. */
+export interface ClubLabel {
+  clubName: string | null;
+  group: string;
 }
 
 export type AthleteDoubt = "sex" | "same-event" | "age" | "accent" | "club" | "same-meet";
@@ -242,7 +239,7 @@ export function athleteDoubt(relation: NameRelation, a: Athlete, b: Athlete): At
   const events = new Set(a.entries.map((entry) => entry.eventId));
   if (b.entries.some((entry) => events.has(entry.eventId))) return "same-event";
   if (birthYearConflict([...a.entries, ...b.entries])) return "age";
-  if (relation === "same") return clubsClash(a, b) ? "club" : null;
+  if (relation === "same") return clubsApart(a.entries, b.entries) ? "club" : null;
   if (relation === "broken-accent") return "accent";
   if (sharedClub(a, b) === null) return "club";
   if (relation === "reversed") {

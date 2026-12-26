@@ -8,7 +8,6 @@ import {
   type AthleteEntry,
   birthYearConflict,
   clubsApart,
-  namedClubs,
   realClubs,
   sameClub,
 } from "./same-athlete.ts";
@@ -55,15 +54,12 @@ interface Cluster {
 const hasClubOf = (clubs: string[], others: string[]) =>
   clubs.some((club) => others.some((other) => sameClub(club, other)));
 
-const namedBy = (appearances: Appearance[]) =>
-  appearances.flatMap((a) => namedClubs(a.clubName, a.group));
-
 /** True when the result can be this person's: one sex, one birth year, no other club. */
 function fits(appearance: Appearance, cluster: Cluster) {
   return (
     !sexesClash(appearance.sex, cluster.sex) &&
     !birthYearConflict([...cluster.appearances, appearance]) &&
-    !clubsApart(namedBy([appearance]), namedBy(cluster.appearances))
+    !clubsApart([appearance], cluster.appearances)
   );
 }
 
@@ -133,7 +129,7 @@ export function assignDivers(appearances: Appearance[], known: KnownDiver[]): Pe
       const only = free[0] as number;
       const own = cluster.clubs.length === 0 || (knownClubs[only] as string[]).length === 0;
       const stored = (known[only] as KnownDiver).entries;
-      if (own && !clubsApart(namedBy(cluster.appearances), namedBy(stored))) pick = only;
+      if (own && !clubsApart(cluster.appearances, stored)) pick = only;
     }
     if (pick !== undefined) taken.add(pick);
     return pick;

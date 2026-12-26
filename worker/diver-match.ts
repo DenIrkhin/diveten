@@ -6,7 +6,7 @@ import type { BookletEntry, ParsedBooklet } from "../src/domain/types.ts";
 import { normalizeClub, withoutTierMark } from "../src/match/clubs.ts";
 import { type Appearance, assignDivers, type KnownDiver } from "../src/match/identity.ts";
 import { normalizeName } from "../src/match/names.ts";
-import { birthYearConflict, clubsApart, namedClubs } from "../src/match/same-athlete.ts";
+import { birthYearConflict, clubsApart } from "../src/match/same-athlete.ts";
 
 /** Who held each name in the meets a re-read replaces, one row per result. */
 export interface HeldResult {
@@ -184,8 +184,8 @@ function keptAliases(printed: Printed[], held: HeldResult[]) {
 
 /** True when a result cannot be the diver's who holds these rows of the meet being read again. */
 function anothers(mine: Appearance, rows: HeldResult[], clubOf: (row: HeldResult) => string) {
-  const theirs = rows.flatMap((r) => namedClubs(clubOf(r), r.group_name));
-  if (clubsApart(namedClubs(mine.clubName, mine.group), theirs)) return true;
+  const theirs = rows.map((r) => ({ clubName: clubOf(r), group: r.group_name }));
+  if (clubsApart([mine], theirs)) return true;
   if (rows.some((r) => `${r.sex}${mine.sex}` === "FM" || `${r.sex}${mine.sex}` === "MF")) {
     return true;
   }
