@@ -427,6 +427,26 @@ describe("children who share a name", () => {
     ).toEqual([{ hidden: 1 }, { hidden: 1 }]);
   });
 
+  test("a re-read gives a newly read result of another club or age to another diver", async () => {
+    const booklet = (extra: Array<[string, string]>) => {
+      const b = meetOf("Coupe Relecture", "Laval, Qc", [["PARE, Zoe", "CAMO"], ...extra]);
+      for (const entry of b.events[0].entries) entry.group = "E - Group";
+      return b;
+    };
+    await read("9", booklet([]));
+    const read2 = booklet([["PARE, Zoe", "TDA,WINDSOR"]]);
+    read2.events.push({
+      ...meetOf("Coupe Relecture", "Laval, Qc", [["PARE, Zoe", "CAN"]]).events[0],
+      line: 20,
+    });
+    await read("9", read2, "1.13.0");
+    expect(
+      await rows(
+        "SELECT COUNT(DISTINCT ed.diver_id) AS divers FROM entry_diver ed JOIN diver_alias a ON a.id = ed.alias_id WHERE a.normalized = 'PARE, ZOE'",
+      ),
+    ).toEqual([{ divers: 3 }]);
+  });
+
   test("a re-read leaves every result on the page it was on", async () => {
     const before = await pages();
     const booklet = meetOf("Coupe Printemps", "Laval, Qc", [["CÔTÉ, Léa", "PCDC"]]);

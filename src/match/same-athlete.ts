@@ -213,14 +213,19 @@ export function sameClub(a: string, b: string): boolean {
   return short.length >= 6 && long.startsWith(short);
 }
 
-/** True when both print clubs and none is one the other has dived for. */
+/** True when both sides name clubs and share none. */
+export function clubsApart(a: string[], b: string[]): boolean {
+  if (a.length === 0 || b.length === 0) return false;
+  return !a.some((club) => b.some((other) => sameClub(club, other)));
+}
+
+/** True when the two records' clubs say they are two people: by every label, or by their own. */
 function clubsClash(a: Athlete, b: Athlete): boolean {
-  const of = (athlete: Athlete) =>
-    athlete.entries.flatMap((entry) => realClubs(entry.clubName ?? "", entry.group));
-  const left = of(a);
-  const right = of(b);
-  if (left.length === 0 || right.length === 0) return false;
-  return !left.some((club) => right.some((other) => sameClub(club, other)));
+  return [namedClubs, realClubs].some((clubsOf) => {
+    const of = (athlete: Athlete) =>
+      athlete.entries.flatMap((entry) => clubsOf(entry.clubName ?? "", entry.group));
+    return clubsApart(of(a), of(b));
+  });
 }
 
 export type AthleteDoubt = "sex" | "same-event" | "age" | "accent" | "club" | "same-meet";

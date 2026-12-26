@@ -642,6 +642,7 @@ export async function storeBookletAtomic(
           "en.group_name",
           "en.total",
           "ev.apparatus",
+          "ev.sex",
         ])
         .distinct()
         .where("ev.meet_id", "in", affected)

@@ -7,6 +7,7 @@ import type { Sex } from "../domain/types.ts";
 import {
   type AthleteEntry,
   birthYearConflict,
+  clubsApart,
   namedClubs,
   realClubs,
   sameClub,
@@ -54,11 +55,15 @@ interface Cluster {
 const hasClubOf = (clubs: string[], others: string[]) =>
   clubs.some((club) => others.some((other) => sameClub(club, other)));
 
-/** True when the result can be this person's: one sex, one birth year. */
+const namedBy = (appearances: Appearance[]) =>
+  appearances.flatMap((a) => namedClubs(a.clubName, a.group));
+
+/** True when the result can be this person's: one sex, one birth year, no other club. */
 function fits(appearance: Appearance, cluster: Cluster) {
   return (
     !sexesClash(appearance.sex, cluster.sex) &&
-    !birthYearConflict([...cluster.appearances, appearance])
+    !birthYearConflict([...cluster.appearances, appearance]) &&
+    !clubsApart(namedBy([appearance]), namedBy(cluster.appearances))
   );
 }
 
@@ -70,8 +75,8 @@ function add(cluster: Cluster, appearance: Appearance, clubs: string[]) {
 
 /**
  * The people one booklet's results under one name are. Two clubs at one meet are two people, and so
- * are age groups no birth year fits. A result without a club (none printed, a country or a
- * provincial team) goes with the only person it fits.
+ * are age groups no birth year fits. A result without a club of its own (none printed, a country, a
+ * provincial team or a synchro pair's two) goes with the only person it fits.
  */
 function peopleOf(appearances: Appearance[]): Cluster[] {
   const clubbed: Array<[Appearance, string[]]> = [];
@@ -104,8 +109,8 @@ function peopleOf(appearances: Appearance[]): Cluster[] {
  * Matches one booklet's results under one name to the stored divers who have it. A diver is taken
  * when exactly one of those the results fit has dived for the club; or, when either side prints no
  * club, when exactly one diver fits at all. Each stored diver is at most one person of a booklet.
- * A label naming two clubs (a synchro pair) is neither's history, but a diver of a third club is
- * not taken for it.
+ * A label naming two clubs (a synchro pair) is neither's history, but results whose labels share no
+ * club are never one diver's.
  */
 export function assignDivers(appearances: Appearance[], known: KnownDiver[]): Person[] {
   const knownClubs = known.map((diver) =>
@@ -126,10 +131,9 @@ export function assignDivers(appearances: Appearance[], known: KnownDiver[]): Pe
     if (sameHistory.length === 1) pick = sameHistory[0];
     else if (sameHistory.length === 0 && free.length === 1) {
       const only = free[0] as number;
-      const theirs = knownClubs[only] as string[];
-      const named = cluster.appearances.flatMap((a) => namedClubs(a.clubName, a.group));
-      const elsewhere = named.length > 0 && !hasClubOf(named, theirs);
-      if (theirs.length === 0 || (cluster.clubs.length === 0 && !elsewhere)) pick = only;
+      const own = cluster.clubs.length === 0 || (knownClubs[only] as string[]).length === 0;
+      const stored = (known[only] as KnownDiver).entries;
+      if (own && !clubsApart(namedBy(cluster.appearances), namedBy(stored))) pick = only;
     }
     if (pick !== undefined) taken.add(pick);
     return pick;
