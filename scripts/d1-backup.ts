@@ -45,6 +45,9 @@ const COUNT_LABELS: Record<string, true> = {
   stored: true,
 };
 
+/** The six booklets of the meets stored twice (0024), by the start of their digest. */
+const TWIN_FILES = ["dc6abaac", "1acd74a7", "f177c6ac", "af2b77d1", "b2f3b49c", "7cdb466f"];
+
 export class BackupError extends Error {}
 
 export interface Deps {
@@ -178,6 +181,43 @@ function printCounts(deps: Deps, copy: string): void {
     });
     deps.log(cells.join(" "));
   }
+}
+
+/** The code of one page of mixed-pages-apart.sql: the same page gives it on any copy. */
+export function pageCode(initials: string, ...sides: string[]): string {
+  const clubs = sides.map((side) => [...new Set(side.split(",").map((s) => s.trim()))].sort());
+  return new Bun.CryptoHasher("sha256")
+    .update(JSON.stringify([initials, ...clubs]))
+    .digest("hex")
+    .slice(0, 8);
+}
+
+/** Whether each twin meet is published, and which pages with no club in common are seen today. */
+function printPages(deps: Deps, copy: string): void {
+  const flags = `SELECT substr(f.sha256, 1, 8) AS file, m.published FROM meet m
+    JOIN source_file f ON f.id = m.source_file_id
+    WHERE substr(f.sha256, 1, 8) IN (${TWIN_FILES.map((file) => `'${file}'`).join()})`;
+  const apart = readFileSync(join(deps.root, "scripts/mixed-pages-apart.sql"), "utf8");
+  let meets: Row[];
+  let pages: Row[];
+  try {
+    [meets, pages] = onCopy("pages", copy, (db) => [
+      db.query<Row, []>(flags).all(),
+      db.query<Row, []>(apart).all(),
+    ]);
+  } catch {
+    deps.log("::warning::pages: a query no longer runs on this database");
+    return;
+  }
+  for (const file of TWIN_FILES) {
+    const meet = meets.find((row) => row.file === file);
+    deps.log(`meet of file ${file}: published=${meet ? Number(meet.published) : "not stored"}`);
+  }
+  deps.log(`pages seen today with no club in common: ${pages.length}`);
+  const codes = pages.map((page) =>
+    pageCode(String(page.initials), String(page.quebec_or_national), String(page.other_province)),
+  );
+  for (const code of codes.sort()) deps.log(`page code ${code}`);
 }
 
 /** Applies the pending migrations to `copy` and compares it with the untouched `original`. */
