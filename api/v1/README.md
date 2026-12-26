@@ -109,8 +109,8 @@ legacy route.
 ## Provinces
 
 Codes are `QC`, `ON`, `BC`, `AB`, `SK`, `MB` and `NL`. `info` lists in `provinces` those this
-account may read: `["QC"]`, or all seven for the owner and, once `PROVINCES_PUBLIC` is `on`, for
-everyone. Offer a choice only when there is more than one.
+account may read: all seven for the owner; for everyone else `QC` and each province opened by
+`PROVINCES_PUBLIC`. Offer a choice only when there is more than one.
 
 - `meets`, `rankings`, `clubs`, `athletes`, `athletes/index` and `calendar` take `province`, `QC`
   when absent. A code the account may not read, or any other value, is `404`. `QC` holds national

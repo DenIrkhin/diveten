@@ -4,11 +4,13 @@ import {
   type Provinces,
   PUBLIC_PROVINCES,
 } from "../../src/domain/province.ts";
+import { normalizeName } from "../../src/match/names.ts";
 import type { EntryTable, EventTable } from "../db.ts";
 import { type ClubStats, type ClubStatsRow, clubStats, type FinalRow } from "./club-stats.ts";
 import { applyMerges } from "./follow.ts";
 import { type RankingList, type RankingSourceRow, rankingLists, topOfEach } from "./rankings.ts";
 import { seasonBounds } from "./season.ts";
+import { SHORTENED, SHOWN_NAME } from "./shown-name.ts";
 
 // Every read of results takes the provinces the request may see, Quebec alone unless it says so.
 
@@ -335,7 +337,7 @@ export async function listVisibleEntries(db: D1Database, eventId: string): Promi
 export async function listEntryDivers(db: D1Database, eventId: string): Promise<EntryDiverRow[]> {
   const res = await db
     .prepare(
-      "SELECT ed.entry_id, ed.position, d.id AS diver_id, d.display_name FROM entry_diver ed JOIN diver d ON d.id = ed.diver_id JOIN entry en ON en.id = ed.entry_id WHERE en.event_id = ?1 ORDER BY ed.entry_id, ed.position",
+      `SELECT ed.entry_id, ed.position, d.id AS diver_id, ${SHOWN_NAME} AS display_name FROM entry_diver ed JOIN diver d ON d.id = ed.diver_id JOIN entry en ON en.id = ed.entry_id WHERE en.event_id = ?1 ORDER BY ed.entry_id, ed.position`,
     )
     .bind(eventId)
     .all<EntryDiverRow>();
@@ -372,7 +374,7 @@ export async function listDives(db: D1Database, entryId: string): Promise<DiveRo
   return res.results;
 }
 
-const DIVER_INDEX_SQL = `SELECT d.id, d.display_name, ${DIVER_CLUB} AS club,
+const DIVER_INDEX_SQL = `SELECT d.id, ${SHOWN_NAME} AS display_name, ${SHORTENED} AS shortened, ${DIVER_CLUB} AS club,
               (SELECT json_group_array(a.normalized) FROM diver_alias a WHERE a.diver_id = d.id) AS aliases
        FROM diver d
        WHERE ${VISIBLE_DIVER}
@@ -493,7 +495,9 @@ export const DIVER_INDEX_FORMAT = formatTag(DIVER_INDEX_ENCODING, DIVER_INDEX_SQ
 
 // The stored diver index. Its custom metadata carries `version`, the data version it was built
 // from, and `format`.
-const DIVER_INDEX: StoredCopy<Omit<DiverIndexRow, "aliases"> & { aliases: string }> = {
+const DIVER_INDEX: StoredCopy<
+  Omit<DiverIndexRow, "aliases"> & { aliases: string; shortened: number }
+> = {
   key: "derived/athletes-index.json",
   format: DIVER_INDEX_FORMAT,
   query: DIVER_INDEX_SQL,
@@ -504,7 +508,8 @@ const DIVER_INDEX: StoredCopy<Omit<DiverIndexRow, "aliases"> & { aliases: string
         d.id,
         d.display_name,
         d.club,
-        (JSON.parse(d.aliases) as string[]).sort(),
+        // A shortened name is found as shown, never by what it cuts.
+        d.shortened ? [normalizeName(d.display_name)] : (JSON.parse(d.aliases) as string[]).sort(),
       ]),
     }),
 };
@@ -593,7 +598,9 @@ export async function searchVisibleDivers(
 
 export async function getVisibleDiver(db: D1Database, id: string): Promise<DiverSummaryRow | null> {
   return db
-    .prepare("SELECT id, display_name FROM diver WHERE id = ?1 AND hidden = 0")
+    .prepare(
+      `SELECT d.id, ${SHOWN_NAME} AS display_name FROM diver d WHERE d.id = ?1 AND d.hidden = 0`,
+    )
     .bind(id)
     .first<DiverSummaryRow>();
 }
@@ -787,7 +794,7 @@ export async function listFollowedResults(
                 COALESCE(c.code, en.raw_club) AS club,
                 c.id AS club_id,
                 EXISTS (SELECT 1 FROM dive dv WHERE dv.entry_id = en.id) AS has_dives,
-                d.id AS diver_id, d.display_name,
+                d.id AS diver_id, ${SHOWN_NAME} AS display_name,
                 ROW_NUMBER() OVER (
                   PARTITION BY d.id
                   ORDER BY date(m.start_date) IS NULL, date(m.start_date) DESC, m.name, m.slug, e.source_ordinal, en.source_ordinal
@@ -871,7 +878,7 @@ export async function getVisibleClub(
 const CLUB_ATHLETES_SQL = `WITH ranked_entries AS (
          SELECT
            d.id AS diver_id,
-           d.display_name,
+           ${SHOWN_NAME} AS display_name,
            m.slug AS latest_meet_slug,
            m.name AS latest_meet_name,
            m.start_date AS latest_meet_start_date,
@@ -1035,7 +1042,7 @@ export async function getDiveDetail(
 ): Promise<{ dd: BoardDds[]; athletes: DiverDiveRecord[] }> {
   const copy = scopedCopy(DIVE_DDS, provinces);
   const visible = within(
-    `SELECT d.id, d.display_name FROM diver d WHERE d.id = ?1 AND ${VISIBLE_DIVER}`,
+    `SELECT d.id, ${SHOWN_NAME} AS display_name FROM diver d WHERE d.id = ?1 AND ${VISIBLE_DIVER}`,
     provinces,
   );
   const [{ body }, merges] = await Promise.all([
@@ -1067,7 +1074,7 @@ const CLUB_MEETS_SQL = `SELECT DISTINCT m.slug, m.name, m.venue, m.city, m.start
  * `eventDives` is the SQL for the row's `event_dives`.
  */
 const rankingSql = (where: string, eventDives: string) =>
-  `SELECT en.id AS entry_id, d.id AS diver_id, d.display_name,
+  `SELECT en.id AS entry_id, d.id AS diver_id, ${SHOWN_NAME} AS display_name,
           m.slug, m.name, m.city, m.start_date, m.end_date,
           e.source_ordinal AS event_ordinal, e.title, e.sex, e.age_group, e.apparatus, e.round,
           en.source_ordinal AS entry_ordinal, en.rank, en.total, en.group_name, en.carried_total, en.status,
@@ -1178,7 +1185,7 @@ export async function listDiverFinals(
   return res.results;
 }
 
-const CLUB_STATS_SQL = `SELECT en.id AS entry_id, en.rank, en.status, d.id AS diver_id, d.display_name,
+const CLUB_STATS_SQL = `SELECT en.id AS entry_id, en.rank, en.status, d.id AS diver_id, ${SHOWN_NAME} AS display_name,
                 m.slug, m.start_date, e.sex, e.age_group, e.apparatus, e.round
          FROM entry en
          JOIN event e ON e.id = en.event_id

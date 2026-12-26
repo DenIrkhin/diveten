@@ -141,7 +141,7 @@ GET and HEAD to `diveten.com`, which serves the pages.
    - `DIVETEN_ACCESS_ADMIN_AUD`: the AUD of the separate admin application; required, and different from `DIVETEN_ACCESS_AUD`, when the mode is `separate`
    - `DIVETEN_LEGACY_APP_SIGNIN`: `on` at the first deploy, `off` at the retirement date
    - `DIVETEN_OWNER_EMAIL`: repository secret holding the owner's Access login email
-   - `DIVETEN_PROVINCES_PUBLIC`: leave unset. Only the owner's account then reads Ontario, British Columbia, Alberta, Saskatchewan, Manitoba and Newfoundland and Labrador; everyone else reads Quebec and the meets published before provinces existed. Set it to `on` and deploy to open them to everyone.
+   - `DIVETEN_PROVINCES_PUBLIC`: leave unset. Only the owner's account then reads Ontario, British Columbia, Alberta, Saskatchewan, Manitoba and Newfoundland and Labrador; everyone else reads Quebec and the meets published before provinces existed. Set it to the codes to open to everyone (`ON,MB`), or `on` for all, and deploy.
    - `DIVETEN_ACCESS_MLDSA_ALG`: leave unset. Access signs its tokens with RS256. As soon as `/cdn-cgi/access/certs` lists an ML-DSA key, set it to that key's algorithm (`ML-DSA-44`, `ML-DSA-65` or `ML-DSA-87`) and deploy; RS256 stays accepted, so setting it before Access signs with it is safe
 
    ```bash
@@ -386,7 +386,9 @@ Migrations live in `db/migrations/*.sql` and are applied before running code:
   `0018_test_mail` (only adds the `test_mail` table), then `0020_province` (adds the province of
   each meet, club and diver from the stored names, and rebuilds `club_alias`, `diver_alias`,
   `entry_diver` and `merge_candidate` so a name is unique within one province; every id is kept, and
-  every meet already published is marked to stay visible to everyone). `0003` adds
+  every meet already published is marked to stay visible to everyone), then `0021_namesakes` (rebuilds
+  `diver_alias`, `entry_diver` and `merge_candidate` so two divers of a province can share a name;
+  every id and result is kept) and `0022_short_names` (the short-name switch, off). `0003` adds
   `meet.results_fingerprint` (NULL until a real parse supplies it) and the `meet_source` table, and
   links every existing meet to its file. `0004` rebuilds `event`, `entry`, `entry_diver` and `dive` to
   allow the `handstand` event kind, the `visitor` entry status and team members past position 1, and
