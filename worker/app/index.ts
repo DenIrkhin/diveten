@@ -1,10 +1,11 @@
 import { DEFAULT_PROVINCE, type Province, type Provinces } from "../../src/domain/province.ts";
 import { normalizeName } from "../../src/match/names.ts";
-import { ADMIN_HEADERS, fromOtherSite, verifyAccessAssertion } from "../admin/auth.ts";
+import { ADMIN_HEADERS, fromOtherSite } from "../admin/auth.ts";
 import { diveCodeFromPath } from "../dive-code.ts";
 import { type Lang, resolveLang } from "../i18n.ts";
 import type { Bindings } from "../index.ts";
 import { redirectOldHostPage } from "../old-host-redirect.ts";
+import { isOpen, ROBOTS_TXT, verifyReader } from "../open-mode.ts";
 import { openProvinces } from "../province.ts";
 import { parseCalendarState, torontoToday } from "./calendar.ts";
 import { compareDivers } from "./compare.ts";
@@ -102,17 +103,20 @@ function paramRedirect(url: URL, names: string[], cookies: Array<string | null>)
   return new Response(null, { status: 302, headers });
 }
 
-// App pages name their language: the service worker drops pages saved in another one (web/public/sw.js).
+// App pages name their language and province: the service worker drops pages saved in another one
+// (web/public/sw.js).
 function htmlResponse(
   html: string,
   status: number,
   method: string,
   setCookie: string | null,
   lang: Lang,
+  province: Province,
 ): Response {
   const headers = new Headers({
     "content-type": "text/html; charset=utf-8",
     "content-language": lang,
+    "x-diveten-province": province,
     "cache-control": "no-store",
     "x-robots-tag": "noindex",
     "content-security-policy": APP_CSP_HEADER,
@@ -159,7 +163,16 @@ function compareMeetDates(
 }
 
 export async function handleApp(request: Request, env: Bindings): Promise<Response> {
-  const auth = await verifyAccessAssertion(request, env);
+  const url = new URL(request.url);
+  const { pathname } = url;
+  const isStaticFile = Object.hasOwn(APP_STATIC_FILES, pathname);
+  if (pathname === "/robots.txt" && isOpen(request, env)) {
+    return new Response(ROBOTS_TXT, {
+      headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" },
+    });
+  }
+  // A page load fetches the style, the script and the icons too: they are not counted.
+  const auth = await verifyReader(request, env, !isStaticFile);
   if (!auth.ok) return auth.response;
 
   if (request.method !== "GET" && request.method !== "HEAD") {
@@ -169,9 +182,6 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
     );
   }
 
-  const url = new URL(request.url);
-  const { pathname } = url;
-  const isStaticFile = Object.hasOwn(APP_STATIC_FILES, pathname);
   if (
     !isStaticFile &&
     pathname !== "/athletes/index.json" &&
@@ -235,7 +245,10 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
   // can find, with their club and normalized aliases. Built once per data change and stored in
   // R2 (`diverIndexJson`); same Access check and headers as the pages.
   if (pathname === "/athletes/index.json") {
-    const body = await diverIndexJson(env.DB, env.RAW, view);
+    // The page names the province it was rendered in, so a choice made in another tab since then
+    // never files one province's divers under another's address (web/public/app.js).
+    const asked = open.find((p) => p === url.searchParams.get("province"));
+    const body = await diverIndexJson(env.DB, env.RAW, asked ? [asked] : view);
     return new Response(request.method === "HEAD" ? null : body, {
       status: 200,
       headers: {
@@ -416,7 +429,14 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
     });
 
     const state: MeetsListState = { query, sort, dir, level, earlierSeasons };
-    return htmlResponse(renderMeetsPage(ctx, meets, state), 200, request.method, setCookie, lang);
+    return htmlResponse(
+      renderMeetsPage(ctx, meets, state),
+      200,
+      request.method,
+      setCookie,
+      lang,
+      province,
+    );
   }
 
   // A source file whose meet was merged into another keeps its URL: send it to the canonical slug.
@@ -434,7 +454,7 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
   if (meetMatch) {
     const meet = await getPublishedMeet(env.DB, meetMatch[1], open);
     if (!meet) {
-      return htmlResponse(renderNotFoundPage(ctx), 404, request.method, setCookie, lang);
+      return htmlResponse(renderNotFoundPage(ctx), 404, request.method, setCookie, lang, province);
     }
     if (meet.slug !== meetMatch[1]) {
       return canonicalMeetRedirect(meet.slug, "");
@@ -448,6 +468,7 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
       request.method,
       setCookie,
       lang,
+      province,
     );
   }
 
@@ -458,14 +479,14 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
       ? await getPublishedMeet(env.DB, eventMatch[1], open)
       : null;
     if (!meet) {
-      return htmlResponse(renderNotFoundPage(ctx), 404, request.method, setCookie, lang);
+      return htmlResponse(renderNotFoundPage(ctx), 404, request.method, setCookie, lang, province);
     }
     if (meet.slug !== eventMatch[1]) {
       return canonicalMeetRedirect(meet.slug, `/${ordinal}`);
     }
     const event = await getEvent(env.DB, meet.id, ordinal);
     if (!event) {
-      return htmlResponse(renderNotFoundPage(ctx), 404, request.method, setCookie, lang);
+      return htmlResponse(renderNotFoundPage(ctx), 404, request.method, setCookie, lang, province);
     }
     const [entries, entryDivers] = await Promise.all([
       listVisibleEntries(env.DB, event.id),
@@ -477,6 +498,7 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
       request.method,
       setCookie,
       lang,
+      province,
     );
   }
 
@@ -489,18 +511,18 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
         ? await getPublishedMeet(env.DB, entryMatch[1], open)
         : null;
     if (!meet) {
-      return htmlResponse(renderNotFoundPage(ctx), 404, request.method, setCookie, lang);
+      return htmlResponse(renderNotFoundPage(ctx), 404, request.method, setCookie, lang, province);
     }
     if (meet.slug !== entryMatch[1]) {
       return canonicalMeetRedirect(meet.slug, `/${eventOrdinal}/${entryOrdinal}`);
     }
     const event = await getEvent(env.DB, meet.id, eventOrdinal);
     if (!event) {
-      return htmlResponse(renderNotFoundPage(ctx), 404, request.method, setCookie, lang);
+      return htmlResponse(renderNotFoundPage(ctx), 404, request.method, setCookie, lang, province);
     }
     const entry = await getVisibleEntry(env.DB, event.id, entryOrdinal);
     if (!entry) {
-      return htmlResponse(renderNotFoundPage(ctx), 404, request.method, setCookie, lang);
+      return htmlResponse(renderNotFoundPage(ctx), 404, request.method, setCookie, lang, province);
     }
     const [dives, entryDivers] = await Promise.all([
       listDives(env.DB, entry.id),
@@ -514,6 +536,7 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
       request.method,
       setCookie,
       lang,
+      province,
     );
   }
 
@@ -528,6 +551,7 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
       request.method,
       setCookie,
       lang,
+      province,
     );
   }
 
@@ -535,14 +559,21 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
   if (diveMatch) {
     const code = diveCodeFromPath(diveMatch[1]);
     if (code === null) {
-      return htmlResponse(renderNotFoundPage(ctx), 404, request.method, setCookie, lang);
+      return htmlResponse(renderNotFoundPage(ctx), 404, request.method, setCookie, lang, province);
     }
     const athleteIds = url.searchParams
       .getAll("athlete")
       .map(parseDiverId)
       .filter((id) => id !== null);
     const detail = await getDiveDetail(env.DB, env.RAW, code, athleteIds, open);
-    return htmlResponse(renderDivePage(ctx, code, detail), 200, request.method, setCookie, lang);
+    return htmlResponse(
+      renderDivePage(ctx, code, detail),
+      200,
+      request.method,
+      setCookie,
+      lang,
+      province,
+    );
   }
 
   if (pathname === "/clubs") {
@@ -588,7 +619,14 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
     });
 
     const state: ClubsListState = { query, sort, dir };
-    return htmlResponse(renderClubsPage(ctx, clubs, state), 200, request.method, setCookie, lang);
+    return htmlResponse(
+      renderClubsPage(ctx, clubs, state),
+      200,
+      request.method,
+      setCookie,
+      lang,
+      province,
+    );
   }
 
   const clubMatch = pathname.match(
@@ -598,7 +636,7 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
     const clubId = clubMatch[1];
     const club = await getVisibleClub(env.DB, env.RAW, clubId, open);
     if (!club) {
-      return htmlResponse(renderNotFoundPage(ctx), 404, request.method, setCookie, lang);
+      return htmlResponse(renderNotFoundPage(ctx), 404, request.method, setCookie, lang, province);
     }
     const [{ athletes, meets, stats }, bests] = await Promise.all([
       getClubPage(env.DB, env.RAW, club.id, open),
@@ -610,6 +648,7 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
       request.method,
       setCookie,
       lang,
+      province,
     );
   }
 
@@ -624,6 +663,7 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
         request.method,
         setCookie,
         lang,
+        province,
       );
     }
     const rows = await searchVisibleDivers(env.DB, env.RAW, normalized, view);
@@ -635,6 +675,7 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
       request.method,
       setCookie,
       lang,
+      province,
     );
   }
 
@@ -672,7 +713,7 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
     );
     const [a, b] = divers;
     if (!a || b === null) {
-      return htmlResponse(renderNotFoundPage(ctx), 404, request.method, setCookie, lang);
+      return htmlResponse(renderNotFoundPage(ctx), 404, request.method, setCookie, lang, province);
     }
     if (b) {
       const finals = await listDiverFinals(env.DB, a.athlete.id, b.athlete.id);
@@ -683,6 +724,7 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
         request.method,
         setCookie,
         lang,
+        province,
       );
     }
     const query = (url.searchParams.get("q") ?? "").trim();
@@ -701,6 +743,7 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
       request.method,
       setCookie,
       lang,
+      province,
     );
   }
 
@@ -731,7 +774,7 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
       }
     }
     if (!athlete || results.length === 0) {
-      return htmlResponse(renderNotFoundPage(ctx), 404, request.method, setCookie, lang);
+      return htmlResponse(renderNotFoundPage(ctx), 404, request.method, setCookie, lang, province);
     }
     if (placeSlug !== undefined) {
       const place = await bestPlace(
@@ -743,8 +786,15 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
         Number(athleteMatch[5]),
       );
       return place
-        ? htmlResponse(renderPlacePage(ctx, athlete, place), 200, request.method, setCookie, lang)
-        : htmlResponse(renderNotFoundPage(ctx), 404, request.method, setCookie, lang);
+        ? htmlResponse(
+            renderPlacePage(ctx, athlete, place),
+            200,
+            request.method,
+            setCookie,
+            lang,
+            province,
+          )
+        : htmlResponse(renderNotFoundPage(ctx), 404, request.method, setCookie, lang, province);
     }
     const view: AthleteView = url.searchParams.get("view") === "board" ? "board" : "meets";
     return htmlResponse(
@@ -755,6 +805,7 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
       request.method,
       setCookie,
       lang,
+      province,
     );
   }
 
@@ -772,13 +823,21 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
       request.method,
       setCookie,
       lang,
+      province,
     );
   }
 
   if (pathname === "/settings") {
     const followed = await listFollowedResults(env.DB, ctx.followedIds, open);
-    return htmlResponse(renderSettingsPage(ctx, followed), 200, request.method, setCookie, lang);
+    return htmlResponse(
+      renderSettingsPage(ctx, followed),
+      200,
+      request.method,
+      setCookie,
+      lang,
+      province,
+    );
   }
 
-  return htmlResponse(renderNotFoundPage(ctx), 404, request.method, setCookie, lang);
+  return htmlResponse(renderNotFoundPage(ctx), 404, request.method, setCookie, lang, province);
 }

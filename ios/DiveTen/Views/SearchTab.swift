@@ -85,10 +85,17 @@ struct SearchTab: View {
             .onChange(of: normalizeName(query).isEmpty) { _, empty in
                 if empty { model.announceError(model.followedErrorShown, in: t) }
             }
-            .task(id: "\(query)|\(model.token ?? "")|\(searchAttempt)") {
+            .task(id: "\(query)|\(model.token ?? "")|\(model.province.rawValue)|\(searchAttempt)") {
                 await search()
             }
-            .task(id: model.token ?? "") {
+            // Another province: its own names and lists, never the last one's kept rows.
+            .onChange(of: model.province) {
+                athletes = AthleteAnswer(query: "", fetch: .loading)
+                meets = .loading
+                clubs = .loading
+                calendar = .loading
+            }
+            .task(id: "\(model.token ?? "")|\(model.province.rawValue)") {
                 await loadLists()
             }
             .reloadOnReturn { await reload() }
@@ -104,7 +111,7 @@ struct SearchTab: View {
                 await SearchFieldOpener.open()
             }
         }
-        .task(id: model.token ?? "") {
+        .task(id: "\(model.token ?? "")|\(model.province.rawValue)") {
             await model.refreshDiverIndex()
         }
     }

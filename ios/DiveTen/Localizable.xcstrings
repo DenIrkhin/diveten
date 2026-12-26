@@ -443,6 +443,23 @@
         }
       }
     },
+    "calendarNoProvince" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No calendar for this province yet."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pas encore de calendrier pour cette province."
+          }
+        }
+      }
+    },
     "calendarNoUpcoming" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2160,6 +2177,23 @@
         }
       }
     },
+    "noMeetsInProvince" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No {province} meets published yet."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucune compétition publiée {province} pour l'instant."
+          }
+        }
+      }
+    },
     "noMeetsFound" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2649,6 +2683,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Politique de confidentialité"
+          }
+        }
+      }
+    },
+    "province" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Province"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Province"
           }
         }
       }
