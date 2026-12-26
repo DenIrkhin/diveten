@@ -516,6 +516,38 @@ describe("children who share a name", () => {
     expect(new Set(stored.map((r) => r.diver_id)).size).toBe(3);
   });
 
+  test("a namesake's result stays on its page when its club is read as none", async () => {
+    const booklet = (second: string) =>
+      meetOf("Coupe Six", "Laval, Qc", [
+        ["MOREL, Ida", "CAMO"],
+        ["MOREL, Ida", second],
+      ]);
+    await read("3", booklet("PCDC"));
+    const before = (await pages()).map((r) => r.diver_id);
+    await read("3", booklet("CAN"), "1.13.0");
+    expect((await pages()).map((r) => r.diver_id)).toEqual(before);
+  });
+
+  test("a re-read never keeps another club's result on a diver because the score is the same", async () => {
+    const booklet = (second: string) => {
+      const b = meetOf("Coupe Sept", "Laval, Qc", [
+        ["BLAIS, Noa", "CAMO"],
+        ["BLAIS, Noa", second],
+      ]);
+      const boys = meetOf("Coupe Sept", "Laval, Qc", [["BLAIS, Noa", "TDA"]]).events[0];
+      b.events.push({ ...boys, line: 20, sex: "M" });
+      return b;
+    };
+    const divers = async () =>
+      rows<{ divers: number }>(
+        "SELECT COUNT(DISTINCT ed.diver_id) AS divers FROM entry_diver ed JOIN diver_alias a ON a.id = ed.alias_id WHERE a.normalized = 'BLAIS, NOA'",
+      );
+    await read("2", booklet("CAN"));
+    expect(await divers()).toEqual([{ divers: 2 }]);
+    await read("2", booklet("PCDC"), "1.13.0");
+    expect(await divers()).toEqual([{ divers: 3 }]);
+  });
+
   test("a re-read leaves every result on the page it was on", async () => {
     const before = await pages();
     const booklet = meetOf("Coupe Printemps", "Laval, Qc", [["CÔTÉ, Léa", "PCDC"]]);

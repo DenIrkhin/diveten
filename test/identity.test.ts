@@ -112,6 +112,26 @@ describe("one name, which diver", () => {
     }
   });
 
+  test("a result without a club never goes to a namesake by elimination", () => {
+    const a = diver("a", result("CAMO", "B - Group", 2025));
+    const b = diver("b", result("PCDC", "B - Group", 2025));
+    const team = () => result("TEAM QUEBEC", "B - Group", 2026);
+    // Two people of the booklet fit it, and only b is left.
+    const people = assignDivers(
+      [result("CAMO", "B - Group", 2026), result("MUSTANG", "B - Group", 2026), team()],
+      [a, b],
+    );
+    expect(people[2]).toMatchObject({ aliasId: null, namesakes: ["a", "b"], couldBe: [0, 1] });
+    // a already holds another result, read in an earlier pass.
+    expect(chosen([team()], [{ ...a, taken: true }, b])).toEqual([[null, ["a", "b"]]]);
+    // The booklet's two new children leave the one stored diver unpicked.
+    const unseen = assignDivers(
+      [result("CAMO", "B - Group", 2026), result("MUSTANG", "B - Group", 2026), team()],
+      [b],
+    );
+    expect(unseen[2]).toMatchObject({ aliasId: null, namesakes: ["b"], couldBe: [0, 1] });
+  });
+
   test("a result that fits two people is offered against both", () => {
     const known = [
       diver("a", result("CAMO", "B - Group", 2025)),
