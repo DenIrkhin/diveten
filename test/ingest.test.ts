@@ -25,6 +25,7 @@ import {
   parseCliArgs,
   problemsLogLine,
   runIngest,
+  unreadListedBooklets,
 } from "../ingest/index.ts";
 import {
   extractPdfLinksFromHtml,
@@ -35,7 +36,11 @@ import {
 import { formatReportOutcomeAndSummary, parseIngestStdout } from "../scripts/nightly.ts";
 import { BOOKLET_PARSER_VERSION } from "../src/ingest/booklet.ts";
 import { DAILY_INGEST_ROW_BUDGET } from "../src/ingest/budget.ts";
-import { DEFAULT_SOURCE_PAGES, SEASON_INDEX_PAGE } from "../src/ingest/source-pages.ts";
+import {
+  DEFAULT_SOURCE_PAGES,
+  LISTED_BOOKLETS,
+  SEASON_INDEX_PAGE,
+} from "../src/ingest/source-pages.ts";
 import type { CalendarEntry, IngestStateResponse } from "../src/ingest/types.ts";
 import { parseIssBooklet } from "../src/parsers/iss-booklet.ts";
 import { createTestWorker, resetWorkerBundleCache } from "./helpers/worker.ts";
@@ -102,6 +107,45 @@ describe("ingest sources discovery and download", () => {
     expect(isHostAllowed("__proto__")).toBe(false);
     expect(isHostAllowed("127.0.0.1", true)).toBe(true);
     expect(isHostAllowed("localhost", true)).toBe(true);
+  });
+
+  test("a listed booklet downloads from its own host, which is not otherwise a source", async () => {
+    // Exact addresses, as the request check compares them.
+    for (const url of LISTED_BOOKLETS) {
+      expect(new URL(url).href).toBe(url);
+      expect(url.startsWith("https://")).toBe(true);
+    }
+    expect(new Set(LISTED_BOOKLETS).size).toBe(LISTED_BOOKLETS.length);
+
+    const listed = LISTED_BOOKLETS.find((url) => !isHostAllowed(new URL(url).hostname)) as string;
+    const requested: string[] = [];
+    const http = {
+      fetch: async (input: string | URL | Request) => {
+        requested.push(String(input));
+        return new Response("%PDF-1.7 made up");
+      },
+    };
+    const dest = join(tempDir, "listed.pdf");
+    await downloadPdf(listed, dest, false, http);
+    expect(requested).toEqual([listed]);
+    await expect(downloadPdf(`${listed}?other`, dest, false, http)).rejects.toThrow(
+      "Disallowed host",
+    );
+    expect(requested).toEqual([listed]);
+  });
+
+  test("only listed booklets that no page links and that are not stored are fetched", () => {
+    expect(
+      unreadListedBooklets(
+        ["https://a.invalid/linked.pdf"],
+        [
+          "https://a.invalid/linked.pdf",
+          "https://b.invalid/stored.pdf",
+          "https://b.invalid/new.pdf",
+        ],
+        [{ url: "https://b.invalid/stored.pdf" }],
+      ),
+    ).toEqual(["https://b.invalid/new.pdf"]);
   });
 
   test("relative and duplicate links deduplication and HTTP-to-HTTPS upgrade", async () => {
@@ -637,6 +681,9 @@ describe("ingest sources discovery and download", () => {
     );
     expect(prodSingle.seasonIndex).toBeNull();
     expect(prodSingle.sourcePages).toEqual(["https://www.plongeon.qc.ca/saison-2025-2026"]);
+    // The listed booklets go with the default sources only.
+    expect(prodParsed.listedBooklets).toEqual(LISTED_BOOKLETS);
+    expect(prodSingle.listedBooklets).toEqual([]);
 
     // --season-index alone satisfies local mode and goes first in the page list.
     const localIndex = parseCliArgs(

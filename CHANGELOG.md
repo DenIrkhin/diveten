@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- The nightly also reads the Ontario results booklets that no results page links: federation and
+  Diving Canada uploads.
 - DiveTen can be opened without sign-in, on the web and in the iOS app, behind a switch that is off:
   nothing is open today. Open, it stays out of search engines and limits how fast one address can
   read; the admin pages keep their sign-in.

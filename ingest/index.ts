@@ -14,6 +14,7 @@ import {
   type ArchiveSeasonPage,
   DEFAULT_SOURCE_PAGES,
   isBeforeFirstSeason,
+  LISTED_BOOKLETS,
   SEASON_INDEX_PAGE,
   seasonStartYearBounds,
 } from "../src/ingest/source-pages.ts";
@@ -62,6 +63,8 @@ export interface IngestCliOptions {
   sourcePages: string[];
   /** A source page to expand into its season pages instead of reading it for PDFs. */
   seasonIndex: string | null;
+  /** Booklets read after the pages' links: `LISTED_BOOKLETS` on the default sources, else none. */
+  listedBooklets: readonly string[];
   token: string;
   /** Re-read stored booklets with an older parser version from the Worker's R2 (the nightly's first pass). */
   reread: boolean;
@@ -277,6 +280,7 @@ export function parseCliArgs(
     apiUrl,
     sourcePages: finalPages,
     seasonIndex,
+    listedBooklets: local || sourcePages.length > 0 ? [] : LISTED_BOOKLETS,
     token,
     reread,
     mergeExistingNames,
@@ -370,6 +374,16 @@ export async function discoverPdfs(
   return Array.from(discovered)
     .sort(([, a], [, b]) => (b ?? 0) - (a ?? 0))
     .map(([url]) => url);
+}
+
+/** The listed booklets a pass still has to fetch: neither linked by a source page nor stored. */
+export function unreadListedBooklets(
+  linked: readonly string[],
+  listed: readonly string[],
+  stored: readonly { url: string }[],
+): string[] {
+  const seen = new Set([...linked, ...stored.map((file) => file.url)]);
+  return listed.filter((url) => !seen.has(url));
 }
 
 /** The source pages after the season index is expanded, and the seasons found, newest first. */
@@ -1148,6 +1162,7 @@ export async function runIngest(
       if (pdfUrls.length === 0) {
         throw new Error("no supported booklets: zero PDF links discovered");
       }
+      pdfUrls.push(...unreadListedBooklets(pdfUrls, opts.listedBooklets, state.files));
 
       // 3. Process each PDF, newest season first (see discoverPdfs)
       for (let i = 0; i < pdfUrls.length; i++) {
@@ -1253,6 +1268,15 @@ export async function runIngest(
             if (postUnanswered) rowsUsed += BOOKLET_ROW_CEILING;
             if (http?.signal?.aborted) {
               throw err;
+            }
+            // A listed booklet its site has removed: nothing to read there, and nothing to fix nightly.
+            if (
+              err instanceof HttpStatusError &&
+              (err.status === 404 || err.status === 410) &&
+              opts.listedBooklets.includes(pdfUrl)
+            ) {
+              console.error(`Listed booklet gone: HTTP ${err.status} (${pdfUrl})`);
+              continue;
             }
             if (err instanceof NotPdfError) {
               console.error(`Booklet not a PDF (${pdfUrl}): ${err.message}`);
