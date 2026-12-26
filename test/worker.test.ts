@@ -2390,12 +2390,16 @@ describe("Worker admin API and security", () => {
       }),
     });
 
-    const diverJaneConflict1 = await worker.db
-      .prepare(
-        "SELECT d.id, d.sex FROM diver d JOIN diver_alias da ON da.diver_id = d.id WHERE da.normalized = 'DOE, JANE'",
-      )
-      .first<{ id: string; sex: string }>();
-    expect(diverJaneConflict1?.sex).toBe("X");
+    // A men's event under a girl's name is another diver.
+    const janeSexes = async () =>
+      (
+        await worker.db
+          .prepare(
+            "SELECT d.sex FROM diver d JOIN diver_alias da ON da.diver_id = d.id WHERE da.normalized = 'DOE, JANE' ORDER BY d.sex",
+          )
+          .all<{ sex: string }>()
+      ).results.map((row) => row.sex);
+    expect(await janeSexes()).toEqual(["F", "M"]);
 
     // Another F event
     const shaF2 = "17".repeat(32);
@@ -2413,12 +2417,7 @@ describe("Worker admin API and security", () => {
         booklet: bookletF,
       }),
     });
-    const diverJaneConflict2 = await worker.db
-      .prepare(
-        "SELECT d.id, d.sex FROM diver d JOIN diver_alias da ON da.diver_id = d.id WHERE da.normalized = 'DOE, JANE'",
-      )
-      .first<{ id: string; sex: string }>();
-    expect(diverJaneConflict2?.sex).toBe("X");
+    expect(await janeSexes()).toEqual(["F", "M"]);
 
     // 5. Merging unknown-only with F yields F
     const validToken = await jwtIssuer.signToken();
@@ -7424,7 +7423,8 @@ describe("Worker results pages behind Cloudflare Access", () => {
       endDate: "2026-04-12",
     };
     april.events = [april.events[0]];
-    april.events[0].entries = [{ ...april.events[0].entries[2], club: "CLUBN" }];
+    // The same club under another label, so it is still her.
+    april.events[0].entries = [{ ...april.events[0].entries[2], club: "CLUBY(CAN)" }];
     await ingestBooklet(april, shaD);
     const pair = parseIssBooklet(fixtureText);
     pair.meet = {
@@ -7468,8 +7468,8 @@ describe("Worker results pages behind Cloudflare Access", () => {
     // The July team result is skipped: a team's name is not a club.
     expect(byId.get(alice)?.[2]).toBe("CLUBX");
     expect(byId.get(alice)?.[3]).toContain("EXEMPLE, ALICE");
-    // April's club, newer than February's CLUBY.
-    expect(byId.get(chloe)?.[2]).toBe("CLUBN");
+    // April's label, newer than February's CLUBY.
+    expect(byId.get(chloe)?.[2]).toBe("CLUBY(CAN)");
     // Only a team result: no club.
     expect(byId.get(ana)?.[2]).toBeNull();
     // Hidden; only an entry with a hidden partner; only in an unpublished meet.
@@ -7489,7 +7489,7 @@ describe("Worker results pages behind Cloudflare Access", () => {
     }
     const modele = await (await worker.fetch("/athletes?q=modele", { headers })).text();
     expect(modele).toContain(`/athletes/${chloe}"`);
-    expect(modele).toContain(' <span class="athlete-club">· CLUBN</span></li>');
+    expect(modele).toContain(' <span class="athlete-club">· CLUBY(CAN)</span></li>');
     const alpha = await (await worker.fetch("/athletes?q=alpha", { headers })).text();
     expect(alpha).toMatch(new RegExp(`/athletes/${ana}">[^<]+</a></li>`));
   });
@@ -9306,6 +9306,8 @@ describe("Worker re-read of stored booklets and one meet per set of results", ()
     expect(countsBefore.every((n) => n > 0)).toBe(true);
 
     await applyMigration(worker.db, "0005_reload_results.sql");
+    // The pages read below are today's, which read the short-name switch.
+    await applyMigration(worker.db, "0022_short_names.sql");
 
     // The four results tables are empty and have no value list on apparatus or round.
     expect(await resultCounts()).toEqual([0, 0, 0, 0]);

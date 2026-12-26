@@ -141,7 +141,7 @@ GET and HEAD to `diveten.com`, which serves the pages.
    - `DIVETEN_ACCESS_ADMIN_AUD`: the AUD of the separate admin application; required, and different from `DIVETEN_ACCESS_AUD`, when the mode is `separate`
    - `DIVETEN_LEGACY_APP_SIGNIN`: `on` at the first deploy, `off` at the retirement date
    - `DIVETEN_OWNER_EMAIL`: repository secret holding the owner's Access login email
-   - `DIVETEN_PROVINCES_PUBLIC`: leave unset. Only the owner's account then reads Ontario, British Columbia, Alberta, Saskatchewan, Manitoba and Newfoundland and Labrador; everyone else reads Quebec and the meets published before provinces existed. Set it to `on` and deploy to open them to everyone. While the site is open without sign-in (section 10), the owner is not recognised outside `/admin`.
+   - `DIVETEN_PROVINCES_PUBLIC`: leave unset. Only the owner's account then reads Ontario, British Columbia, Alberta, Saskatchewan, Manitoba and Newfoundland and Labrador; everyone else reads Quebec and the meets published before provinces existed. Set it to the codes to open to everyone (`ON,MB`), or `all`, and deploy. While the site is open without sign-in (section 10), the owner is not recognised outside `/admin`.
    - `DIVETEN_ACCESS_MLDSA_ALG`: leave unset. Access signs its tokens with RS256. As soon as `/cdn-cgi/access/certs` lists an ML-DSA key, set it to that key's algorithm (`ML-DSA-44`, `ML-DSA-65` or `ML-DSA-87`) and deploy; RS256 stays accepted, so setting it before Access signs with it is safe
 
    ```bash
@@ -365,6 +365,19 @@ Migrations live in `db/migrations/*.sql` and are applied before running code:
   runner temporary directory.
   `deploy.yml` applies remote migrations (`--remote`) before running
   `wrangler deploy`. If a migration fails, deployment halts. Deployments do not cancel in-progress runs.
+  Before that step, `bun scripts/d1-backup.ts` runs when a migration is pending, and on every
+  manual run: it prints the database's Time Travel bookmark (the only backup kept: Cloudflare holds
+  it for 7 days on Workers Free and 30 on Workers Paid), exports the
+  database, restores the export into a throwaway SQLite file, compares the row counts with the
+  live ones, prints the
+  numbers of `scripts/mixed-pages-count.sql` (a warning if that query no longer runs), and applies
+  the pending migrations to a copy. A
+  migration named `*_data_fixes.sql` fails the deploy if it would move any result to another
+  athlete. The database answers nothing else while it is exported, so merge a migration at a quiet
+  hour. The export holds personal data: it serves that restore only, is deleted when the job ends
+  and is never stored elsewhere, uploaded or printed. To go back to the bookmark:
+  `bunx wrangler d1 time-travel restore diveten --bookmark=<bookmark>` (the owner's decision: it
+  also undoes everything written since).
   Before the migration step it validates the Access variables, including a distinct admin AUD in
   separate mode, so a bad variable stops the deploy with production untouched.
   It runs on every push to `main`. A manual run needs `main` too: the job's `if` skips any other
@@ -386,7 +399,14 @@ Migrations live in `db/migrations/*.sql` and are applied before running code:
   `0018_test_mail` (only adds the `test_mail` table), then `0020_province` (adds the province of
   each meet, club and diver from the stored names, and rebuilds `club_alias`, `diver_alias`,
   `entry_diver` and `merge_candidate` so a name is unique within one province; every id is kept, and
-  every meet already published is marked to stay visible to everyone). `0003` adds
+  every meet already published is marked to stay visible to everyone), then `0021_namesakes` (rebuilds
+  `diver_alias`, `entry_diver` and `merge_candidate` so two divers of a province can share a name;
+  every id and result is kept), `0022_short_names` (the short-name switch, off; to turn it on, run
+  `UPDATE name_display SET short_under14 = 1 WHERE id = 1` in the D1 console) and
+  `0024_booklet_data_fixes` (corrects listed stored results, club links, dives and two meets' dates,
+  and unpublishes three second copies of meets, each only where the row still holds its old value;
+  records old and new values in `data_fix_log`, from which a later migration can take them back;
+  changes nothing on an empty database). `0003` adds
   `meet.results_fingerprint` (NULL until a real parse supplies it) and the `meet_source` table, and
   links every existing meet to its file. `0004` rebuilds `event`, `entry`, `entry_diver` and `dive` to
   allow the `handstand` event kind, the `visitor` entry status and team members past position 1, and
@@ -611,7 +631,7 @@ Off by default, and opened only on the owner's decision. Open, anyone reads the 
 with divers' names and clubs, without signing in; `/admin`, `/api/health` and `/api/ingest*` stay
 behind Access. What the switch changes is in [ARCHITECTURE.md](ARCHITECTURE.md). Open, the owner
 reads as anyone else on the site and in the app, because Access no longer names them there: Quebec
-only until `DIVETEN_PROVINCES_PUBLIC` is `on`. `/admin` shows everything as before.
+only until `DIVETEN_PROVINCES_PUBLIC` opens them. `/admin` shows everything as before.
 
 **Open:**
 

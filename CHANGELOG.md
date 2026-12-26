@@ -6,16 +6,24 @@
 - DiveTen can be opened without sign-in, on the web and in the iOS app, behind a switch that is off:
   nothing is open today. Open, it stays out of search engines and limits how fast one address can
   read; the admin pages keep their sign-in.
+- 44 mistakes in stored results, found by checking them against the booklets, are fixed: clubs
+  printed two ways or after a tier mark, dive lines that were missing, meet dates, and three
+  meets listed twice. No athlete record is split or joined.
+- A change to the live database is now backed up first, and the backup is restored and checked
+  before the change is applied.
 - A new or changed booklet is read more completely: a club printed after its tier mark ("T1")
   is the club itself, a group code with a tier is no longer taken for a club, and dive lines with
   no position letter, a dot for the difficulty or a score run into it are read. Booklets already
   stored are not read again.
 - Ontario, British Columbia, Alberta, Saskatchewan, Manitoba and Newfoundland and Labrador: each
   meet, club and diver now has a province, and same-named divers or clubs of two provinces stay
-  apart. Only the owner's account sees the other provinces for now; everyone else sees Quebec and
-  the meets already published.
+  apart. Only the owner's account sees a new province until it is opened, one by one; everyone else
+  sees Quebec and the meets already published.
 - That account picks the province in Settings, on the web and in the iOS app: Quebec first, and the
   last choice is kept.
+- Two children with the same name stay two divers: a new result joins a diver only through a club
+  they have dived for and an age that fits. A diver who changes club appears twice until the owner
+  merges the two records in admin > Duplicates. Records already stored stay as they are.
 - The support page no longer says the iPhone app is on the App Store in Canada only.
 - The iOS app is version 1.1.1: version 1.1.0 is approved, so App Store Connect takes no more builds
   of it.

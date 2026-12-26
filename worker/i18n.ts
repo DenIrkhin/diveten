@@ -608,7 +608,7 @@ export const ADMIN_TEXT: Record<Lang, Record<AdminKey, string>> = {
     statusKindLinesPlural: "lignes {lines}",
     statusHiddenTitle: "Athlètes masqués automatiquement",
     statusHiddenDesc:
-      "Masqués parce qu'ils peuvent être un athlète masqué\u00A0: créés par une relecture dans une compétition qui en comptait un, ou homonymes d'un athlète masqué d'une autre province. Gardez-les masqués, ou réaffichez-les s'il s'agit d'un autre athlète.",
+      "Masqués parce qu'ils peuvent être un athlète masqué\u00A0: créés par une relecture dans une compétition qui en comptait un, ou homonymes d'un athlète masqué. Gardez-les masqués, ou réaffichez-les s'il s'agit d'un autre athlète.",
     statusHiddenNone: "Aucun athlète en attente.",
     keepHidden: "Garder masqué",
   },
@@ -903,7 +903,7 @@ export const ADMIN_TEXT: Record<Lang, Record<AdminKey, string>> = {
     statusKindLinesPlural: "lines {lines}",
     statusHiddenTitle: "Athletes hidden automatically",
     statusHiddenDesc:
-      "Hidden because they may be a hidden athlete: created by a re-read in a meet that held one, or namesakes of a hidden athlete of another province. Keep them hidden, or unhide them if they are someone else.",
+      "Hidden because they may be a hidden athlete: created by a re-read in a meet that held one, or namesakes of a hidden athlete. Keep them hidden, or unhide them if they are someone else.",
     statusHiddenNone: "No athlete waiting.",
     keepHidden: "Keep hidden",
   },
