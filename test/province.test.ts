@@ -334,7 +334,7 @@ describe("provinces in the Worker", () => {
   });
 
   test("a club printed after its tier mark keeps its home province", async () => {
-    await store("e", meetOf("Tier Invitational", "Etobicoke, Ontario", [["ROY, Tia", "T1 CAMO"]]));
+    await store("f", meetOf("Tier Invitational", "Etobicoke, Ontario", [["ROY, Tia", "T1 CAMO"]]));
     expect(await rows("SELECT province FROM diver_alias WHERE normalized = 'ROY, TIA'")).toEqual([
       { province: "QC" },
     ]);
