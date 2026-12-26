@@ -149,7 +149,8 @@ function peopleOf(
  * Matches one booklet's results under one name to the stored divers who have it. A diver is taken
  * when exactly one of those the results fit has dived for the club; or, when either side prints no
  * club, when exactly one diver fits at all and the result fits no two people of the booklet. Each
- * stored diver is at most one person of a booklet.
+ * stored diver is at most one person of a booklet, and nobody's when two of its people fit them as
+ * well as each other: print order never chooses.
  * A label naming two clubs (a synchro pair) is neither's history, but results whose labels share no
  * club are never one diver's. A pair that either of two children can be is a diver of its own, for
  * the owner to place; `either` are those the caller already found to be such a pair, from results
@@ -174,13 +175,26 @@ export function assignDivers(
       return birthYearConflict([...diver.entries, ...cluster.appearances]) ? [] : [i];
     }),
   );
-  const taken = new Set<number>();
+  // True when another person of the booklet has as good a claim to diver `i`: it has dived for one
+  // of their clubs, or, where no club history decides, it has no diver of its own club and could be
+  // them.
+  const rivalled = (c: number, i: number, byClub: boolean) =>
+    clusters.some((other, o) => {
+      if (o === c || other.pair !== undefined || !fitting[o]?.includes(i)) return false;
+      if (hasClubOf(other.clubs, knownClubs[i] as string[])) return true;
+      if (byClub) return false;
+      const elsewhere = fitting[o].some((j) => hasClubOf(other.clubs, knownClubs[j] as string[]));
+      return !elsewhere && !clubsApart(other.appearances, (known[i] as KnownDiver).entries);
+    });
+  // Each person is matched alone: what another picked never narrows their choice, and `rivalled`
+  // keeps two of them off one diver.
   const chosen = clusters.map((cluster, c) => {
-    const free = (fitting[c] as number[]).filter((i) => !taken.has(i) && !known[i]?.taken);
+    const free = (fitting[c] as number[]).filter((i) => !known[i]?.taken);
     const sameHistory = free.filter((i) => hasClubOf(cluster.clubs, knownClubs[i] as string[]));
     let pick: number | undefined;
     if (cluster.pair !== undefined) return pick;
-    if (sameHistory.length === 1) pick = sameHistory[0];
+    const byClub = sameHistory.length === 1;
+    if (byClub) pick = sameHistory[0];
     // Never by elimination: a result that fits two people of the booklet, or a second stored diver
     // who already has another result of it, is not the last one's.
     else if (sameHistory.length === 0 && free.length === 1 && cluster.couldBe.length === 0) {
@@ -191,7 +205,7 @@ export function assignDivers(
       );
       if (own && possible.length === 1 && possible[0] === only) pick = only;
     }
-    if (pick !== undefined) taken.add(pick);
+    if (pick !== undefined && rivalled(c, pick, byClub)) pick = undefined;
     return pick;
   });
   return clusters.map((cluster, c) => {
