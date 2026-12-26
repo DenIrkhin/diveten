@@ -37,33 +37,30 @@ const sexesClash = (a: Sex | null, b: Sex | null) =>
 interface Cluster {
   appearances: Appearance[];
   clubs: string[];
-  events: Set<string>;
   sex: Sex | null;
 }
 
 const hasClubOf = (clubs: string[], others: string[]) =>
   clubs.some((club) => others.some((other) => sameClub(club, other)));
 
-/** True when the result can be this person's: one sex, no event twice, one birth year. */
+/** True when the result can be this person's: one sex, one birth year. */
 function fits(appearance: Appearance, cluster: Cluster) {
   return (
     !sexesClash(appearance.sex, cluster.sex) &&
-    !cluster.events.has(appearance.eventId) &&
     !birthYearConflict([...cluster.appearances, appearance])
   );
 }
 
 function add(cluster: Cluster, appearance: Appearance, clubs: string[]) {
   cluster.appearances.push(appearance);
-  cluster.events.add(appearance.eventId);
   cluster.clubs.push(...clubs);
   if (cluster.sex !== "F" && cluster.sex !== "M") cluster.sex = appearance.sex;
 }
 
 /**
  * The people one booklet's results under one name are. Two clubs at one meet are two people, and so
- * are two results in one event or in age groups no birth year fits. A result without a club
- * (none printed, a country or a provincial team) goes with the only person it fits.
+ * are age groups no birth year fits. A result without a club (none printed, a country or a
+ * provincial team) goes with the only person it fits.
  */
 function peopleOf(appearances: Appearance[]): Cluster[] {
   const clubbed: Array<[Appearance, string[]]> = [];
@@ -75,7 +72,7 @@ function peopleOf(appearances: Appearance[]): Cluster[] {
   }
   const clusters: Cluster[] = [];
   const open = (appearance: Appearance, clubs: string[]) => {
-    const cluster: Cluster = { appearances: [], clubs: [], events: new Set(), sex: null };
+    const cluster: Cluster = { appearances: [], clubs: [], sex: null };
     add(cluster, appearance, clubs);
     clusters.push(cluster);
   };
@@ -105,7 +102,6 @@ export function assignDivers(appearances: Appearance[], known: KnownDiver[]): Pe
   const fitting = clusters.map((cluster) =>
     known.flatMap((diver, i) => {
       if (sexesClash(diver.sex, cluster.sex)) return [];
-      if (diver.entries.some((entry) => cluster.events.has(entry.eventId))) return [];
       return birthYearConflict([...diver.entries, ...cluster.appearances]) ? [] : [i];
     }),
   );

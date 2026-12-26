@@ -2812,8 +2812,7 @@ describe("ingest --reread of stored booklets", () => {
       headers: { authorization: "Bearer test-token" },
     });
     const observations = ((await state.json()) as IngestStateResponse).observations;
-    // One name twice in one individual event is two divers.
-    expect(observations.filter((o) => o.sex === "F")).toHaveLength(5);
+    expect(observations.filter((o) => o.sex === "F")).toHaveLength(4);
 
     // The next invocation finds everything current: no write, no candidate request.
     const snapshot = async () =>
@@ -3096,10 +3095,6 @@ describe("ingest --reread of stored booklets", () => {
       servePages();
       await storeCalendarLikeTheCli();
       for (const file of bookletFiles) await storeBooklet(file);
-      // The booklets' own namesakes are already offered to the owner; the pass adds none.
-      const candidates = () =>
-        worker.db.prepare("SELECT count(*) AS c FROM merge_candidate").first<number>("c");
-      const offered = await candidates();
       await fullDay();
       workerLog.length = 0;
       const runD = await ingest();
@@ -3107,7 +3102,13 @@ describe("ingest --reread of stored booklets", () => {
       expect(runD).toMatchObject({ skipped: 2, deferred: 0, workerDeferredBooklets: 0 });
       expect(kindLines("calendar")).toMatchObject([{ status: "unchanged", rowsWritten: 0 }]);
       expect(candidatePosts).toBeGreaterThan(0);
-      expect(await candidates()).toBe(offered);
+      expect(
+        (
+          await worker.db
+            .prepare("SELECT count(*) AS c FROM merge_candidate")
+            .first<{ c: number }>()
+        )?.c,
+      ).toBe(0);
 
       logSpy.mockRestore();
       console.log(
@@ -3421,7 +3422,6 @@ describe("ingest --reread of stored booklets", () => {
         `GET /api/ingest/raw/${stored.sha256}`,
         "POST /api/ingest",
         "GET /api/ingest/state",
-        "POST /api/ingest/merges", // the fixture's one name on two records; the Worker refuses it
         "POST /api/ingest/candidates", // the French-name pass's near candidates
         "POST /api/ingest/matched",
         "POST /api/ingest/candidates",
@@ -3498,7 +3498,7 @@ describe("ingest --reread of stored booklets", () => {
         }),
       );
       expect(summary).toMatchObject({ ingested: 1, failed: 0 });
-      expect(seen.length).toBe(8);
+      expect(seen.length).toBe(7);
       for (const r of seen) {
         expect(
           r.headerNames.filter((name) => name.startsWith("cf-access-client-")),

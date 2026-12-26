@@ -219,14 +219,14 @@ Parser rules taken from real booklets:
   candidate scored 0.7. Reversed names keep the order that other stored names support. Every rule
   pairs names of one province only; same-named divers of two provinces are not even candidates.
 - **Children who share a name** (`src/match/identity.ts`, decided as a booklet is read): a name alone
-  never joins two results. A stored diver is taken when exactly one of those whose sex, events and
-  age groups fit has dived for the printed club. A result without a club (none, a country, a
+  never joins two results. A stored diver is taken when exactly one of those whose sex and age
+  groups fit has dived for the printed club. A result without a club (none, a country, a
   provincial team, a Jeux du Québec region, a category count) joins only when one diver of the name
   fits at all. Two clubs at one meet are two people. Anything else is a new diver with an open
   candidate against each namesake it could be, so a diver who changes club waits for the owner in
   `/admin`. The same-name merge pass also leaves two records with unrelated clubs apart. A re-read
   keeps each result on the diver who held it. Booklets print no birth date, so two children of one
-  name, club and age cannot be told apart.
+  name, club and age cannot be told apart, even when one event lists both.
 - **Short names** (`worker/app/shown-name.ts`, migration 0022): `name_display.short_under14`, 0 by
   default. At 1, a diver whose age groups say they may be under 14 is shown outside `/admin` as
   `Léa T.`, and search finds only that. Changing it raises the data version.

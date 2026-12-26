@@ -151,10 +151,8 @@ function keptAliases(printed: Printed[], held: HeldResult[]) {
   const known = new Set(printed.filter((p) => labelled(p)).map((p) => p.normalized));
   const kept = new Map<string, string>();
   const matched = new Set<HeldResult>();
-  const inEvent = new Set<string>();
   const keep = (p: Printed, row: HeldResult) => {
     matched.add(row);
-    inEvent.add(`${p.appearance.eventId}\n${row.alias_id}`);
     kept.set(p.slot, row.alias_id);
   };
   // The stored results read again first: each stays where it was, whatever else the read finds.
@@ -168,9 +166,11 @@ function keptAliases(printed: Printed[], held: HeldResult[]) {
     if (kept.has(p.slot)) continue;
     const label = labelled(p);
     const rows = label ?? (known.has(p.normalized) ? undefined : byName.get(p.normalized));
-    // One diver dives once in an event; and without the old label, namesakes can't be told apart.
-    const row = rows?.find((r) => !inEvent.has(`${p.appearance.eventId}\n${r.alias_id}`));
-    if (row && (label || new Set(rows?.map((r) => r.alias_id)).size === 1)) keep(p, row);
+    if (!rows) continue;
+    // Without the old label, namesakes can't be told apart.
+    const one = new Set(rows.map((r) => r.alias_id)).size === 1;
+    const row = one ? rows[0] : label?.find((r) => !matched.has(r));
+    if (row) keep(p, row);
   }
   return kept;
 }
@@ -196,8 +196,7 @@ export async function matchDivers(
           pool: poolOf(entry, normalized),
           total: entry.total,
           appearance: {
-            // One diver can dive a synchro event twice, with two partners; an individual one once.
-            eventId: entry.divers.length > 1 ? `new:${i}:${j}` : `new:${i}`,
+            eventId: `new:${i}`,
             meetId: "new",
             year,
             group: entry.group,
@@ -224,10 +223,12 @@ export async function matchDivers(
   );
   const byName = Map.groupBy(aliases, (a) => a.normalized);
   const byId = new Map(aliases.map((a) => [a.id, a]));
-  const takenDivers = new Set<string>();
+  // Who a name is already, by "name diver": a diver is one person under each of their names, so
+  // spellings merged onto one diver can both be theirs.
+  const taken = new Set<string>();
   const take = (aliasId: string) => {
-    const diver = byId.get(aliasId)?.diver_id;
-    if (diver !== undefined) takenDivers.add(diver);
+    const alias = byId.get(aliasId);
+    if (alias) taken.add(`${alias.normalized}\n${alias.diver_id}`);
   };
   for (const aliasId of aliasOf.values()) take(aliasId);
   // Results whose province is known are matched first, so a national meet's cannot take their diver.
@@ -239,7 +240,7 @@ export async function matchDivers(
     const known = new Map<string, KnownDiver>();
     for (const alias of byName.get(normalized) ?? []) {
       if (pool !== null && alias.province !== pool) continue;
-      if (takenDivers.has(alias.diver_id) || known.has(alias.diver_id)) continue;
+      if (taken.has(`${normalized}\n${alias.diver_id}`) || known.has(alias.diver_id)) continue;
       known.set(alias.diver_id, {
         aliasId: alias.id,
         sex: alias.sex,
