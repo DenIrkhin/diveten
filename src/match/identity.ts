@@ -40,7 +40,7 @@ export interface Person {
   aliasId: string | null;
   /** Stored divers of this name who may be this new diver: for the owner to decide. */
   namesakes: string[];
-  /** This booklet's other people, by index, whom a result without a club could also be. */
+  /** This booklet's other people, by index, whom this person's results could also be. */
   couldBe: number[];
 }
 
@@ -157,15 +157,10 @@ function peopleOf(
     else open(appearance, clubs);
   }
   for (const [appearance, clubs] of between) {
-    const homes = clusters.filter(
-      (c) => c.unsure === undefined && hasClubOf(clubs, c.clubs) && fits(appearance, c),
-    );
-    setApart(
-      appearance,
-      clubs,
-      homes,
-      `${clubs[0]} ${homes.map((home) => clusters.indexOf(home))}`,
-    );
+    // Those already set apart are offered too; which results go together depends only on the rest.
+    const homes = clusters.filter((c) => hasClubOf(clubs, c.clubs) && fits(appearance, c));
+    const settled = homes.filter((c) => c.unsure === undefined);
+    setApart(appearance, clubs, homes, `between ${settled.map((home) => clusters.indexOf(home))}`);
   }
   for (const appearance of clubless) {
     const homes = clusters.filter((c) => c.unsure === undefined && fits(appearance, c));
@@ -186,9 +181,9 @@ function peopleOf(
  * stored diver is at most one person of a booklet, and nobody's when two of its people fit them as
  * well as each other: print order never chooses.
  * A label naming two clubs (a synchro pair) is neither's history, but results whose labels share no
- * club are never one diver's. A pair that either of two children can be is a diver of its own, for
- * the owner to place; `either` are those the caller already found to be such a pair, from results
- * not passed here.
+ * club are never one diver's. A pair that either of two children can be, and a club's result that
+ * fits two people of the booklet, is a diver of its own, for the owner to place; `either` are the
+ * pairs the caller already found to be such, from results not passed here.
  */
 export function assignDivers(
   appearances: Appearance[],

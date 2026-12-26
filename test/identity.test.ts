@@ -209,6 +209,28 @@ describe("one name, which diver", () => {
     }
   });
 
+  test("results set apart are offered against each other, however their club is spelled", () => {
+    const spelled = assignDivers(
+      [
+        result("DIVEVIC", "E - Group", 2026),
+        result("DIVEVIC", "A - Group", 2026),
+        result("DIVEVIC", "Open", 2026),
+        result("DIVE VICTORIA", "Open", 2026),
+      ],
+      [],
+    );
+    expect(spelled.map((p) => p.appearances.length)).toEqual([1, 1, 2]);
+    // D fits E and B, B fits D and A: both are apart, and may be one child.
+    const people = assignDivers(
+      ["E", "D", "B", "A"].map((age) => result("CAMO", `${age} - Group`, 2026)),
+      [],
+    );
+    const at = (age: string) =>
+      people.findIndex((p) => p.appearances[0]?.group === `${age} - Group`);
+    expect(people).toHaveLength(4);
+    expect([...(people[at("B")]?.couldBe ?? [])].sort()).toEqual([at("A"), at("D")].sort());
+  });
+
   test("a result that fits two people is offered against both", () => {
     const known = [
       diver("a", result("CAMO", "B - Group", 2025)),

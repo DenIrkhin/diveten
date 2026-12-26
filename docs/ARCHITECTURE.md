@@ -237,7 +237,9 @@ Parser rules taken from real booklets:
   club of a different child of the name in that province (two stored divers, or one and another child
   in the booklet), it is a diver of its own. Two clubs at one meet are two people, and so are age
   groups no birth year fits; a club's result that fits two of those people (an ageless one beside
-  two age groups) is a diver of its own. Anything else is a new diver with an open
+  two age groups) is a diver of its own. Such a record keeps its club, so until the owner merges it,
+  a later result of that club that fits it and another diver is a new record too: more records to
+  merge, never a guess. Anything else is a new diver with an open
   candidate against each namesake it could be, so a diver who changes club waits for the owner in
   `/admin`. The same-name merge pass also leaves two records with unrelated clubs apart. A re-read
   keeps each result on the diver who held it, except a synchro result whose label now reads
