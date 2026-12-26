@@ -156,6 +156,17 @@ function peopleOf(
     if (home) add(home, appearance, clubs);
     else open(appearance, clubs);
   }
+  for (const [appearance, clubs] of between) {
+    const homes = clusters.filter(
+      (c) => c.unsure === undefined && hasClubOf(clubs, c.clubs) && fits(appearance, c),
+    );
+    setApart(
+      appearance,
+      clubs,
+      homes,
+      `${clubs[0]} ${homes.map((home) => clusters.indexOf(home))}`,
+    );
+  }
   for (const appearance of clubless) {
     const homes = clusters.filter((c) => c.unsure === undefined && fits(appearance, c));
     const read = clusters.map((c) => ({ sex: c.sex, entries: c.appearances }));
