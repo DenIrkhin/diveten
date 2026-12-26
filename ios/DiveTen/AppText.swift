@@ -25,7 +25,7 @@ nonisolated enum Word: String, CaseIterable, Sendable {
     case colTotal, diverCountSingle, diverCountPlural, pairCountSingle, pairCountPlural
     case teamCountSingle, teamCountPlural
     // Compétitions
-    case noMeets, noMeetsFound, noDate, originalPdf
+    case noMeets, noMeetsInProvince, noMeetsFound, noDate, originalPdf
     case filterEvents, filterAll, filterGirls, filterBoys, filterMixed, noEventsMatching
     case filterLevel, levelRegional, levelProvincial, levelNational, levelInternational
     case exhibition, exhibitionTitle, visitor, visitorTitle

@@ -16,6 +16,17 @@ public enum Province: String, CaseIterable, Sendable {
         offered.contains(choice) ? choice : .qc
     }
 
+    /// The province as the empty meets list names it: "Ontario" in English, "en Ontario" in French.
+    public func placeName(lang: Lang) -> String {
+        guard lang == .fr else { return name(lang: lang) }
+        return switch self {
+        case .qc: "au Québec"
+        case .mb: "au Manitoba"
+        case .nl: "à Terre-Neuve-et-Labrador"
+        case .on, .bc, .ab, .sk: "en \(name(lang: lang))"
+        }
+    }
+
     public func name(lang: Lang) -> String {
         switch self {
         case .qc: lang == .fr ? "Québec" : "Quebec"

@@ -213,19 +213,27 @@ export function sameClub(a: string, b: string): boolean {
   return short.length >= 6 && long.startsWith(short);
 }
 
-/** True when both sides name clubs and share none. */
-export function clubsApart(a: string[], b: string[]): boolean {
-  if (a.length === 0 || b.length === 0) return false;
-  return !a.some((club) => b.some((other) => sameClub(club, other)));
+const noneShared = (a: string[], b: string[]) =>
+  a.length > 0 && b.length > 0 && !a.some((club) => b.some((other) => sameClub(club, other)));
+
+/**
+ * True when the club labels of two sets of results say they are two people's: they name no club in
+ * common, or one side's own club (not a synchro partner's) is none the other side names.
+ */
+export function clubsApart(a: ClubLabel[], b: ClubLabel[]): boolean {
+  const named = (results: ClubLabel[]) =>
+    results.flatMap((r) => namedClubs(r.clubName ?? "", r.group));
+  const own = (results: ClubLabel[]) =>
+    results.flatMap((r) => realClubs(r.clubName ?? "", r.group));
+  return (
+    noneShared(named(a), named(b)) || noneShared(own(a), named(b)) || noneShared(named(a), own(b))
+  );
 }
 
-/** True when the two records' clubs say they are two people: by every label, or by their own. */
-function clubsClash(a: Athlete, b: Athlete): boolean {
-  return [namedClubs, realClubs].some((clubsOf) => {
-    const of = (athlete: Athlete) =>
-      athlete.entries.flatMap((entry) => clubsOf(entry.clubName ?? "", entry.group));
-    return clubsApart(of(a), of(b));
-  });
+/** One result's printed club label. */
+export interface ClubLabel {
+  clubName: string | null;
+  group: string;
 }
 
 export type AthleteDoubt = "sex" | "same-event" | "age" | "accent" | "club" | "same-meet";
@@ -242,7 +250,7 @@ export function athleteDoubt(relation: NameRelation, a: Athlete, b: Athlete): At
   const events = new Set(a.entries.map((entry) => entry.eventId));
   if (b.entries.some((entry) => events.has(entry.eventId))) return "same-event";
   if (birthYearConflict([...a.entries, ...b.entries])) return "age";
-  if (relation === "same") return clubsClash(a, b) ? "club" : null;
+  if (relation === "same") return clubsApart(a.entries, b.entries) ? "club" : null;
   if (relation === "broken-accent") return "accent";
   if (sharedClub(a, b) === null) return "club";
   if (relation === "reversed") {

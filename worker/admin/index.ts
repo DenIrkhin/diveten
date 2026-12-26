@@ -1082,6 +1082,9 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
     const restored = sql`EXISTS (SELECT 1 FROM diver WHERE id = ${discardedId})
       AND EXISTS (SELECT 1 FROM diver_merge_undo WHERE id = ${undoId})`;
     const aliasIds = sql`SELECT value FROM json_each((SELECT alias_ids FROM diver_merge_undo WHERE id = ${undoId}))`;
+    // The copies a province split made of those aliases, unless since merged elsewhere.
+    const splitIds = sql`SELECT s.alias_id FROM diver_split s JOIN diver_alias a ON a.id = s.alias_id
+      WHERE s.from_alias_id IN (${aliasIds}) AND a.diver_id IN (${keptId}, ${discardedId}, s.diver_id)`;
 
     const statements: CompiledQuery[] = [
       // 1. Re-create the discarded diver; the checks above repeat inside the batch
@@ -1100,11 +1103,13 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
 
       // 2. Its aliases come back
       sql`UPDATE diver_alias SET diver_id = ${discardedId}
-         WHERE diver_id = ${keptId} AND id IN (${aliasIds}) AND ${restored}`.compile(db),
+         WHERE ((diver_id = ${keptId} AND id IN (${aliasIds})) OR id IN (${splitIds}))
+           AND ${restored}`.compile(db),
 
       // 3. Its entry rows come back
       sql`UPDATE entry_diver SET diver_id = ${discardedId}
-         WHERE diver_id = ${keptId} AND alias_id IN (${aliasIds}) AND ${restored}`.compile(db),
+         WHERE ((diver_id = ${keptId} AND alias_id IN (${aliasIds})) OR alias_id IN (${splitIds}))
+           AND ${restored}`.compile(db),
 
       // 4. The kept diver's sex and hidden flag as they were before the merge
       sql`UPDATE diver
@@ -1126,6 +1131,12 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
       sql`UPDATE merge_candidate SET status = 'open', resolution_key = NULL
          WHERE status = 'merged'
            AND resolution_key = (SELECT resolution_key FROM diver_merge_undo WHERE id = ${undoId})
+           AND ${restored}`.compile(db),
+
+      // A split record left without any name goes
+      sql`DELETE FROM diver
+         WHERE id IN (SELECT diver_id FROM diver_split WHERE from_alias_id IN (${aliasIds}))
+           AND NOT EXISTS (SELECT 1 FROM diver_alias a WHERE a.diver_id = diver.id)
            AND ${restored}`.compile(db),
 
       // 8. The snapshot goes last

@@ -81,6 +81,37 @@ describe("one name, which diver", () => {
     expect(athleteDoubt("same", athlete("TDA"), athlete("CAMO,PCDC"))).toBe("club");
   });
 
+  test("a partner's club does not let another child in, alone or in a pair", () => {
+    const stored = diver("a", result("CAMO", "B - Group", 2025), result("CAMO,PCDC", "B", 2025));
+    expect(chosen([result("PCDC,TDA", "B - Group", 2026)], [stored])).toEqual([[null, ["a"]]]);
+    const entries = (...clubs: string[]) => ({
+      sex: "F" as const,
+      entries: clubs.map((club) => result(club, "B - Group", 2026)),
+    });
+    expect(athleteDoubt("same", entries("CAMO", "CAMO,PCDC"), entries("PCDC,TDA"))).toBe("club");
+    expect(athleteDoubt("same", entries("CAMO", "CAMO,PCDC"), entries("PCDC"))).toBe("club");
+  });
+
+  test("a pair naming two namesakes' clubs is neither's, offered against both", () => {
+    const known = [
+      diver("a", result("CAMO", "B - Group", 2025)),
+      diver("b", result("PCDC", "B - Group", 2025)),
+    ];
+    for (const own of ["CAMO", "PCDC"]) {
+      const people = assignDivers(
+        [
+          result(own, "B - Group", 2026),
+          result("CAMO,PCDC", "B - Group", 2026),
+          result("PCDC,CAMO", "B - Group", 2026),
+        ],
+        known,
+      );
+      expect(people).toHaveLength(2);
+      expect(people[0]?.appearances).toHaveLength(1);
+      expect(people[1]).toMatchObject({ aliasId: null, namesakes: ["a", "b"], couldBe: [0] });
+    }
+  });
+
   test("a result that fits two people is offered against both", () => {
     const known = [
       diver("a", result("CAMO", "B - Group", 2025)),

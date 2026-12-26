@@ -55,6 +55,7 @@ import { type RankingList, sortRankingLists } from "../app/rankings.ts";
 import { seasonsOf } from "../app/season.ts";
 import { decodeDiveCode, diveCodeFromPath } from "../dive-code.ts";
 import type { Bindings } from "../index.ts";
+import { verifyReader } from "../open-mode.ts";
 import { openProvinces } from "../province.ts";
 import {
   handleAppSignInCallback,
@@ -322,6 +323,39 @@ function calendarLinks(text: string): Array<{ label: string; url: string }> {
   }
 }
 
+async function handleSignInPage(request: Request, env: Bindings, url: URL): Promise<Response> {
+  const auth = await verifyAccessAssertion(request, env);
+  if (!auth.ok) return auth.response;
+
+  const start = url.pathname === "/api/v1/app-sign-in/start";
+  if (start && url.hostname === OLD_HOST) return notFound(request);
+
+  if (request.method !== "GET" && request.method !== "HEAD") {
+    return reply(request, { error: "method_not_allowed" }, 405, { allow: "GET, HEAD" });
+  }
+
+  if (start) return handleAppSignInStart(request, env, auth);
+
+  // Legacy route, kept while LEGACY_APP_SIGNIN is `on` for builds 1.0.0-1.0.3 and never a fallback
+  // for an error on the new route. Safari's login sheet in those builds opens this page once Access
+  // has let the person in: it hands the verified Access token back on the app's URL scheme, with
+  // the state the app sent and checks. Only the app checks the state: see api/v1/README.md, App
+  // sign-in, for the known risk.
+  if (env.LEGACY_APP_SIGNIN !== "on") return legacyAppSignInGone(request);
+  const state = url.searchParams.get("state");
+  if (state === null || !APP_SIGN_IN_STATE.test(state)) {
+    return reply(request, { error: "bad_state" }, 400);
+  }
+  return new Response(null, {
+    status: 302,
+    headers: {
+      location: `${APP_CALLBACK}?state=${state}&token=${encodeURIComponent(auth.token)}`,
+      "cache-control": "no-store",
+      "x-robots-tag": "noindex",
+    },
+  });
+}
+
 export async function handleApiV1(request: Request, env: Bindings): Promise<Response> {
   const url = new URL(request.url);
   const { pathname } = url;
@@ -344,39 +378,19 @@ export async function handleApiV1(request: Request, env: Bindings): Promise<Resp
     return handleAppSignInCallback(request);
   }
 
-  const auth = await verifyAccessAssertion(request, env);
-  if (!auth.ok) return auth.response;
+  // The app's two sign-in pages hand out the Access token, so they need one even in open mode.
+  if (pathname === "/api/v1/app-sign-in" || pathname === "/api/v1/app-sign-in/start") {
+    return handleSignInPage(request, env, url);
+  }
 
-  if (pathname === "/api/v1/app-sign-in/start" && oldHost) return notFound(request);
+  const auth = await verifyReader(request, env);
+  if (!auth.ok) return auth.response;
 
   if (request.method !== "GET" && request.method !== "HEAD") {
     return reply(request, { error: "method_not_allowed" }, 405, { allow: "GET, HEAD" });
   }
 
   const db = env.DB;
-
-  if (pathname === "/api/v1/app-sign-in/start") return handleAppSignInStart(request, env, auth);
-
-  // Legacy route, kept while LEGACY_APP_SIGNIN is `on` for builds 1.0.0-1.0.3 and never a fallback
-  // for an error on the new route. Safari's login sheet in those builds opens this page once Access
-  // has let the person in: it hands the verified Access token back on the app's URL scheme, with
-  // the state the app sent and checks. Only the app checks the state: see api/v1/README.md, App
-  // sign-in, for the known risk.
-  if (pathname === "/api/v1/app-sign-in") {
-    if (env.LEGACY_APP_SIGNIN !== "on") return legacyAppSignInGone(request);
-    const state = url.searchParams.get("state");
-    if (state === null || !APP_SIGN_IN_STATE.test(state)) {
-      return reply(request, { error: "bad_state" }, 400);
-    }
-    return new Response(null, {
-      status: 302,
-      headers: {
-        location: `${APP_CALLBACK}?state=${state}&token=${encodeURIComponent(auth.token)}`,
-        "cache-control": "no-store",
-        "x-robots-tag": "noindex",
-      },
-    });
-  }
 
   // Lists show one province (`?province=`, Quebec by default); a record asked for by id is found
   // in any province this account may read (worker/province.ts).
