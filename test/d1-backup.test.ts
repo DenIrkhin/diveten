@@ -12,6 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { BackupError, check, type Deps, pageCode, report } from "../scripts/d1-backup.ts";
+import { LISTED_BOOKLETS } from "../src/ingest/source-pages.ts";
 
 const REPO = resolve(__dirname, "..");
 const ADDRESS = "https://signed.example/export?key=abc";
@@ -194,7 +195,35 @@ describe("D1 backup before a migration", () => {
       "INSERT INTO data_fix_log VALUES ('0024','entry','n1','c1','c2'), ('0024','entry','n2','c1','c2')",
     );
     await report(deps);
-    expect(lines).toEqual(["live data fix 0024: entry rows changed: 2"]);
+    expect(lines).toContain("live data fix 0024: entry rows changed: 2");
+  });
+
+  test("lists Ontario's meets and finds the watched athlete, printing no person's name", async () => {
+    const { deps, live, lines } = setUp();
+    deps.codeKey = "test-key";
+    live.exec(`
+      UPDATE meet SET start_date = '2016-02-06';
+      INSERT INTO source_file VALUES ('s2','${LISTED_BOOKLETS[0]}','h2','2026-01-01','iss_booklet','1','ingested','k','[]');
+      INSERT INTO meet (id, slug, name, source_file_id, province, start_date)
+        VALUES ('m2','n','Ontario Open','s2','ON','2024-01-27');
+      INSERT INTO event (id, meet_id, source_ordinal, source_line, title, age_group)
+        VALUES ('e2','m2',1,1,'T','A');
+      INSERT INTO entry (id, event_id, source_ordinal, source_line, group_name, total, status)
+        VALUES ('n2','e2',1,2,'G',10,'ranked');
+      INSERT INTO entry_diver VALUES ('n2',0,'d1','a1','SEEDNAME, A');
+    `);
+    await report(deps, {
+      code: pageCode("test-key", "SEEDNAME, A"),
+      days: ["2016-02-06", "2016-04-02"],
+    });
+    expect(lines).toEqual([
+      "ON meet: 2024-01-27 | Ontario Open | published=0 | results=1 | listed booklet",
+      "listed booklets stored: 1, results: 1",
+      "listed booklets: athletes otherwise known only outside Ontario: 1",
+      "watched athlete in a Quebec meet of 2016-02-06: yes",
+      "watched athlete in a Quebec meet of 2016-04-02: no",
+      "watched athlete records: 1, Ontario meets on them: 1 (published: 0)",
+    ]);
   });
 
   test("stops when the export fails, without repeating what wrangler printed", async () => {
