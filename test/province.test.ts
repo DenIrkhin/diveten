@@ -487,7 +487,7 @@ describe("children who share a name", () => {
 describe("results of another province's meets", () => {
   test("stay off a known diver's page, then follow their own record until the owner joins them", async () => {
     resetWorkerBundleCache();
-    const worker = await createTestWorker({});
+    const worker = await createTestWorker({ ingestToken: "t" });
     const read = (hash: string, booklet: ParsedBooklet) =>
       storeBookletAtomic(
         worker.db,
@@ -518,6 +518,40 @@ describe("results of another province's meets", () => {
       expect(await diversOf("d")).toEqual([quebec]);
       const candidates = await worker.db.prepare("SELECT status FROM merge_candidate").all();
       expect(candidates.results).toEqual([{ status: "open" }]);
+
+      // The pair's alias has lost its results to another spelling: the reconcile pass still reads
+      // the pair on both divers, so it cannot merge them.
+      const [held] = (
+        await worker.db
+          .prepare("SELECT DISTINCT alias_id FROM entry_diver WHERE diver_id = ?1")
+          .bind(quebec)
+          .all<{ alias_id: string }>()
+      ).results;
+      await worker.db.batch([
+        worker.db.prepare(
+          `INSERT INTO diver_alias (id, diver_id, raw_name, normalized, province)
+           SELECT 'other', diver_id, raw_name, 'ROY, KIMM', province FROM diver_alias
+           WHERE id = '${held?.alias_id}'`,
+        ),
+        worker.db.prepare(
+          `UPDATE entry_diver SET alias_id = 'other' WHERE alias_id = '${held?.alias_id}'`,
+        ),
+      ]);
+      const state = await worker.fetch("/api/ingest/state?dedup=1", {
+        headers: { authorization: "Bearer t" },
+      });
+      const { candidatePairs } = (await state.json()) as {
+        candidatePairs: Array<{ aliasA: string; aliasB: string }>;
+      };
+      const ontarioAlias = (
+        await worker.db
+          .prepare("SELECT alias_id FROM entry_diver WHERE diver_id = ?1")
+          .bind(ontario)
+          .first<{ alias_id: string }>()
+      )?.alias_id;
+      expect(candidatePairs.map((p) => [p.aliasA, p.aliasB].sort())).toEqual([
+        ["other", ontarioAlias].sort(),
+      ]);
     } finally {
       await worker.dispose();
     }
