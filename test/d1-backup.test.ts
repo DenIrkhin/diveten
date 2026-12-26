@@ -132,6 +132,7 @@ describe("D1 backup before a migration", () => {
   test("codes a page with no club in common and flags the twin meets, printing no initials", async () => {
     const { deps, live, lines } = setUp();
     deps.byHand = true;
+    deps.codeKey = "test-key";
     // The athlete dived for CAMO in Quebec and for TDA at a public Ontario meet.
     live.exec(`
       UPDATE source_file SET sha256 = 'dc6abaac' || substr(sha256, 9);
@@ -150,9 +151,16 @@ describe("D1 backup before a migration", () => {
     expect(lines).toContain("meet of file dc6abaac: published=1");
     expect(lines).toContain("meet of file 1acd74a7: published=not stored");
     expect(lines).toContain("pages seen today with no club in common: 1");
-    expect(lines).toContain(`page code ${pageCode("S. A.", "CAMO", "ON TDA")}`);
+    expect(lines).toContain(`page code ${pageCode("test-key", "S. A.", "CAMO", "ON TDA")}`);
     expect(lines.join("\n")).not.toContain("S. A.");
     expect(lines.join("\n")).not.toContain("NAME");
+
+    // With no key, the count alone: a plain digest of initials and clubs could be reversed.
+    lines.length = 0;
+    deps.codeKey = undefined;
+    await check(deps);
+    expect(lines).toContain("pages seen today with no club in common: 1");
+    expect(lines.join("\n")).not.toContain("page code");
   });
 
   test("stops a data fix that gives a result to another athlete", async () => {

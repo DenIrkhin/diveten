@@ -61,6 +61,8 @@ export interface Deps {
   now: () => Date;
   /** The run was started by hand: back up and count even with no migration pending. */
   byHand: boolean;
+  /** Keys the page codes, or nothing: the log then gives their count alone. */
+  codeKey?: string;
 }
 
 type Row = Record<string, unknown>;
@@ -183,10 +185,13 @@ function printCounts(deps: Deps, copy: string): void {
   }
 }
 
-/** The code of one page of mixed-pages-apart.sql: the same page gives it on any copy. */
-export function pageCode(initials: string, ...sides: string[]): string {
+/**
+ * The code of one page of mixed-pages-apart.sql: the same page gives it on any copy. Keyed, because
+ * initials and clubs are few enough to try them all against a plain digest.
+ */
+export function pageCode(key: string, initials: string, ...sides: string[]): string {
   const clubs = sides.map((side) => [...new Set(side.split(",").map((s) => s.trim()))].sort());
-  return new Bun.CryptoHasher("sha256")
+  return new Bun.CryptoHasher("sha256", key)
     .update(JSON.stringify([initials, ...clubs]))
     .digest("hex")
     .slice(0, 8);
@@ -214,8 +219,15 @@ function printPages(deps: Deps, copy: string): void {
     deps.log(`meet of file ${file}: published=${meet ? Number(meet.published) : "not stored"}`);
   }
   deps.log(`pages seen today with no club in common: ${pages.length}`);
+  const key = deps.codeKey;
+  if (!key) return;
   const codes = pages.map((page) =>
-    pageCode(String(page.initials), String(page.quebec_or_national), String(page.other_province)),
+    pageCode(
+      key,
+      String(page.initials),
+      String(page.quebec_or_national),
+      String(page.other_province),
+    ),
   );
   for (const code of codes.sort()) deps.log(`page code ${code}`);
 }
@@ -350,6 +362,7 @@ if (import.meta.main) {
     temp: process.env.RUNNER_TEMP ?? join(import.meta.dir, "..", "temp"),
     now: () => new Date(),
     byHand: process.env.GITHUB_EVENT_NAME === "workflow_dispatch",
+    codeKey: process.env.DIVETEN_PAGE_CODE_KEY,
   };
   try {
     await (process.argv[2] === "report" ? report(deps) : check(deps));
