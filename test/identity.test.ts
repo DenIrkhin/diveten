@@ -183,6 +183,54 @@ describe("one name, which diver", () => {
     }
   });
 
+  test("an ageless result beside two age groups of a club is neither's, in any order", () => {
+    const e = result("CAMO", "E - Group", 2026);
+    const a = result("CAMO", "A - Group", 2026);
+    const open = result("CAMO", "Open", 2026);
+    const final = result("CAMO", "Open", 2026);
+    const orders = [
+      [e, a, open, final],
+      [open, e, final, a],
+      [a, open, e, final],
+      [final, open, a, e],
+    ];
+    const stored = diver("a", result("CAMO", "E - Group", 2025));
+    for (const read of orders) {
+      const people = assignDivers(read, [stored]);
+      const groups = people.map((p) => p.appearances.map((r) => r.group));
+      expect(groups.map(String).sort()).toEqual(["A - Group", "E - Group", "Open,Open"]);
+      const apart = people.find((p) => p.appearances[0]?.group === "Open") as Person;
+      expect(apart).toMatchObject({ aliasId: null, namesakes: ["a"] });
+      expect(apart.couldBe.map((i) => people[i]?.appearances[0]?.group).sort()).toEqual([
+        "A - Group",
+        "E - Group",
+      ]);
+      expect(people.find((p) => p.appearances[0]?.group === "E - Group")?.aliasId).toBe("a");
+    }
+  });
+
+  test("results set apart are offered against each other, however their club is spelled", () => {
+    const spelled = assignDivers(
+      [
+        result("DIVEVIC", "E - Group", 2026),
+        result("DIVEVIC", "A - Group", 2026),
+        result("DIVEVIC", "Open", 2026),
+        result("DIVE VICTORIA", "Open", 2026),
+      ],
+      [],
+    );
+    expect(spelled.map((p) => p.appearances.length)).toEqual([1, 1, 2]);
+    // D fits E and B, B fits D and A: both are apart, and may be one child.
+    const people = assignDivers(
+      ["E", "D", "B", "A"].map((age) => result("CAMO", `${age} - Group`, 2026)),
+      [],
+    );
+    const at = (age: string) =>
+      people.findIndex((p) => p.appearances[0]?.group === `${age} - Group`);
+    expect(people).toHaveLength(4);
+    expect([...(people[at("B")]?.couldBe ?? [])].sort()).toEqual([at("A"), at("D")].sort());
+  });
+
   test("a result that fits two people is offered against both", () => {
     const known = [
       diver("a", result("CAMO", "B - Group", 2025)),
