@@ -334,7 +334,107 @@ describe("provinces in the Worker", () => {
   });
 });
 
+describe("children who share a name", () => {
+  let jwtIssuer: TestJwtIssuer;
+  let worker: TestWorker;
+  let parent: Record<string, string>;
+
+  const read = (hash: string, booklet: ParsedBooklet, parserVersion = "1.12.0") =>
+    storeBookletAtomic(
+      worker.db,
+      { url: URL_UNTOLD, sha256: hash.repeat(64), fetchedAt: "", parserVersion },
+      booklet,
+      { reread: parserVersion !== "1.12.0" },
+    );
+  const rows = async <T>(sql: string): Promise<T[]> =>
+    (await worker.db.prepare(sql).all<T>()).results;
+  const pages = () =>
+    rows<{ club: string; diver_id: string }>(
+      "SELECT en.raw_club AS club, ed.diver_id FROM entry_diver ed JOIN entry en ON en.id = ed.entry_id ORDER BY en.id",
+    );
+  const athletes = async (q: string) => {
+    const res = await worker.fetch(`/api/v1/athletes?q=${q}`, { headers: parent });
+    return ((await res.json()) as { athletes: Array<{ name: string }> }).athletes.map(
+      (a) => a.name,
+    );
+  };
+
+  beforeAll(async () => {
+    resetWorkerBundleCache();
+    jwtIssuer = await createTestJwtIssuer("namesake-aud");
+    worker = await createTestWorker({
+      accessIssuer: jwtIssuer.issuer,
+      accessAud: jwtIssuer.audience,
+    });
+    parent = {
+      "cf-access-jwt-assertion": await jwtIssuer.signToken({ email: "parent@example.com" }),
+    };
+    await read("a", meetOf("Coupe Agami", "Brossard, Qc", [["CÔTÉ, Léa", "CAMO"]]));
+    await read("b", meetOf("Coupe Printemps", "Laval, Qc", [["CÔTÉ, Léa", "PCDC"]]));
+    await read("c", meetOf("Coupe Automne", "Laval, Qc", [["CÔTÉ, Léa", "CAMO"]]));
+    await worker.db.prepare("UPDATE meet SET published = 1").run();
+  });
+
+  afterAll(async () => {
+    jwtIssuer.close();
+    await worker.dispose();
+  });
+
+  test("two clubs are two records, offered to the owner; a club's own diver stays one", async () => {
+    const stored = await pages();
+    const camo = stored.filter((r) => r.club === "CAMO").map((r) => r.diver_id);
+    expect(camo).toHaveLength(2);
+    expect(new Set(camo).size).toBe(1);
+    expect(stored.find((r) => r.club === "PCDC")?.diver_id).not.toBe(camo[0]);
+    expect(await rows("SELECT status FROM merge_candidate")).toEqual([{ status: "open" }]);
+  });
+
+  test("a re-read leaves every result on the page it was on", async () => {
+    const before = await pages();
+    const booklet = meetOf("Coupe Printemps", "Laval, Qc", [["CÔTÉ, Léa", "PCDC"]]);
+    booklet.events[0].entries[0].total = 42;
+    await read("b", booklet, "1.13.0");
+    expect(await pages()).toEqual(before);
+  });
+
+  test("the short-name switch cuts an under-14's name, in search too; off, names are whole", async () => {
+    await read("d", meetOf("Coupe Hiver", "Laval, Qc", [["ROY, Ana", "CAMO"]]));
+    await worker.db.batch([
+      worker.db.prepare("UPDATE meet SET published = 1"),
+      worker.db.prepare(
+        "UPDATE entry SET group_name = 'D - Group' WHERE id IN (SELECT entry_id FROM entry_diver WHERE raw_name = 'ROY, Ana')",
+      ),
+      worker.db.prepare("UPDATE data_version SET version = version + 1"),
+    ]);
+    expect(await athletes("roy")).toEqual(["ROY, Ana"]);
+    await worker.db.prepare("UPDATE name_display SET short_under14 = 1").run();
+    expect(await athletes("roy")).toEqual([]);
+    expect(await athletes("ana")).toEqual(["Ana R."]);
+    // An A-group diver is 14 or older.
+    expect(await athletes("cote")).toHaveLength(2);
+  });
+});
+
 describe("the public switch", () => {
+  test("a province it lists opens to every account, the others stay the owner's", async () => {
+    const jwtIssuer = await createTestJwtIssuer("province-list-aud");
+    const worker = await createTestWorker({
+      accessIssuer: jwtIssuer.issuer,
+      accessAud: jwtIssuer.audience,
+      provincesPublic: "ON, MB",
+    });
+    try {
+      const res = await worker.fetch("/api/v1/info", {
+        headers: {
+          "cf-access-jwt-assertion": await jwtIssuer.signToken({ email: "parent@example.com" }),
+        },
+      });
+      expect(((await res.json()) as { provinces: string[] }).provinces).toEqual(["QC", "ON", "MB"]);
+    } finally {
+      jwtIssuer.close();
+      await worker.dispose();
+    }
+  });
   test("on, every account may read every province", async () => {
     const jwtIssuer = await createTestJwtIssuer("province-on-aud");
     const worker = await createTestWorker({
@@ -416,6 +516,8 @@ describe("meets published before provinces", () => {
       );
 
       await applyMigration(worker.db, "0020_province.sql");
+      await applyMigration(worker.db, "0021_namesakes.sql");
+      await applyMigration(worker.db, "0022_short_names.sql");
       await storeBookletAtomic(
         worker.db,
         { url: URL_UNTOLD, sha256: later, fetchedAt: "", parserVersion: "1.12.0" },
@@ -567,6 +669,13 @@ describe("migration 0020 on stored rows", () => {
         { id: "listed", province: "SK", alias_province: "SK" },
         { id: "unlisted", province: "ON", alias_province: "ON" },
       ]);
+      expect(await all("SELECT id FROM merge_candidate")).toEqual([{ id: "c" }]);
+      expect(await all("SELECT * FROM pragma_foreign_key_check")).toEqual([]);
+
+      const links = "SELECT entry_id, diver_id, alias_id FROM entry_diver ORDER BY entry_id";
+      const before = await all(links);
+      await applyMigration(worker.db, "0021_namesakes.sql");
+      expect(await all(links)).toEqual(before);
       expect(await all("SELECT id FROM merge_candidate")).toEqual([{ id: "c" }]);
       expect(await all("SELECT * FROM pragma_foreign_key_check")).toEqual([]);
     } finally {
