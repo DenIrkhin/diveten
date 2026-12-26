@@ -500,6 +500,23 @@ describe("children who share a name", () => {
     ).toEqual([{ offered: 3 }]);
   });
 
+  test("a re-read that reads a club differently never gives the pair to the other namesake", async () => {
+    const booklet = (...clubs: string[]) =>
+      meetOf(
+        "Coupe Quatre",
+        "Laval, Qc",
+        clubs.map((club): [string, string] => ["ROCHON, Eve", club]),
+      );
+    await read("4", booklet("MUSTA"));
+    await read("5", meetOf("Coupe Cinq", "Laval, Qc", [["ROCHON, Eve", "PCDC"]]));
+    await read("4", booklet("MUSTANG", "MUSTANG,PCDC"), "1.13.0");
+    const stored = await rows<{ club: string; diver_id: string }>(
+      "SELECT en.raw_club AS club, ed.diver_id FROM entry_diver ed JOIN entry en ON en.id = ed.entry_id JOIN diver_alias a ON a.id = ed.alias_id WHERE a.normalized = 'ROCHON, EVE'",
+    );
+    expect(stored).toHaveLength(3);
+    expect(new Set(stored.map((r) => r.diver_id)).size).toBe(3);
+  });
+
   test("a re-read leaves every result on the page it was on", async () => {
     const before = await pages();
     const booklet = meetOf("Coupe Printemps", "Laval, Qc", [["CÔTÉ, Léa", "PCDC"]]);
@@ -618,6 +635,20 @@ describe("results of another province's meets", () => {
       expect(await merged.json()).toMatchObject({
         results: [{ status: "skipped", reason: "doubt" }],
       });
+
+      // A synchro pair naming the club goes to the record that has dived in the province.
+      await read("8", meetOf("Coupe Été", "Laval, Qc", [["ROY, Kim", "CAMO,PCDC"]]));
+      expect(await diversOf("8")).toEqual([quebec]);
+
+      // At a national meet, a result without a club cannot choose between namesakes of two homes.
+      await read("7", meetOf("Coupe Sud", "Laval, Qc", [["LAVOIE, Max", "CAMO"]]));
+      await read("6", meetOf("Winter Provincials", "Etobicoke, Ontario", [["LAVOIE, Max", "TDA"]]));
+      await read(
+        "5",
+        meetOf("Senior National Championships", "Regina, SK", [["LAVOIE, Max", "CAN"]]),
+      );
+      const [national] = await diversOf("5");
+      expect([...(await diversOf("7")), ...(await diversOf("6"))]).not.toContain(national);
     } finally {
       await worker.dispose();
     }

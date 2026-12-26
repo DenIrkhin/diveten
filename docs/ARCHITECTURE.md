@@ -73,7 +73,7 @@ with `PUT /api/ingest/calendar` and the app shows them in the Calendrier tab.
 
 ## Data model
 
-D1 (SQLite). Migrations in `db/migrations/*.sql`, applied with `wrangler d1 migrations apply`.
+D1 (SQLite). Migrations in `db/migrations/*.sql`, applied with `wrangler d1 migrations apply`; the deploy first backs the database up and proves the backup (`scripts/d1-backup.ts`, see SETUP.md). A data fix records each value it changes in `data_fix_log (fix, kind, id, old, new)`, from which it can be taken back.
 
 ```text
 source_file      id (sha256), url, sha256, fetched_at, kind, parser_version, status, raw_key, problems
@@ -195,9 +195,9 @@ Parser rules taken from real booklets:
 - The same diver can appear twice in one booklet with a different spelling or club code (with and
   without an accent, `CLUBX` and `ESPCLUBX`). One source file is one immutable transaction identified
   by its lowercase SHA-256. Nonempty normalized names (`Unicode NFKD`, stripped combining marks, upper-cased,
-  trimmed, collapsed spaces) establish identity across booklets of one province: the province is the
-  home of the entry's club (`src/domain/province.ts`), so clubs of one province do not partition
-  diver identity.
+  trimmed, collapsed spaces) find the divers a result can be, across booklets of one province: the
+  province is the home of the entry's club (`src/domain/province.ts`). A name alone never joins two
+  results (see Children who share a name below).
 - Effective individual sex is derived from preserved event evidence across all ingested booklets (F only => F, M only => M, both => X, neither => X). Mixed and null event sexes contribute neither, preserving a known sex when later events are ungendered. Value X represents either no known gender evidence or conflicting evidence, distinguished by preserved event history.
 - Category/count tokens in the club column (`FB 5`, `ME 3`, `MOpen 5`, `GOpen 5`, also with a second
   tier, `FC2 5`, `FC2T2 5`, or `Mixe`) are detected by group letter, Open or Mixed and dive count (an
@@ -230,18 +230,22 @@ Parser rules taken from real booklets:
 - **Children who share a name** (`src/match/identity.ts`, decided as a booklet is read): a name alone
   never joins two results. A stored diver is taken when exactly one of those whose sex and age
   groups fit has dived for the printed club. A result without a club (none, a country, a
-  provincial team, a Jeux du Québec region, a category count) joins only when one diver of the name
-  fits at all, or one of those who fit has dived in the meet's province. A synchro pair printed
-  with two clubs is never enough to say whose it is when the
-  clubs are two children's own (two stored divers, or one and another child in the booklet): it is a
-  diver of its own. Two clubs at one meet are two people. Anything else is a new diver with an open
+  provincial team, a Jeux du Québec region, a category count) goes with the only other results of
+  its booklet it fits; else it joins a stored diver only when one diver of the name fits at all, or
+  one of those who fit has dived in the meet's province (at a national meet, only when the namesakes
+  share a home province). A synchro pair printed with two clubs does not say which is the diver's
+  own: when each is the own club of a different child of the name in that province (two stored
+  divers, or one and another child in the booklet), it is a diver of its own; of one diver's records
+  under that club, only the one that has dived in the meet's province counts. Two clubs at one meet
+  are two people. Anything else is a new diver with an open
   candidate against each namesake it could be, so a diver who changes club waits for the owner in
   `/admin`. At a meet of a province other than Quebec, a diver with results elsewhere and none in
   that province is offered, never taken: the results start their own record, later ones of that
   province join it (it wins among namesakes of one club), and the owner joins the two in `/admin`.
   The same-name merge pass also leaves two records with unrelated clubs apart. A re-read
-  keeps each result on the diver who held it. Booklets print no birth date, so two children of one
-  name, club and age cannot be told apart, even when one event lists both.
+  keeps each result on the diver who held it, except a synchro result whose label now reads
+  differently and that either of two children can be. Booklets print no birth date, so two children
+  of one name, club and age cannot be told apart, even when one event lists both.
 - **Short names** (`worker/app/shown-name.ts`, migration 0022): `name_display.short_under14`, 0 by
   default. At 1, a diver whose age groups say they may be under 14 is shown outside `/admin` as
   `Léa T.`, and search finds only that. Changing it raises the data version.
