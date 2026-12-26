@@ -408,7 +408,10 @@ Migrations live in `db/migrations/*.sql` and are applied before running code:
   `0024_booklet_data_fixes` (corrects listed stored results, club links, dives and two meets' dates,
   and unpublishes three second copies of meets, each only where the row still holds its old value;
   records old and new values in `data_fix_log`, from which a later migration can take them back;
-  changes nothing on an empty database). `0003` adds
+  changes nothing on an empty database), then `0026_club_data_fixes` (gives listed results without a
+  club the one their athlete's other results of the meet print, merges listed clubs stored under two
+  labels and removes the emptied club row, sets two meets' venues and hides five region team rows
+  stored as athletes; logged the same way, and it changes nothing on an empty database). `0003` adds
   `meet.results_fingerprint` (NULL until a real parse supplies it) and the `meet_source` table, and
   links every existing meet to its file. `0004` rebuilds `event`, `entry`, `entry_diver` and `dive` to
   allow the `handstand` event kind, the `visitor` entry status and team members past position 1, and
