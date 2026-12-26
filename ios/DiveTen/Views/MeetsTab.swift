@@ -21,6 +21,7 @@ struct MeetsTab: View {
 }
 
 private struct MeetsList: View {
+    @Environment(AppModel.self) private var model
     private let t: AppText
     private let meets: [MeetListItem]
     @State private var sort: MeetSort = .dates
@@ -43,7 +44,7 @@ private struct MeetsList: View {
             .surfaceRow()
             LevelChips(t: t, selection: $level).surfaceRow()
             if shown.isEmpty {
-                Text(level == nil ? t(.noMeets) : t(.noMeetsFound))
+                Text(level == nil ? noMeets : t(.noMeetsFound))
                     .foregroundStyle(Theme.Palette.textSecondary)
                     .surfaceRow()
             }
@@ -90,6 +91,13 @@ private struct MeetsList: View {
                 .accessibilityIdentifier("meets.sort")
             }
         }
+    }
+
+    /// The empty list: a province other than Quebec is named.
+    private var noMeets: String {
+        model.province == .qc
+            ? t(.noMeets)
+            : t(.noMeetsInProvince, ["province": model.province.placeName(lang: t.lang)])
     }
 
     private func meetLink(_ meet: MeetListItem) -> some View {

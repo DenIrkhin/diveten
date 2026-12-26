@@ -474,6 +474,14 @@ export function layout(
 </html>`;
 }
 
+/** The empty meets list: a province other than Quebec is named. */
+function noMeetsText({ lang, province }: AppPageContext): string {
+  const t = APP_TEXT[lang];
+  if (province === "QC") return t.noMeets;
+  const name = lang === "fr" ? PROVINCE_NAMES[province].inFr : PROVINCE_NAMES[province].en;
+  return fmt(t.noMeetsProvince, { province: name });
+}
+
 export function renderMeetsPage(
   ctx: AppPageContext,
   meets: PublishedMeetRow[],
@@ -554,7 +562,7 @@ export function renderMeetsPage(
 
   const tableOrEmpty =
     meets.length === 0
-      ? `<p class="empty">${escapeHtml(state.query || state.level ? t.noMeetsFound : t.noMeets)}</p>`
+      ? `<p class="empty">${escapeHtml(state.query || state.level ? t.noMeetsFound : noMeetsText(ctx))}</p>`
       : `<div class="table-wrap">
   <table class="responsive-table compact-list" role="table" aria-colcount="4">
     <thead role="rowgroup">
