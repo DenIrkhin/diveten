@@ -237,6 +237,37 @@ describe("D1 backup before a migration", () => {
     expect(lines.at(-1)).toBe(`${WATCHED_LINE}: no`);
   });
 
+  test("answers no when two records under one name share the days between them", async () => {
+    const { deps, live, lines } = withListedMeet("ON");
+    live.exec(`
+      INSERT INTO diver (id, display_name, sex) VALUES ('d3','SEEDNAME, A','F');
+      INSERT INTO diver_alias (id, diver_id, raw_name, normalized)
+        VALUES ('a3','d3','SEEDNAME, A','seedname a 2');
+      INSERT INTO source_file VALUES ('s3','u3','h3','2026-01-01','iss_booklet','1','ingested','k','[]');
+      INSERT INTO meet (id, slug, name, source_file_id, start_date, published)
+        VALUES ('m3','o','O','s3','2016-04-02',1);
+      INSERT INTO event (id, meet_id, source_ordinal, source_line, title, age_group)
+        VALUES ('e3','m3',1,1,'T','A');
+      INSERT INTO entry (id, event_id, source_ordinal, source_line, group_name, total, status)
+        VALUES ('n3','e3',1,2,'G',10,'ranked');
+      INSERT INTO entry_diver VALUES ('n3',0,'d3','a3','SEEDNAME, A');
+    `);
+    await report(deps, seeded("2016-02-06", "2016-04-02"));
+    expect(lines.at(-1)).toBe(`${WATCHED_LINE}: no`);
+  });
+
+  test("counts a listed booklet linked to a meet first stored from another file", async () => {
+    const { deps, live, lines } = setUp();
+    live.exec(`
+      INSERT INTO source_file VALUES ('s2','${LISTED_BOOKLETS[0]}','h2','2026-01-01','iss_booklet','1','ingested','k','[]');
+      INSERT INTO meet_source VALUES ('m1','s2');
+    `);
+    await report(deps);
+    expect(lines).toContain(
+      `listed booklets stored: 1 of ${LISTED_BOOKLETS.length}, results on their meets: 1`,
+    );
+  });
+
   test("still counts a listed booklet stored as a Quebec meet, and not as elsewhere", async () => {
     const { deps, live, lines } = withListedMeet("QC");
     live.exec("DELETE FROM entry_diver WHERE entry_id = 'n1'");

@@ -404,17 +404,23 @@ async function reportWatched(deps: Deps, watched: typeof WATCHED): Promise<void>
     `SELECT DISTINCT date(m.start_date) AS day, ed.diver_id AS diver, ed.raw_name AS name
      FROM ${RESULTS} WHERE m.province = 'QC' AND m.published = 1 AND date(m.start_date) IN (${days})`,
   );
-  const found = rows.filter(
-    (row) => pageCode(key, normalizeName(String(row.name))) === watched.code,
-  );
-  let yes = watched.days.every((day) => found.some((row) => row.day === day));
-  if (yes) {
-    // Ids from the database, to count on; none is printed.
-    const divers = [...new Set(found.map((row) => `'${String(row.diver)}'`))].join(", ");
+  // The days of each record under that name: one record must hold them all, not two between them.
+  const held = new Map<string, Set<string>>();
+  for (const row of rows) {
+    if (pageCode(key, normalizeName(String(row.name))) !== watched.code) continue;
+    const diver = String(row.diver);
+    held.set(diver, (held.get(diver) ?? new Set()).add(String(row.day)));
+  }
+  // Ids from the database, to count on; none is printed.
+  const divers = [...held]
+    .filter(([, seen]) => watched.days.every((day) => seen.has(day)))
+    .map(([diver]) => `'${diver}'`);
+  let yes = false;
+  if (divers.length > 0) {
     const [ontario] = await remoteRows(
       deps,
       "watched athlete",
-      `SELECT COUNT(*) AS n FROM ${RESULTS} WHERE m.province = 'ON' AND ed.diver_id IN (${divers})`,
+      `SELECT COUNT(*) AS n FROM ${RESULTS} WHERE m.province = 'ON' AND ed.diver_id IN (${divers.join(", ")})`,
     );
     yes = Number(ontario?.n) > 0;
   }
