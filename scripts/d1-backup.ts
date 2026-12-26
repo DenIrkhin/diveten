@@ -1,22 +1,20 @@
 // Runs in the deploy job before the live database is migrated, and fails the deploy when the
 // database cannot be backed up and the backup proven. `check` (the default) does something only
 // when a migration is pending or the run was started by hand:
-//   1. prints the Time Travel bookmark: the way back to this moment;
-//   2. exports the database and keeps a copy of the export in the private R2 bucket;
-//   3. restores the export into a throwaway SQLite file and compares its row counts with the live
-//      ones;
-//   4. prints the numbers of scripts/mixed-pages-count.sql, read on that copy;
-//   5. applies the pending migrations to the copy, and fails when a data fix (*_data_fixes.sql)
+//   1. prints the Time Travel bookmark: the way back to this moment, and the only backup kept;
+//   2. exports the database, restores the export into a throwaway SQLite file and compares its
+//      row counts with the live ones; the export and the copies are deleted when it ends;
+//   3. prints the numbers of scripts/mixed-pages-count.sql, read on that copy;
+//   4. applies the pending migrations to the copy, and fails when a data fix (*_data_fixes.sql)
 //      would give a result to another athlete, or split or join athletes.
 // `report` prints, after the migrations, how many rows the data fixes changed on the live database.
 // The repository and its logs are public: this prints numbers only, never a row, a name, what
 // wrangler said (an export prints a download address) or what SQLite said.
 import { Database } from "bun:sqlite";
-import { copyFileSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { copyFileSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 const DATABASE = "diveten";
-const BUCKET = "diveten-raw";
 /** The tables whose rows the restored copy must hold in the live numbers. */
 const COUNTED = [
   "source_file",
@@ -133,7 +131,10 @@ function onCopy<T>(step: string, file: string, work: (db: Database) => T): T {
 function restore(exportFile: string, copy: string): void {
   onCopy("restore", copy, (db) => {
     db.exec("PRAGMA foreign_keys = OFF");
-    db.exec(readFileSync(exportFile, "utf8"));
+    db.exec("PRAGMA synchronous = OFF");
+    // D1's export opens no transaction: without one, every row is written to disk by itself and
+    // the restore of the live database takes most of an hour.
+    db.transaction(() => db.exec(readFileSync(exportFile, "utf8")))();
     const check = db.query<{ integrity_check: string }, []>("PRAGMA integrity_check").get();
     if (check?.integrity_check !== "ok") throw new BackupError("restore: the copy is damaged");
   });
@@ -265,21 +266,7 @@ export async function check(deps: Deps): Promise<void> {
       "--output",
       exportFile,
     ]);
-    const key = `d1-backups/${stamp}.sql`;
-    const put = await deps.wrangler([
-      "r2",
-      "object",
-      "put",
-      `${BUCKET}/${key}`,
-      "--remote",
-      "--file",
-      exportFile,
-    ]);
-    deps.log(
-      put.code === 0
-        ? `export kept in the private bucket ${BUCKET} as ${key}`
-        : "::warning::no copy of the export in R2 (the deploy token was refused): the bookmark is the only backup",
-    );
+    deps.log(`export written: ${Math.round(statSync(exportFile).size / 1e6)} MB`);
     restore(exportFile, original);
     await compareRowCounts(deps, original);
     printCounts(deps, original);

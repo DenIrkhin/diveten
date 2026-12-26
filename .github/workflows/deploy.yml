@@ -140,10 +140,20 @@ jobs:
             );
           '
 
+      # One-off: the copy of the export that a cancelled run left in the private bucket.
+      - name: Delete the stored database export
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.DIVETEN_CF_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+          WRANGLER_SEND_METRICS: 'false'
+        run: bunx wrangler r2 object delete diveten-raw/d1-backups/2026-12-26T10-39-37.719Z.sql --remote
+
       # Before the live database is migrated: bookmark, export, restore of the export, dry run.
-      # The export holds personal data: it stays on the runner and in the private bucket, never
-      # an artifact or a log line.
+      # The export holds personal data: it stays on the runner until the job ends, never stored
+      # elsewhere, an artifact or a log line.
       - name: Back up D1 and prove the backup
+        # A backup of the whole database takes a few minutes; a step that hangs stops here.
+        timeout-minutes: 10
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.DIVETEN_CF_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
