@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { type Appearance, assignDivers, type KnownDiver } from "../src/match/identity.ts";
+import {
+  type Appearance,
+  assignDivers,
+  type KnownDiver,
+  type Person,
+} from "../src/match/identity.ts";
 import { athleteDoubt } from "../src/match/same-athlete.ts";
 
 let events = 0;
