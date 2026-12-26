@@ -188,17 +188,19 @@ test("0024 changes a listed result's club only while the result is as it was lis
     INSERT INTO meet (id, slug, name, source_file_id) VALUES ('m1','m','M','s1');
     INSERT INTO event (id, meet_id, source_ordinal, source_line, title, age_group)
       VALUES ('e1','m1',1,1,'T','A');
-    INSERT INTO club (id, code, name) VALUES ('c1','T1 FR VALLEY','x'), ('c2','FR VALLEY','y');
+    INSERT INTO club (id, code, name) VALUES ('c1','T1 FR VALLEY','x'), ('c2','FR VALLEY','y'),
+      ('c3','T1 BOARDWORKS','z'), ('c4','BOARDWORKS','w');
     INSERT INTO club_alias (club_id, raw_code, normalized)
-      VALUES ('c1','T1 FR VALLEY','T1 FR VALLEY'), ('c2','FR VALLEY','FR VALLEY');
+      VALUES ('c1','T1 FR VALLEY','T1 FR VALLEY'), ('c2','FR VALLEY','FR VALLEY'),
+      ('c3','T1 BOARDWORKS','T1 BOARDWORKS'), ('c4','BOARDWORKS','BOARDWORKS');
     INSERT INTO entry (id, event_id, source_ordinal, source_line, group_name, club_id, raw_club, total, status)
       VALUES ('n1','e1',1,3507,'G','c1','T1 FR VALLEY',241.1,'ranked'),
-             ('n2','e1',2,4435,'G','c1','T1 BOARDWORKS',1,'ranked');
+             ('n2','e1',2,4435,'G','c3','T1 BOARDWORKS',1,'ranked');
   `);
   db.exec(readFileSync(join(migrations, "0024_booklet_data_fixes.sql"), "utf8"));
   expect(db.query("SELECT id, club_id FROM entry ORDER BY id").all()).toEqual([
     { id: "n1", club_id: "c2" },
-    { id: "n2", club_id: "c1" },
+    { id: "n2", club_id: "c3" },
   ]);
   expect(db.query("SELECT id, old, new FROM data_fix_log WHERE kind = 'entry'").all()).toEqual([
     { id: "n1", old: "c1", new: "c2" },

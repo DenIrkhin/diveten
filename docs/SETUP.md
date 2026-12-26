@@ -396,14 +396,14 @@ Migrations live in `db/migrations/*.sql` and are applied before running code:
   `0004_visitor_team_handstand`, `0005_reload_results`, `0006_calendar_diver_merge`,
   `0007_admin_edits`, `0008_ingest_log`, `0009_data_version`, `0010_hand_merge_undo`, `0011_results_version`, `0012_dates_from_print`, `0013_results_change`, then
   `0014_hidden_by_reread`, `0015_app_signin_code`, `0016_ingest_write_budget`, `0017_club_merge_undo`,
-  `0018_test_mail` (only adds the `test_mail` table), then `0020_province`, then
-  `0024_booklet_data_fixes` (corrects listed stored results, club links, dives, two meets' dates and
-  unpublishes three second copies of meets, each only where the row still holds its old value;
-  records old and new values in `data_fix_log`, from which a later migration can take them back;
-  changes nothing on an empty database). `0020_province` (adds the province of
+  `0018_test_mail` (only adds the `test_mail` table), then `0020_province` (adds the province of
   each meet, club and diver from the stored names, and rebuilds `club_alias`, `diver_alias`,
   `entry_diver` and `merge_candidate` so a name is unique within one province; every id is kept, and
-  every meet already published is marked to stay visible to everyone). `0003` adds
+  every meet already published is marked to stay visible to everyone), then
+  `0024_booklet_data_fixes` (corrects listed stored results, club links, dives and two meets' dates,
+  and unpublishes three second copies of meets, each only where the row still holds its old value;
+  records old and new values in `data_fix_log`, from which a later migration can take them back;
+  changes nothing on an empty database). `0003` adds
   `meet.results_fingerprint` (NULL until a real parse supplies it) and the `meet_source` table, and
   links every existing meet to its file. `0004` rebuilds `event`, `entry`, `entry_diver` and `dive` to
   allow the `handstand` event kind, the `visitor` entry status and team members past position 1, and
