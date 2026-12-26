@@ -376,10 +376,12 @@ describe("meets published before provinces", () => {
           .prepare(sql)
           .bind(...values)
           .run();
-      const [shown, unshown, later] = ["a", "b", "c"].map((c) => c.repeat(64));
-      for (const [sha, name, published] of [
-        [shown, "Polar Bear Winter Provincials", 1],
-        [unshown, "Manitoba Spring Provincials", 0],
+      const [shown, unshown, later, moved] = ["a", "b", "c", "d"].map((c) => c.repeat(64));
+      // The last meet names no place, so it is Quebec's until a re-read finds one.
+      for (const [sha, name, venue, published] of [
+        [shown, "Polar Bear Winter Provincials", "Winnipeg, MB", 1],
+        [unshown, "Manitoba Spring Provincials", "Winnipeg, MB", 0],
+        [moved, "Fall Open", "", 1],
       ] as const) {
         await run(
           "INSERT INTO source_file (id, url, sha256, fetched_at, kind, parser_version, status, raw_key, problems) VALUES (?1, ?2, ?1, '', 'iss_booklet', '1.12.0', 'ingested', '', '[]')",
@@ -387,11 +389,13 @@ describe("meets published before provinces", () => {
           URL_UNTOLD,
         );
         await run(
-          "INSERT INTO meet (id, slug, name, venue, start_date, source_file_id, published) VALUES (?1, ?1, ?2, 'Winnipeg, MB', '2026-10-03', ?1, ?3)",
+          "INSERT INTO meet (id, slug, name, venue, start_date, source_file_id, published) VALUES (?1, ?1, ?2, ?3, '2026-10-03', ?1, ?4)",
           sha,
           name,
+          venue,
           published,
         );
+        await run("INSERT INTO meet_source (meet_id, source_file_id) VALUES (?1, ?1)", sha);
       }
       await run(
         "INSERT INTO event (id, meet_id, source_ordinal, source_line, title, age_group) VALUES ('e', ?1, 0, 1, 't', 'A')",
@@ -417,7 +421,13 @@ describe("meets published before provinces", () => {
         { url: URL_UNTOLD, sha256: later, fetchedAt: "", parserVersion: "1.12.0" },
         meetOf("Manitoba Summer Provincials", "Winnipeg, MB", [["NEW, Pat", "REV"]]),
       );
-      await run("UPDATE meet SET published = 1 WHERE id <> ?1", shown);
+      await storeBookletAtomic(
+        worker.db,
+        { url: URL_UNTOLD, sha256: moved, fetchedAt: "", parserVersion: "1.13.0" },
+        meetOf("Fall Open", "Ottawa, Ontario", [["NEW, Lou", "TDA"]]),
+        { reread: true },
+      );
+      await run("UPDATE meet SET published = 1 WHERE id IN (?1, ?2)", unshown, later);
 
       const read = async (path: string, headers: Record<string, string>) => {
         const res = await worker.fetch(path, { headers });
@@ -426,8 +436,11 @@ describe("meets published before provinces", () => {
       const names = async (path: string, headers: Record<string, string>) =>
         ((await read(path, headers)).body.meets as Array<{ name: string }>).map((m) => m.name);
 
-      expect(await names("/api/v1/meets", parent)).toEqual(["Polar Bear Winter Provincials"]);
+      const before = ["Fall Open", "Polar Bear Winter Provincials"];
+      expect((await names("/api/v1/meets", parent)).sort()).toEqual(before);
       expect((await read(`/api/v1/meets/${shown}`, parent)).status).toBe(200);
+      expect((await read(`/api/v1/meets/${moved}`, parent)).status).toBe(200);
+      expect(await names("/api/v1/meets?province=ON", owner)).toEqual(["Fall Open"]);
       expect((await read(`/api/v1/athletes/${diver}`, parent)).status).toBe(200);
       for (const id of [unshown, later]) {
         expect((await read(`/api/v1/meets/${id}`, parent)).status).toBe(404);
@@ -437,7 +450,7 @@ describe("meets published before provinces", () => {
         "Manitoba Summer Provincials",
         "Polar Bear Winter Provincials",
       ]);
-      expect(await names("/api/v1/meets", owner)).toEqual(["Polar Bear Winter Provincials"]);
+      expect((await names("/api/v1/meets", owner)).sort()).toEqual(before);
     } finally {
       jwtIssuer.close();
       await worker.dispose();
