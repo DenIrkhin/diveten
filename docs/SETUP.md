@@ -365,6 +365,17 @@ Migrations live in `db/migrations/*.sql` and are applied before running code:
   runner temporary directory.
   `deploy.yml` applies remote migrations (`--remote`) before running
   `wrangler deploy`. If a migration fails, deployment halts. Deployments do not cancel in-progress runs.
+  Before that step, `bun scripts/d1-backup.ts` runs when a migration is pending, and on every
+  manual run: it prints the database's Time Travel bookmark, exports the database, keeps the
+  export in the `diveten-raw` bucket under `d1-backups/` (a warning if the token is refused there),
+  restores it into a throwaway SQLite file, compares the row counts with the live ones, prints the
+  numbers of `scripts/mixed-pages-count.sql`, and applies the pending migrations to a copy. A
+  migration named `*_data_fixes.sql` fails the deploy if it would move any result to another
+  athlete. The database answers nothing else while it is exported, so merge a migration at a quiet
+  hour. The export holds personal data: it is deleted at the end of the job and is never an
+  artifact or a log line. To go back to the bookmark:
+  `bunx wrangler d1 time-travel restore diveten --bookmark=<bookmark>` (the owner's decision: it
+  also undoes everything written since).
   Before the migration step it validates the Access variables, including a distinct admin AUD in
   separate mode, so a bad variable stops the deploy with production untouched.
   It runs on every push to `main`. A manual run needs `main` too: the job's `if` skips any other

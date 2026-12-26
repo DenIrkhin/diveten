@@ -29,7 +29,8 @@ jobs:
     name: Build & deploy the diveten Worker
     if: github.ref == 'refs/heads/main'
     runs-on: formik-diveten
-    timeout-minutes: 10
+    # A pending migration adds a database export, a restore of it and a dry run.
+    timeout-minutes: 30
 
     steps:
       - name: Wipe the workspace before checkout
@@ -138,12 +139,33 @@ jobs:
             );
           '
 
+      # Before the live database is migrated: bookmark, export, restore of the export, dry run.
+      # The export holds personal data: it stays on the runner and in the private bucket, never
+      # an artifact or a log line.
+      - name: Back up D1 and prove the backup
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.DIVETEN_CF_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+          WRANGLER_SEND_METRICS: 'false'
+        run: bun scripts/d1-backup.ts
+
+      - name: Delete the database export
+        if: always()
+        run: rm -f "$RUNNER_TEMP"/d1-export.sql "$RUNNER_TEMP"/d1-original.sqlite "$RUNNER_TEMP"/d1-copy.sqlite
+
       - name: Apply remote D1 migrations
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.DIVETEN_CF_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
           WRANGLER_SEND_METRICS: 'false'
         run: bunx wrangler d1 migrations apply diveten --remote
+
+      - name: Read back the data fixes
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.DIVETEN_CF_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+          WRANGLER_SEND_METRICS: 'false'
+        run: bun scripts/d1-backup.ts report
 
       - name: Deploy the Worker
         env:

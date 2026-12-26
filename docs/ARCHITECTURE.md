@@ -73,7 +73,7 @@ with `PUT /api/ingest/calendar` and the app shows them in the Calendrier tab.
 
 ## Data model
 
-D1 (SQLite). Migrations in `db/migrations/*.sql`, applied with `wrangler d1 migrations apply`.
+D1 (SQLite). Migrations in `db/migrations/*.sql`, applied with `wrangler d1 migrations apply`; the deploy first backs the database up and proves the backup (`scripts/d1-backup.ts`, see SETUP.md). A data fix records each value it changes in `data_fix_log (fix, kind, id, old, new)`, from which it can be taken back.
 
 ```text
 source_file      id (sha256), url, sha256, fetched_at, kind, parser_version, status, raw_key, problems
