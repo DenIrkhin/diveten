@@ -8,10 +8,10 @@ import {
   type Province,
 } from "../src/domain/province.ts";
 import type { BookletEntry, ParsedBooklet } from "../src/domain/types.ts";
-import { normalizeClub } from "../src/match/clubs.ts";
+import { normalizeClub, withoutTierMark } from "../src/match/clubs.ts";
 import { type Appearance, assignDivers, type KnownDiver } from "../src/match/identity.ts";
 import { normalizeName } from "../src/match/names.ts";
-import { realClubs, sameClub } from "../src/match/same-athlete.ts";
+import { birthYearConflict, clubsApart, namedClubs } from "../src/match/same-athlete.ts";
 
 /** Who held each name in the meets a re-read replaces, one row per result. */
 export interface HeldResult {
@@ -21,6 +21,7 @@ export interface HeldResult {
   group_name: string;
   total: number;
   apparatus: string | null;
+  sex: "F" | "M" | "X" | null;
 }
 
 export interface NewDiver {
@@ -52,7 +53,7 @@ export const slotKey = (event: number, entry: number, position: number) =>
 function diverPools(booklet: ParsedBooklet, meet: Province) {
   // A label naming two clubs (a synchro pair) says nothing about one diver's home.
   const entryHome = (entry: BookletEntry) =>
-    entry.club.includes(",") ? null : clubHome(entry.club);
+    entry.club.includes(",") ? null : clubHome(withoutTierMark(entry.club));
   const homes = new Map<string, Province>();
   for (const event of booklet.events) {
     for (const entry of event.entries) {
@@ -152,7 +153,8 @@ async function storedNamesakes(d1: D1Database, names: string[], replacedMeets: s
 /**
  * The aliases a re-read keeps, so a stored page stays as it is: who held this name under this club
  * label, and among several namesakes the one with this group and total; else who alone held the
- * name, unless another of its results keeps its label and this one names another club.
+ * name, unless another of its results keeps its label and this one's club, sex or age says it is
+ * someone else's.
  */
 function keptAliases(printed: Printed[], held: HeldResult[]) {
   // A team's name is not a club, on a stored row as on a printed one.
@@ -184,17 +186,23 @@ function keptAliases(printed: Printed[], held: HeldResult[]) {
     const one = new Set(rows.map((r) => r.alias_id)).size === 1;
     if (!label) {
       if (!one) continue;
-      if (known.has(p.normalized)) {
-        const theirs = rows.flatMap((r) => realClubs(clubOf(r), r.group_name));
-        const mine = realClubs(p.appearance.clubName, p.appearance.group);
-        const elsewhere = !mine.some((club) => theirs.some((other) => sameClub(club, other)));
-        if (mine.length > 0 && theirs.length > 0 && elsewhere) continue;
-      }
+      if (known.has(p.normalized) && anothers(p.appearance, rows, clubOf)) continue;
     }
     const row = one ? rows[0] : label?.find((r) => !matched.has(r));
     if (row) keep(p, row);
   }
   return kept;
+}
+
+/** True when a result cannot be the diver's who holds these rows of the meet being read again. */
+function anothers(mine: Appearance, rows: HeldResult[], clubOf: (row: HeldResult) => string) {
+  const theirs = rows.flatMap((r) => namedClubs(clubOf(r), r.group_name));
+  if (clubsApart(namedClubs(mine.clubName, mine.group), theirs)) return true;
+  if (rows.some((r) => `${r.sex}${mine.sex}` === "FM" || `${r.sex}${mine.sex}` === "MF")) {
+    return true;
+  }
+  const stored = rows.map((r) => ({ ...mine, group: r.group_name, rawName: r.normalized }));
+  return birthYearConflict([mine, ...stored]);
 }
 
 export async function matchDivers(

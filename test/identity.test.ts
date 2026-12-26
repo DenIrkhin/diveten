@@ -65,6 +65,22 @@ describe("one name, which diver", () => {
     expect(chosen([result("TDA,WINDSOR", "B - Group", 2026)], [pair])).toEqual([[null, ["a"]]]);
   });
 
+  test("labels that share no club are never one diver's", () => {
+    const pair = diver("a", result("CAMO,PCDC", "B - Group", 2025));
+    expect(chosen([result("TDA", "B - Group", 2026)], [pair])).toEqual([[null, ["a"]]]);
+    expect(chosen([result("PCDC", "B - Group", 2026)], [pair])).toEqual([["a", []]]);
+    const people = assignDivers(
+      [result("TDA", "B - Group", 2026), result("CAMO,PCDC", "B - Group", 2026)],
+      [],
+    );
+    expect(people).toHaveLength(2);
+    const athlete = (club: string) => ({
+      sex: "F" as const,
+      entries: [result(club, "B - Group", 2026)],
+    });
+    expect(athleteDoubt("same", athlete("TDA"), athlete("CAMO,PCDC"))).toBe("club");
+  });
+
   test("a result that fits two people is offered against both", () => {
     const known = [
       diver("a", result("CAMO", "B - Group", 2025)),
