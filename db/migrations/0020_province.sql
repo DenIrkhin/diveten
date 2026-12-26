@@ -18,6 +18,9 @@ ALTER TABLE club ADD COLUMN province TEXT NOT NULL DEFAULT 'QC'
   CHECK (province IN ('QC', 'ON', 'BC', 'AB', 'SK', 'MB', 'NL'));
 ALTER TABLE diver ADD COLUMN province TEXT NOT NULL DEFAULT 'QC'
   CHECK (province IN ('QC', 'ON', 'BC', 'AB', 'SK', 'MB', 'NL'));
+-- 1 for another province's meet that every account could read before provinces existed: it stays
+-- in the default view (set below).
+ALTER TABLE meet ADD COLUMN kept_public INTEGER NOT NULL DEFAULT 0 CHECK (kept_public IN (0, 1));
 
 -- Meets: Plongeon Québec's files and national or international meets stay 'QC'; then the venue's
 -- province suffix, then a province or pool city named in the name, venue or file address.
@@ -68,6 +71,8 @@ UPDATE meet SET province = (
     FROM source_file sf WHERE sf.id = meet.source_file_id
   ) x
 );
+
+UPDATE meet SET kept_public = 1 WHERE published = 1 AND province <> 'QC';
 
 CREATE TABLE club_home (code TEXT PRIMARY KEY, province TEXT NOT NULL);
 INSERT INTO club_home (code, province) VALUES

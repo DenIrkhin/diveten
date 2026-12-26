@@ -3,7 +3,8 @@
 ## Unreleased
 - Ontario, British Columbia, Alberta, Saskatchewan, Manitoba and Newfoundland and Labrador: each
   meet, club and diver now has a province, and same-named divers or clubs of two provinces stay
-  apart. Only the owner's account sees the other provinces for now; everyone else sees Quebec.
+  apart. Only the owner's account sees the other provinces for now; everyone else sees Quebec and
+  the meets already published.
 - The support page no longer says the iPhone app is on the App Store in Canada only.
 - The iOS app is version 1.1.0: the next App Store update after 1.0.4.
 - In the iOS app, the share sheet of a result's picture offers "Save Image", which keeps it in

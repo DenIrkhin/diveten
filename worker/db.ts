@@ -36,6 +36,7 @@ export interface MeetTable {
   edited: Generated<number>; // 0 | 1: set by an /admin edit
   dates_from_print: Generated<number>; // 0 | 1: the dates are the results pages' print stamps
   province: Generated<Province>; // where the meet is held; 'QC' for national and international ones
+  kept_public: Generated<number>; // 0 | 1: published before provinces, stays in the default view
 }
 
 export interface MeetSourceTable {

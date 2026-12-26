@@ -12,12 +12,17 @@ import { seasonBounds } from "./season.ts";
 
 // Every read of results takes the provinces the request may see, Quebec alone unless it says so.
 
-/** A published meet of the provinces a query reads; `within` fills them in. */
-const PUBLISHED = "m.published = 1 AND m.province IN (__PROVINCES__)";
+/**
+ * A published meet of the provinces a query reads; `within` fills them in. The default view also
+ * reads the meets that were public before provinces existed (`meet.kept_public`, migration 0020).
+ */
+const PUBLISHED = "m.published = 1 AND (m.province IN (__PROVINCES__) OR __KEPT__)";
 
 /** `sql` reading these provinces. They are from a closed list of codes, so safe inline. */
 function within(sql: string, provinces: Provinces): string {
-  return sql.replaceAll("__PROVINCES__", provinces.map((p) => `'${p}'`).join(", "));
+  return sql
+    .replaceAll("__PROVINCES__", provinces.map((p) => `'${p}'`).join(", "))
+    .replaceAll("__KEPT__", provinces.includes(DEFAULT_PROVINCE) ? "m.kept_public = 1" : "0");
 }
 
 /** What sets a stored copy's key apart from Quebec's; empty for Quebec alone. */
@@ -162,7 +167,7 @@ export interface DiverResultRow {
   has_dives: number;
 }
 
-/** A diver's result with the province of its meet. */
+/** A diver's result with the province it is compared in: its meet's, or Quebec for a kept one. */
 export type DiverResultsRow = DiverHistoryRow & { province: Province };
 
 /** One result of one diver, with what its total is made of (`worker/app/personal-best.ts`). */
@@ -601,7 +606,8 @@ export async function listDiverResults(
   const res = await db
     .prepare(
       within(
-        `SELECT m.slug, m.name, m.start_date, m.end_date, m.province,
+        `SELECT m.slug, m.name, m.start_date, m.end_date,
+                CASE WHEN m.kept_public = 1 THEN 'QC' ELSE m.province END AS province,
               e.source_ordinal AS event_ordinal, e.title, e.sex, e.age_group, e.apparatus, e.round,
               en.source_ordinal AS entry_ordinal, en.rank, en.total, en.status,
               COALESCE(c.code, en.raw_club) AS club,

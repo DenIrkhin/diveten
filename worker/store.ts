@@ -766,6 +766,7 @@ export async function storeBookletAtomic(
           // writes neither), so a value on either meet survives, the edited meet's first.
           sql`UPDATE meet
               SET published = (SELECT MAX(published) FROM meet WHERE id IN (${survivor.id}, ${loser.id})),
+                  kept_public = (SELECT MAX(kept_public) FROM meet WHERE id IN (${survivor.id}, ${loser.id})),
                   (name, venue, start_date, end_date, edited, dates_from_print) = (
                     SELECT name, venue, start_date, end_date, edited, dates_from_print FROM meet
                     WHERE id IN (${survivor.id}, ${loser.id})
