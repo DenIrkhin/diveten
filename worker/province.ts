@@ -6,7 +6,10 @@ import { PROVINCES, type Provinces, PUBLIC_PROVINCES } from "../src/domain/provi
 import type { Bindings } from "./index.ts";
 
 /** The provinces the person with this verified Access email may read. */
-export function openProvinces(env: Bindings, email: string | undefined): Provinces {
+export function openProvinces(
+  env: Pick<Bindings, "PROVINCES_PUBLIC" | "OWNER_EMAIL">,
+  email: string | undefined,
+): Provinces {
   if (env.PROVINCES_PUBLIC === "all") return PROVINCES;
   const owner = env.OWNER_EMAIL?.trim().toLowerCase();
   if (owner && email?.trim().toLowerCase() === owner) return PROVINCES;

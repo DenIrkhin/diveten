@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- A province other than Quebec that is open to everyone now publishes its earlier seasons by itself:
+  the nightly publishes each complete meet that passes the admin's checks, whatever its date.
 - DiveTen can be opened without sign-in, on the web and in the iOS app, behind a switch that is off:
   nothing is open today. Open, it stays out of search engines and limits how fast one address can
   read; the admin pages keep their sign-in.
