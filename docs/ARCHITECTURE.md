@@ -230,7 +230,9 @@ Parser rules taken from real booklets:
   never joins two results. A stored diver is taken when exactly one of those whose sex and age
   groups fit has dived for the printed club. A result without a club (none, a country, a
   provincial team, a Jeux du Québec region, a category count) joins only when one diver of the name
-  fits at all. Two clubs at one meet are two people. Anything else is a new diver with an open
+  fits at all. A synchro pair printed with two clubs is never enough to say whose it is when the
+  clubs are two children's own (two stored divers, or one and another child in the booklet): it is a
+  diver of its own. Two clubs at one meet are two people. Anything else is a new diver with an open
   candidate against each namesake it could be, so a diver who changes club waits for the owner in
   `/admin`. The same-name merge pass also leaves two records with unrelated clubs apart. A re-read
   keeps each result on the diver who held it. Booklets print no birth date, so two children of one

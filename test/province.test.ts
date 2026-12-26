@@ -480,6 +480,25 @@ describe("children who share a name", () => {
     ).toEqual([{ divers: 2 }]);
   });
 
+  test("a re-read gives a newly read pair of two namesakes' clubs to neither", async () => {
+    const booklet = (extra: Array<[string, string]>) =>
+      meetOf("Coupe Deux", "Laval, Qc", [["GIRARD, Lou", "CAMO"], ...extra]);
+    await read("6", booklet([]));
+    await read("7", meetOf("Coupe Trois", "Laval, Qc", [["GIRARD, Lou", "PCDC"]]));
+    await read("6", booklet([["GIRARD, Lou", "CAMO,PCDC"]]), "1.13.0");
+    expect(
+      await rows(
+        "SELECT COUNT(DISTINCT ed.diver_id) AS divers FROM entry_diver ed JOIN diver_alias a ON a.id = ed.alias_id WHERE a.normalized = 'GIRARD, LOU'",
+      ),
+    ).toEqual([{ divers: 3 }]);
+    // Both namesakes against each other, and the pair against each of them.
+    expect(
+      await rows(
+        "SELECT COUNT(*) AS offered FROM merge_candidate c JOIN diver_alias a ON a.id = c.alias_a WHERE a.normalized = 'GIRARD, LOU' AND c.status = 'open'",
+      ),
+    ).toEqual([{ offered: 3 }]);
+  });
+
   test("a re-read leaves every result on the page it was on", async () => {
     const before = await pages();
     const booklet = meetOf("Coupe Printemps", "Laval, Qc", [["CÔTÉ, Léa", "PCDC"]]);
@@ -651,7 +670,7 @@ describe("meets published before provinces", () => {
   });
 });
 
-describe("migration 0020 on stored rows", () => {
+describe("migrations 0020 and 0021 on stored rows", () => {
   // [meet name, venue, address]
   const MEETS: Array<[string, string, string]> = [
     ...BOOKLETS.map(([, file]): [string, string, string] => {
@@ -673,7 +692,7 @@ describe("migration 0020 on stored rows", () => {
     ["Autumn Meet", "", "https://diving.ca/x/Autumn%20Meet%20Regina.pdf"],
   ];
 
-  test("gives meets, clubs and divers the province the Worker would", async () => {
+  test("0020 gives meets, clubs and divers the Worker's province; 0021 splits and joins no stored record", async () => {
     const worker = await createTestWorker({ migrationsThrough: "0018_test_mail.sql" });
     try {
       const run = (sql: string, ...values: unknown[]) =>
