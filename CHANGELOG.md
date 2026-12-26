@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- Results of a meet in a province other than Quebec no longer join an athlete known only from
+  elsewhere: they start their own record, listed in admin > Duplicates for the owner to join.
 - DiveTen can be opened without sign-in, on the web and in the iOS app, behind a switch that is off:
   nothing is open today. Open, it stays out of search engines and limits how fast one address can
   read; the admin pages keep their sign-in.

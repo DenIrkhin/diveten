@@ -170,8 +170,9 @@ describe("provinces in the Worker", () => {
         "SELECT a.normalized, a.province, COUNT(ed.entry_id) AS entries FROM diver_alias a JOIN entry_diver ed ON ed.alias_id = a.id GROUP BY a.id ORDER BY a.normalized, a.province",
       ),
     ).toEqual([
-      // A listed Quebec club's diver is one record at the Ontario meet too.
-      { normalized: "GAGNON, LEA", province: "QC", entries: 2 },
+      // Another province's meet never adds to a record known only from elsewhere.
+      { normalized: "GAGNON, LEA", province: "QC", entries: 1 },
+      { normalized: "GAGNON, LEA", province: "QC", entries: 1 },
       { normalized: "ROY, ANA", province: "ON", entries: 1 },
       { normalized: "ROY, ANA", province: "QC", entries: 1 },
       // An unlisted club at a national meet joins the diver already stored under the name.
@@ -571,6 +572,118 @@ describe("children who share a name", () => {
     expect(await athletes("ana")).toEqual(["Ana R."]);
     // An A-group diver is 14 or older.
     expect(await athletes("cote")).toHaveLength(2);
+  });
+});
+
+describe("results of another province's meets", () => {
+  test("stay off a known diver's page, then follow their own record until the owner joins them", async () => {
+    resetWorkerBundleCache();
+    const worker = await createTestWorker({ ingestToken: "t" });
+    const read = (hash: string, booklet: ParsedBooklet) =>
+      storeBookletAtomic(
+        worker.db,
+        { url: URL_UNTOLD, sha256: hash.repeat(64), fetchedAt: "", parserVersion: "1.12.0" },
+        booklet,
+      );
+    const diversOf = async (meet: string) =>
+      (
+        await worker.db
+          .prepare(
+            `SELECT ed.diver_id FROM entry_diver ed JOIN entry en ON en.id = ed.entry_id
+               JOIN event e ON e.id = en.event_id JOIN meet m ON m.id = e.meet_id
+             WHERE m.slug = ?1`,
+          )
+          .bind(meet.repeat(64))
+          .all<{ diver_id: string }>()
+      ).results.map((r) => r.diver_id);
+    const meet = (name: string, venue: string) => meetOf(name, venue, [["ROY, Kim", "CAMO"]]);
+    try {
+      await read("a", meet("Coupe Agami", "Brossard, Qc"));
+      await read("b", meet("Summer Provincials", "Etobicoke, Ontario"));
+      await read("c", meet("Spring Provincials", "Etobicoke, Ontario"));
+      await read("d", meet("Coupe Automne", "Laval, Qc"));
+      const [quebec] = await diversOf("a");
+      const [ontario] = await diversOf("b");
+      expect(ontario).not.toBe(quebec);
+      expect(await diversOf("c")).toEqual([ontario]);
+      expect(await diversOf("d")).toEqual([quebec]);
+      const candidates = await worker.db.prepare("SELECT status FROM merge_candidate").all();
+      expect(candidates.results).toEqual([{ status: "open" }]);
+
+      // The pair's alias has lost its results to another spelling: the reconcile pass still reads
+      // the pair on both divers, so it cannot merge them.
+      const [held] = (
+        await worker.db
+          .prepare("SELECT DISTINCT alias_id FROM entry_diver WHERE diver_id = ?1")
+          .bind(quebec)
+          .all<{ alias_id: string }>()
+      ).results;
+      await worker.db.batch([
+        worker.db.prepare(
+          `INSERT INTO diver_alias (id, diver_id, raw_name, normalized, province)
+           SELECT 'other', diver_id, raw_name, 'ROY, KIMM', province FROM diver_alias
+           WHERE id = '${held?.alias_id}'`,
+        ),
+        worker.db.prepare(
+          `UPDATE entry_diver SET alias_id = 'other' WHERE alias_id = '${held?.alias_id}'`,
+        ),
+      ]);
+      const state = await worker.fetch("/api/ingest/state?dedup=1", {
+        headers: { authorization: "Bearer t" },
+      });
+      const { candidatePairs } = (await state.json()) as {
+        candidatePairs: Array<{ aliasA: string; aliasB: string }>;
+      };
+      const ontarioAlias = (
+        await worker.db
+          .prepare("SELECT alias_id FROM entry_diver WHERE diver_id = ?1")
+          .bind(ontario)
+          .first<{ alias_id: string }>()
+      )?.alias_id;
+      expect(candidatePairs.map((p) => [p.aliasA, p.aliasB].sort())).toEqual([
+        ["other", ontarioAlias].sort(),
+      ]);
+
+      // A result that prints no club of its own follows the record that has dived in the province.
+      await read("e", meetOf("Coupe Printemps", "Laval, Qc", [["ROY, Kim", "CAN"]]));
+      expect(await diversOf("e")).toEqual([quebec]);
+
+      // Two spellings of one name, one seen only in Quebec and one only in Ontario: the reconcile
+      // pass leaves them to the owner.
+      await read("f", meetOf("Coupe Hiver", "Laval, Qc", [["CÔTÉ, Anne Marie", "CAMO"]]));
+      await read(
+        "9",
+        meetOf("Fall Provincials", "Etobicoke, Ontario", [["CÔTÉ, Anne-Marie", "CAMO"]]),
+      );
+      const spellings = await worker.db
+        .prepare("SELECT id FROM diver_alias WHERE raw_name LIKE 'CÔTÉ%'")
+        .all<{ id: string }>();
+      const [first, second] = spellings.results.map((a) => a.id).sort();
+      const merged = await worker.fetch("/api/ingest/merges", {
+        method: "POST",
+        headers: { authorization: "Bearer t", "content-type": "application/json" },
+        body: JSON.stringify({ pairs: [{ aliasA: first, aliasB: second }] }),
+      });
+      expect(await merged.json()).toMatchObject({
+        results: [{ status: "skipped", reason: "doubt" }],
+      });
+
+      // A synchro pair naming the club goes to the record that has dived in the province.
+      await read("8", meetOf("Coupe Été", "Laval, Qc", [["ROY, Kim", "CAMO,PCDC"]]));
+      expect(await diversOf("8")).toEqual([quebec]);
+
+      // At a national meet, a result without a club cannot choose between namesakes of two homes.
+      await read("7", meetOf("Coupe Sud", "Laval, Qc", [["LAVOIE, Max", "CAMO"]]));
+      await read("6", meetOf("Winter Provincials", "Etobicoke, Ontario", [["LAVOIE, Max", "TDA"]]));
+      await read(
+        "5",
+        meetOf("Senior National Championships", "Regina, SK", [["LAVOIE, Max", "CAN"]]),
+      );
+      const [national] = await diversOf("5");
+      expect([...(await diversOf("7")), ...(await diversOf("6"))]).not.toContain(national);
+    } finally {
+      await worker.dispose();
+    }
   });
 });
 

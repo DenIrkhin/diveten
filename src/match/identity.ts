@@ -29,8 +29,13 @@ export interface KnownDiver {
   entries: Appearance[];
   /** Their results in the meets being read again: no history, only whose clubs a pair can name. */
   reread?: Appearance[];
-  /** Already someone else's result in this booklet: offered to the owner, never picked. */
+  /** Never picked, only offered to the owner: someone else in this booklet, or held apart. */
   taken?: boolean;
+  /**
+   * Has dived in the booklet's province: wins among namesakes of one club, takes a result without a
+   * club, and counts alone for a synchro pair that one athlete's records claim.
+   */
+  local?: boolean;
 }
 
 /** The appearances of one person in one booklet. */
@@ -66,6 +71,7 @@ type Clubbed = [Appearance, string[]];
 export interface Child {
   sex: Sex | null;
   entries: Appearance[];
+  local?: boolean;
 }
 
 const hasClubOf = (clubs: string[], others: string[]) =>
@@ -95,14 +101,19 @@ export function pairOfTwo(pair: Appearance, stored: Child[], read: Child[]): boo
   const named = namedClubs(pair.clubName, pair.group);
   if (named.length < 2 || realClubs(pair.clubName, pair.group).length > 0) return false;
   const claims = (children: Child[]) =>
-    children.flatMap(({ sex, entries }) => {
+    children.flatMap(({ sex, entries, local }) => {
       if (sexesClash(sex, pair.sex) || birthYearConflict([...entries, pair])) return [];
       const own = entries.flatMap((entry) => realClubs(entry.clubName, entry.group));
-      return hasClubOf(own, named) ? [own] : [];
+      return hasClubOf(own, named) ? [{ own, local }] : [];
     });
-  const divers = claims(stored);
+  const claimed = claims(stored);
+  // One athlete can hold a record per province under one club: the one of this province counts.
+  const here = claimed.filter((c) => c.local);
+  const [only] = here;
+  const divers =
+    only && here.length === 1 && claimed.every((c) => hasClubOf(c.own, only.own)) ? here : claimed;
   const all = [...divers, ...claims(read)];
-  return divers.length > 1 || all.some((a) => all.some((b) => !hasClubOf(a, b)));
+  return divers.length > 1 || all.some((a) => all.some((b) => !hasClubOf(a.own, b.own)));
 }
 
 /**
@@ -195,7 +206,11 @@ export function assignDivers(
   );
   const clusters = peopleOf(
     appearances,
-    known.map(({ sex, entries, reread = [] }) => ({ sex, entries: [...entries, ...reread] })),
+    known.map(({ sex, entries, reread = [], local }) => ({
+      sex,
+      entries: [...entries, ...reread],
+      local,
+    })),
     either,
   );
   const fitting = clusters.map((cluster) =>
@@ -219,20 +234,33 @@ export function assignDivers(
   // keeps two of them off one diver.
   const chosen = clusters.map((cluster, c) => {
     const free = (fitting[c] as number[]).filter((i) => !known[i]?.taken);
-    const sameHistory = free.filter((i) => hasClubOf(cluster.clubs, knownClubs[i] as string[]));
+    let sameHistory = free.filter((i) => hasClubOf(cluster.clubs, knownClubs[i] as string[]));
+    const local = sameHistory.filter((i) => known[i]?.local);
+    if (local.length === 1) sameHistory = local;
     let pick: number | undefined;
     if (cluster.unsure !== undefined) return pick;
     const byClub = sameHistory.length === 1;
     if (byClub) pick = sameHistory[0];
     // Never by elimination: a result that fits two people of the booklet, or a second stored diver
     // who already has another result of it, is not the last one's.
-    else if (sameHistory.length === 0 && free.length === 1 && cluster.couldBe.length === 0) {
-      const only = free[0] as number;
-      const own = cluster.clubs.length === 0 || (knownClubs[only] as string[]).length === 0;
-      const possible = (fitting[c] as number[]).filter(
+    else if (sameHistory.length === 0 && cluster.couldBe.length === 0) {
+      // With no club to tell namesakes apart, only those who have dived in this province stay.
+      const fits = fitting[c] as number[];
+      const stay =
+        cluster.clubs.length === 0 && fits.length > 1 ? fits.filter((i) => known[i]?.local) : fits;
+      const open = free.filter((i) => stay.includes(i));
+      const possible = stay.filter(
         (i) => !clubsApart(cluster.appearances, (known[i] as KnownDiver).entries),
       );
-      if (own && possible.length === 1 && possible[0] === only) pick = only;
+      const [only] = open;
+      if (
+        only !== undefined &&
+        open.length === 1 &&
+        possible.length === 1 &&
+        possible[0] === only
+      ) {
+        if (cluster.clubs.length === 0 || (knownClubs[only] as string[]).length === 0) pick = only;
+      }
     }
     if (pick !== undefined && rivalled(c, pick, byClub)) pick = undefined;
     return pick;
