@@ -914,6 +914,7 @@ const DIVE_DD_SQL = `SELECT d.code, ${DIVE_BOARD} AS board, d.dd, COUNT(*) AS di
        CROSS JOIN entry en ON en.event_id = e.id
        CROSS JOIN dive d ON d.entry_id = en.id
        WHERE ${PUBLISHED} AND e.apparatus IN ('1m', '3m', 'platform', 'handstand', 'high_diving')
+         AND d.dd > 0
        GROUP BY d.code, board, d.dd
        HAVING board IS NOT NULL
        ORDER BY d.code, CAST(board AS REAL), dives DESC, d.dd`;

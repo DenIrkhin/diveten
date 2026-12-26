@@ -3,6 +3,13 @@
 ## Unreleased
 - A province other than Quebec that is open to everyone now publishes its earlier seasons by itself:
   the nightly publishes each complete meet that passes the admin's checks, whatever its date.
+- DiveTen can be opened without sign-in, on the web and in the iOS app, behind a switch that is off:
+  nothing is open today. Open, it stays out of search engines and limits how fast one address can
+  read; the admin pages keep their sign-in.
+- A new or changed booklet is read more completely: a club printed after its tier mark ("T1")
+  is the club itself, a group code with a tier is no longer taken for a club, and dive lines with
+  no position letter, a dot for the difficulty or a score run into it are read. Booklets already
+  stored are not read again.
 - Ontario, British Columbia, Alberta, Saskatchewan, Manitoba and Newfoundland and Labrador: each
   meet, club and diver now has a province, and same-named divers or clubs of two provinces stay
   apart. Only the owner's account sees a new province until it is opened, one by one; everyone else

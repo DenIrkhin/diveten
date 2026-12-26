@@ -4,7 +4,7 @@ import type { BookletEvent, ParsedBooklet } from "../src/domain/types.ts";
 import { compareParserVersions, resultsFingerprint } from "../src/ingest/booklet.ts";
 import { countPlannedBookletRows, INGEST_REQUEST_ROW_CEILING } from "../src/ingest/budget.ts";
 import type { IngestResponse, IngestSource } from "../src/ingest/types.ts";
-import { isCategoryCountClub, normalizeClub } from "../src/match/clubs.ts";
+import { isCategoryCountClub, normalizeClub, withoutTierMark } from "../src/match/clubs.ts";
 import {
   buildSexRefreshQuery,
   createDb,
@@ -115,8 +115,11 @@ function buildResultStatements(
   heldClubs: HeldClubs = new Map(),
 ): ResultStatements {
   const queries: CompiledQuery[] = [];
-  const clubPool = (rawClub: string) =>
-    heldClubs.get(normalizeClub(rawClub)) ?? clubHome(rawClub) ?? province;
+  // Keyed like the stored club: the print without its tier mark.
+  const clubPool = (rawClub: string) => {
+    const club = withoutTierMark(rawClub);
+    return heldClubs.get(normalizeClub(club)) ?? clubHome(club) ?? province;
+  };
   // Rows carry `p` only when their province is not the meet's, so a meet at home adds no bytes to
   // the chunks.
   const sent = (pool: Province) => (pool === province ? undefined : pool);
@@ -147,17 +150,18 @@ function buildResultStatements(
       ) {
         continue;
       }
-      const rawTrim = entry.club.trim();
-      if (!rawTrim) continue;
-      const normalized = normalizeClub(rawTrim);
+      // The entry keeps the print; the club is stored without its tier mark.
+      const club = withoutTierMark(entry.club);
+      if (!club) continue;
+      const normalized = normalizeClub(club);
       if (!clubMap.has(normalized)) {
         clubMap.set(normalized, {
           id: crypto.randomUUID(),
-          code: rawTrim,
-          name: rawTrim,
-          raw_code: rawTrim,
+          code: club,
+          name: club,
+          raw_code: club,
           normalized,
-          p: sent(clubPool(rawTrim)),
+          p: sent(clubPool(club)),
         });
       }
     }
@@ -204,7 +208,7 @@ function buildResultStatements(
       (chunk) =>
         sql`EXISTS (SELECT 1 FROM json_each(${chunk}) j JOIN diver_alias da ON da.id = j.value JOIN diver d ON d.id = da.diver_id WHERE d.hidden = 1)`,
     );
-    // So is a new diver whose name a hidden athlete of another province has: it may be them.
+    // So is a new diver whose name a hidden athlete has: it may be them.
     heldHidden.push(
       sql`EXISTS (SELECT 1 FROM diver_alias ha JOIN diver hd ON hd.id = ha.diver_id WHERE ha.normalized = json_extract(value, '$.normalized') AND hd.hidden = 1)`,
     );
@@ -319,7 +323,7 @@ function buildResultStatements(
       const normalizedClub =
         event.apparatus === "team" || isCatCount || !rawClubTrim
           ? null
-          : normalizeClub(rawClubTrim);
+          : normalizeClub(withoutTierMark(rawClubTrim));
 
       entryRows.push({
         id: entryId,
@@ -635,7 +639,15 @@ export async function storeBookletAtomic(
         .innerJoin("entry as en", "en.id", "ed.entry_id")
         .innerJoin("event as ev", "ev.id", "en.event_id")
         .innerJoin("diver_alias as da", "da.id", "ed.alias_id")
-        .select(["ed.alias_id", "da.normalized", "en.raw_club", "en.group_name", "en.total"])
+        .select([
+          "ed.alias_id",
+          "da.normalized",
+          "en.raw_club",
+          "en.group_name",
+          "en.total",
+          "ev.apparatus",
+          "ev.sex",
+        ])
         .distinct()
         .where("ev.meet_id", "in", affected)
         .execute();

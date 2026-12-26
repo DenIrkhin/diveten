@@ -2177,6 +2177,23 @@
         }
       }
     },
+    "noMeetsInProvince" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No {province} meets published yet."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucune compétition publiée {province} pour l'instant."
+          }
+        }
+      }
+    },
     "noMeetsFound" : {
       "extractionState" : "manual",
       "localizations" : {

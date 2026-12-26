@@ -58,6 +58,76 @@ describe("one name, which diver", () => {
     expect(chosen([result("CAN", "B - Group", 2026)], [ana, other])).toEqual([[null, ["a", "b"]]]);
   });
 
+  test("a synchro partner's club is not the diver's own", () => {
+    const pair = diver("a", result("CAMO", "B - Group", 2025), result("CAMO,PCDC", "B", 2025));
+    expect(chosen([result("PCDC", "B - Group", 2026)], [pair])).toEqual([[null, ["a"]]]);
+    expect(chosen([result("CAMO,PCDC", "B - Group", 2026)], [pair])).toEqual([["a", []]]);
+    expect(chosen([result("TDA,WINDSOR", "B - Group", 2026)], [pair])).toEqual([[null, ["a"]]]);
+  });
+
+  test("labels that share no club are never one diver's", () => {
+    const pair = diver("a", result("CAMO,PCDC", "B - Group", 2025));
+    expect(chosen([result("TDA", "B - Group", 2026)], [pair])).toEqual([[null, ["a"]]]);
+    expect(chosen([result("PCDC", "B - Group", 2026)], [pair])).toEqual([["a", []]]);
+    const people = assignDivers(
+      [result("TDA", "B - Group", 2026), result("CAMO,PCDC", "B - Group", 2026)],
+      [],
+    );
+    expect(people).toHaveLength(2);
+    const athlete = (club: string) => ({
+      sex: "F" as const,
+      entries: [result(club, "B - Group", 2026)],
+    });
+    expect(athleteDoubt("same", athlete("TDA"), athlete("CAMO,PCDC"))).toBe("club");
+  });
+
+  test("a partner's club does not let another child in, alone or in a pair", () => {
+    const stored = diver("a", result("CAMO", "B - Group", 2025), result("CAMO,PCDC", "B", 2025));
+    expect(chosen([result("PCDC,TDA", "B - Group", 2026)], [stored])).toEqual([[null, ["a"]]]);
+    const entries = (...clubs: string[]) => ({
+      sex: "F" as const,
+      entries: clubs.map((club) => result(club, "B - Group", 2026)),
+    });
+    expect(athleteDoubt("same", entries("CAMO", "CAMO,PCDC"), entries("PCDC,TDA"))).toBe("club");
+    expect(athleteDoubt("same", entries("CAMO", "CAMO,PCDC"), entries("PCDC"))).toBe("club");
+  });
+
+  test("a pair naming two namesakes' clubs is neither's, offered against both", () => {
+    const known = [
+      diver("a", result("CAMO", "B - Group", 2025)),
+      diver("b", result("PCDC", "B - Group", 2025)),
+    ];
+    for (const own of ["CAMO", "PCDC"]) {
+      const people = assignDivers(
+        [
+          result(own, "B - Group", 2026),
+          result("CAMO,PCDC", "B - Group", 2026),
+          result("PCDC,CAMO", "B - Group", 2026),
+        ],
+        known,
+      );
+      expect(people).toHaveLength(2);
+      expect(people[0]?.appearances).toHaveLength(1);
+      expect(people[1]).toMatchObject({ aliasId: null, namesakes: ["a", "b"], couldBe: [0] });
+    }
+  });
+
+  test("a result that fits two people is offered against both", () => {
+    const known = [
+      diver("a", result("CAMO", "B - Group", 2025)),
+      diver("b", result("PCDC", "B - Group", 2025)),
+    ];
+    const people = assignDivers(
+      [
+        result("CAMO", "B - Group", 2026),
+        result("PCDC", "B - Group", 2026),
+        result("CAN", "B - Group", 2026),
+      ],
+      known,
+    );
+    expect(people[2]).toMatchObject({ aliasId: null, namesakes: ["a", "b"], couldBe: [0, 1] });
+  });
+
   test("the same-name merge pass leaves two clubs' records apart", () => {
     const athlete = (club: string) => ({
       sex: "F" as const,

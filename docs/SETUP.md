@@ -141,7 +141,7 @@ GET and HEAD to `diveten.com`, which serves the pages.
    - `DIVETEN_ACCESS_ADMIN_AUD`: the AUD of the separate admin application; required, and different from `DIVETEN_ACCESS_AUD`, when the mode is `separate`
    - `DIVETEN_LEGACY_APP_SIGNIN`: `on` at the first deploy, `off` at the retirement date
    - `DIVETEN_OWNER_EMAIL`: repository secret holding the owner's Access login email
-   - `DIVETEN_PROVINCES_PUBLIC`: leave unset. Only the owner's account then reads Ontario, British Columbia, Alberta, Saskatchewan, Manitoba and Newfoundland and Labrador; everyone else reads Quebec and the meets published before provinces existed. Set it to the codes to open to everyone (`ON,MB`), or `on` for all, and deploy. The nightly's publish step then also publishes the older meets of those provinces.
+   - `DIVETEN_PROVINCES_PUBLIC`: leave unset. Only the owner's account then reads Ontario, British Columbia, Alberta, Saskatchewan, Manitoba and Newfoundland and Labrador; everyone else reads Quebec and the meets published before provinces existed. Set it to the codes to open to everyone (`ON,MB`), or `all`, and deploy. The nightly's publish step then also publishes the older meets of those provinces. While the site is open without sign-in (section 10), the owner is not recognised outside `/admin`.
    - `DIVETEN_ACCESS_MLDSA_ALG`: leave unset. Access signs its tokens with RS256. As soon as `/cdn-cgi/access/certs` lists an ML-DSA key, set it to that key's algorithm (`ML-DSA-44`, `ML-DSA-65` or `ML-DSA-87`) and deploy; RS256 stays accepted, so setting it before Access signs with it is safe
 
    ```bash
@@ -388,7 +388,8 @@ Migrations live in `db/migrations/*.sql` and are applied before running code:
   `entry_diver` and `merge_candidate` so a name is unique within one province; every id is kept, and
   every meet already published is marked to stay visible to everyone), then `0021_namesakes` (rebuilds
   `diver_alias`, `entry_diver` and `merge_candidate` so two divers of a province can share a name;
-  every id and result is kept) and `0022_short_names` (the short-name switch, off). `0003` adds
+  every id and result is kept) and `0022_short_names` (the short-name switch, off; to turn it on, run
+  `UPDATE name_display SET short_under14 = 1 WHERE id = 1` in the D1 console). `0003` adds
   `meet.results_fingerprint` (NULL until a real parse supplies it) and the `meet_source` table, and
   links every existing meet to its file. `0004` rebuilds `event`, `entry`, `entry_diver` and `dive` to
   allow the `handstand` event kind, the `visitor` entry status and team members past position 1, and
@@ -606,3 +607,36 @@ On desktop screens (`1280 px` and wider), a sticky `240 px` left sidebar lists t
 
   Undo answers 409 once a later merge involves either diver, and the page says to undo that one
   first. Merges made before migration `0007` cannot be undone.
+
+## 10. Open without sign-in
+
+Off by default, and opened only on the owner's decision. Open, anyone reads the published results,
+with divers' names and clubs, without signing in; `/admin`, `/api/health` and `/api/ingest*` stay
+behind Access. What the switch changes is in [ARCHITECTURE.md](ARCHITECTURE.md). Open, the owner
+reads as anyone else on the site and in the app, because Access no longer names them there: Quebec
+only until `DIVETEN_PROVINCES_PUBLIC` opens them. `/admin` shows everything as before.
+
+**Open:**
+
+1. Turn the switch on and deploy. Nothing changes for readers while Access is in front, except the
+   text of `/privacy` and `/support`, so do step 2 right after.
+
+   ```bash
+   gh variable set DIVETEN_OPEN --body on -R DenIrkhin/diveten
+   gh workflow run deploy.yml -R DenIrkhin/diveten
+   ```
+
+2. Zero Trust → Access controls → Applications → `DiveTen` → replace the destination `diveten.com`
+   (the whole host) with the two paths `diveten.com/api/v1/app-sign-in/start` and
+   `diveten.com/api/v1/app-sign-in`, keep `diveten.i-den.click`, and save. Keep the application
+   itself, so its Audience tag stays. The two paths keep sign-in working for app versions already
+   installed (1.0.3 uses the second one; drop it once `DIVETEN_LEGACY_APP_SIGNIN` is `off`).
+
+Check, logged out: `https://diveten.com/meets` answers `200`, `/admin` still redirects to the
+Access login, and `GET /api/ingest/state` is still refused.
+
+**Close:** put `diveten.com` back as a destination of `DiveTen`. It takes effect at once, with no
+deploy. Then set the variable to `off` and run the deploy, so `/privacy` and `/support` describe
+the sign-in again.
+
+The App Store description and review notes mention the sign-in: update them when opening.

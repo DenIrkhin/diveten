@@ -118,7 +118,7 @@ export function byProvince(observations: DiverObservation[]): DiverObservation[]
  * in place or with the words before it moved after it. F never pairs with M; X pairs with either.
  */
 export function nameOrderCandidates(observations: DiverObservation[]): CandidatePairInput[] {
-  // normalized name -> its first observation; a name is one alias within a province
+  // normalized name -> its first observation; a namesake of the same name is not paired here
   const byName = new Map<string, DiverObservation>();
   for (const obs of observations) {
     if (!byName.has(obs.normalized)) byName.set(obs.normalized, obs);

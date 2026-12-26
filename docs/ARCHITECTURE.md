@@ -79,7 +79,7 @@ D1 (SQLite). Migrations in `db/migrations/*.sql`, applied with `wrangler d1 migr
 source_file      id (sha256), url, sha256, fetched_at, kind, parser_version, status, raw_key, problems
 meet             id, slug (sha256), name, city, venue, start_date, end_date, level, source_file_id (the file whose result rows are shown), published (0|1), results_fingerprint (sha256 of the parsed results, NULL until a parse supplies it), edited (0|1, 1 once an /admin edit changes name, venue, start_date or end_date: a re-read then keeps name, venue and dates; a save that changes nothing, or only level or city, leaves it as it was), dates_from_print (0|1, 1 when the dates are the shown file's print stamps; a re-read writes it with the dates, never on an edited meet; any /admin save sets it to 0 and marks a meet that had it edited)
 meet_source      meet_id, source_file_id (every file that printed the meet's results; source_file_id is unique)
-(province)       meet.province (where the meet is held; QC for national and international meets), club.province and diver.province (the club's home), club_alias.province (unique with normalized) and diver_alias.province (not unique, migration 0021): QC, ON, BC, AB, SK, MB or NL (migration 0020; rules in src/domain/province.ts). A province other than QC is read by the owner alone until PROVINCES_PUBLIC lists it (`ON,MB`) or is `on`
+(province)       meet.province (where the meet is held; QC for national and international meets), club.province and diver.province (the club's home), club_alias.province (unique with normalized) and diver_alias.province (not unique, migration 0021): QC, ON, BC, AB, SK, MB or NL (migration 0020; rules in src/domain/province.ts). A province other than QC is read by the owner alone until PROVINCES_PUBLIC lists it (`ON,MB`) or is `all`
 (kept_public)    meet.kept_public (0|1): 1 for a meet that was published when migration 0020 ran; every account keeps reading it in the default (QC) view, even if a re-read moves it to another province
 event            id, meet_id, source_ordinal, source_line, title, sex, age_group, apparatus (1m | 3m | platform | synchro_3m | synchro_10m | team | handstand | high_diving | rip), round (prelim | semi | final | repechage), judges
 club             id, code, name
@@ -160,6 +160,13 @@ Parser rules taken from real booklets:
   dive codes, one per diver; they are stored as one code, `401C/201B`.
 - Platform dives start with the height (`5M`, `7.5M`, `10M`). `pdftotext` glues a `10.0` to the
   score before it (`9.510.0`) and sometimes prints a dot before the dive code.
+- A dive code printed without its position letter (`5221`) is stored as printed. A failed dive whose
+  DD is a lone dot (`5132A .`), its code sometimes short a digit (`31B`), is read when it scored
+  0.00, with DD 0 (`skipped`); its running total and a final's carry are checked as on any dive. A
+  first score glued to the DD (`2.65.5`) is read as DD 2.6 and score 5.5. Every stored code has a
+  `/dives/{code}` page; its DD table leaves out a DD of 0.
+- A tier event prints its tier before the club (`T1 CAMO`): the club is stored under the code and
+  name without it, and `entry.raw_club` keeps the print.
 - Each event prints twice: dive by dive, then a standings page with only rank, name, club and total.
   The dive-by-dive pages are read and the standings page is skipped; an event printed only as
   standings keeps its standings rows as entries with their printed totals and no dives (parser
@@ -192,9 +199,10 @@ Parser rules taken from real booklets:
   home of the entry's club (`src/domain/province.ts`), so clubs of one province do not partition
   diver identity.
 - Effective individual sex is derived from preserved event evidence across all ingested booklets (F only => F, M only => M, both => X, neither => X). Mixed and null event sexes contribute neither, preserving a known sex when later events are ungendered. Value X represents either no known gender evidence or conflicting evidence, distinguished by preserved event history.
-- Category/count tokens in the club column (`FB 5`, `ME 3`, `MOpen 5`, `GOpen 5`) are detected by group
-  letter/Open and dive count (an entry read from a standings page has no dives and is matched on the group
-  alone), preserved as `raw_club` with a null `club_id` rather than inventing bogus clubs.
+- Category/count tokens in the club column (`FB 5`, `ME 3`, `MOpen 5`, `GOpen 5`, also with a second
+  tier, `FC2 5`, `FC2T2 5`, or `Mixe`) are detected by group letter, Open or Mixed and dive count (an
+  entry read from a standings page has no dives and is matched on the group alone), preserved as
+  `raw_club` with a null `club_id` rather than inventing bogus clubs.
 - Matching runs in the Bun ingest job, comparing observations in the same source file, known F/M sex and
   canonical club. Candidates with distance 1 (substitutions, insertions, deletions) are created; transpositions
   count as two edits. A second rule, across all files and clubs, pairs a name printed without a comma
@@ -222,7 +230,9 @@ Parser rules taken from real booklets:
   never joins two results. A stored diver is taken when exactly one of those whose sex and age
   groups fit has dived for the printed club. A result without a club (none, a country, a
   provincial team, a Jeux du Québec region, a category count) joins only when one diver of the name
-  fits at all. Two clubs at one meet are two people. Anything else is a new diver with an open
+  fits at all. A synchro pair printed with two clubs is never enough to say whose it is when the
+  clubs are two children's own (two stored divers, or one and another child in the booklet): it is a
+  diver of its own. Two clubs at one meet are two people. Anything else is a new diver with an open
   candidate against each namesake it could be, so a diver who changes club waits for the owner in
   `/admin`. The same-name merge pass also leaves two records with unrelated clubs apart. A re-read
   keeps each result on the diver who held it. Booklets print no birth date, so two children of one
@@ -231,6 +241,7 @@ Parser rules taken from real booklets:
   default. At 1, a diver whose age groups say they may be under 14 is shown outside `/admin` as
   `Léa T.`, and search finds only that. Changing it raises the data version.
 - The whole site sits behind one Cloudflare Access application (`DiveTen`), with a Bypass application covering the public `/privacy` and `/support` pages, which the Worker answers before any Access check (`worker/public-pages.ts`: French then English, inline CSS, no script), and a Service Auth application, `DiveTen API`, covering `/api/health` and `/api/ingest*`, so Formik nightly ingestion reaches them with one Access service token instead of a login. On `diveten.com` only, the bypass also covers three exact app sign-in paths: `/.well-known/apple-app-site-association`, `/api/v1/app-sign-in/callback` and `/api/v1/app-sign-in/exchange`. Every other page and asset—including the shared pool-blue `"10"` mark at `/favicon.svg`, `/favicon.png` (32×32), and `/apple-touch-icon.png` (180×180)—checks the Cloudflare Access JWT assertion (RS256, plus the ML-DSA algorithm named in `ACCESS_MLDSA_ALG` when set, keys from `/cdn-cgi/access/certs`), and `/admin*` additionally requires the JWT `email` claim to match `OWNER_EMAIL` (returning 403 for other signed-in viewers, or 503 if unset). In `separate` mode (`ACCESS_ADMIN_MODE`) `/admin*` requires a distinct admin audience (`ACCESS_ADMIN_AUD`) instead of the site's, so a site token is not an admin credential; a missing or unknown mode, or a bad admin audience, answers 503. The iOS app's JSON API under `/api/v1/*` sits under the main application too (no bypass except the three paths above): the app signs in through Access in Safari's login sheet, gets a one-time code on the HTTPS callback, exchanges it at `/api/v1/app-sign-in/exchange` for its Access token, and sends it as the `cf-access-token` header, which Access turns into the `Cf-Access-Jwt-Assertion` the Worker checks.
+- Open mode (`worker/open-mode.ts`) is a switch, off by default: `DIVETEN_OPEN=on` lets the app pages and the read API on `diveten.com` also answer a request with no valid Access assertion, as a reader with no email (Quebec only while the other provinces are closed). Such requests are limited to 300 a minute per IP address (the Workers rate limiting binding `OPEN_LIMIT`; style, script and icon files are not counted), every reply stays `noindex`, `/robots.txt` refuses data-collecting crawlers, and `/privacy` and `/support` describe a site without sign-in. `/admin`, `/api/ingest*`, the app sign-in start and legacy routes and the old host still need Access. The switch alone opens nothing while Access stands in front of the site ([SETUP.md](SETUP.md), section 10). The iOS app opens its tabs without a token when `/api/v1/info` answers it.
 - The old host redirects browser GET and HEAD requests to the same path and query on `https://diveten.com` with a non-cacheable `308`. The public pages redirect without sign-in; protected pages redirect after Access, and admin pages also require owner authorization. The old origin still handles the data API, legacy app sign-in, health and ingest, and protected assets and offline index data. The modern sign-in endpoints and Apple association file keep their existing host checks.
 - Language defaults to French, controlled by `?lang=fr|en` and stored in an `HttpOnly` `lang` cookie, with one French/English dictionary per surface (`APP_TEXT` and `ADMIN_TEXT` in `worker/i18n.ts`). A `?lang=` from another site is ignored (see the follow cookie below): the cookie's language stands and no cookie is set. Document titles end with the suffix `· DiveTen Admin` (after a space) in admin (`img-src 'self'` added to its strict CSP) and `· DiveTen` in the results app.
 - Admin mutations are restricted to same-origin JSON POST requests. HTML, JSON, and static asset responses are marked `no-store` with `X-Robots-Tag: noindex`. A refused admin action answers 409 with `{ error, code }`: `error` is an English reason for logs, `code` one of `candidate_merged`, `candidate_rejected`, `divers_share_entry`, `undo_later_merge`, `undo_kept_gone`, `club_undo_later_merge`, `club_undo_rows_changed`, `changed` or `not_saved`. `web/public/admin/admin.js` shows the matching French or English sentence and reloads the list; an unknown code shows the HTTP error.
@@ -263,7 +274,9 @@ Parser rules taken from real booklets:
     exactly the recorded codes and results in one batch, then deletes the row.
   - **Limits.** Undo answers 409 `club_undo_later_merge` while a later club merge involves either
     club, and `club_undo_rows_changed` once the target club's results under the recorded codes
-    are not exactly the recorded rows (a booklet read again or added). Neither the merge nor the
+    are not exactly the recorded rows (a booklet read again or added). A tier print (`T1 CAMO`) the
+    merge did not record stays on the target without blocking the undo when the target has that
+    exact code, or the code without the tier, of its own. Neither the merge nor the
     undo is charged to `ingest_write_budget`. Club merges made before `0017` cannot be undone.
 - Status page (migration `0008`): `/admin/status` reads `GET /admin/api/status`.
   - **Nightly runs.** The Worker writes one `ingest_log` row per ingest request that passes the
@@ -337,6 +350,11 @@ Parser rules taken from real booklets:
   the same divers, whose totals carry the first page's, as that event's final. The version is
   `BOOKLET_PARSER_VERSION` in
   `src/ingest/booklet.ts`; the CLI stamps it on every parse. Unknown lines stay in `problems`.
+  The tier mark, the tiered and mixed group codes, and the dive lines with no position letter, a dot
+  for the DD or a glued first score were added without a version rise, so stored booklets are not
+  re-read: they apply to new and changed booklets. A new file that reprints a stored meet holding
+  one of those lines has another results fingerprint and becomes a second meet, and `parser_version`
+  `1.12.0` does not show which of the two readings a file had.
 - The nightly run re-reads stored booklets first, then stores new booklets with the rows left, so after
   a reload migration the published meets come back before new, unpublished booklets use the day's
   writes. `scripts/nightly.ts` runs `bun run ingest --reread --max-rows <left>`, where `<left>` is what

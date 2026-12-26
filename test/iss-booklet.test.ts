@@ -1004,6 +1004,74 @@ describe("parseIssBooklet on finals that carry prelim points", () => {
   });
 });
 
+describe("parseIssBooklet on damaged dive lines", () => {
+  const booklet = (round: string, total: string, ...dives: string[]) =>
+    parseIssBooklet(
+      [
+        `Filles A - Groupe 1 M ${round}`,
+        "Rencontre Test 2026",
+        "Piscine Test",
+        " Ex. Range Nom                                    Groupe           Club                                Total",
+        "",
+        `     1.   ${"ALPHAX, Anna".padEnd(36)}A - Groupe       CLUBX                              ${total}`,
+        ...dives,
+      ].join("\n"),
+    );
+  const scored = "401B    1.5           5.0 5.0 5.0                               22.50";
+  const failed = "5132A .               0.0 0.0 0.0                                0.00";
+
+  test("reads a code with no position letter and a first score glued to the DD", () => {
+    const { events, problems } = booklet(
+      "Finales",
+      "45.00",
+      "                   5221    1.5           5.0 5.0 5.0                               22.50      22.50 (1)",
+      "                   401B    1.55.0 5.0 5.0                                          22.50      45.00 (1)",
+    );
+    expect(problems).toEqual([]);
+    expect(events[0].entries[0].dives).toMatchObject([
+      { code: "5221", dd: 1.5, scores: [5, 5, 5], check: "ok" },
+      { code: "401B", dd: 1.5, scores: [5, 5, 5], check: "ok" },
+    ]);
+  });
+
+  test("reads a scoreless dive with a dot for its DD, a cut code included", () => {
+    const { events, problems } = booklet(
+      "Finales",
+      "22.50",
+      `                   ${scored}      22.50 (1)`,
+      `                   ${failed}      22.50 (1)`,
+      "                   31B   .               0.0 0.0 0.0                                0.00      22.50 (1)",
+    );
+    expect(problems).toEqual([]);
+    expect(events[0].entries[0].dives.slice(1)).toMatchObject([
+      { code: "5132A", dd: 0, scores: [0, 0, 0], performed: false, check: "skipped" },
+      { code: "31B", dd: 0, scores: [0, 0, 0], performed: false, check: "skipped" },
+    ]);
+  });
+
+  test("checks the running total of a dive with a dot for its DD, and a final's carry", () => {
+    const moved = booklet(
+      "Finales",
+      "22.50",
+      `                   ${scored}      22.50 (1)`,
+      `                   ${failed}      30.00 (1)`,
+    );
+    expect(moved.problems.map((problem) => problem.reason)).toContain(
+      "running total: expected 22.50, printed 30.00",
+    );
+    expect(moved.events[0].entries[0].dives[1].check).toBe("failed");
+
+    const carried = booklet(
+      "Finales",
+      "103.50",
+      `                   ${failed}      81.00 (1)`,
+      `                   ${scored}     103.50 (1)`,
+    );
+    expect(carried.problems).toEqual([]);
+    expect(carried.events[0].entries[0].carriedTotal).toBe(81);
+  });
+});
+
 describe("parseIssBooklet on open, mixed and team events", () => {
   test("reads Open titles, the Mixed group and the E letter; skips a relay of team names", async () => {
     const text = await fixtureText("iss-booklet-open-and-mixed.txt");

@@ -3,7 +3,7 @@
 
 import type { Sex } from "../domain/types.ts";
 import type { AliasPair, DiverObservation } from "../ingest/types.ts";
-import { isCategoryCountClub, normalizeClub } from "./clubs.ts";
+import { isCategoryCountClub, normalizeClub, withoutTierMark } from "./clubs.ts";
 import { accentCount, frenchKeys } from "./french.ts";
 import { byProvince } from "./names.ts";
 
@@ -127,7 +127,7 @@ export function birthYearConflict(entries: AthleteEntry[]): boolean {
 }
 
 export function clubKey(name: string): string {
-  return normalizeClub(name)
+  return normalizeClub(withoutTierMark(name))
     .replace(/\([A-Z]+\)/gu, "")
     .replace(/^L['`’]/u, "")
     .replace(/[^A-Z0-9]/gu, "")
@@ -186,8 +186,17 @@ const CLUB_SPELLINGS: Record<string, string> = {
   WRD: "SSWR",
 };
 
-/** The clubs a printed label names (a synchro pair's names two), as keys; none for a non-club. */
+/**
+ * The one club a printed label says the diver dives for, as keys; none for a non-club, or for a
+ * label naming two clubs (a synchro pair), which says nothing about which is whose.
+ */
 export function realClubs(label: string, group: string): string[] {
+  const clubs = [...new Set(namedClubs(label, group))];
+  return clubs.length === 1 ? clubs : [];
+}
+
+/** Every club a printed label names, as keys. */
+export function namedClubs(label: string, group: string): string[] {
   if (isCategoryCountClub(label, group, null)) return [];
   return label.split(",").flatMap((part) => {
     if (/^\s*TEAM\b|^\s*[FMG][A-F]\s*\d[\d\s]*$/iu.test(part)) return [];
@@ -204,14 +213,27 @@ export function sameClub(a: string, b: string): boolean {
   return short.length >= 6 && long.startsWith(short);
 }
 
-/** True when both print clubs and none is one the other has dived for. */
-function clubsClash(a: Athlete, b: Athlete): boolean {
-  const of = (athlete: Athlete) =>
-    athlete.entries.flatMap((entry) => realClubs(entry.clubName ?? "", entry.group));
-  const left = of(a);
-  const right = of(b);
-  if (left.length === 0 || right.length === 0) return false;
-  return !left.some((club) => right.some((other) => sameClub(club, other)));
+const noneShared = (a: string[], b: string[]) =>
+  a.length > 0 && b.length > 0 && !a.some((club) => b.some((other) => sameClub(club, other)));
+
+/**
+ * True when the club labels of two sets of results say they are two people's: they name no club in
+ * common, or one side's own club (not a synchro partner's) is none the other side names.
+ */
+export function clubsApart(a: ClubLabel[], b: ClubLabel[]): boolean {
+  const named = (results: ClubLabel[]) =>
+    results.flatMap((r) => namedClubs(r.clubName ?? "", r.group));
+  const own = (results: ClubLabel[]) =>
+    results.flatMap((r) => realClubs(r.clubName ?? "", r.group));
+  return (
+    noneShared(named(a), named(b)) || noneShared(own(a), named(b)) || noneShared(named(a), own(b))
+  );
+}
+
+/** One result's printed club label. */
+export interface ClubLabel {
+  clubName: string | null;
+  group: string;
 }
 
 export type AthleteDoubt = "sex" | "same-event" | "age" | "accent" | "club" | "same-meet";
@@ -228,7 +250,7 @@ export function athleteDoubt(relation: NameRelation, a: Athlete, b: Athlete): At
   const events = new Set(a.entries.map((entry) => entry.eventId));
   if (b.entries.some((entry) => events.has(entry.eventId))) return "same-event";
   if (birthYearConflict([...a.entries, ...b.entries])) return "age";
-  if (relation === "same") return clubsClash(a, b) ? "club" : null;
+  if (relation === "same") return clubsApart(a.entries, b.entries) ? "club" : null;
   if (relation === "broken-accent") return "accent";
   if (sharedClub(a, b) === null) return "club";
   if (relation === "reversed") {

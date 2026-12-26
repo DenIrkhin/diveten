@@ -92,6 +92,8 @@ public struct Loaded<Value: Sendable>: Sendable {
 public struct APIClient: Sendable {
     public let baseURL: URL
     public let token: String?
+    /// The site is open without a sign-in: requests go out with no token.
+    public let isOpen: Bool
     /// The province whose lists, search and diver list this client asks for.
     public let province: Province
     let transport: any HTTPTransport
@@ -100,12 +102,13 @@ public struct APIClient: Sendable {
     let diverIndex: DiverIndexStore?
 
     public init(
-        baseURL: URL, token: String?, province: Province = .qc,
+        baseURL: URL, token: String?, isOpen: Bool = false, province: Province = .qc,
         transport: any HTTPTransport = URLSessionTransport(),
         store: OfflineStore? = nil, diverIndex: DiverIndexStore? = nil
     ) {
         self.baseURL = baseURL
         self.token = token
+        self.isOpen = isOpen
         self.province = province
         self.transport = transport
         self.store = store
@@ -226,7 +229,7 @@ public struct APIClient: Sendable {
         var saved = shown.saved
         var listed = Set(clubs.map(\.id))
         for other in provinces where other != province && !ids.allSatisfy(listed.contains) {
-            let client = APIClient(baseURL: baseURL, token: token, province: other, transport: transport, store: store)
+            let client = APIClient(baseURL: baseURL, token: token, isOpen: isOpen, province: other, transport: transport, store: store)
             guard let more = try? await client.clubs() else { continue }
             clubs += more.value.clubs
             listed.formUnion(more.value.clubs.map(\.id))
@@ -260,8 +263,10 @@ public struct APIClient: Sendable {
         }
     }
 
+    /// With no token, only `info` is asked, unless the site is open: its reply says whether it is,
+    /// and a closed site refuses it (`signInNeeded`).
     private func fetch(_ route: Route) async throws -> Data {
-        guard let token else { throw APIError.signInNeeded }
+        guard token != nil || isOpen || route == .info else { throw APIError.signInNeeded }
         var components = URLComponents(url: baseURL.appending(path: route.path), resolvingAgainstBaseURL: false)
         let items = route.queryItems(in: province)
         components?.queryItems = items.isEmpty ? nil : items

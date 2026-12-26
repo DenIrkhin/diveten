@@ -216,6 +216,8 @@ Debug builds read these launch arguments and environment variables:
   environment variable `DIVETEN_FIXTURES`), whatever meet, event, diver or club is asked. It skips
   sign-in, starts with no saved settings, no kept replies and no diver list, and stops when `Localizable.xcstrings`
   lacks a word;
+- `-ui-testing-open`: the app starts with no token and `/api/v1/info` names nobody, as the open
+  site does: the tabs show with no welcome page;
 - `-ui-testing-signed-out`: every request also gets a 401, so the app forgets its token and the
   welcome page shows;
 - `-ui-testing-signin-callback`, `-ui-testing-signin-cancel`, `-ui-testing-signin-rejected`: the app

@@ -1,5 +1,5 @@
 import { type CompiledQuery, type Kysely, sql } from "kysely";
-import { normalizeClub } from "../../src/match/clubs.ts";
+import { normalizeClub, withoutTierMark } from "../../src/match/clubs.ts";
 import { normalizeName } from "../../src/match/names.ts";
 import { isMeetLevel } from "../app/level.ts";
 import {
@@ -788,13 +788,13 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
         .set({ hidden: 1, hidden_by_reread: 0 })
         .where("id", "=", diverId)
         .compile(),
-      // A namesake of another province may be the same person: hidden too, and listed on
-      // /admin/status for the owner to keep hidden or unhide.
+      // A namesake may be the same person: hidden too, and listed on /admin/status for the owner
+      // to keep hidden or unhide.
       sql`UPDATE diver SET hidden = 1, hidden_by_reread = 1
           WHERE hidden = 0 AND id IN (
             SELECT other.diver_id FROM diver_alias own
             JOIN diver_alias other
-              ON other.normalized = own.normalized AND other.province <> own.province
+              ON other.normalized = own.normalized AND other.diver_id <> own.diver_id
             WHERE own.diver_id = ${diverId})`.compile(db),
       bumpDataVersion(db),
     ]);
@@ -1207,9 +1207,22 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
     const onTarget = await env.DB.prepare("SELECT id, raw_club FROM entry WHERE club_id = ?1")
       .bind(record.to_club_id)
       .all<{ id: string; raw_club: string | null }>();
-    const underSourceCodes = onTarget.results.filter(
-      (row) => row.raw_club !== null && aliasKeys.has(normalizeClub(row.raw_club)),
-    );
+    const targetCodes = await env.DB.prepare("SELECT normalized FROM club_alias WHERE club_id = ?1")
+      .bind(record.to_club_id)
+      .all<{ normalized: string }>();
+    const targetKeys = new Set(targetCodes.results.map((row) => row.normalized));
+    // A tier print (`T1 CAMO`) joins its club under the code without the tier; rows stored before
+    // that reading sit under a code with the tier. A row the merge did not record, printed with a
+    // tier, never moved if the code without the tier is the target's own.
+    const underSourceCodes = onTarget.results.filter((row) => {
+      if (row.raw_club === null) return false;
+      const printed = normalizeClub(row.raw_club);
+      const bare = normalizeClub(withoutTierMark(row.raw_club));
+      if (aliasKeys.has(bare)) {
+        return recorded.has(row.id) || aliasKeys.has(printed) || !targetKeys.has(printed);
+      }
+      return aliasKeys.has(printed) && (recorded.has(row.id) || !targetKeys.has(bare));
+    });
     if (
       record.aliases_on_target !== aliasKeys.size ||
       underSourceCodes.length !== recorded.size ||

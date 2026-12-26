@@ -3,9 +3,15 @@
 
 import { clubHome, isNationalMeet, type Province } from "../src/domain/province.ts";
 import type { BookletEntry, ParsedBooklet } from "../src/domain/types.ts";
-import { normalizeClub } from "../src/match/clubs.ts";
-import { type Appearance, assignDivers, type KnownDiver } from "../src/match/identity.ts";
+import { normalizeClub, withoutTierMark } from "../src/match/clubs.ts";
+import {
+  type Appearance,
+  assignDivers,
+  type KnownDiver,
+  pairOfTwo,
+} from "../src/match/identity.ts";
 import { normalizeName } from "../src/match/names.ts";
+import { birthYearConflict, clubsApart } from "../src/match/same-athlete.ts";
 
 /** Who held each name in the meets a re-read replaces, one row per result. */
 export interface HeldResult {
@@ -14,6 +20,8 @@ export interface HeldResult {
   raw_club: string | null;
   group_name: string;
   total: number;
+  apparatus: string | null;
+  sex: "F" | "M" | "X" | null;
 }
 
 export interface NewDiver {
@@ -45,7 +53,7 @@ export const slotKey = (event: number, entry: number, position: number) =>
 function diverPools(booklet: ParsedBooklet, meet: Province) {
   // A label naming two clubs (a synchro pair) says nothing about one diver's home.
   const entryHome = (entry: BookletEntry) =>
-    entry.club.includes(",") ? null : clubHome(entry.club);
+    entry.club.includes(",") ? null : clubHome(withoutTierMark(entry.club));
   const homes = new Map<string, Province>();
   for (const event of booklet.events) {
     for (const entry of event.entries) {
@@ -135,16 +143,98 @@ async function storedNamesakes(d1: D1Database, names: string[], replacedMeets: s
   return { aliases, history };
 }
 
+// A team's name is not a club, on a stored row as on a printed one.
+const clubOf = (row: HeldResult) => (row.apparatus === "team" ? "" : (row.raw_club ?? ""));
+
+/**
+ * The stored divers of one name a result of `pool` can be, by diver id, with what each held in the
+ * meets being read again.
+ */
+function knownDivers(
+  aliases: AliasRow[],
+  history: Map<string, Appearance[]>,
+  held: Map<string, HeldResult[]>,
+  year: number | null,
+  pool: Province | null,
+  taken: ReadonlySet<string>,
+) {
+  const known = new Map<string, KnownDiver & { reread: Appearance[] }>();
+  for (const alias of aliases) {
+    if (pool !== null && alias.province !== pool) continue;
+    const diver = known.get(alias.diver_id) ?? {
+      aliasId: alias.id,
+      sex: alias.sex,
+      entries: history.get(alias.diver_id) ?? [],
+      reread: [],
+      taken: taken.has(`${alias.normalized}\n${alias.diver_id}`),
+    };
+    for (const row of held.get(alias.id) ?? []) {
+      diver.reread.push({
+        eventId: "held",
+        meetId: "held",
+        year,
+        group: row.group_name,
+        rawName: row.normalized,
+        clubId: null,
+        clubName: clubOf(row),
+        sex: row.sex,
+      });
+    }
+    known.set(alias.diver_id, diver);
+  }
+  return known;
+}
+
+/**
+ * The newly read synchro results, by slot, that either of two children of the name can be: a re-read
+ * gives these to none of the divers who held the name.
+ */
+async function eitherPairs(
+  d1: D1Database,
+  printed: Printed[],
+  held: HeldResult[],
+  year: number | null,
+  replacedMeets: string[],
+): Promise<Set<string>> {
+  const heldNames = new Set(held.map((row) => row.normalized));
+  const pairs = printed.filter(
+    (p) => heldNames.has(p.normalized) && p.appearance.clubName.includes(","),
+  );
+  const either = new Set<string>();
+  if (pairs.length === 0) return either;
+  const names = [...new Set(pairs.map((p) => p.normalized))];
+  const { aliases, history } = await storedNamesakes(d1, names, replacedMeets);
+  const byName = Map.groupBy(aliases, (a) => a.normalized);
+  const heldBy = Map.groupBy(held, (row) => row.alias_id);
+  for (const p of pairs) {
+    const known = knownDivers(
+      byName.get(p.normalized) ?? [],
+      history,
+      heldBy,
+      year,
+      p.pool,
+      new Set(),
+    );
+    const stored = [...known.values()].map((d) => ({
+      sex: d.sex,
+      entries: [...d.entries, ...d.reread],
+    }));
+    const read = printed
+      .filter((other) => other.normalized === p.normalized)
+      .map((other) => ({ sex: other.appearance.sex, entries: [other.appearance] }));
+    if (pairOfTwo(p.appearance, stored, read)) either.add(p.slot);
+  }
+  return either;
+}
+
 /**
  * The aliases a re-read keeps, so a stored page stays as it is: who held this name under this club
- * label, and among several namesakes the one with this group and total; or, when the new read prints
- * none of the name's old labels, who alone held the name.
+ * label, and among several namesakes the one with this group and total; else who alone held the
+ * name, unless another of its results keeps its label and this one's club, sex or age says it is
+ * someone else's. A result under no old label that is in `either` is nobody's.
  */
-function keptAliases(printed: Printed[], held: HeldResult[]) {
-  const byLabel = Map.groupBy(
-    held,
-    (row) => `${row.normalized}\n${normalizeClub(row.raw_club ?? "")}`,
-  );
+function keptAliases(printed: Printed[], held: HeldResult[], either: ReadonlySet<string>) {
+  const byLabel = Map.groupBy(held, (row) => `${row.normalized}\n${normalizeClub(clubOf(row))}`);
   const byName = Map.groupBy(held, (row) => row.normalized);
   const labelled = (p: Printed) =>
     byLabel.get(`${p.normalized}\n${normalizeClub(p.appearance.clubName)}`);
@@ -165,14 +255,29 @@ function keptAliases(printed: Printed[], held: HeldResult[]) {
   for (const p of printed) {
     if (kept.has(p.slot)) continue;
     const label = labelled(p);
-    const rows = label ?? (known.has(p.normalized) ? undefined : byName.get(p.normalized));
+    const rows = label ?? byName.get(p.normalized);
     if (!rows) continue;
     // Without the old label, namesakes can't be told apart.
     const one = new Set(rows.map((r) => r.alias_id)).size === 1;
+    if (!label) {
+      if (!one || either.has(p.slot)) continue;
+      if (known.has(p.normalized) && anothers(p.appearance, rows)) continue;
+    }
     const row = one ? rows[0] : label?.find((r) => !matched.has(r));
     if (row) keep(p, row);
   }
   return kept;
+}
+
+/** True when a result cannot be the diver's who holds these rows of the meet being read again. */
+function anothers(mine: Appearance, rows: HeldResult[]) {
+  const theirs = rows.map((r) => ({ clubName: clubOf(r), group: r.group_name }));
+  if (clubsApart([mine], theirs)) return true;
+  if (rows.some((r) => `${r.sex}${mine.sex}` === "FM" || `${r.sex}${mine.sex}` === "MF")) {
+    return true;
+  }
+  const stored = rows.map((r) => ({ ...mine, group: r.group_name, rawName: r.normalized }));
+  return birthYearConflict([mine, ...stored]);
 }
 
 export async function matchDivers(
@@ -211,7 +316,8 @@ export async function matchDivers(
   });
 
   const normalizedNames = [...new Set(printed.map((p) => p.normalized))];
-  const aliasOf = keptAliases(printed, held);
+  const either = await eitherPairs(d1, printed, held, year, replacedMeets);
+  const aliasOf = keptAliases(printed, held, either);
   const matches: DiverMatches = { aliasOf, newDivers: [], doubts: [], normalizedNames };
   const unmatched = printed.filter((p) => !aliasOf.has(p.slot));
   if (unmatched.length === 0) return matches;
@@ -231,30 +337,37 @@ export async function matchDivers(
     if (alias) taken.add(`${alias.normalized}\n${alias.diver_id}`);
   };
   for (const aliasId of aliasOf.values()) take(aliasId);
+  const doubts = new Set<string>();
+  const heldBy = Map.groupBy(held, (row) => row.alias_id);
+  // Namesakes of another province are never offered as duplicates.
+  const doubt = (created: NewDiver, other: string) => {
+    const province =
+      byId.get(other)?.province ?? matches.newDivers.find((d) => d.aliasId === other)?.province;
+    if (province !== created.province || other === created.aliasId) return;
+    const [aliasA, aliasB] =
+      created.aliasId < other ? [created.aliasId, other] : [other, created.aliasId];
+    if (doubts.has(`${aliasA}\n${aliasB}`)) return;
+    doubts.add(`${aliasA}\n${aliasB}`);
+    matches.doubts.push({ aliasA, aliasB });
+  };
   // Results whose province is known are matched first, so a national meet's cannot take their diver.
   const groups = [...Map.groupBy(unmatched, (p) => `${p.pool} ${p.normalized}`).values()].sort(
     (a, b) => Number(a[0]?.pool === null) - Number(b[0]?.pool === null),
   );
   for (const group of groups) {
     const { pool, normalized } = group[0] as Printed;
-    const known = new Map<string, KnownDiver>();
-    for (const alias of byName.get(normalized) ?? []) {
-      if (pool !== null && alias.province !== pool) continue;
-      if (taken.has(`${normalized}\n${alias.diver_id}`) || known.has(alias.diver_id)) continue;
-      known.set(alias.diver_id, {
-        aliasId: alias.id,
-        sex: alias.sex,
-        entries: history.get(alias.diver_id) ?? [],
-      });
-    }
+    const known = knownDivers(byName.get(normalized) ?? [], history, heldBy, year, pool, taken);
     const slots = new Map(group.map((p) => [p.appearance, p.slot]));
-    for (const person of assignDivers([...slots.keys()], [...known.values()])) {
+    const people = assignDivers([...slots.keys()], [...known.values()]);
+    const aliasIds: string[] = [];
+    const created: Array<[NewDiver, number[], string[]]> = [];
+    for (const person of people) {
       let aliasId = person.aliasId;
       if (aliasId === null) {
         aliasId = crypto.randomUUID();
         const sexes = new Set(person.appearances.map((a) => a.sex));
         const female = sexes.has("F");
-        const created: NewDiver = {
+        const diver: NewDiver = {
           diverId: crypto.randomUUID(),
           aliasId,
           rawName: (person.appearances[0] as Appearance).rawName,
@@ -262,19 +375,19 @@ export async function matchDivers(
           province: pool ?? "QC",
           sex: female === sexes.has("M") ? "X" : female ? "F" : "M",
         };
-        matches.newDivers.push(created);
-        // Namesakes of another province are never offered as duplicates.
-        for (const other of person.namesakes) {
-          if (byId.get(other)?.province !== created.province) continue;
-          const [aliasA, aliasB] = aliasId < other ? [aliasId, other] : [other, aliasId];
-          matches.doubts.push({ aliasA, aliasB });
-        }
+        matches.newDivers.push(diver);
+        created.push([diver, person.couldBe, person.namesakes]);
       } else {
         take(aliasId);
       }
+      aliasIds.push(aliasId);
       for (const appearance of person.appearances) {
         aliasOf.set(slots.get(appearance) as string, aliasId);
       }
+    }
+    for (const [diver, couldBe, namesakes] of created) {
+      for (const other of namesakes) doubt(diver, other);
+      for (const i of couldBe) doubt(diver, aliasIds[i] as string);
     }
   }
   return matches;
