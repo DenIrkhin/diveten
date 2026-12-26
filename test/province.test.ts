@@ -427,7 +427,7 @@ describe("meets published before provinces", () => {
         meetOf("Fall Open", "Ottawa, Ontario", [["NEW, Lou", "TDA"]]),
         { reread: true },
       );
-      await run("UPDATE meet SET published = 1 WHERE id IN (?1, ?2)", unshown, later);
+      await run("UPDATE meet SET published = 1 WHERE slug IN (?1, ?2)", unshown, later);
 
       const read = async (path: string, headers: Record<string, string>) => {
         const res = await worker.fetch(path, { headers });
