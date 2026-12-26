@@ -1,7 +1,12 @@
 // The diver of every name one booklet prints, decided before its rows are written
 // (src/match/identity.ts).
 
-import { clubHome, isNationalMeet, type Province } from "../src/domain/province.ts";
+import {
+  clubHome,
+  DEFAULT_PROVINCE,
+  isNationalMeet,
+  type Province,
+} from "../src/domain/province.ts";
 import type { BookletEntry, ParsedBooklet } from "../src/domain/types.ts";
 import { normalizeClub, withoutTierMark } from "../src/match/clubs.ts";
 import {
@@ -94,10 +99,14 @@ interface HistoryRow {
   event_id: string;
   apparatus: string | null;
   meet_id: string;
+  province: Province;
   year: number | null;
 }
 
-/** Each stored diver who has one of these names, and their results outside `replacedMeets`. */
+/**
+ * Each stored diver who has one of these names, their results outside `replacedMeets` and the
+ * provinces of those meets.
+ */
 async function storedNamesakes(d1: D1Database, names: string[], replacedMeets: string[]) {
   const aliases = (
     await d1
@@ -110,11 +119,13 @@ async function storedNamesakes(d1: D1Database, names: string[], replacedMeets: s
       .all<AliasRow>()
   ).results;
   const history = new Map<string, Appearance[]>();
+  const provinces = new Map<string, Set<Province>>();
   if (aliases.length > 0) {
     const rows = await d1
       .prepare(
         `SELECT ed.diver_id, ed.raw_name, e.raw_club, e.group_name, ev.id AS event_id, ev.apparatus,
-           m.id AS meet_id, CAST(substr(COALESCE(m.start_date, m.end_date), 1, 4) AS INTEGER) AS year
+           m.id AS meet_id, m.province,
+           CAST(substr(COALESCE(m.start_date, m.end_date), 1, 4) AS INTEGER) AS year
          FROM entry_diver ed JOIN entry e ON e.id = ed.entry_id
            JOIN event ev ON ev.id = e.event_id JOIN meet m ON m.id = ev.meet_id
          WHERE ed.diver_id IN (SELECT value FROM json_each(?1))
@@ -138,9 +149,11 @@ async function storedNamesakes(d1: D1Database, names: string[], replacedMeets: s
         sex: null,
       });
       history.set(row.diver_id, list);
+      const held = provinces.get(row.diver_id) ?? new Set();
+      provinces.set(row.diver_id, held.add(row.province));
     }
   }
-  return { aliases, history };
+  return { aliases, history, provinces };
 }
 
 // A team's name is not a club, on a stored row as on a printed one.
@@ -157,8 +170,12 @@ function knownDivers(
   year: number | null,
   pool: Province | null,
   taken: ReadonlySet<string>,
+  meet: Province,
+  provinces: Map<string, Set<Province>>,
 ) {
   const known = new Map<string, KnownDiver & { reread: Appearance[] }>();
+  // At a national meet namesakes of several home provinces fit, and where they dived says nothing.
+  const oneHome = pool !== null || new Set(aliases.map((a) => a.province)).size === 1;
   for (const alias of aliases) {
     if (pool !== null && alias.province !== pool) continue;
     const diver = known.get(alias.diver_id) ?? {
@@ -182,6 +199,15 @@ function knownDivers(
     }
     known.set(alias.diver_id, diver);
   }
+  for (const [diverId, diver] of known) {
+    const seen = provinces.get(diverId);
+    // A result in a meet being read again is one of this province's too.
+    const here = (seen?.has(meet) ?? false) || diver.reread.length > 0;
+    diver.local = here && oneHome;
+    // Another province's meet adds nothing to a diver known only from elsewhere: it gets a record
+    // of its own, offered as a duplicate until the owner joins the two.
+    if (meet !== DEFAULT_PROVINCE && seen !== undefined && !here) diver.taken = true;
+  }
   return known;
 }
 
@@ -195,6 +221,7 @@ async function eitherPairs(
   held: HeldResult[],
   year: number | null,
   replacedMeets: string[],
+  meet: Province,
 ): Promise<Set<string>> {
   const heldNames = new Set(held.map((row) => row.normalized));
   const pairs = printed.filter(
@@ -203,7 +230,7 @@ async function eitherPairs(
   const either = new Set<string>();
   if (pairs.length === 0) return either;
   const names = [...new Set(pairs.map((p) => p.normalized))];
-  const { aliases, history } = await storedNamesakes(d1, names, replacedMeets);
+  const { aliases, history, provinces } = await storedNamesakes(d1, names, replacedMeets);
   const byName = Map.groupBy(aliases, (a) => a.normalized);
   const heldBy = Map.groupBy(held, (row) => row.alias_id);
   for (const p of pairs) {
@@ -214,10 +241,13 @@ async function eitherPairs(
       year,
       p.pool,
       new Set(),
+      meet,
+      provinces,
     );
     const stored = [...known.values()].map((d) => ({
       sex: d.sex,
       entries: [...d.entries, ...d.reread],
+      local: d.local,
     }));
     const read = printed
       .filter((other) => other.normalized === p.normalized)
@@ -335,13 +365,13 @@ export async function matchDivers(
   });
 
   const normalizedNames = [...new Set(printed.map((p) => p.normalized))];
-  const either = await eitherPairs(d1, printed, held, year, replacedMeets);
+  const either = await eitherPairs(d1, printed, held, year, replacedMeets, province);
   const aliasOf = keptAliases(printed, held, either);
   const matches: DiverMatches = { aliasOf, newDivers: [], doubts: [], normalizedNames };
   const unmatched = printed.filter((p) => !aliasOf.has(p.slot));
   if (unmatched.length === 0) return matches;
 
-  const { aliases, history } = await storedNamesakes(
+  const { aliases, history, provinces } = await storedNamesakes(
     d1,
     [...new Set(unmatched.map((p) => p.normalized))],
     replacedMeets,
@@ -375,7 +405,16 @@ export async function matchDivers(
   );
   for (const group of groups) {
     const { pool, normalized } = group[0] as Printed;
-    const known = knownDivers(byName.get(normalized) ?? [], history, heldBy, year, pool, taken);
+    const known = knownDivers(
+      byName.get(normalized) ?? [],
+      history,
+      heldBy,
+      year,
+      pool,
+      taken,
+      province,
+      provinces,
+    );
     const slots = new Map(group.map((p) => [p.appearance, p.slot]));
     const people = assignDivers(
       [...slots.keys()],

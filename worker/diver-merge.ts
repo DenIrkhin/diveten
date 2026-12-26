@@ -133,6 +133,7 @@ export function candidateBetweenSql(
 
 interface EntryRow extends AthleteEntry {
   diverId: string;
+  province: string;
 }
 
 interface AliasRow {
@@ -212,7 +213,7 @@ export async function mergeSameNamePair(
 
   const entries = await d1
     .prepare(
-      `SELECT ed.diver_id AS diverId, ev.id AS eventId, m.id AS meetId,
+      `SELECT ed.diver_id AS diverId, ev.id AS eventId, m.id AS meetId, m.province,
          CAST(substr(COALESCE(m.start_date, m.end_date), 1, 4) AS INTEGER) AS year,
          e.group_name AS "group", ed.raw_name AS rawName, c.id AS clubId, c.name AS clubName
        FROM entry_diver ed JOIN entry e ON e.id = ed.entry_id
@@ -228,7 +229,15 @@ export async function mergeSameNamePair(
   });
   const athleteA = athlete(a);
   const athleteB = athlete(b);
-  if (athleteDoubt(relation, athleteA, athleteB) !== null) return skippedPair(pair, "doubt");
+  // One province's results never join a diver known only from others without the owner.
+  const provincesA = new Set(athleteA.entries.map((entry) => entry.province));
+  const apart =
+    provincesA.size > 0 &&
+    athleteB.entries.length > 0 &&
+    !athleteB.entries.some((entry) => provincesA.has(entry.province));
+  if (apart || athleteDoubt(relation, athleteA, athleteB) !== null) {
+    return skippedPair(pair, "doubt");
+  }
 
   // The names shown can relate differently from the two aliases, after an earlier merge.
   const shown = athleteNameRelation(a.display_name, b.display_name) ?? relation;

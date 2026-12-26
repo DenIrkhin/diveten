@@ -827,8 +827,15 @@ async function routeIngest(request: Request, env: Bindings): Promise<Response> {
            JOIN event ev ON ev.id = e.event_id JOIN meet m ON m.id = ev.meet_id
          GROUP BY ed.diver_id ORDER BY ed.diver_id`,
       ).all<DiverDates>();
+      // The pass knows an alias only through its results: one left without any stands for its diver
+      // through another of theirs, so a pair the owner is to decide is never merged by the pass.
+      const withResults = (alias: string) =>
+        `COALESCE((SELECT alias_id FROM entry_diver WHERE alias_id = ${alias} LIMIT 1),
+           (SELECT MIN(ed.alias_id) FROM diver_alias a JOIN entry_diver ed ON ed.diver_id = a.diver_id
+             WHERE a.id = ${alias}), ${alias})`;
       const pairs = await env.DB.prepare(
-        "SELECT alias_a AS aliasA, alias_b AS aliasB FROM merge_candidate ORDER BY alias_a, alias_b",
+        `SELECT ${withResults("c.alias_a")} AS aliasA, ${withResults("c.alias_b")} AS aliasB
+         FROM merge_candidate c ORDER BY aliasA, aliasB`,
       ).all<{ aliasA: string; aliasB: string }>();
       const unmatched = await env.DB.prepare(
         "SELECT id FROM diver_alias WHERE unmatched = 1 ORDER BY id",

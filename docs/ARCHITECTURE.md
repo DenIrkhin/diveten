@@ -62,7 +62,7 @@ with `PUT /api/ingest/calendar` and the app shows them in the Calendrier tab.
 | `src/match/` | Normalize diver and club names, score candidate duplicates | TypeScript |
 | `ingest/` | Discover results PDFs from the 2010–11 season on, newest season first, skip booklets whose meet starts before 1 September 2010, skip known SHA-256 hashes, set aside downloads that are not a PDF (counted `notPdf`, logged, never stored; more than 10% of a pass fails the nightly), upload originals via `PUT /api/ingest/raw/<sha256>`, parse, POST to `/api/ingest`, isolate failures, run matching. With `--reread` (the nightly's first pass): re-read stored originals with an older parser version from the Worker | Bun CLI via `scripts/nightly.ts` on Formik, `pdftotext -layout` (pinned poppler) |
 | `scripts/dev-local.ts` | Local check before anything reaches Cloudflare: serve the real Worker with local D1 and R2, load every booklet on the source pages with the real ingest, and open the app and `/admin` as the owner, and the app as a signed-in reader who is not the owner (port 8785: app pages work, `/admin` answers 403) (`bun run dev:local`) | `wrangler dev` (workerd, state in `.wrangler/state`), a loopback stand-in for Cloudflare Access, Bun |
-| `worker/` API | Token-checked `/api/ingest/raw/<sha256>` (`PUT` upload, `GET` stored original), `/api/ingest`, `/api/ingest/state` (files with their `parser_version`; with `?dedup=1` also each diver's first and last meet date and every candidate's alias pair), `/api/ingest/candidates`, `/api/ingest/merges` (same-name merges), `/api/ingest/publish` (`POST`: publishes every unpublished meet that starts on or after 2026-08-15, is parsed, has events and passes the admin Meets list's checks, in batches of at most 100; changes only `meet.published` and the data version, the request's own ingest_log row aside; the reply counts the meets it leaves alone, those before 2026-08-15 and those with no start date, by reason in `outOfScopeReasons`; it also counts the published meets of fall 2026 it leaves as they are, in `alreadyPublished`), health probe; every request that passes the token check is recorded in ingest_log (kept 15 days) for /admin/status, except `GET /api/ingest/test-mail` (the newest Access mail that `email()` received for `test@diveten.com`, see `docs/SETUP.md`) | Cloudflare Worker, Kysely on D1, R2 |
+| `worker/` API | Token-checked `/api/ingest/raw/<sha256>` (`PUT` upload, `GET` stored original), `/api/ingest`, `/api/ingest/state` (files with their `parser_version`; with `?dedup=1` also each diver's first and last meet date and every candidate's alias pair, an alias left without results replaced by another of its diver's), `/api/ingest/candidates`, `/api/ingest/merges` (same-name merges), `/api/ingest/publish` (`POST`: publishes every unpublished meet that starts on or after 2026-08-15, is parsed, has events and passes the admin Meets list's checks, in batches of at most 100; changes only `meet.published` and the data version, the request's own ingest_log row aside; the reply counts the meets it leaves alone, those before 2026-08-15 and those with no start date, by reason in `outOfScopeReasons`; it also counts the published meets of fall 2026 it leaves as they are, in `alreadyPublished`), health probe; every request that passes the token check is recorded in ingest_log (kept 15 days) for /admin/status, except `GET /api/ingest/test-mail` (the newest Access mail that `email()` received for `test@diveten.com`, see `docs/SETUP.md`) | Cloudflare Worker, Kysely on D1, R2 |
 | `worker/` LiveMeet | One per live meet: fetch ISS-Live every 10 s, parse, write changes to D1, keep a snapshot for phones. Stops when the meet ends. | Durable Object with an alarm (planned) |
 | `worker/` cron | Every 5 min: read the ISS-Live schedule and wake the LiveMeet for an active meet | Cron Trigger (planned) |
 | `worker/app/` | Published meets, clubs, and athletes as Worker-rendered HTML in French and English, and the diver index `/athletes/index.json` that Athlètes saves for offline search, behind Cloudflare Access | Same Worker, `lang` cookie + `worker/i18n.ts`; the diver index, the meets list and the clubs list are built once per data change and stored in R2 |
@@ -226,17 +226,24 @@ Parser rules taken from real booklets:
   broken accent is never merged: `LÉA` and `LIA` are also two names. Every refused pair becomes a
   candidate scored 0.7. Reversed names keep the order that other stored names support. Every rule
   pairs names of one province only; same-named divers of two provinces are not even candidates.
+  Two divers whose results share no meet province are never merged by the pass, only offered.
 - **Children who share a name** (`src/match/identity.ts`, decided as a booklet is read): a name alone
   never joins two results. A stored diver is taken when exactly one of those whose sex and age
   groups fit has dived for the printed club. A result without a club (none, a country, a
   provincial team, a Jeux du Québec region, a category count) goes with the only other results of
-  its booklet it fits; else it joins a stored diver only when one diver of the name fits at all and
-  it fits no two people of the booklet, never one that is merely the last left. A
-  synchro pair printed with two clubs does not say which is the diver's own: when each is the own
-  club of a different child of the name in that province (two stored divers, or one and another child
-  in the booklet), it is a diver of its own. Two clubs at one meet are two people. Anything else is a new diver with an open
+  its booklet it fits; else it joins a stored diver only when it fits no two people of the booklet
+  and one diver of the name fits at all, or only one of those who fit has dived in the meet's
+  province (at a national meet, when the namesakes share a home province), never one that is merely
+  the last left. A synchro pair printed with two clubs does not say which is the diver's own: when
+  each is the own club of a different child of the name in that province (two stored divers, or one
+  and another child in the booklet), it is a diver of its own; of one diver's records under that
+  club, only the one that has dived in the meet's province counts. Two clubs at one meet are two
+  people. Anything else is a new diver with an open
   candidate against each namesake it could be, so a diver who changes club waits for the owner in
-  `/admin`. The same-name merge pass also leaves two records with unrelated clubs apart. A re-read
+  `/admin`. At a meet of a province other than Quebec, a diver with results elsewhere and none in
+  that province is offered, never taken: the results start their own record, later ones of that
+  province join it (it wins among namesakes of one club), and the owner joins the two in `/admin`.
+  The same-name merge pass also leaves two records with unrelated clubs apart. A re-read
   keeps each result on the diver who held it, except a synchro result whose label now reads
   differently and that either of two children can be. Booklets print no birth date, so two children
   of one name, club and age cannot be told apart, even when one event lists both.
