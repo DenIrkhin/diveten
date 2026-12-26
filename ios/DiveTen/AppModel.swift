@@ -211,7 +211,8 @@ final class AppModel {
             return APIClient(baseURL: Site.url, token: token, transport: Self.sampleTransport)
         }
         return APIClient(
-            baseURL: Site.url, token: token, province: province, transport: transport, store: store,
+            baseURL: Site.url, token: token, isOpen: isOpen, province: province, transport: transport,
+            store: store,
             diverIndex: DiverIndexStore(file: Self.diverIndexFile(province)))
     }
 
