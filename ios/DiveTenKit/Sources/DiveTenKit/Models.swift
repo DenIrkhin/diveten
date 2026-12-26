@@ -36,6 +36,8 @@ public enum MeetLevel: String, Sendable, Equatable, FallbackDecodable {
 public struct Info: Decodable, Sendable, Equatable {
     public let apiVersion: Int
     public let signedInAs: String?
+    /// The province codes this account may pick (`Province.offered`); Quebec alone for the public.
+    public let provinces: [String]?
 }
 
 public struct MeetListItem: Decodable, Sendable, Equatable {

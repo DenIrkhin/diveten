@@ -75,7 +75,7 @@ struct AthletesTab: View {
                 await model.refreshFollowed(saying: t)
             }
         }
-        .task(id: model.token ?? "") {
+        .task(id: "\(model.token ?? "")|\(model.province.rawValue)") {
             await model.refreshDiverIndex()
         }
     }

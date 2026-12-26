@@ -31,7 +31,7 @@ struct RootView: View {
         .onOpenURL { url in
             if let link = ResultLink(url) { openedResult = OpenedResult(link) }
         }
-        .onChange(of: [model.token ?? "", language.rawValue] + model.follows.ids, initial: true) {
+        .onChange(of: [model.token ?? "", language.rawValue, model.province.rawValue] + model.follows.ids, initial: true) {
             model.updateWidget(language: language)
         }
         .task(id: model.token) {
