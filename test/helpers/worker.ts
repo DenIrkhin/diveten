@@ -19,6 +19,8 @@ export interface TestWorkerOptions {
   accessMldsaAlg?: string;
   /** Legacy app sign-in flag; `on` when unset, binding omitted when `null` (set with `accessAud`). */
   legacyAppSignin?: string | null;
+  /** The switch that opens every province to everyone; binding omitted when unset. */
+  provincesPublic?: string;
 }
 
 const MIGRATIONS_DIR = resolve(__dirname, "../../db/migrations");
@@ -207,6 +209,9 @@ export async function createTestWorker(options: TestWorkerOptions = {}): Promise
   }
   if (options.ownerEmail !== undefined) {
     envBindings.OWNER_EMAIL = { type: "text", value: options.ownerEmail };
+  }
+  if (options.provincesPublic !== undefined) {
+    envBindings.PROVINCES_PUBLIC = { type: "text", value: options.provincesPublic };
   }
   if (options.accessMldsaAlg !== undefined) {
     envBindings.ACCESS_MLDSA_ALG = { type: "text", value: options.accessMldsaAlg };

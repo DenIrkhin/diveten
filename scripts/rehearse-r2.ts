@@ -818,13 +818,13 @@ const PROTECTED_TABLES: ProtectedTable[] = [
   {
     table: "club",
     assertion: "rawClubRecordsKept",
-    select: () => "SELECT * FROM club ORDER BY id",
+    select: () => "SELECT id, code, name FROM club ORDER BY id",
     key: byId,
   },
   {
     table: "club_alias",
     assertion: "rawClubAliasRecordsKept",
-    select: () => "SELECT * FROM club_alias ORDER BY club_id, raw_code",
+    select: () => "SELECT club_id, raw_code, normalized FROM club_alias ORDER BY club_id, raw_code",
     key: (r) => `${r.club_id}|${r.raw_code}`,
   },
   {
