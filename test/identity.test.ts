@@ -183,6 +183,32 @@ describe("one name, which diver", () => {
     }
   });
 
+  test("an ageless result beside two age groups of a club is neither's, in any order", () => {
+    const e = result("CAMO", "E - Group", 2026);
+    const a = result("CAMO", "A - Group", 2026);
+    const open = result("CAMO", "Open", 2026);
+    const final = result("CAMO", "Open", 2026);
+    const orders = [
+      [e, a, open, final],
+      [open, e, final, a],
+      [a, open, e, final],
+      [final, open, a, e],
+    ];
+    const stored = diver("a", result("CAMO", "E - Group", 2025));
+    for (const read of orders) {
+      const people = assignDivers(read, [stored]);
+      const groups = people.map((p) => p.appearances.map((r) => r.group));
+      expect(groups.map(String).sort()).toEqual(["A - Group", "E - Group", "Open,Open"]);
+      const apart = people.find((p) => p.appearances[0]?.group === "Open") as Person;
+      expect(apart).toMatchObject({ aliasId: null, namesakes: ["a"] });
+      expect(apart.couldBe.map((i) => people[i]?.appearances[0]?.group).sort()).toEqual([
+        "A - Group",
+        "E - Group",
+      ]);
+      expect(people.find((p) => p.appearances[0]?.group === "E - Group")?.aliasId).toBe("a");
+    }
+  });
+
   test("a result that fits two people is offered against both", () => {
     const known = [
       diver("a", result("CAMO", "B - Group", 2025)),

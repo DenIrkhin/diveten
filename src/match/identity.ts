@@ -52,9 +52,15 @@ interface Cluster {
   clubs: string[];
   sex: Sex | null;
   couldBe: Cluster[];
-  /** Set for a synchro pair that either of two children can be: its clubs, never a stored diver. */
-  pair?: string;
+  /**
+   * Set for results that either of two children can be, never a stored diver's: results with the
+   * same value are kept together.
+   */
+  unsure?: string;
 }
+
+/** A result and the one club it names as the diver's own. */
+type Clubbed = [Appearance, string[]];
 
 /** What one child of the name has dived. */
 export interface Child {
@@ -66,7 +72,7 @@ const hasClubOf = (clubs: string[], others: string[]) =>
   clubs.some((club) => others.some((other) => sameClub(club, other)));
 
 /** True when the result can be this person's: one sex, one birth year, no other club. */
-function fits(appearance: Appearance, cluster: Cluster) {
+function fits(appearance: Appearance, cluster: Pick<Cluster, "appearances" | "sex">) {
   return (
     !sexesClash(appearance.sex, cluster.sex) &&
     !birthYearConflict([...cluster.appearances, appearance]) &&
@@ -103,14 +109,15 @@ export function pairOfTwo(pair: Appearance, stored: Child[], read: Child[]): boo
  * The people one booklet's results under one name are. Two clubs at one meet are two people, and so
  * are age groups no birth year fits. A result without a club of its own (none printed, a country, a
  * provincial team or a synchro pair's two) goes with the only person it fits, except a pair that
- * two children's clubs are in, or one of `either`.
+ * two children's clubs are in, or one of `either`. A club's result that fits two results no one
+ * child can hold both of (an ageless one beside two age groups) is kept apart from both.
  */
 function peopleOf(
   appearances: Appearance[],
   stored: Child[],
   either: ReadonlySet<Appearance>,
 ): Cluster[] {
-  const clubbed: Array<[Appearance, string[]]> = [];
+  const clubbed: Clubbed[] = [];
   const clubless: Appearance[] = [];
   for (const appearance of appearances) {
     const clubs = realClubs(appearance.clubName, appearance.group);
@@ -122,23 +129,39 @@ function peopleOf(
     const cluster: Cluster = { appearances: [], clubs: [], sex: null, couldBe };
     add(cluster, appearance, clubs);
     clusters.push(cluster);
+    return cluster;
   };
-  for (const [appearance, clubs] of clubbed) {
+  const setApart = (
+    appearance: Appearance,
+    clubs: string[],
+    couldBe: Cluster[],
+    unsure: string,
+  ) => {
+    const same = clusters.find((c) => c.unsure === unsure && fits(appearance, c));
+    if (same) add(same, appearance, clubs);
+    else open(appearance, clubs, couldBe).unsure = unsure;
+  };
+  const together = ([a, clubs]: Clubbed, [b, others]: Clubbed) =>
+    hasClubOf(clubs, others) && fits(a, { appearances: [b], sex: b.sex });
+  // Which results are apart is settled before any is grouped, so print order decides nothing.
+  const between: Clubbed[] = [];
+  for (const result of clubbed) {
+    const mates = clubbed.filter((other) => together(result, other));
+    if (mates.some((a) => mates.some((b) => !together(a, b)))) {
+      between.push(result);
+      continue;
+    }
+    const [appearance, clubs] = result;
     const home = clusters.find((c) => hasClubOf(clubs, c.clubs) && fits(appearance, c));
     if (home) add(home, appearance, clubs);
     else open(appearance, clubs);
   }
   for (const appearance of clubless) {
-    const homes = clusters.filter((c) => c.pair === undefined && fits(appearance, c));
+    const homes = clusters.filter((c) => c.unsure === undefined && fits(appearance, c));
     const read = clusters.map((c) => ({ sex: c.sex, entries: c.appearances }));
     if (either.has(appearance) || pairOfTwo(appearance, stored, read)) {
       const pair = namedClubs(appearance.clubName, appearance.group).sort().join();
-      const same = clusters.find((c) => c.pair === pair && fits(appearance, c));
-      if (same) add(same, appearance, []);
-      else {
-        open(appearance, [], homes);
-        (clusters.at(-1) as Cluster).pair = pair;
-      }
+      setApart(appearance, [], homes, pair);
     } else if (homes.length === 1) add(homes[0] as Cluster, appearance, []);
     else open(appearance, [], homes);
   }
@@ -180,7 +203,7 @@ export function assignDivers(
   // them.
   const rivalled = (c: number, i: number, byClub: boolean) =>
     clusters.some((other, o) => {
-      if (o === c || other.pair !== undefined || !fitting[o]?.includes(i)) return false;
+      if (o === c || other.unsure !== undefined || !fitting[o]?.includes(i)) return false;
       if (hasClubOf(other.clubs, knownClubs[i] as string[])) return true;
       if (byClub) return false;
       const elsewhere = fitting[o].some((j) => hasClubOf(other.clubs, knownClubs[j] as string[]));
@@ -192,7 +215,7 @@ export function assignDivers(
     const free = (fitting[c] as number[]).filter((i) => !known[i]?.taken);
     const sameHistory = free.filter((i) => hasClubOf(cluster.clubs, knownClubs[i] as string[]));
     let pick: number | undefined;
-    if (cluster.pair !== undefined) return pick;
+    if (cluster.unsure !== undefined) return pick;
     const byClub = sameHistory.length === 1;
     if (byClub) pick = sameHistory[0];
     // Never by elimination: a result that fits two people of the booklet, or a second stored diver
