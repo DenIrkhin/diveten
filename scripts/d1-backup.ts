@@ -72,7 +72,7 @@ export interface Deps {
   now: () => Date;
   /** The run was started by hand: back up and count even with no migration pending. */
   byHand: boolean;
-  /** Keys the page codes, or nothing: the log then gives their count alone. */
+  /** Keys the page codes and the watched athlete's: unset, the log gives the page count alone. */
   codeKey?: string;
 }
 
@@ -343,71 +343,87 @@ export async function check(deps: Deps): Promise<void> {
   }
 }
 
-/** Every Ontario meet, what the listed booklets stored, and the watched athlete. */
-async function reportOpening(deps: Deps, watched: typeof WATCHED): Promise<void> {
+/** Every result with its meet. */
+const RESULTS =
+  "entry_diver ed JOIN entry e ON e.id = ed.entry_id JOIN event ev ON ev.id = e.event_id " +
+  "JOIN meet m ON m.id = ev.meet_id";
+
+/**
+ * Every Ontario meet and every meet a listed booklet went to, whatever its province, and whether
+ * any athlete of those booklets is otherwise known only outside Ontario.
+ */
+async function reportMeets(deps: Deps): Promise<void> {
   // A fixed list of addresses, none with a quote.
-  const listed = LISTED_BOOKLETS.map((url) => `'${url}'`).join(", ");
-  const results =
-    "entry_diver ed JOIN entry e ON e.id = ed.entry_id JOIN event ev ON ev.id = e.event_id " +
-    "JOIN meet m ON m.id = ev.meet_id";
+  const urls = LISTED_BOOKLETS.map((url) => `'${url}'`).join(", ");
+  const booklets = `meet_source ms JOIN source_file f ON f.id = ms.source_file_id WHERE f.url IN (${urls})`;
+  const listed = `SELECT ms.meet_id FROM ${booklets}`;
   const meets = await remoteRows(
     deps,
     "Ontario meets",
-    `SELECT o.name, o.start_date AS day, o.published, f.url IN (${listed}) AS listed,
-       (SELECT COUNT(*) FROM ${results} WHERE m.id = o.id) AS results
-     FROM meet o JOIN source_file f ON f.id = o.source_file_id
-     WHERE o.province = 'ON' ORDER BY day, o.name`,
+    `SELECT o.name, o.start_date AS day, o.province, o.published, o.id IN (${listed}) AS listed,
+       (SELECT COUNT(*) FROM ${RESULTS} WHERE m.id = o.id) AS results
+     FROM meet o WHERE o.province = 'ON' OR o.id IN (${listed}) ORDER BY day, o.name`,
   );
   for (const meet of meets) {
     deps.log(
-      `ON meet: ${meet.day} | ${meet.name} | published=${meet.published} | results=${meet.results}${meet.listed ? " | listed booklet" : ""}`,
+      `meet: ${meet.province} | ${meet.day} | ${meet.name} | published=${meet.published} | results=${meet.results}${meet.listed ? " | listed booklet" : ""}`,
     );
   }
-  const added = meets.filter((meet) => meet.listed);
-  const stored = added.reduce((sum, meet) => sum + Number(meet.results), 0);
-  deps.log(`listed booklets stored: ${added.length}, results: ${stored}`);
+  const [stored] = await remoteRows(deps, "booklets", `SELECT COUNT(*) AS n FROM ${booklets}`);
+  const results = meets.reduce((sum, meet) => sum + (meet.listed ? Number(meet.results) : 0), 0);
+  deps.log(
+    `listed booklets stored: ${Number(stored?.n)} of ${LISTED_BOOKLETS.length}, results on their meets: ${results}`,
+  );
   // A listed booklet's result on a record otherwise known only outside Ontario: there must be none.
   const [joined] = await remoteRows(
     deps,
     "joins",
-    `SELECT COUNT(*) AS n FROM (SELECT ed.diver_id FROM ${results} JOIN source_file f ON f.id = m.source_file_id
-       GROUP BY ed.diver_id HAVING MAX(f.url IN (${listed})) = 1 AND MAX(m.province <> 'ON') = 1
-         AND MAX(m.province = 'ON' AND f.url NOT IN (${listed})) = 0)`,
+    `SELECT COUNT(*) AS n FROM (SELECT diver_id FROM (
+       SELECT ed.diver_id, m.province, m.id IN (${listed}) AS listed FROM ${RESULTS})
+       GROUP BY diver_id HAVING MAX(listed) = 1 AND MAX(NOT listed AND province <> 'ON') = 1
+         AND MAX(NOT listed AND province = 'ON') = 0)`,
   );
   deps.log(`listed booklets: athletes otherwise known only outside Ontario: ${Number(joined?.n)}`);
+}
 
+/**
+ * One answer for the watched athlete, so the public log says no more than that: is the athlete's
+ * record in a published Quebec meet of every day looked at, with Ontario results on it too? A name
+ * printed another way, or another key, reads as "no".
+ */
+async function reportWatched(deps: Deps, watched: typeof WATCHED): Promise<void> {
   const key = deps.codeKey;
-  if (!key) return;
+  if (!key) {
+    deps.log("watched athlete: not checked (no key)");
+    return;
+  }
   const days = watched.days.map((day) => `'${day}'`).join(", ");
   const rows = await remoteRows(
     deps,
     "watched athlete",
     `SELECT DISTINCT date(m.start_date) AS day, ed.diver_id AS diver, ed.raw_name AS name
-     FROM ${results} WHERE m.province = 'QC' AND date(m.start_date) IN (${days})`,
+     FROM ${RESULTS} WHERE m.province = 'QC' AND m.published = 1 AND date(m.start_date) IN (${days})`,
   );
   const found = rows.filter(
     (row) => pageCode(key, normalizeName(String(row.name))) === watched.code,
   );
-  for (const day of watched.days) {
-    const listedThen = found.some((row) => row.day === day) ? "yes" : "no";
-    deps.log(`watched athlete in a Quebec meet of ${day}: ${listedThen}`);
+  let yes = watched.days.every((day) => found.some((row) => row.day === day));
+  if (yes) {
+    // Ids from the database, to count on; none is printed.
+    const divers = [...new Set(found.map((row) => `'${String(row.diver)}'`))].join(", ");
+    const [ontario] = await remoteRows(
+      deps,
+      "watched athlete",
+      `SELECT COUNT(*) AS n FROM ${RESULTS} WHERE m.province = 'ON' AND ed.diver_id IN (${divers})`,
+    );
+    yes = Number(ontario?.n) > 0;
   }
-  // Ids from the database, to count on; none is printed.
-  const divers = [...new Set(found.map((row) => String(row.diver)))];
-  if (divers.length === 0) return;
-  const [ontario] = await remoteRows(
-    deps,
-    "watched athlete",
-    `SELECT COUNT(DISTINCT m.id) AS n, COUNT(DISTINCT CASE WHEN m.published = 1 THEN m.id END) AS published
-     FROM ${results} WHERE m.province = 'ON' AND ed.diver_id IN (${divers.map((id) => `'${id}'`).join(", ")})`,
-  );
   deps.log(
-    `watched athlete records: ${divers.length}, Ontario meets on them: ${Number(ontario?.n)} (published: ${Number(ontario?.published)})`,
+    `watched athlete: in every Quebec meet looked at, published, with Ontario results on the same record: ${yes ? "yes" : "no"}`,
   );
 }
 
-export async function report(deps: Deps, watched = WATCHED): Promise<void> {
-  await reportOpening(deps, watched);
+async function reportDataFixes(deps: Deps): Promise<void> {
   const [table] = await remoteRows(
     deps,
     "data fixes",
@@ -423,6 +439,12 @@ export async function report(deps: Deps, watched = WATCHED): Promise<void> {
     const fix = /^\d{4}$/.test(String(row.fix)) ? String(row.fix) : "?";
     deps.log(`live data fix ${fix}: ${String(row.kind)} rows changed: ${Number(row.n)}`);
   }
+}
+
+export async function report(deps: Deps, watched = WATCHED): Promise<void> {
+  await reportDataFixes(deps);
+  await reportMeets(deps);
+  await reportWatched(deps, watched);
 }
 
 if (import.meta.main) {

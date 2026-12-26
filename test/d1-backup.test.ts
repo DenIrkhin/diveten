@@ -198,32 +198,53 @@ describe("D1 backup before a migration", () => {
     expect(lines).toContain("live data fix 0024: entry rows changed: 2");
   });
 
-  test("lists Ontario's meets and finds the watched athlete, printing no person's name", async () => {
-    const { deps, live, lines } = setUp();
-    deps.codeKey = "test-key";
-    live.exec(`
-      UPDATE meet SET start_date = '2016-02-06';
+  /** The seeded meet made a published Quebec one, and the athlete also in a listed booklet's meet. */
+  function withListedMeet(province: "ON" | "QC") {
+    const set = setUp();
+    set.live.exec(`
+      UPDATE meet SET start_date = '2016-02-06', published = 1;
       INSERT INTO source_file VALUES ('s2','${LISTED_BOOKLETS[0]}','h2','2026-01-01','iss_booklet','1','ingested','k','[]');
       INSERT INTO meet (id, slug, name, source_file_id, province, start_date)
-        VALUES ('m2','n','Ontario Open','s2','ON','2024-01-27');
+        VALUES ('m2','n','Ontario Open','s2','${province}','2024-01-27');
+      INSERT INTO meet_source VALUES ('m2','s2');
       INSERT INTO event (id, meet_id, source_ordinal, source_line, title, age_group)
         VALUES ('e2','m2',1,1,'T','A');
       INSERT INTO entry (id, event_id, source_ordinal, source_line, group_name, total, status)
         VALUES ('n2','e2',1,2,'G',10,'ranked');
       INSERT INTO entry_diver VALUES ('n2',0,'d1','a1','SEEDNAME, A');
     `);
-    await report(deps, {
-      code: pageCode("test-key", "SEEDNAME, A"),
-      days: ["2016-02-06", "2016-04-02"],
-    });
+    set.deps.codeKey = "test-key";
+    return set;
+  }
+
+  const seeded = (...days: string[]) => ({ code: pageCode("test-key", "SEEDNAME, A"), days });
+  const WATCHED_LINE =
+    "watched athlete: in every Quebec meet looked at, published, with Ontario results on the same record";
+
+  test("lists a listed booklet's meet and answers once for the watched athlete, naming nobody", async () => {
+    const { deps, lines } = withListedMeet("ON");
+    await report(deps, seeded("2016-02-06"));
     expect(lines).toEqual([
-      "ON meet: 2024-01-27 | Ontario Open | published=0 | results=1 | listed booklet",
-      "listed booklets stored: 1, results: 1",
+      "meet: ON | 2024-01-27 | Ontario Open | published=0 | results=1 | listed booklet",
+      `listed booklets stored: 1 of ${LISTED_BOOKLETS.length}, results on their meets: 1`,
       "listed booklets: athletes otherwise known only outside Ontario: 1",
-      "watched athlete in a Quebec meet of 2016-02-06: yes",
-      "watched athlete in a Quebec meet of 2016-04-02: no",
-      "watched athlete records: 1, Ontario meets on them: 1 (published: 0)",
+      `${WATCHED_LINE}: yes`,
     ]);
+
+    // One of the days missing: the same single answer, no.
+    lines.length = 0;
+    await report(deps, seeded("2016-02-06", "2016-04-02"));
+    expect(lines.at(-1)).toBe(`${WATCHED_LINE}: no`);
+  });
+
+  test("still counts a listed booklet stored as a Quebec meet, and not as elsewhere", async () => {
+    const { deps, live, lines } = withListedMeet("QC");
+    live.exec("DELETE FROM entry_diver WHERE entry_id = 'n1'");
+    await report(deps, seeded("2016-02-06"));
+    expect(lines).toContain(
+      "meet: QC | 2024-01-27 | Ontario Open | published=0 | results=1 | listed booklet",
+    );
+    expect(lines).toContain("listed booklets: athletes otherwise known only outside Ontario: 0");
   });
 
   test("stops when the export fails, without repeating what wrangler printed", async () => {
