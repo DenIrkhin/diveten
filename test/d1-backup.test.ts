@@ -241,3 +241,52 @@ test("0024 changes a listed result's club only while the result is as it was lis
   ]);
   db.close();
 });
+
+test("0026 merges only the club a listed booklet shows, into the one club of the other label", () => {
+  const db = new Database(":memory:");
+  db.exec("PRAGMA foreign_keys = ON");
+  const migrations = join(REPO, "db/migrations");
+  const files = [...new Bun.Glob("*.sql").scanSync(migrations)].sort();
+  for (const name of files.filter((file) => file < "0026")) {
+    db.exec(readFileSync(join(migrations, name), "utf8"));
+  }
+  const fix = readFileSync(join(migrations, "0026_club_data_fixes.sql"), "utf8");
+  // A booklet the NODC pair was read from, taken from the migration's own list.
+  const listed = /\('NODC', '([0-9a-f]{64})'\)/.exec(fix)?.[1];
+  expect(listed).toBeDefined();
+  // NODC of Quebec was read there; NEPEAN OTT is Ontario's only. A same-named club of another
+  // province has no result in a listed booklet.
+  db.query(
+    "INSERT INTO source_file VALUES ('s1','u',?1,'2026-01-01','iss_booklet','1','ingested','k','[]')",
+  ).run(listed as string);
+  db.exec(`
+    INSERT INTO source_file VALUES ('s2','u2','other','2026-01-01','iss_booklet','1','ingested','k','[]');
+    INSERT INTO meet (id, slug, name, source_file_id) VALUES ('m1','m1','M','s1'), ('m2','m2','N','s2');
+    INSERT INTO event (id, meet_id, source_ordinal, source_line, title, age_group)
+      VALUES ('e1','m1',1,1,'T','A'), ('e2','m2',1,1,'T','A');
+    INSERT INTO club (id, code, name, province)
+      VALUES ('from','NODC','NODC','QC'), ('to','NEPEAN OTT','NEPEAN OTT','ON'), ('other','NODC','NODC','BC');
+    INSERT INTO club_alias (club_id, raw_code, normalized, province)
+      VALUES ('from','NODC','NODC','QC'), ('to','NEPEAN OTT','NEPEAN OTT','ON'), ('other','NODC','NODC','BC');
+    INSERT INTO entry (id, event_id, source_ordinal, source_line, group_name, club_id, raw_club, total, status)
+      VALUES ('n1','e1',1,2,'G','from','NODC',10,'ranked'),
+             ('n2','e2',1,2,'G','from','NODC',11,'ranked'),
+             ('n3','e2',2,3,'G','other','NODC',12,'ranked');
+  `);
+  db.exec(fix);
+  expect(db.query("SELECT id, club_id FROM entry ORDER BY id").all()).toEqual([
+    { id: "n1", club_id: "to" },
+    { id: "n2", club_id: "to" },
+    { id: "n3", club_id: "other" },
+  ]);
+  expect(db.query("SELECT club_id, province FROM club_alias ORDER BY province").all()).toEqual([
+    { club_id: "other", province: "BC" },
+    { club_id: "to", province: "ON" },
+    { club_id: "to", province: "QC" },
+  ]);
+  expect(db.query("SELECT id FROM club ORDER BY id").all()).toEqual([
+    { id: "other" },
+    { id: "to" },
+  ]);
+  db.close();
+});
