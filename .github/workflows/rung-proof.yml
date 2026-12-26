@@ -1,0 +1,233 @@
+name: Rung proof
+
+# Written by agent-watch (omnix-settings/rung-proof.ts) onto ONE fixed branch, force-pushed, never opened as a PR and never
+# merged. It proves a CI reviewer rung (the subscription token, the API key) on a real runner with a one-word prompt, and prints one
+# `RUNG-PROOF ...` line per arm for agent-watch to read. The key itself is never printed: only the first 8 hex of its sha256.
+#
+# agent-watch pushes the branch and then dispatches this workflow on it. The push event itself runs nothing (the action refuses
+# `push` events: "Unsupported event type: push"), so the jobs run on workflow_dispatch only.
+#
+# Abuse limits: the jobs run only on a dispatch of the proof branch of this repo, hold no write permission, give the model no tool, cap
+# the reply at 16 tokens and one turn, and use the cheapest model. Whoever can push a branch here can already change a workflow that
+# reads secrets; agent-watch force-pushes this exact file again on every proof, so a changed copy lasts until the next proof.
+
+run-name: "rung proof: ${{ inputs.reason || 'push' }}"
+
+on:
+  push:
+    branches: [agent-watch/rung-proof]
+  workflow_dispatch:
+    inputs:
+      reason:
+        description: Why the proof runs (shown in the run title)
+        type: string
+        default: manual
+
+permissions: {}
+
+concurrency:
+  group: rung-proof
+  cancel-in-progress: false
+
+env:
+  PROOF_MODEL: claude-haiku-5-5
+  PROOF_PROMPT: Reply with the single word ok.
+
+jobs:
+  proof:
+    name: ${{ matrix.arm }}
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/agent-watch/rung-proof' && github.repository == 'DenIrkhin/diveten'
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arm: token, rung: token, secret: CLAUDE_CODE_OAUTH_TOKEN, cli: 'default', kind: '', direct: '' }
+    steps:
+      - name: Checkout the proof branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The arm that pins the CLI installs that exact release and hands its path to the action; the other arms keep the CLI the action brings.
+      - name: Install the pinned CLI
+        id: cli
+        if: matrix.cli != 'default'
+        env:
+          CLI_VERSION: ${{ matrix.cli }}
+        run: |
+          set -euo pipefail
+          npm install --no-audit --no-fund --prefix "$RUNNER_TEMP/cc" "@anthropic-ai/claude-code@${CLI_VERSION}"
+          BIN="$RUNNER_TEMP/cc/node_modules/.bin/claude"
+          echo "installed: $("$BIN" --version)"
+          echo "path=$BIN" >> "$GITHUB_OUTPUT"
+
+      # The raw API call: status, error type and the organisation the credential belongs to. The key never reaches a log.
+      - name: Probe the API
+        id: probe
+        env:
+          CRED: ${{ secrets[matrix.secret] }}
+          RUNG: ${{ matrix.rung }}
+        run: |
+          set -uo pipefail
+          if [ -z "${CRED:-}" ]; then
+            { echo "key=none"; echo "http=000"; echo "org=none"; echo "err=secret-not-set"; echo "errmsg=\"the secret is empty or not set\""; echo "req=none"; } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          KEYHASH=$(printf %s "$CRED" | sha256sum | cut -c1-8)
+          HDRS=$(mktemp); BODY=$(mktemp)
+          if [ "$RUNG" = "token" ]; then
+            AUTH=(-H "authorization: Bearer ${CRED}" -H "anthropic-beta: oauth-2025-04-20")
+            SYSTEM="You are Claude Code, Anthropic's official CLI for Claude."
+          else
+            AUTH=(-H "x-api-key: ${CRED}")
+            SYSTEM="Reply briefly."
+          fi
+          PAYLOAD=$(jq -nc --arg m "$PROOF_MODEL" --arg p "$PROOF_PROMPT" --arg s "$SYSTEM" '{model:$m,max_tokens:8,system:$s,messages:[{role:"user",content:$p}]}')
+          HTTP=$(curl -sS -m 30 -o "$BODY" -D "$HDRS" -w '%{http_code}' https://api.anthropic.com/v1/messages \
+            -H 'anthropic-version: 2023-06-01' -H 'content-type: application/json' "${AUTH[@]}" -d "$PAYLOAD" 2>/dev/null) || HTTP=000
+          ORG=$(grep -i '^anthropic-organization-id:' "$HDRS" | tr -d '\r' | awk '{print $2}' | head -1)
+          REQ=$(grep -i '^request-id:' "$HDRS" | tr -d '\r' | awk '{print $2}' | head -1)
+          # The same call with about 4,000 tokens in: the CLI sends a far bigger request than the one-word probe, and a credit check can differ by size.
+          BIGBODY=$(mktemp)
+          BIGPAYLOAD=$(jq -nc --arg m "$PROOF_MODEL" --arg p "$(yes ok | head -n 4000 | tr '\n' ' ') $PROOF_PROMPT" '{model:$m,max_tokens:8,messages:[{role:"user",content:$p}]}')
+          HTTPB=$(curl -sS -m 30 -o "$BIGBODY" -w '%{http_code}' https://api.anthropic.com/v1/messages \
+            -H 'anthropic-version: 2023-06-01' -H 'content-type: application/json' "${AUTH[@]}" -d "$BIGPAYLOAD" 2>/dev/null) || HTTPB=000
+          RTEXT=$(jq -r '.content[0].text // ""' "$BODY" 2>/dev/null | tr '\n\r"' "   '" | cut -c1-60)
+          RMODEL=$(jq -r '.model // "unknown"' "$BODY" 2>/dev/null || echo unknown)
+          RUSAGE=$(jq -r 'if .usage then "in=\(.usage.input_tokens) out=\(.usage.output_tokens)" else "" end' "$BODY" 2>/dev/null)
+          ERRB=$(jq -r '.error.type // "none"' "$BIGBODY" 2>/dev/null || echo unparsed)
+          ERR=$(jq -r '.error.type // "none"' "$BODY" 2>/dev/null || echo unparsed)
+          MSG=$(jq -r '.error.message // ""' "$BODY" 2>/dev/null | tr '\n\r"' "   '" | cut -c1-160)
+          {
+            echo "key=${KEYHASH}"
+            echo "http=${HTTP}"
+            echo "org=${ORG:-none}"
+            echo "err=${ERR:-none}"
+            echo "http_big=${HTTPB}"
+            echo "err_big=${ERRB:-none}"
+            echo "errmsg=\"${MSG}\""
+            echo "req=${REQ:-none}"
+            echo "rtext=${RTEXT}"
+            echo "rmodel=${RMODEL}"
+            echo "rusage=${RUSAGE}"
+          } >> "$GITHUB_OUTPUT"
+
+      # The Agent SDK on its own (no action, no claude command typed here): the SDK starts its bundled CLI itself, with its own entrypoint name.
+      - name: Agent SDK call
+        id: sdk
+        if: ${{ matrix.kind == 'sdk' }}
+        continue-on-error: true
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets[matrix.secret] }}
+          CLAUDE_CODE_MAX_OUTPUT_TOKENS: "16"
+        run: |
+          set -uo pipefail
+          D="$RUNNER_TEMP/sdk"
+          mkdir -p "$D"
+          npm install --no-audit --no-fund --prefix "$D" @anthropic-ai/claude-agent-sdk@0.3.337 > "$D/install.log" 2>&1 || { echo "stderr: npm install failed" > "$RUNNER_TEMP/direct.err"; exit 1; }
+          cat > "$D/run.mjs" <<'EOF'
+          import { query } from "@anthropic-ai/claude-agent-sdk";
+          import { writeFileSync } from "node:fs";
+          const out = [];
+          for await (const m of query({
+            prompt: process.env.PROOF_PROMPT,
+            options: { model: process.env.PROOF_MODEL, maxTurns: 1, settingSources: [], disallowedTools: ["Bash", "Read", "Write", "Edit", "MultiEdit", "NotebookEdit", "Glob", "Grep", "WebFetch", "WebSearch", "Task", "TodoWrite"] },
+          })) {
+            if (m.type === "system" || m.type === "result") out.push(m);
+          }
+          writeFileSync(process.argv[2], JSON.stringify(out));
+          EOF
+          OUT="$RUNNER_TEMP/sdk.json"
+          (cd "$D" && node run.mjs "$OUT") 2> "$RUNNER_TEMP/direct.err"
+          RC=$?
+          echo "file=$OUT" >> "$GITHUB_OUTPUT"
+          exit $RC
+
+      - name: Direct CLI call, outside the action
+        id: direct
+        if: ${{ matrix.direct }}
+        continue-on-error: true
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets[matrix.secret] }}
+          DIRECT: ${{ matrix.direct }}
+          CLAUDE_CODE_MAX_OUTPUT_TOKENS: "16"
+        run: |
+          set -uo pipefail
+          if [ "$DIRECT" = entrypoint ]; then export CLAUDE_CODE_ENTRYPOINT=claude-code-github-action; fi
+          OUT="$RUNNER_TEMP/direct.jsonl"
+          "$RUNNER_TEMP/cc/node_modules/.bin/claude" -p "$PROOF_PROMPT" --model "$PROOF_MODEL" --max-turns 1 --output-format stream-json --verbose > "$OUT" 2> "$RUNNER_TEMP/direct.err"
+          RC=$?
+          echo "file=$OUT" >> "$GITHUB_OUTPUT"
+          exit $RC
+
+      # One tiny prompt through the pinned action: no tool, one turn, 16 output tokens. Never fails the job by itself; the last step judges.
+      - name: Review step of the action
+        id: review
+        if: ${{ !matrix.direct && !matrix.kind }}
+        continue-on-error: true
+        uses: anthropics/claude-code-action@61a9c274fa7110a66dfafc1bbbced03833eb25fe # the pin of this repo's own reviewer workflow
+        env:
+          CLAUDE_CODE_MAX_OUTPUT_TOKENS: "16"
+        with:
+          claude_code_oauth_token: ${{ matrix.rung == 'token' && secrets[matrix.secret] || '' }}
+          anthropic_api_key: ${{ matrix.rung == 'api' && secrets[matrix.secret] || '' }}
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          path_to_claude_code_executable: ${{ steps.cli.outputs.path }}
+          prompt: ${{ env.PROOF_PROMPT }}
+          display_report: "false"
+          claude_args: |
+            --model ${{ env.PROOF_MODEL }}
+            --max-turns 1
+            --disallowedTools "Bash,Read,Write,Edit,MultiEdit,NotebookEdit,Glob,Grep,WebFetch,WebSearch,Task,TodoWrite"
+
+      - name: Print the proof line
+        if: always()
+        env:
+          ARM: ${{ matrix.arm }}
+          RUNG: ${{ matrix.rung }}
+          KEY: ${{ steps.probe.outputs.key }}
+          HTTP: ${{ steps.probe.outputs.http }}
+          ORG: ${{ steps.probe.outputs.org }}
+          ERR: ${{ steps.probe.outputs.err }}
+          HTTPB: ${{ steps.probe.outputs.http_big }}
+          ERRB: ${{ steps.probe.outputs.err_big }}
+          ERRMSG: ${{ steps.probe.outputs.errmsg }}
+          REQ: ${{ steps.probe.outputs.req }}
+          KIND: ${{ matrix.kind }}
+          RTEXT: ${{ steps.probe.outputs.rtext }}
+          RMODEL: ${{ steps.probe.outputs.rmodel }}
+          RUSAGE: ${{ steps.probe.outputs.rusage }}
+          REVIEW_OUTCOME: ${{ steps.review.outcome }}
+          DIRECT_OUTCOME: ${{ steps.direct.outcome }}
+          SDK_OUTCOME: ${{ steps.sdk.outcome }}
+          EXEC: ${{ steps.review.outputs.execution_file || steps.direct.outputs.file || steps.sdk.outputs.file }}
+        run: |
+          set -uo pipefail
+          CLI=unknown; MODEL=unknown; ISERR=unknown; COST=0; TURNS=0; RESULT=""; KEYSRC=unknown
+          # Whichever of the three call steps ran gives the outcome; a plain Messages API arm is judged from the probe alone.
+          OUTCOME=skipped
+          for o in "$REVIEW_OUTCOME" "$DIRECT_OUTCOME" "$SDK_OUTCOME"; do if [ -n "$o" ] && [ "$o" != skipped ]; then OUTCOME="$o"; fi; done
+          if [ "$KIND" = messages ]; then
+            CLI=none; KEYSRC=messages-api; MODEL="${RMODEL:-unknown}"; COST=none; TURNS=1; RESULT="${RTEXT:-} ${RUSAGE:-}"
+            if [ "${HTTP:-000}" = 200 ] && [ -n "${RTEXT:-}" ]; then OUTCOME=success; ISERR=false; else OUTCOME=failure; ISERR=true; RESULT="${ERRMSG//\"/} ${RESULT}"; fi
+          fi
+          if [ -n "${EXEC:-}" ] && [ -f "$EXEC" ]; then
+            INIT=$(jq -c 'if type=="array" then .[] else . end | select(.type=="system" and .subtype=="init")' "$EXEC" 2>/dev/null | head -1)
+            RES=$(jq -c 'if type=="array" then .[] else . end | select(.type=="result")' "$EXEC" 2>/dev/null | tail -1)
+            CLI=$(jq -r '.claude_code_version // "unknown"' <<< "${INIT:-null}" 2>/dev/null || echo unknown)
+            MODEL=$(jq -r '.model // "unknown"' <<< "${INIT:-null}" 2>/dev/null || echo unknown)
+            KEYSRC=$(jq -r '.apiKeySource // "unknown"' <<< "${INIT:-null}" 2>/dev/null || echo unknown)
+            ISERR=$(jq -r 'if (type=="object" and has("is_error")) then (.is_error|tostring) else "unknown" end' <<< "${RES:-null}" 2>/dev/null || echo unknown)
+            COST=$(jq -r '.total_cost_usd // 0' <<< "${RES:-null}" 2>/dev/null || echo 0)
+            TURNS=$(jq -r '.num_turns // 0' <<< "${RES:-null}" 2>/dev/null || echo 0)
+            RESULT=$(jq -r '[.result // "", ((.errors // [])[]? | tostring)] | join(" | ")' <<< "${RES:-null}" 2>/dev/null | tr '\n\r"' "   '" | cut -c1-200)
+          fi
+          if [ -z "$RESULT" ] && [ -s "$RUNNER_TEMP/direct.err" ]; then RESULT="stderr: $(head -c 300 "$RUNNER_TEMP/direct.err" | tr '\n\r"' "   '")"; fi
+          if [ -z "$RESULT" ] && [ -s "$RUNNER_TEMP/direct.jsonl" ]; then RESULT="stdout: $(tail -c 300 "$RUNNER_TEMP/direct.jsonl" | tr '\n\r"' "   '")"; fi
+          if [ "$CLI" = unknown ] && [ -x "$RUNNER_TEMP/cc/node_modules/.bin/claude" ]; then CLI=$("$RUNNER_TEMP/cc/node_modules/.bin/claude" --version | awk '{print $1}'); fi
+          echo "RUNG-PROOF arm=${ARM} rung=${RUNG} cli=${CLI} key=${KEY:-none} model=${MODEL} http=${HTTP:-000} org=${ORG:-none} err=${ERR:-none} http_big=${HTTPB:-none} err_big=${ERRB:-none} keysrc=${KEYSRC} action=${OUTCOME} is_error=${ISERR} cost=${COST} turns=${TURNS} req=${REQ:-none} errmsg=${ERRMSG:-\"\"} result=\"${RESULT}\""
+          [ "${HTTP:-000}" = 200 ] && [ "$OUTCOME" = success ] && [ "$ISERR" = false ]
