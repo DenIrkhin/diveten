@@ -49,17 +49,22 @@ UPDATE meet SET province = (
     WHEN x.words LIKE '% sk %' OR x.words LIKE '% sask %' OR x.words LIKE '% saskatchewan %'
       OR x.words LIKE '% regina %' OR x.words LIKE '% saskatoon %' THEN 'SK'
     WHEN x.words LIKE '% manitoba %' OR x.words LIKE '% winnipeg %' THEN 'MB'
-    WHEN x.words LIKE '% nl %' OR x.words LIKE '% newfoundland %' OR x.words LIKE '% st john %'
+    WHEN x.words LIKE '% nl %' OR x.words LIKE '% newfoundland %'
       OR x.words LIKE '% st johns %' OR x.words LIKE '% st john''s %' THEN 'NL'
     ELSE 'QC'
   END
   FROM (
+    -- `file` is the address after its last '/'.
     SELECT sf.url AS url,
-      ' ' || replace(replace(lower(meet.name), '-', ' '), ',', ' ') || ' ' AS title,
-      replace(lower(COALESCE(meet.venue, '')), ',', ' ,') || ' ' AS place,
       ' ' || replace(replace(replace(replace(replace(replace(replace(
-          lower(meet.name || ' ' || COALESCE(meet.venue, '') || ' ' || sf.url),
-          ',', ' '), '.', ' '), '-', ' '), '_', ' '), '/', ' '), '(', ' '), ')', ' ') || ' ' AS words
+          lower(meet.name), ',', ' '), '.', ' '), '-', ' '), '/', ' '), ':', ' '), '(', ' '), ')', ' ')
+        || ' ' AS title,
+      replace(replace(lower(COALESCE(meet.venue, '')), ', ', ','), ',', ' , ') || ' ' AS place,
+      ' ' || replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(
+          lower(meet.name || ' ' || COALESCE(meet.venue, '') || ' '
+            || replace(sf.url, rtrim(sf.url, replace(sf.url, '/', '')), '')),
+          '%20', ' '), 'st. ', 'st '), ',', ' '), '.', ' '), '-', ' '), '_', ' '), '/', ' '), ':', ' '),
+          '(', ' '), ')', ' ') || ' ' AS words
     FROM source_file sf WHERE sf.id = meet.source_file_id
   ) x
 );

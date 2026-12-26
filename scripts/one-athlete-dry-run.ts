@@ -29,7 +29,8 @@ const db = new Database(dbPath, { readonly: true });
 const observations = db
   .query<DiverObservation, []>(
     `SELECT DISTINCT m.source_file_id AS sourceFileId, ed.alias_id AS aliasId,
-       da.normalized, ed.diver_id AS diverId, d.sex, e.club_id AS clubId, da.raw_name AS rawName
+       da.normalized, da.province, ed.diver_id AS diverId, d.sex, e.club_id AS clubId,
+       da.raw_name AS rawName
      FROM entry_diver ed JOIN entry e ON e.id = ed.entry_id JOIN event ev ON ev.id = e.event_id
        JOIN meet m ON m.id = ev.meet_id JOIN diver_alias da ON da.id = ed.alias_id
        JOIN diver d ON d.id = ed.diver_id

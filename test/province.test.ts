@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { CLUB_HOMES, meetProvince, PROVINCES, type Province } from "../src/domain/province.ts";
 import type { ParsedBooklet } from "../src/domain/types.ts";
+import { planFrenchMerges } from "../src/match/french.ts";
 import { parseIssBooklet } from "../src/parsers/iss-booklet.ts";
 import { storeBookletAtomic } from "../worker/store.ts";
 import {
@@ -245,6 +246,76 @@ describe("provinces in the Worker", () => {
     expect(await res.json()).toMatchObject({ inserted: 0 });
   });
 
+  test("another province's namesake never stops a province's own two spellings from merging", () => {
+    const observation = (aliasId: string, normalized: string, province: Province) => ({
+      sourceFileId: "f",
+      aliasId,
+      diverId: `diver-${aliasId}`,
+      normalized,
+      sex: "F" as const,
+      clubId: null,
+      province,
+    });
+    const plan = planFrenchMerges(
+      [
+        observation("a", "X, ANNE MARIE", "ON"),
+        observation("b", "X, ANNE-MARIE", "QC"),
+        observation("c", "X, ANNE MARIE", "QC"),
+      ],
+      [],
+    );
+    expect(plan.pairs).toEqual([{ aliasA: "b", aliasB: "c" }]);
+  });
+
+  test("a re-read keeps the diver who held a name, though the club is another province's", async () => {
+    const sha256 = "e".repeat(64);
+    const booklet = (total: number) => {
+      const b = meetOf("Coupe Printemps", "Laval, Qc", [["MOVED, Kim", "TDA"]]);
+      b.events[0].entries[0].total = total;
+      return b;
+    };
+    const read = (b: ParsedBooklet, parserVersion: string, reread: boolean) =>
+      storeBookletAtomic(
+        worker.db,
+        { url: URL_UNTOLD, sha256, fetchedAt: "2026-10-05T00:00:00Z", parserVersion },
+        b,
+        { reread },
+      );
+    await read(booklet(50), "1.12.0", false);
+    // As the migration leaves an athlete whose newest club is in Quebec.
+    await worker.db.batch([
+      worker.db.prepare("UPDATE diver_alias SET province = 'QC' WHERE normalized = 'MOVED, KIM'"),
+      worker.db.prepare("UPDATE diver SET province = 'QC' WHERE display_name = 'MOVED, Kim'"),
+    ]);
+    const before = await rows(
+      "SELECT diver_id, province FROM diver_alias WHERE normalized = 'MOVED, KIM'",
+    );
+    await read(booklet(51), "1.13.0", true);
+    expect(
+      await rows("SELECT diver_id, province FROM diver_alias WHERE normalized = 'MOVED, KIM'"),
+    ).toEqual(before);
+  });
+
+  test("hiding an athlete hides the stored namesakes of other provinces", async () => {
+    const [{ diver_id }] = await rows<{ diver_id: string }>(
+      "SELECT diver_id FROM diver_alias WHERE normalized = 'ROY, ANA' AND province = 'QC'",
+    );
+    const res = await worker.fetch(`/admin/api/divers/${diver_id}/hide`, {
+      method: "POST",
+      headers: { ...owner, "content-type": "application/json", origin: worker.url.origin },
+      body: "{}",
+    });
+    expect(res.status).toBe(200);
+    expect(
+      await rows(
+        "SELECT d.hidden, d.hidden_by_reread AS listed, a.province FROM diver d JOIN diver_alias a ON a.diver_id = d.id WHERE a.normalized = 'ROY, ANA' ORDER BY a.province",
+      ),
+    ).toEqual([
+      { hidden: 1, listed: 1, province: "ON" },
+      { hidden: 1, listed: 0, province: "QC" },
+    ]);
+  });
+
   test("a new namesake of a hidden athlete in another province is hidden too", async () => {
     await worker.db
       .prepare(
@@ -300,6 +371,11 @@ describe("migration 0020 on stored rows", () => {
     ["Championnat provincial Espoir", "Terrebonne, 2026", URL_UNTOLD],
     ["2025 Marc LePoole Sting", "Victoria, Canada", URL_UNTOLD],
     ["Winter Meet", "", "https://diving.ca/x/Winter-Meet-St-Johns-NL.pdf"],
+    ["Canada Cup/Coupe Canada", "Windsor, Ontario", URL_UNTOLD],
+    ["St. John's Open", "Aquatic Centre", URL_UNTOLD],
+    ["Winter Meet", "Aquatic Centre,BC", URL_UNTOLD],
+    ["Autumn Meet", "", "https://diving.ca/ontario/Autumn%20Meet.pdf"],
+    ["Autumn Meet", "", "https://diving.ca/x/Autumn%20Meet%20Regina.pdf"],
   ];
 
   test("gives meets, clubs and divers the province the Worker would", async () => {

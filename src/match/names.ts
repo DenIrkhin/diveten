@@ -1,3 +1,4 @@
+import { DEFAULT_PROVINCE, type Province } from "../domain/province.ts";
 import type { CandidatePairInput, DiverObservation } from "../ingest/types.ts";
 
 export function normalizeName(raw: string): string {
@@ -99,13 +100,25 @@ export function oneEditCandidates(observations: DiverObservation[]): CandidatePa
   return Array.from(candidateMap.values());
 }
 
+/** The observations of each province apart: names are paired within one province only. */
+export function byProvince(observations: DiverObservation[]): DiverObservation[][] {
+  const groups = new Map<Province, DiverObservation[]>();
+  for (const obs of observations) {
+    const province = obs.province ?? DEFAULT_PROVINCE;
+    const group = groups.get(province);
+    if (group) group.push(obs);
+    else groups.set(province, [obs]);
+  }
+  return [...groups.values()];
+}
+
 /**
  * Pairs a name printed without a comma (`JANE DOE`, `DOE JANE`) with another diver's
  * `LAST, FIRST` name across all booklets: at every word break, the name with `, ` at the break,
  * in place or with the words before it moved after it. F never pairs with M; X pairs with either.
  */
 export function nameOrderCandidates(observations: DiverObservation[]): CandidatePairInput[] {
-  // normalized name -> its first observation; diver_alias.normalized is unique, so one per alias
+  // normalized name -> its first observation; a name is one alias within a province
   const byName = new Map<string, DiverObservation>();
   for (const obs of observations) {
     if (!byName.has(obs.normalized)) byName.set(obs.normalized, obs);
@@ -134,6 +147,10 @@ export function nameOrderCandidates(observations: DiverObservation[]): Candidate
 
 /** Every candidate pair: the one-edit pairs as before, then name-order pairs not already among them. */
 export function generateCandidates(observations: DiverObservation[]): CandidatePairInput[] {
+  return byProvince(observations).flatMap(provinceCandidates);
+}
+
+function provinceCandidates(observations: DiverObservation[]): CandidatePairInput[] {
   const pairs = oneEditCandidates(observations);
   const seen = new Set(pairs.map((p) => `${p.aliasA}::${p.aliasB}`));
   for (const p of nameOrderCandidates(observations)) {

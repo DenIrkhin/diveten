@@ -5,6 +5,7 @@ import type { Sex } from "../domain/types.ts";
 import type { AliasPair, DiverObservation } from "../ingest/types.ts";
 import { normalizeClub } from "./clubs.ts";
 import { accentCount, frenchKeys } from "./french.ts";
+import { byProvince } from "./names.ts";
 
 /**
  * `same`: one French key. `junk`: equal once an age class (`19+`), `(M)`/`(NM)` or a zero typed for
@@ -229,6 +230,16 @@ export interface VariantPlan {
 
 /** Alias pairs of two divers whose names are variants, at least one of the two new. */
 export function planNameVariantPairs(input: VariantPlanInput): VariantPlan {
+  const plans = byProvince(input.observations).map((observations) =>
+    provinceVariantPairs({ ...input, observations }),
+  );
+  return {
+    pairs: plans.flatMap((plan) => plan.pairs),
+    ambiguous: plans.flatMap((plan) => plan.ambiguous),
+  };
+}
+
+function provinceVariantPairs(input: VariantPlanInput): VariantPlan {
   const root = (id: string): string => {
     const seen = new Set<string>();
     let current = id;

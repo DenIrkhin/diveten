@@ -110,10 +110,29 @@ function diverPools(booklet: ParsedBooklet, meet: Province) {
     entryHome(entry) ?? homes.get(normalized) ?? fallback;
 }
 
+/** The province each diver and club name already has in the meets a re-read replaces. */
+interface HeldNames {
+  divers: ReadonlyMap<string, Province>;
+  clubs: ReadonlyMap<string, Province>;
+}
+
+const NOTHING_HELD: HeldNames = { divers: new Map(), clubs: new Map() };
+
+/** Each name's province; a name those meets hold in two provinces says nothing. */
+function soleProvinces(rows: Array<{ normalized: string; province: Province }>) {
+  const found = new Map<string, Province | null>();
+  for (const { normalized, province } of rows) {
+    const seen = found.get(normalized);
+    found.set(normalized, seen === undefined || seen === province ? province : null);
+  }
+  return new Map([...found].filter((entry): entry is [string, Province] => entry[1] !== null));
+}
+
 /**
  * Club, diver, event, entry, entry-diver and dive inserts for one parsed booklet. Result ids start
  * with `slug`; divers and clubs are matched through their current aliases of one province, never
- * recreated.
+ * recreated. A re-read keeps the diver or club who held a name in the meet (`held`), so one who has
+ * changed province since is not split.
  */
 function buildResultStatements(
   db: Kysely<Database>,
@@ -122,9 +141,11 @@ function buildResultStatements(
   slug: string,
   meetId: string,
   oldAliasIds: string[] = [],
+  held: HeldNames = NOTHING_HELD,
 ): ResultStatements {
   const queries: CompiledQuery[] = [];
-  const clubPool = (rawClub: string) => clubHome(rawClub) ?? province;
+  const clubPool = (rawClub: string) =>
+    held.clubs.get(normalizeClub(rawClub)) ?? clubHome(rawClub) ?? province;
   // Rows carry `p` only when their province is not the meet's ("*": any), so a meet at home adds
   // no bytes to the chunks.
   const sent = (pool: Province | null) => (pool === province ? undefined : (pool ?? "*"));
@@ -204,7 +225,9 @@ function buildResultStatements(
     seenF: boolean;
     seenM: boolean;
   }
-  const poolOf = diverPools(booklet, province);
+  const printedPool = diverPools(booklet, province);
+  const poolOf = (entry: BookletEntry, normalized: string) =>
+    held.divers.get(normalized) ?? printedPool(entry, normalized);
   const diverMap = new Map<string, DiverAccumulator>();
 
   for (const event of booklet.events) {
@@ -689,16 +712,25 @@ export async function storeBookletAtomic(
       touchedMeets = affected;
       slug = survivor.slug;
       meetId = survivor.id;
-      oldAliasIds = (
-        await db
-          .selectFrom("entry_diver as ed")
-          .innerJoin("entry as en", "en.id", "ed.entry_id")
-          .innerJoin("event as ev", "ev.id", "en.event_id")
-          .select("ed.alias_id")
-          .distinct()
-          .where("ev.meet_id", "in", affected)
-          .execute()
-      ).map((row) => row.alias_id);
+      const oldAliases = await db
+        .selectFrom("entry_diver as ed")
+        .innerJoin("entry as en", "en.id", "ed.entry_id")
+        .innerJoin("event as ev", "ev.id", "en.event_id")
+        .innerJoin("diver_alias as da", "da.id", "ed.alias_id")
+        .select(["ed.alias_id", "da.normalized", "da.province"])
+        .distinct()
+        .where("ev.meet_id", "in", affected)
+        .execute();
+      oldAliasIds = oldAliases.map((row) => row.alias_id);
+      const oldClubs = await db
+        .selectFrom("entry as en")
+        .innerJoin("event as ev", "ev.id", "en.event_id")
+        .innerJoin("club_alias as ca", "ca.club_id", "en.club_id")
+        .select(["ca.normalized", "ca.province"])
+        .distinct()
+        .where("ev.meet_id", "in", affected)
+        .execute();
+      const held = { divers: soleProvinces(oldAliases), clubs: soleProvinces(oldClubs) };
       // The guard also pins the loser's fingerprint through the matching-meet check above.
       const entryIds = sql`SELECT en.id FROM entry en JOIN event ev ON ev.id = en.event_id WHERE ev.meet_id IN (${sql.join(affected)})`;
       const fixedPlanned =
@@ -769,7 +801,7 @@ export async function storeBookletAtomic(
                 province = ${province}
             WHERE id = ${survivor.id}`.compile(db),
       );
-      results = buildResultStatements(db, booklet, province, slug, meetId, oldAliasIds);
+      results = buildResultStatements(db, booklet, province, slug, meetId, oldAliasIds, held);
       queries.push(...results.queries);
     }
   }

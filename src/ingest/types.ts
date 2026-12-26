@@ -1,3 +1,4 @@
+import type { Province } from "../domain/province.ts";
 import type { ParsedBooklet, Sex } from "../domain/types.ts";
 
 export interface IngestSource {
@@ -69,6 +70,8 @@ export type IngestResponse =
 export interface DiverObservation {
   sourceFileId: string;
   aliasId: string;
+  /** The province the alias's name is matched in; absent from a Worker without provinces. */
+  province?: Province;
   normalized: string;
   diverId: string;
   sex: Sex;

@@ -404,7 +404,7 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
           eb("d.display_name", "like", `%${q}%`),
         ]),
       )
-      .select(["d.id", "d.display_name", "d.sex", "d.hidden"])
+      .select(["d.id", "d.display_name", "d.sex", "d.hidden", "d.province"])
       .distinct()
       .orderBy("d.display_name", "asc")
       .limit(51)
@@ -416,6 +416,7 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
       displayName: r.display_name,
       sex: r.sex,
       hidden: r.hidden === 1,
+      province: r.province,
     }));
     return Response.json({ divers: items, hasMore }, { status: 200, headers: ADMIN_HEADERS });
   }
@@ -787,6 +788,14 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
         .set({ hidden: 1, hidden_by_reread: 0 })
         .where("id", "=", diverId)
         .compile(),
+      // A namesake of another province may be the same person: hidden too, and listed on
+      // /admin/status for the owner to keep hidden or unhide.
+      sql`UPDATE diver SET hidden = 1, hidden_by_reread = 1
+          WHERE hidden = 0 AND id IN (
+            SELECT other.diver_id FROM diver_alias own
+            JOIN diver_alias other
+              ON other.normalized = own.normalized AND other.province <> own.province
+            WHERE own.diver_id = ${diverId})`.compile(db),
       bumpDataVersion(db),
     ]);
     return Response.json(
