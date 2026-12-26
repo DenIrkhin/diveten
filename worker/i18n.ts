@@ -607,7 +607,7 @@ export const ADMIN_TEXT: Record<Lang, Record<AdminKey, string>> = {
     statusKindLinesPlural: "lignes {lines}",
     statusHiddenTitle: "Athlètes masqués automatiquement",
     statusHiddenDesc:
-      "Masqués parce qu'ils peuvent être un athlète masqué : créés par une relecture dans une compétition qui en comptait un, ou homonymes d'un athlète masqué d'une autre province. Gardez-les masqués, ou réaffichez-les s'il s'agit d'un autre athlète.",
+      "Masqués parce qu'ils peuvent être un athlète masqué\u00A0: créés par une relecture dans une compétition qui en comptait un, ou homonymes d'un athlète masqué d'une autre province. Gardez-les masqués, ou réaffichez-les s'il s'agit d'un autre athlète.",
     statusHiddenNone: "Aucun athlète en attente.",
     keepHidden: "Garder masqué",
   },

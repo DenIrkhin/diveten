@@ -3477,7 +3477,13 @@ process.exit(code);
     // nightly.ts imports the shared budget module, which imports the club and name normalizers.
     await mkdir(join(repoDir, "src", "ingest"), { recursive: true });
     await mkdir(join(repoDir, "src", "match"), { recursive: true });
-    for (const file of ["ingest/budget.ts", "match/clubs.ts", "match/names.ts"]) {
+    await mkdir(join(repoDir, "src", "domain"), { recursive: true });
+    for (const file of [
+      "domain/province.ts",
+      "ingest/budget.ts",
+      "match/clubs.ts",
+      "match/names.ts",
+    ]) {
       await copyFile(join(REPO_ROOT, "src", file), join(repoDir, "src", file));
     }
 
