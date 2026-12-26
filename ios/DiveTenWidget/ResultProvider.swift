@@ -65,6 +65,7 @@ enum WidgetAPI {
     /// `province`: where the name search looks.
     static func client(province: Province = .qc) -> APIClient {
         let token = Keychain.readToken()
+        let isOpen = Keychain.readWidgetSettings().open == true
         #if DEBUG
         if let token, token.hasPrefix(Keychain.widgetFixturesPrefix) {
             let fixtures = URL(filePath: String(token.dropFirst(Keychain.widgetFixturesPrefix.count)))
@@ -72,7 +73,7 @@ enum WidgetAPI {
             return APIClient(baseURL: Site.url, token: token, province: province, transport: files, store: store)
         }
         #endif
-        return APIClient(baseURL: Site.url, token: token, province: province, store: store)
+        return APIClient(baseURL: Site.url, token: token, isOpen: isOpen, province: province, store: store)
     }
 }
 
@@ -101,7 +102,7 @@ struct ResultProvider: AppIntentTimelineProvider {
     private func content(diver: String?, lang: Lang) async -> ResultTimelineEntry.Content {
         let client = WidgetAPI.client()
         // Signed out: nothing read with the old sign-in stays on the device, as in the app.
-        guard client.token != nil else {
+        guard client.token != nil || client.isOpen else {
             WidgetAPI.store.removeAll()
             return .signIn
         }

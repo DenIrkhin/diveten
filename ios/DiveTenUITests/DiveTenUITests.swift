@@ -255,6 +255,21 @@ final class DiveTenUITests: XCTestCase {
             "\(isPhone ? "diveten-iPhone" : "diveten-iPad") failure=\"\(error.label)\" welcome=\(welcomeShown) \(proof) failed_exchange_api=not-sent")
     }
 
+    /// The site open without a sign-in: a launch with no token shows Compétitions, with no welcome
+    /// page to get past, and Réglages has no account to show or leave.
+    @MainActor
+    func testOpenSiteNeedsNoSignIn() throws {
+        let app = launch(["-ui-testing-open"])
+        XCTAssertTrue(row(app, "meets.row", "Omnium de Sainte-Ondine 2026").waitForExistence(timeout: 10))
+        XCTAssertFalse(element(app, "signin.welcome").exists)
+        openSettings(app)
+        XCTAssertTrue(app.buttons["settings.close"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["settings.signOut"].exists)
+        XCTAssertFalse(app.staticTexts["settings.email"].exists)
+        logCheck("A7", "\(isPhone ? "diveten-iPhone" : "diveten-iPad") open meets=yes welcome=no signOut=no")
+        shot(app, "fr", "open-settings")
+    }
+
     /// Sign out in Réglages shows the welcome page.
     @MainActor
     func testSignOutShowsWelcomePage() throws {

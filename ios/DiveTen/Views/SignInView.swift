@@ -1,7 +1,7 @@
 import AuthenticationServices
 import SwiftUI
 
-/// The welcome page, in place of the tabs while there is no token: at first launch, after Sign out,
+/// The welcome page, in place of the tabs while there is no token and the site asks for one: at first launch, after Sign out,
 /// after leaving the sample data, and when Access refuses the token. One tap on "Se connecter"
 /// starts the login (`AppModel.signIn(with:)`: Safari's ephemeral login sheet, where a passkey or an
 /// emailed code both work, then the code exchange of api/v1/README.md, App sign-in). Under it,
