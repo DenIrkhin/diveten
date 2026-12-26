@@ -365,6 +365,19 @@ Migrations live in `db/migrations/*.sql` and are applied before running code:
   runner temporary directory.
   `deploy.yml` applies remote migrations (`--remote`) before running
   `wrangler deploy`. If a migration fails, deployment halts. Deployments do not cancel in-progress runs.
+  Before that step, `bun scripts/d1-backup.ts` runs when a migration is pending, and on every
+  manual run: it prints the database's Time Travel bookmark, exports the database, keeps the
+  export in the `diveten-raw` bucket under `d1-backups/` (a warning if the token is refused there),
+  restores it into a throwaway SQLite file, compares the row counts with the live ones, prints the
+  numbers of `scripts/mixed-pages-count.sql` (a warning if that query no longer runs), and applies
+  the pending migrations to a copy. A
+  migration named `*_data_fixes.sql` fails the deploy if it would move any result to another
+  athlete. The database answers nothing else while it is exported, so merge a migration at a quiet
+  hour. The export holds personal data: it is never an artifact or a log line, and the runner's
+  copy is deleted at the end of the job. The copy in the bucket has no expiry: it stays until it is
+  deleted by hand, and the Worker serves nothing under `d1-backups/`. To go back to the bookmark:
+  `bunx wrangler d1 time-travel restore diveten --bookmark=<bookmark>` (the owner's decision: it
+  also undoes everything written since).
   Before the migration step it validates the Access variables, including a distinct admin AUD in
   separate mode, so a bad variable stops the deploy with production untouched.
   It runs on every push to `main`. A manual run needs `main` too: the job's `if` skips any other
@@ -388,13 +401,16 @@ Migrations live in `db/migrations/*.sql` and are applied before running code:
   `entry_diver` and `merge_candidate` so a name is unique within one province; every id is kept, and
   every meet already published is marked to stay visible to everyone), then `0021_namesakes` (rebuilds
   `diver_alias`, `entry_diver` and `merge_candidate` so two divers of a province can share a name;
-  every id and result is kept) and `0022_short_names` (the short-name switch, off; to turn it on, run
-  `UPDATE name_display SET short_under14 = 1 WHERE id = 1` in the D1 console), then
+  every id and result is kept), `0022_short_names` (the short-name switch, off; to turn it on, run
+  `UPDATE name_display SET short_under14 = 1 WHERE id = 1` in the D1 console),
   `0023_province_links`, which rewrites stored results once: another province's results leave the
   record of a diver known elsewhere for a new one, offered in admin > Duplicates, and merging the pair
-  undoes it (note the database's restore point first: `wrangler d1 time-travel info diveten`).
+  undoes it (note the database's restore point first: `wrangler d1 time-travel info diveten`;
   `diver_split` keeps what was copied from what, so undoing an older merge still returns every
-  result. `0003` adds
+  result), and `0024_booklet_data_fixes` (corrects listed stored results, club links, dives and two
+  meets' dates, and unpublishes three second copies of meets, each only where the row still holds its
+  old value; records old and new values in `data_fix_log`, from which a later migration can take them
+  back; changes nothing on an empty database). `0003` adds
   `meet.results_fingerprint` (NULL until a real parse supplies it) and the `meet_source` table, and
   links every existing meet to its file. `0004` rebuilds `event`, `entry`, `entry_diver` and `dive` to
   allow the `handstand` event kind, the `visitor` entry status and team members past position 1, and

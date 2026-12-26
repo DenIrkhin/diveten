@@ -170,8 +170,12 @@ function knownDivers(
   year: number | null,
   pool: Province | null,
   taken: ReadonlySet<string>,
+  meet: Province,
+  provinces: Map<string, Set<Province>>,
 ) {
   const known = new Map<string, KnownDiver & { reread: Appearance[] }>();
+  // At a national meet namesakes of several home provinces fit, and where they dived says nothing.
+  const oneHome = pool !== null || new Set(aliases.map((a) => a.province)).size === 1;
   for (const alias of aliases) {
     if (pool !== null && alias.province !== pool) continue;
     const diver = known.get(alias.diver_id) ?? {
@@ -195,6 +199,15 @@ function knownDivers(
     }
     known.set(alias.diver_id, diver);
   }
+  for (const [diverId, diver] of known) {
+    const seen = provinces.get(diverId);
+    // A result in a meet being read again is one of this province's too.
+    const here = (seen?.has(meet) ?? false) || diver.reread.length > 0;
+    diver.local = here && oneHome;
+    // Another province's meet adds nothing to a diver known only from elsewhere: it gets a record
+    // of its own, offered as a duplicate until the owner joins the two.
+    if (meet !== DEFAULT_PROVINCE && seen !== undefined && !here) diver.taken = true;
+  }
   return known;
 }
 
@@ -208,6 +221,7 @@ async function eitherPairs(
   held: HeldResult[],
   year: number | null,
   replacedMeets: string[],
+  meet: Province,
 ): Promise<Set<string>> {
   const heldNames = new Set(held.map((row) => row.normalized));
   const pairs = printed.filter(
@@ -216,7 +230,7 @@ async function eitherPairs(
   const either = new Set<string>();
   if (pairs.length === 0) return either;
   const names = [...new Set(pairs.map((p) => p.normalized))];
-  const { aliases, history } = await storedNamesakes(d1, names, replacedMeets);
+  const { aliases, history, provinces } = await storedNamesakes(d1, names, replacedMeets);
   const byName = Map.groupBy(aliases, (a) => a.normalized);
   const heldBy = Map.groupBy(held, (row) => row.alias_id);
   for (const p of pairs) {
@@ -227,10 +241,13 @@ async function eitherPairs(
       year,
       p.pool,
       new Set(),
+      meet,
+      provinces,
     );
     const stored = [...known.values()].map((d) => ({
       sex: d.sex,
       entries: [...d.entries, ...d.reread],
+      local: d.local,
     }));
     const read = printed
       .filter((other) => other.normalized === p.normalized)
@@ -329,7 +346,7 @@ export async function matchDivers(
   });
 
   const normalizedNames = [...new Set(printed.map((p) => p.normalized))];
-  const either = await eitherPairs(d1, printed, held, year, replacedMeets);
+  const either = await eitherPairs(d1, printed, held, year, replacedMeets, province);
   const aliasOf = keptAliases(printed, held, either);
   const matches: DiverMatches = { aliasOf, newDivers: [], doubts: [], normalizedNames };
   const unmatched = printed.filter((p) => !aliasOf.has(p.slot));
@@ -369,17 +386,22 @@ export async function matchDivers(
   );
   for (const group of groups) {
     const { pool, normalized } = group[0] as Printed;
-    const known = knownDivers(byName.get(normalized) ?? [], history, heldBy, year, pool, taken);
-    for (const [diverId, diver] of known) {
-      const seen = provinces.get(diverId);
-      // A result in a meet being read again is one of this province's too.
-      diver.local = (seen?.has(province) ?? false) || diver.reread.length > 0;
-      // Another province's meet adds nothing to a diver known only from elsewhere: it gets a
-      // record of its own, offered as a duplicate until the owner joins the two.
-      if (province !== DEFAULT_PROVINCE && seen !== undefined && !diver.local) diver.taken = true;
-    }
+    const known = knownDivers(
+      byName.get(normalized) ?? [],
+      history,
+      heldBy,
+      year,
+      pool,
+      taken,
+      province,
+      provinces,
+    );
     const slots = new Map(group.map((p) => [p.appearance, p.slot]));
-    const people = assignDivers([...slots.keys()], [...known.values()]);
+    const people = assignDivers(
+      [...slots.keys()],
+      [...known.values()],
+      new Set(group.filter((p) => either.has(p.slot)).map((p) => p.appearance)),
+    );
     const aliasIds: string[] = [];
     const created: Array<[NewDiver, number[], string[]]> = [];
     for (const person of people) {

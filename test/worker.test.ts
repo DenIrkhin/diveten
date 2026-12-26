@@ -9399,6 +9399,8 @@ describe("Worker re-read of stored booklets and one meet per set of results", ()
     expect(before).toHaveLength(1);
 
     await applyMigration(worker.db, "0010_hand_merge_undo.sql");
+    // 0023 adds `diver_split`, which an undo reads.
+    await applyMigration(worker.db, "0023_province_links.sql");
 
     expect(await undoRows()).toEqual(before);
     expect(
