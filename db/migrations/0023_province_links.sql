@@ -140,13 +140,17 @@ WITH moved (alias_id, as_id) AS (
 SELECT lower(hex(randomblob(16))), MIN(x, y), MAX(x, y), score, status FROM (
   SELECT COALESCE(a.as_id, c.alias_a) AS x, COALESCE(b.as_id, c.alias_b) AS y, c.score, c.status
   FROM merge_candidate c
+  JOIN diver_alias da ON da.id = c.alias_a
+  JOIN diver_alias db ON db.id = c.alias_b
   LEFT JOIN moved a ON a.alias_id = c.alias_a
   LEFT JOIN moved b ON b.alias_id = c.alias_b
-  WHERE c.status IN ('open', 'rejected') AND (a.alias_id IS NOT NULL OR b.alias_id IS NOT NULL)
+  -- A pair since merged by hand is within one record, and says nothing about its copies.
+  WHERE c.status IN ('open', 'rejected') AND da.diver_id <> db.diver_id
+    AND (a.alias_id IS NOT NULL OR b.alias_id IS NOT NULL)
 );
 
--- One pair per new record with the record it left. New records sharing a home that is not that
--- record's are also paired with the first of them, or the reconcile pass would merge them.
+-- One pair per new record with the record it left. Two new records of one home that is not that
+-- record's are offered to each other too, since a later booklet cannot tell them apart.
 INSERT OR IGNORE INTO merge_candidate (id, alias_a, alias_b, score, status)
 SELECT lower(hex(randomblob(16))), MIN(MIN(alias_id), MIN(new_id)), MAX(MIN(alias_id), MIN(new_id)),
   1, 'open'

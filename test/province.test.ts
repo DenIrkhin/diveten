@@ -942,6 +942,16 @@ describe("migration 0023 on stored links", () => {
              JOIN diver_alias a ON a.id = ed.alias_id WHERE ed.entry_id = 'r9'`,
         ),
       ).toEqual([{ diver: "gone", owner: "gone" }]);
+      // No pair is left inside the restored diver, and the split record is offered to both.
+      const after = await all<{ a: string; b: string }>(
+        `SELECT a.diver_id AS a, b.diver_id AS b FROM merge_candidate c
+           JOIN diver_alias a ON a.id = c.alias_a JOIN diver_alias b ON b.id = c.alias_b
+         WHERE c.status = 'open'`,
+      );
+      expect(after.filter((pair) => pair.a === pair.b)).toEqual([]);
+      expect(after.map((pair) => `${[pair.a, pair.b].sort()}`)).toEqual(
+        expect.arrayContaining([`${["known", mb.diver].sort()}`, `${["gone", mb.diver].sort()}`]),
+      );
       expect(await all("SELECT * FROM pragma_foreign_key_check")).toEqual([]);
     } finally {
       jwtIssuer.close();
