@@ -180,11 +180,15 @@ export function assignDivers(
     let pick: number | undefined;
     if (cluster.pair !== undefined) return pick;
     if (sameHistory.length === 1) pick = sameHistory[0];
-    else if (sameHistory.length === 0 && free.length === 1) {
+    // Never by elimination: a result that fits two people of the booklet, or a second stored diver
+    // who already has another result of it, is not the last one's.
+    else if (sameHistory.length === 0 && free.length === 1 && cluster.couldBe.length === 0) {
       const only = free[0] as number;
       const own = cluster.clubs.length === 0 || (knownClubs[only] as string[]).length === 0;
-      const stored = (known[only] as KnownDiver).entries;
-      if (own && !clubsApart(cluster.appearances, stored)) pick = only;
+      const possible = (fitting[c] as number[]).filter(
+        (i) => !clubsApart(cluster.appearances, (known[i] as KnownDiver).entries),
+      );
+      if (own && possible.length === 1 && possible[0] === only) pick = only;
     }
     if (pick !== undefined) taken.add(pick);
     return pick;
