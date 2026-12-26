@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- A new or changed booklet is read more completely: a club printed after its tier mark ("T1")
+  is the club itself, a group code with a tier is no longer taken for a club, and dive lines with
+  no position letter, a dot for the difficulty or a score run into it are read. Booklets already
+  stored are not read again.
 - Ontario, British Columbia, Alberta, Saskatchewan, Manitoba and Newfoundland and Labrador: each
   meet, club and diver now has a province, and same-named divers or clubs of two provinces stay
   apart. Only the owner's account sees the other provinces for now; everyone else sees Quebec and
