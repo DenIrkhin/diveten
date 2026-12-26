@@ -152,8 +152,9 @@ jobs:
       # The export holds personal data: it stays on the runner until the job ends, never stored
       # elsewhere, an artifact or a log line.
       - name: Back up D1 and prove the backup
-        # A backup of the whole database takes a few minutes; a step that hangs stops here.
-        timeout-minutes: 10
+        # A backup of the whole database takes a few minutes; a step that hangs stops here, before
+        # anything is changed.
+        timeout-minutes: 8
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.DIVETEN_CF_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
