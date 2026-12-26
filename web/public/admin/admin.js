@@ -2529,57 +2529,205 @@ function buildDiverRow(d) {
     });
     actions.appendChild(unhideBtn);
   } else {
-    const hideBtn = document.createElement("button");
-    hideBtn.type = "button";
-    hideBtn.className = "btn btn-secondary btn-sm";
-    hideBtn.textContent = T.hide;
-
-    hideBtn.addEventListener("click", () => {
-      hideBtn.remove();
-
-      const confirmSpan = document.createElement("span");
-      confirmSpan.className = "confirm-group";
-
-      const promptText = document.createElement("span");
-      promptText.textContent = `${T.confirm} `;
-
-      const yesBtn = document.createElement("button");
-      yesBtn.type = "button";
-      yesBtn.className = "btn btn-danger btn-sm";
-      yesBtn.textContent = T.yesHide;
-      yesBtn.addEventListener("click", async () => {
-        yesBtn.disabled = true;
-        try {
-          await postJson(`/admin/api/divers/${d.id}/hide`, {});
-          showNotice(fmt(T.diverHidden, { name: d.displayName }));
-          await searchDivers({ commitUrl: false });
-        } catch (err) {
-          yesBtn.disabled = false;
-          await actionFailed(err, () => searchDivers({ commitUrl: false }));
-        }
-      });
-
-      const cancelBtn = document.createElement("button");
-      cancelBtn.type = "button";
-      cancelBtn.className = "btn btn-secondary btn-sm";
-      cancelBtn.textContent = T.cancel;
-      cancelBtn.addEventListener("click", () => {
-        confirmSpan.remove();
-        actions.appendChild(hideBtn);
-      });
-
-      confirmSpan.appendChild(promptText);
-      confirmSpan.appendChild(yesBtn);
-      confirmSpan.appendChild(cancelBtn);
-      actions.appendChild(confirmSpan);
-    });
-
-    actions.appendChild(hideBtn);
+    appendConfirmButton(
+      actions,
+      T.hide,
+      T.yesHide,
+      async () => {
+        await postJson(`/admin/api/divers/${d.id}/hide`, {});
+        showNotice(fmt(T.diverHidden, { name: d.displayName }));
+        await Promise.all([searchDivers({ commitUrl: false }), loadHideRequests()]);
+      },
+      () => searchDivers({ commitUrl: false }),
+    );
   }
   tdAction.appendChild(actions);
   tr.appendChild(tdAction);
 
   return tr;
+}
+
+/** A button in `actions` that asks to confirm before it runs `action`; `reload` follows a stale row. */
+function appendConfirmButton(actions, label, yesLabel, action, reload) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "btn btn-secondary btn-sm";
+  button.textContent = label;
+
+  button.addEventListener("click", () => {
+    const confirmSpan = document.createElement("span");
+    confirmSpan.className = "confirm-group";
+
+    const promptText = document.createElement("span");
+    promptText.textContent = `${T.confirm} `;
+
+    const yesBtn = document.createElement("button");
+    yesBtn.type = "button";
+    yesBtn.className = "btn btn-danger btn-sm";
+    yesBtn.textContent = yesLabel;
+    yesBtn.addEventListener("click", async () => {
+      yesBtn.disabled = true;
+      try {
+        await action();
+      } catch (err) {
+        yesBtn.disabled = false;
+        await actionFailed(err, reload);
+      }
+    });
+
+    const cancelBtn = document.createElement("button");
+    cancelBtn.type = "button";
+    cancelBtn.className = "btn btn-secondary btn-sm";
+    cancelBtn.textContent = T.cancel;
+    cancelBtn.addEventListener("click", () => {
+      confirmSpan.replaceWith(button);
+    });
+
+    confirmSpan.append(promptText, yesBtn, cancelBtn);
+    button.replaceWith(confirmSpan);
+  });
+
+  actions.appendChild(button);
+}
+
+/** The open requests from the app to hide a profile, oldest first. */
+function renderHideRequests(list) {
+  const el = document.getElementById("hide-requests-list");
+  if (!el) return;
+  el.textContent = "";
+  if (list.length === 0) {
+    appendParagraph(el, "empty-state", T.hideRequestsNone);
+    return;
+  }
+  const ul = document.createElement("ul");
+  ul.className = "item-list";
+  for (const r of list) {
+    const item = document.createElement("li");
+    item.className = "item-row";
+    const text = document.createElement("div");
+    text.className = "item-text";
+    const name = document.createElement("div");
+    name.className = "item-name";
+    if (r.diverId) {
+      const link = document.createElement("a");
+      link.href = `/admin/divers?q=${encodeURIComponent(r.diverId)}`;
+      link.textContent = r.displayName;
+      name.appendChild(link);
+    } else {
+      name.textContent = T.hideRequestGone;
+    }
+    text.appendChild(name);
+    const meta = document.createElement("div");
+    meta.className = "item-meta";
+    const created = new Date(r.createdAt);
+    const mail = document.createElement("a");
+    mail.href = `mailto:${encodeURIComponent(r.email)}`;
+    mail.textContent = r.email;
+    meta.append(mail, ` · ${MERGE_TIME_FORMATTER.format(created)}`);
+    text.appendChild(meta);
+
+    const actions = document.createElement("div");
+    actions.className = "row-actions";
+    if (r.hidden) {
+      const state = document.createElement("span");
+      state.textContent = T.hidden;
+      actions.appendChild(state);
+    } else if (r.diverId) {
+      appendConfirmButton(
+        actions,
+        T.hide,
+        T.yesHide,
+        async () => {
+          await postJson(`/admin/api/divers/${r.diverId}/hide`, {});
+          showNotice(fmt(T.diverHidden, { name: r.displayName }));
+          await loadHideRequests();
+        },
+        loadHideRequests,
+      );
+    }
+    appendConfirmButton(
+      actions,
+      T.hideRequestClose,
+      T.yesClose,
+      async () => {
+        await postJson(`/admin/api/hide-requests/${r.id}/close`, {});
+        showNotice(T.hideRequestClosed);
+        await loadHideRequests();
+      },
+      loadHideRequests,
+    );
+    item.append(text, actions);
+    ul.appendChild(item);
+  }
+  el.appendChild(ul);
+}
+
+async function loadHideRequests() {
+  const el = document.getElementById("hide-requests-list");
+  if (!el) return;
+  try {
+    const res = await fetch("/admin/api/hide-requests", { credentials: "same-origin" });
+    if (!res.ok) throw new Error(fmt(T.httpError, { status: res.status }));
+    renderHideRequests((await res.json()).requests);
+  } catch (err) {
+    el.textContent = "";
+    showNotice(err instanceof Error ? err.message : String(err), true);
+  }
+}
+
+/** The requests from the app to delete the sender's sign-in, oldest first. */
+function renderSignInRemovals(list) {
+  const el = document.getElementById("sign-in-removals-list");
+  if (!el) return;
+  el.textContent = "";
+  if (list.length === 0) {
+    appendParagraph(el, "empty-state", T.signInRemovalsNone);
+    return;
+  }
+  const ul = document.createElement("ul");
+  ul.className = "item-list";
+  for (const r of list) {
+    const item = document.createElement("li");
+    item.className = "item-row";
+    const text = document.createElement("div");
+    text.className = "item-text";
+    const mail = document.createElement("a");
+    mail.className = "item-name";
+    mail.href = `mailto:${encodeURIComponent(r.email)}`;
+    mail.textContent = r.email;
+    text.appendChild(mail);
+    appendParagraph(text, "item-meta", MERGE_TIME_FORMATTER.format(new Date(r.createdAt)));
+    appendParagraph(text, "item-meta", fmt(T.signInRemovalSteps, { email: r.email }));
+    const actions = document.createElement("div");
+    actions.className = "row-actions";
+    appendConfirmButton(
+      actions,
+      T.signInRemovalDone,
+      T.yesDone,
+      async () => {
+        await postJson(`/admin/api/sign-in-removals/${r.id}/done`, {});
+        showNotice(T.signInRemovalClosed);
+        await loadSignInRemovals();
+      },
+      loadSignInRemovals,
+    );
+    item.append(text, actions);
+    ul.appendChild(item);
+  }
+  el.appendChild(ul);
+}
+
+async function loadSignInRemovals() {
+  const el = document.getElementById("sign-in-removals-list");
+  if (!el) return;
+  try {
+    const res = await fetch("/admin/api/sign-in-removals", { credentials: "same-origin" });
+    if (!res.ok) throw new Error(fmt(T.httpError, { status: res.status }));
+    renderSignInRemovals((await res.json()).requests);
+  } catch (err) {
+    el.textContent = "";
+    showNotice(err instanceof Error ? err.message : String(err), true);
+  }
 }
 
 /** Inline picker on a Divers row: search the diver to keep, confirm, then merge this diver into it. */
@@ -2974,6 +3122,8 @@ document.addEventListener("DOMContentLoaded", () => {
   initClubUndoDialog();
 
   if (document.getElementById("divers-results")) {
+    loadHideRequests();
+    loadSignInRemovals();
     diversState.syncMobile = initMobileSortControls(
       "divers-mobile-sort",
       "divers",

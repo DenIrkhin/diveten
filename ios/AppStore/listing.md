@@ -114,7 +114,8 @@ Expected rating: 4+.
 These match `ios/DiveTen/PrivacyInfo.xcprivacy`:
 
 - Data collected: **Contact Info → Email Address**.
-  - Used for: **App Functionality**. Cloudflare Access signs in with it, and Réglages shows it.
+  - Used for: **App Functionality**. Cloudflare Access signs in with it, Réglages shows it, and a
+    request to hide a profile or to delete the sign-in keeps it so a person can answer.
   - Linked to the user: **Yes**.
   - Used for tracking: **No**.
 - No other data type is collected. The followed divers and the kept replies stay on the device, and
@@ -134,6 +135,8 @@ unchecked: the sample-data mode replaces a test login.
 
 ```text
 DiveTen shows springboard and platform diving results to an invite-only audience: the families and coaches of diving clubs. Members sign in with Cloudflare Access: they enter the email address they were invited with, and Access emails them a one-time login code.
+
+Signed in, a diver's page has "Ask to hide this profile", and Settings has "Delete my sign-in"; a person does both by hand within 72 hours and answers by email. Neither button shows with sample data, which names no real person.
 
 To review the app without an invitation, tap "Explore with sample data" under the sign-in page (in French: "Explorer avec des données d'exemple"). Every screen then works with fictional data bundled in the app: Meets (open a meet, an event, then a diver's dives), Calendar, Athletes (search "le", then follow a diver), Clubs and Settings. Each meet, athlete and club opens its own page. Every event opens the same sample event, except the two events that show only the final standings (Invitation d'automne de Val-des-Hérons 2025 and Championnat régional d'hiver), which open their own ranking; a result with dives opens the same diver's dives, and a result from the final standings opens its event. A "Sample data" label shows on every tab. To leave, open Settings and tap "Leave sample data"; the sign-in page shows again. Sample mode also ends when the app is relaunched.
 

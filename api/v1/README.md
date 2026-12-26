@@ -1,7 +1,8 @@
 # DiveTen API v1
 
-This is the read-only JSON API the iOS app uses, version 1. The files in `fixtures/` are the
-contract: the Worker serves every route below (`worker/api/v1.ts`, since `diveten-api-v1`), and
+This is the JSON API the iOS app uses, version 1: reads, plus two requests a person sends
+(Requests, below). The files in `fixtures/` are the contract of the reads: the Worker serves every
+route below (`worker/api/v1.ts`, since `diveten-api-v1`), and
 `test/api-v1.test.ts` checks that each reply equals its fixture, using made-up data; the diver list's `generatedAt`, the time the stored list was built, is checked as a time rather than against the fixture.
 `ios/DiveTenKit`'s `ContractTests` decode every fixture.
 
@@ -73,7 +74,7 @@ legacy route.
 
 ## Conventions
 
-- GET and HEAD only (another method gets `405`), except `POST /api/v1/app-sign-in/exchange`; camelCase keys; every key always present, `null` when empty.
+- GET and HEAD only (another method gets `405`), except `POST /api/v1/app-sign-in/exchange`, `POST /api/v1/athletes/{id}/hide-request` and `POST /api/v1/sign-in-removal`; camelCase keys; every key always present, `null` when empty.
 - Dates are `YYYY-MM-DD` strings; `updatedAt` and the diver list's `generatedAt` are ISO 8601 UTC times; numbers are JSON numbers.
 - `scores` is an array (judges in printed order). `diverPositions` lists, for a team dive, the
   1-based places in the entry's `divers` list of the divers who did it, or is `null` when every
@@ -144,7 +145,25 @@ everyone. Offer a choice only when there is more than one.
 | `GET /api/v1/athletes/{id}/compare/{otherId}` | | `compare.json` | Two divers side by side. `athletes`: the two, in the asked order; every list of two below follows it. `personalBests`: rows of `totals`, each diver's best total (the shape of a `personal-bests` total) or `null`, only totals of the same board, event kind, age group, number of dives and dive heights sharing a row. `seasons`: the same rows per season (from September 1), newest first. `medals`: `gold`, `silver`, `bronze` by `apparatus` and `mixed`, by the club `medals` rule ("Club aggregates"). `meets`: the meets both have a visible result in, newest first; each event with the two divers' `entries` lists. The same diver twice, a hidden or unknown diver, or one with no visible result is not found |
 | `GET /api/v1/clubs` | | `clubs.json` | Clubs with at least one visible athlete, by code |
 | `GET /api/v1/clubs/{id}` | | `club.json` | The club, its athletes with their latest meet, its meets (newest first, with `city`), its aggregates (Club aggregates, below) and `bestInDiveTen` (Rankings, below) |
+| `POST /api/v1/athletes/{id}/hide-request` | | | `201` `{ "status": "received" }` or `200` `{ "status": "already" }` (Requests) |
+| `POST /api/v1/sign-in-removal` | | | The same two replies (Requests) |
 | Any route, nothing found or a malformed id | | `error.json` | `404` |
+
+## Requests
+
+`POST /api/v1/athletes/{id}/hide-request` asks a person to hide a diver's profile, and
+`POST /api/v1/sign-in-removal` asks a person to delete the sender's own sign-in. Both need the same
+Access token as the reads, one that names an email (else `403`), and a `content-type` of
+`application/json` (else `400` `invalid_request`); the body is ignored. A hide request for a hidden
+or unknown diver gets `404`; a merged id means the kept diver.
+
+Neither request does anything by itself. Each is stored once (per email and diver, or per email:
+`201` `received`; asking again writes nothing and gets `200` `already`) and listed on
+`/admin/divers`. For a hide request the owner hides the profile, answers by email and closes it. For
+a sign-in removal the owner revokes and removes the user by hand in Cloudflare (Zero Trust, Team &
+Resources, Users), writes to them and marks it done, which deletes the request and their closed hide
+requests. Cloudflare keeps the user record itself. A Worker from before these routes answers `405`,
+which the app reports as "nothing was sent".
 
 ## Rankings
 

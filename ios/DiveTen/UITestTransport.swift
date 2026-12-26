@@ -30,10 +30,13 @@ nonisolated final class UITestRequestLog: Sendable {
 /// client answers from the offline store. With a `-ui-testing-signin-*` argument (`signIn`), the
 /// app-sign-in exchange answers a fake token for the fixed test code and `invalid_grant` for any
 /// other; every other request gets a 401 unless it carries that fake token, and `/api/v1/info`
-/// then names `viewer@example.test`.
+/// then names `viewer@example.test`. A request to hide a profile or to delete the sign-in is answered
+/// as stored, or with `-ui-testing-requests-unavailable` as a server without those routes answers it
+/// (405).
 nonisolated enum UITestTransport {
     static func make(
-        fixtures: String, signedOut: Bool, offline: Bool, signIn: Bool, requestLog: UITestRequestLog
+        fixtures: String, signedOut: Bool, offline: Bool, signIn: Bool, requestsUnavailable: Bool,
+        requestLog: UITestRequestLog
     ) -> StubTransport {
         let files = SampleData.transport { name in
             try Data(contentsOf: URL(filePath: fixtures).appending(path: name))
@@ -61,6 +64,13 @@ nonisolated enum UITestTransport {
             }
             if signedOut {
                 return try SampleData.reply(url, status: 401, body: Data(#"{"error":"unauthorized"}"#.utf8))
+            }
+            if url.path(percentEncoded: false).hasSuffix("/hide-request")
+                || url.path(percentEncoded: false).hasSuffix("/sign-in-removal")
+            {
+                return requestsUnavailable
+                    ? try SampleData.reply(url, status: 405, body: Data(#"{"error":"method_not_allowed"}"#.utf8))
+                    : try SampleData.reply(url, status: 201, body: Data(#"{"status":"received"}"#.utf8))
             }
             return try await files.send(request)
         }

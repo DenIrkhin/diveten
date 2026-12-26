@@ -309,7 +309,21 @@ export type AdminKey =
   | "statusHiddenTitle"
   | "statusHiddenDesc"
   | "statusHiddenNone"
-  | "keepHidden";
+  | "keepHidden"
+  | "hideRequestsTitle"
+  | "hideRequestsDesc"
+  | "hideRequestsNone"
+  | "hideRequestGone"
+  | "hideRequestClose"
+  | "yesClose"
+  | "hideRequestClosed"
+  | "signInRemovalsTitle"
+  | "signInRemovalsDesc"
+  | "signInRemovalsNone"
+  | "signInRemovalSteps"
+  | "signInRemovalDone"
+  | "yesDone"
+  | "signInRemovalClosed";
 
 export const ADMIN_TEXT: Record<Lang, Record<AdminKey, string>> = {
   fr: {
@@ -610,6 +624,23 @@ export const ADMIN_TEXT: Record<Lang, Record<AdminKey, string>> = {
       "Masqués parce qu'ils peuvent être un athlète masqué\u00A0: créés par une relecture dans une compétition qui en comptait un, ou homonymes d'un athlète masqué d'une autre province. Gardez-les masqués, ou réaffichez-les s'il s'agit d'un autre athlète.",
     statusHiddenNone: "Aucun athlète en attente.",
     keepHidden: "Garder masqué",
+    hideRequestsTitle: "Demandes de masquage",
+    hideRequestsDesc:
+      "Envoyées depuis l’app par des personnes connectées. Rien n’est masqué tant que vous ne le faites pas ici. Répondez à la personne par courriel, puis fermez la demande. La politique de confidentialité promet de masquer dans les 72 heures le profil demandé par le plongeur, un parent ou un tuteur.",
+    hideRequestsNone: "Aucune demande en attente.",
+    hideRequestGone: "(plongeur supprimé)",
+    hideRequestClose: "Fermer la demande",
+    yesClose: "Oui, fermer",
+    hideRequestClosed: "Demande fermée.",
+    signInRemovalsTitle: "Demandes de suppression de connexion",
+    signInRemovalsDesc:
+      "Envoyées depuis l’app. L’app promet la suppression dans les 72 heures et un courriel une fois faite. Terminé efface la demande et les demandes de masquage déjà fermées de la personne.",
+    signInRemovalsNone: "Aucune demande en attente.",
+    signInRemovalSteps:
+      "Dans Cloudflare\u00A0: Zero Trust, Team & Resources, Users, cocher {email}, puis Action, Revoke (Revoke sessions), puis Action, Remove users. Écrivez ensuite à la personne.",
+    signInRemovalDone: "Terminé",
+    yesDone: "Oui, terminé",
+    signInRemovalClosed: "Demande terminée.",
   },
   en: {
     navMeets: "Meets",
@@ -905,6 +936,23 @@ export const ADMIN_TEXT: Record<Lang, Record<AdminKey, string>> = {
       "Hidden because they may be a hidden athlete: created by a re-read in a meet that held one, or namesakes of a hidden athlete of another province. Keep them hidden, or unhide them if they are someone else.",
     statusHiddenNone: "No athlete waiting.",
     keepHidden: "Keep hidden",
+    hideRequestsTitle: "Requests to hide a profile",
+    hideRequestsDesc:
+      "Sent from the app by signed-in people. Nothing is hidden until you do it here. Answer the person by email, then close the request. The privacy policy promises to hide within 72 hours a profile asked for by the diver, a parent or a guardian.",
+    hideRequestsNone: "No request is waiting.",
+    hideRequestGone: "(diver removed)",
+    hideRequestClose: "Close request",
+    yesClose: "Yes, close",
+    hideRequestClosed: "Request closed.",
+    signInRemovalsTitle: "Requests to delete a sign-in",
+    signInRemovalsDesc:
+      "Sent from the app. The app promises deletion within 72 hours and an email once it is done. Done erases the request and the person's closed requests to hide a profile.",
+    signInRemovalsNone: "No request is waiting.",
+    signInRemovalSteps:
+      "In Cloudflare: Zero Trust, Team & Resources, Users, select {email}, then Action, Revoke (Revoke sessions), then Action, Remove users. Then write to the person.",
+    signInRemovalDone: "Done",
+    yesDone: "Yes, done",
+    signInRemovalClosed: "Request done.",
   },
 };
 

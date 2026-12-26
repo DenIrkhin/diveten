@@ -804,6 +804,99 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
     );
   }
 
+  // 6a. GET /admin/api/hide-requests: the open requests from the app (worker/api/requests.ts),
+  // oldest first. A diver merged since the request shows as the diver that was kept.
+  if (pathname === "/admin/api/hide-requests") {
+    if (request.method !== "GET") {
+      return Response.json(
+        { error: "Method Not Allowed" },
+        { status: 405, headers: { allow: "GET", ...ADMIN_HEADERS } },
+      );
+    }
+    const rows = await env.DB.prepare(
+      `SELECT r.id, r.requester, r.created_at,
+              d.id AS diver_id, d.display_name, d.hidden
+       FROM hide_request r
+       LEFT JOIN diver_merge m ON m.discarded_id = r.diver_id
+       LEFT JOIN diver d ON d.id = COALESCE(m.kept_id, r.diver_id)
+       WHERE r.closed_at IS NULL
+       ORDER BY r.created_at, r.id`,
+    ).all<{
+      id: number;
+      requester: string;
+      created_at: string;
+      diver_id: string | null;
+      display_name: string | null;
+      hidden: number | null;
+    }>();
+    const requests = rows.results.map((row) => ({
+      id: row.id,
+      email: row.requester,
+      createdAt: row.created_at,
+      diverId: row.diver_id,
+      displayName: row.display_name,
+      hidden: row.hidden === 1,
+    }));
+    return Response.json({ requests }, { status: 200, headers: ADMIN_HEADERS });
+  }
+
+  // 6b. POST /admin/api/hide-requests/<id>/close: a person has answered the request
+  const closeMatch = pathname.match(/^\/admin\/api\/hide-requests\/(\d+)\/close$/);
+  if (closeMatch) {
+    const originErr = verifyMutationOrigin(request);
+    if (originErr) return originErr;
+
+    const result = await env.DB.prepare(
+      "UPDATE hide_request SET closed_at = ?2 WHERE id = ?1 AND closed_at IS NULL",
+    )
+      .bind(Number(closeMatch[1]), new Date().toISOString())
+      .run();
+    if (result.meta.changes === 0) {
+      return Response.json({ error: "Request not found" }, { status: 404, headers: ADMIN_HEADERS });
+    }
+    return Response.json({ status: "closed" }, { status: 200, headers: ADMIN_HEADERS });
+  }
+
+  // 6c. GET /admin/api/sign-in-removals: the people who asked to have their sign-in deleted
+  if (pathname === "/admin/api/sign-in-removals") {
+    if (request.method !== "GET") {
+      return Response.json(
+        { error: "Method Not Allowed" },
+        { status: 405, headers: { allow: "GET", ...ADMIN_HEADERS } },
+      );
+    }
+    const rows = await env.DB.prepare(
+      "SELECT id, requester, created_at FROM sign_in_removal ORDER BY created_at, id",
+    ).all<{ id: number; requester: string; created_at: string }>();
+    const requests = rows.results.map((row) => ({
+      id: row.id,
+      email: row.requester,
+      createdAt: row.created_at,
+    }));
+    return Response.json({ requests }, { status: 200, headers: ADMIN_HEADERS });
+  }
+
+  // 6d. POST /admin/api/sign-in-removals/<id>/done: a person has deleted the sign-in and written to
+  // them. Deletes the request and their closed hide requests; an open one still needs its answer.
+  const doneMatch = pathname.match(/^\/admin\/api\/sign-in-removals\/(\d+)\/done$/);
+  if (doneMatch) {
+    const originErr = verifyMutationOrigin(request);
+    if (originErr) return originErr;
+
+    const id = Number(doneMatch[1]);
+    const [, removed] = await env.DB.batch([
+      env.DB.prepare(
+        `DELETE FROM hide_request WHERE closed_at IS NOT NULL
+         AND requester = (SELECT requester FROM sign_in_removal WHERE id = ?1)`,
+      ).bind(id),
+      env.DB.prepare("DELETE FROM sign_in_removal WHERE id = ?1").bind(id),
+    ]);
+    if (removed.meta.changes === 0) {
+      return Response.json({ error: "Request not found" }, { status: 404, headers: ADMIN_HEADERS });
+    }
+    return Response.json({ status: "done" }, { status: 200, headers: ADMIN_HEADERS });
+  }
+
   // 7. GET /admin/api/meets
   if (pathname === "/admin/api/meets") {
     if (request.method !== "GET") {

@@ -7,6 +7,10 @@
   the meets already published.
 - The support page no longer says the iPhone app is on the App Store in Canada only.
 - The iOS app is version 1.1.0: the next App Store update after 1.0.4.
+- In the iOS app, a diver's page has "Ask to hide this profile", and Settings has "Delete my
+  sign-in". The nightly run reports waiting requests once a day, with the hours left of 72.
+  Neither does anything by itself: both wait on the admin's Divers page, where a person
+  does them and answers by email.
 - In the iOS app, the share sheet of a result's picture offers "Save Image", which keeps it in
   Photos.
 - In the iOS app, the note on hiding a profile points to diveten.com/support instead of "the person

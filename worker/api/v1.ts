@@ -1,7 +1,8 @@
-// GET /api/v1/*: the iOS app's read-only JSON API (api/v1/README.md). Each reply has the shape of
-// its fixture in api/v1/fixtures/ and follows the web app's rules: published meets only, entries
-// with a hidden diver left out, and a former meet file or a merged diver id answered with the
-// record that was kept (the web redirects instead).
+// GET /api/v1/*: the iOS app's JSON API (api/v1/README.md). Each read reply has the shape of its
+// fixture in api/v1/fixtures/ and follows the web app's rules: published meets only, entries with
+// a hidden diver left out, and a former meet file or a merged diver id answered with the record
+// that was kept (the web redirects instead). The only writes behind Access are the two requests a
+// person sends (requests.ts).
 
 import { DEFAULT_PROVINCE, parseProvince } from "../../src/domain/province.ts";
 import { normalizeName } from "../../src/match/names.ts";
@@ -62,6 +63,7 @@ import {
   handleAppSignInStart,
   legacyAppSignInGone,
 } from "./app-signin.ts";
+import { handleHideRequest, handleSignInRemoval } from "./requests.ts";
 
 const API_VERSION = 1;
 const SEARCH_LIMIT = 50;
@@ -73,6 +75,7 @@ const ENTRY_PATH = /^\/api\/v1\/meets\/([0-9a-f]{64})\/events\/(\d+)\/entries\/(
 const ATHLETE_PATH = /^\/api\/v1\/athletes\/([^/]+)$/;
 const PERSONAL_BESTS_PATH = /^\/api\/v1\/athletes\/([^/]+)\/personal-bests$/;
 const PLACE_PATH = /^\/api\/v1\/athletes\/([^/]+)\/places\/([0-9a-f]{64})\/(\d+)\/(\d+)$/;
+const HIDE_REQUEST_PATH = /^\/api\/v1\/athletes\/([^/]+)\/hide-request$/;
 const COMPARE_PATH = /^\/api\/v1\/athletes\/([^/]+)\/compare\/([^/]+)$/;
 const CLUB_PATH = /^\/api\/v1\/clubs\/([^/]+)$/;
 const DIVE_PATH = /^\/api\/v1\/dives\/([^/]+)$/;
@@ -348,6 +351,21 @@ export async function handleApiV1(request: Request, env: Bindings): Promise<Resp
   if (!auth.ok) return auth.response;
 
   if (pathname === "/api/v1/app-sign-in/start" && oldHost) return notFound(request);
+
+  const hideRequestMatch = pathname.match(HIDE_REQUEST_PATH);
+  if (hideRequestMatch) {
+    if (request.method !== "POST") {
+      return reply(request, { error: "method_not_allowed" }, 405, { allow: "POST" });
+    }
+    return handleHideRequest(request, env.DB, hideRequestMatch[1], auth.email);
+  }
+
+  if (pathname === "/api/v1/sign-in-removal") {
+    if (request.method !== "POST") {
+      return reply(request, { error: "method_not_allowed" }, 405, { allow: "POST" });
+    }
+    return handleSignInRemoval(request, env.DB, auth.email);
+  }
 
   if (request.method !== "GET" && request.method !== "HEAD") {
     return reply(request, { error: "method_not_allowed" }, 405, { allow: "GET, HEAD" });

@@ -48,6 +48,9 @@ nonisolated enum Word: String, CaseIterable, Sendable {
     // Athlètes
     case searchHint, tooMany, following, follow, unfollow, offlineSearchNote, offlineSearchMissing
     case meetCountSingle, meetCountPlural, privacyNoticeAthlete
+    case hideAsk, hideAskNote, hideAskMessage, hideReceived, hideAlready
+    case deleteSignIn, deleteSignInMessage, deleteSignInReceived, deleteSignInAlready
+    case requestSend, requestUnavailable
     case resultsView, viewByMeet, viewByBoard, bestTotals, shareResult
     case personalBests, bestPerDive, allTime, year, board, noPersonalBests
     case progress, placeTitle, placeClub, placeAgeGroup, placeValue, placeTied, placeScope, placeDives
