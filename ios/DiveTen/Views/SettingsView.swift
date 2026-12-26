@@ -3,8 +3,8 @@ import Foundation
 import SwiftUI
 
 /// Réglages, in a sheet from the gear at the top right of each tab (`SettingsButton`), in the web
-/// Settings page's order with the account after the language (`worker/app/render.ts:1584-1628`):
-/// language, the signed-in email with Sign out (in sample-data mode, Quitter les données d'exemple
+/// Settings page's order with the account after the language (`renderSettingsPage`):
+/// language, the province (only for an account the server lets pick one), the signed-in email with Sign out (in sample-data mode, Quitter les données d'exemple
 /// instead), the followed divers and clubs with Unfollow, the offline note, the data sources, the privacy note
 /// with the privacy policy link, the support link, and Rate DiveTen, which opens the App Store's
 /// page to write a review. Close returns to the tab. Sign out asks first,
@@ -37,6 +37,18 @@ struct SettingsView: View {
                     SectionTitle(text: t(.language))
                 }
                 .surfaceRow()
+                if model.provinces.count > 1 {
+                    Section {
+                        Picker(t(.province), selection: Binding(get: { model.province }, set: { model.choose($0) })) {
+                            ForEach(model.provinces, id: \.self) { province in
+                                Text(province.name(lang: t.lang)).tag(province)
+                            }
+                        }
+                        .tint(Theme.Palette.brand)
+                        .accessibilityIdentifier("settings.province")
+                    }
+                    .surfaceRow()
+                }
                 if model.isSampleMode {
                     Section {
                         Button(t(.sampleLeave)) { model.leaveSampleMode() }

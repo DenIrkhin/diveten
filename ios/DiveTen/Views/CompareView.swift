@@ -55,7 +55,7 @@ struct ComparePickView: View {
         .onChange(of: outcome) { _, outcome in
             if let outcome { model.announce(outcome) }
         }
-        .task(id: "\(query)|\(model.token ?? "")|\(attempt)") {
+        .task(id: "\(query)|\(model.token ?? "")|\(model.province.rawValue)|\(attempt)") {
             let asked = query
             guard AthleteSearch.canSearch(asked) else { return }
             try? await Task.sleep(for: .milliseconds(300))

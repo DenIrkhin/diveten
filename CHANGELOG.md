@@ -5,6 +5,8 @@
   meet, club and diver now has a province, and same-named divers or clubs of two provinces stay
   apart. Only the owner's account sees a new province until it is opened, one by one; everyone else
   sees Quebec and the meets already published.
+- That account picks the province in Settings, on the web and in the iOS app: Quebec first, and the
+  last choice is kept.
 - Two children with the same name stay two divers: a new result joins a diver only through a club
   they have dived for and an age that fits. A diver who changes club appears twice until the owner
   merges the two records in admin > Duplicates. Records already stored stay as they are.

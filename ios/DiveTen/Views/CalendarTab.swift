@@ -94,7 +94,8 @@ private struct CalendarList: View {
                 }
             }
         } else {
-            ContentUnavailableView(t(.calendarEmpty), systemImage: "calendar")
+            ContentUnavailableView(
+                t(model.province == .qc ? .calendarEmpty : .calendarNoProvince), systemImage: "calendar")
                 .accessibilityIdentifier("calendar.empty")
         }
     }

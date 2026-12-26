@@ -62,16 +62,17 @@ enum WidgetAPI {
     static let store = OfflineStore(
         folder: URL.cachesDirectory.appending(path: "replies", directoryHint: .isDirectory), limit: 10)
 
-    static func client() -> APIClient {
+    /// `province`: where the name search looks.
+    static func client(province: Province = .qc) -> APIClient {
         let token = Keychain.readToken()
         #if DEBUG
         if let token, token.hasPrefix(Keychain.widgetFixturesPrefix) {
             let fixtures = URL(filePath: String(token.dropFirst(Keychain.widgetFixturesPrefix.count)))
             let files = SampleData.transport { try Data(contentsOf: fixtures.appending(path: $0)) }
-            return APIClient(baseURL: Site.url, token: token, transport: files, store: store)
+            return APIClient(baseURL: Site.url, token: token, province: province, transport: files, store: store)
         }
         #endif
-        return APIClient(baseURL: Site.url, token: token, store: store)
+        return APIClient(baseURL: Site.url, token: token, province: province, store: store)
     }
 }
 
