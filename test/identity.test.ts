@@ -132,6 +132,38 @@ describe("one name, which diver", () => {
     expect(unseen[2]).toMatchObject({ aliasId: null, namesakes: ["b"], couldBe: [0, 1] });
   });
 
+  test("print order never chooses between two people who fit a stored diver alike", () => {
+    const booklets = (first: Appearance, second: Appearance) => [
+      [first, second],
+      [second, first],
+    ];
+    const newToBoth = (people: Person[]) =>
+      expect(people.map((p) => [p.aliasId, p.namesakes])).toEqual([
+        [null, ["a"]],
+        [null, ["a"]],
+      ]);
+    // A stored diver with no club history, and a booklet with two clubs.
+    const blank = diver("a", result("CAN", "B - Group", 2025));
+    for (const read of booklets(
+      result("CAMO", "B - Group", 2026),
+      result("PCDC", "B - Group", 2026),
+    )) {
+      newToBoth(assignDivers(read, [blank]));
+    }
+    // One club, two ages the stored diver's own result cannot tell apart.
+    const open = diver("a", result("CAMO", "Open", 2026));
+    for (const read of booklets(
+      result("CAMO", "E - Group", 2026),
+      result("CAMO", "A - Group", 2026),
+    )) {
+      newToBoth(assignDivers(read, [open]));
+    }
+    // Two results without a club whose ages conflict.
+    for (const read of booklets(result("", "E - Group", 2026), result("", "A - Group", 2026))) {
+      newToBoth(assignDivers(read, [open]));
+    }
+  });
+
   test("a result that fits two people is offered against both", () => {
     const known = [
       diver("a", result("CAMO", "B - Group", 2025)),

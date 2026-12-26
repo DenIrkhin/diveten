@@ -231,7 +231,8 @@ Parser rules taken from real booklets:
   groups fit has dived for the printed club. A result without a club (none, a country, a
   provincial team, a Jeux du Québec region, a category count) goes with the only other results of
   its booklet it fits; else it joins a stored diver only when one diver of the name fits at all and
-  it fits no two people of the booklet, never one that is merely the last left. A
+  it fits no two people of the booklet, never one that is merely the last left. A stored diver whom
+  two people of the booklet fit as well as each other is neither's: print order never chooses. A
   synchro pair printed with two clubs does not say which is the diver's own: when each is the own
   club of a different child of the name in that province (two stored divers, or one and another child
   in the booklet), it is a diver of its own. Two clubs at one meet are two people. Anything else is a new diver with an open
