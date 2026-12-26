@@ -291,6 +291,72 @@ test("0026 merges only the club a listed booklet shows, into the one club of the
   db.close();
 });
 
+test("0028 joins a listed pair only while the record that goes holds the listed results alone", () => {
+  const db = new Database(":memory:");
+  db.exec("PRAGMA foreign_keys = ON");
+  const migrations = join(REPO, "db/migrations");
+  const files = [...new Bun.Glob("*.sql").scanSync(migrations)].sort();
+  for (const name of files.filter((file) => file < "0028")) {
+    db.exec(readFileSync(join(migrations, name), "utf8"));
+  }
+  const fix = readFileSync(join(migrations, "0028_diver_joins.sql"), "utf8");
+  // Two pairs from the migration's own list, each stored as listed; the second pair's record that
+  // goes has since gained one more result.
+  const listed = [
+    ...fix.matchAll(/\((41|79), '(goes|keep)', '([0-9a-f]{64})', (\d+), ([\d.]+)\)/g),
+  ];
+  expect(listed).toHaveLength(6);
+  const meets = new Map<string, string>();
+  db.exec(`INSERT INTO diver (id, display_name, sex) VALUES
+    ('goes41','A','M'), ('keep41','B','M'), ('goes79','C','M'), ('keep79','D','M');
+    INSERT INTO diver_alias (id, diver_id, raw_name, normalized)
+    SELECT 'a-' || id, id, display_name, display_name FROM diver`);
+  const meetOf = (sha: string) => {
+    const known = meets.get(sha);
+    if (known) return known;
+    const id = `m${meets.size}`;
+    meets.set(sha, id);
+    db.query(
+      "INSERT INTO source_file VALUES (?1,?1,?2,'2026-01-01','iss_booklet','1','ingested','k','[]')",
+    ).run(id, sha);
+    db.query("INSERT INTO meet (id, slug, name, source_file_id) VALUES (?1,?1,'M',?1)").run(id);
+    return id;
+  };
+  let results = 0;
+  const addResult = (sha: string, line: number, total: number, diver: string) => {
+    const meet = meetOf(sha);
+    const id = `n${++results}`;
+    db.query(
+      "INSERT INTO event (id, meet_id, source_ordinal, source_line, title, age_group) VALUES (?1,?2,?3,1,'T','A')",
+    ).run(id, meet, results);
+    db.query(
+      "INSERT INTO entry (id, event_id, source_ordinal, source_line, group_name, total, status) VALUES (?1,?1,1,?2,'G',?3,'ranked')",
+    ).run(id, line, total);
+    db.query(
+      "INSERT INTO entry_diver (entry_id, position, diver_id, alias_id, raw_name) VALUES (?1,0,?2,'a-' || ?2,'N')",
+    ).run(id, diver);
+  };
+  for (const [, pair, side, sha, line, total] of listed) {
+    addResult(sha as string, Number(line), Number(total), `${side}${pair}`);
+  }
+  addResult("other", 1, 10, "goes79");
+  db.exec(fix);
+  expect(db.query("SELECT id FROM diver ORDER BY id").all()).toEqual([
+    { id: "goes79" },
+    { id: "keep41" },
+    { id: "keep79" },
+  ]);
+  expect(db.query("SELECT kept_id, discarded_id FROM diver_merge_undo").all()).toEqual([
+    { kept_id: "keep41", discarded_id: "goes41" },
+  ]);
+  expect(db.query("SELECT COUNT(*) AS n FROM entry_diver WHERE diver_id = 'keep41'").get()).toEqual(
+    {
+      n: 3,
+    },
+  );
+  db.close();
+});
+
 test("0026 leaves a label two provinces both read to the club of its own province", () => {
   const db = new Database(":memory:");
   db.exec("PRAGMA foreign_keys = ON");
