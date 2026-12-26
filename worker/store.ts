@@ -204,7 +204,7 @@ function buildResultStatements(
       (chunk) =>
         sql`EXISTS (SELECT 1 FROM json_each(${chunk}) j JOIN diver_alias da ON da.id = j.value JOIN diver d ON d.id = da.diver_id WHERE d.hidden = 1)`,
     );
-    // So is a new diver whose name a hidden athlete of another province has: it may be them.
+    // So is a new diver whose name a hidden athlete has: it may be them.
     heldHidden.push(
       sql`EXISTS (SELECT 1 FROM diver_alias ha JOIN diver hd ON hd.id = ha.diver_id WHERE ha.normalized = json_extract(value, '$.normalized') AND hd.hidden = 1)`,
     );
@@ -635,7 +635,14 @@ export async function storeBookletAtomic(
         .innerJoin("entry as en", "en.id", "ed.entry_id")
         .innerJoin("event as ev", "ev.id", "en.event_id")
         .innerJoin("diver_alias as da", "da.id", "ed.alias_id")
-        .select(["ed.alias_id", "da.normalized", "en.raw_club", "en.group_name", "en.total"])
+        .select([
+          "ed.alias_id",
+          "da.normalized",
+          "en.raw_club",
+          "en.group_name",
+          "en.total",
+          "ev.apparatus",
+        ])
         .distinct()
         .where("ev.meet_id", "in", affected)
         .execute();

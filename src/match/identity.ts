@@ -4,7 +4,13 @@
 // undone by a merge; a wrong join puts one child's scores on another child's page.
 
 import type { Sex } from "../domain/types.ts";
-import { type AthleteEntry, birthYearConflict, realClubs, sameClub } from "./same-athlete.ts";
+import {
+  type AthleteEntry,
+  birthYearConflict,
+  namedClubs,
+  realClubs,
+  sameClub,
+} from "./same-athlete.ts";
 
 /** One result under a name: from a booklet being read, or already stored for a diver. */
 export interface Appearance extends AthleteEntry {
@@ -20,6 +26,8 @@ export interface KnownDiver {
   aliasId: string;
   sex: Sex;
   entries: Appearance[];
+  /** Already someone else's result in this booklet: offered to the owner, never picked. */
+  taken?: boolean;
 }
 
 /** The appearances of one person in one booklet. */
@@ -29,6 +37,8 @@ export interface Person {
   aliasId: string | null;
   /** Stored divers of this name who may be this new diver: for the owner to decide. */
   namesakes: string[];
+  /** This booklet's other people, by index, whom a result without a club could also be. */
+  couldBe: number[];
 }
 
 const sexesClash = (a: Sex | null, b: Sex | null) =>
@@ -38,6 +48,7 @@ interface Cluster {
   appearances: Appearance[];
   clubs: string[];
   sex: Sex | null;
+  couldBe: Cluster[];
 }
 
 const hasClubOf = (clubs: string[], others: string[]) =>
@@ -71,8 +82,8 @@ function peopleOf(appearances: Appearance[]): Cluster[] {
     else clubless.push(appearance);
   }
   const clusters: Cluster[] = [];
-  const open = (appearance: Appearance, clubs: string[]) => {
-    const cluster: Cluster = { appearances: [], clubs: [], sex: null };
+  const open = (appearance: Appearance, clubs: string[], couldBe: Cluster[] = []) => {
+    const cluster: Cluster = { appearances: [], clubs: [], sex: null, couldBe };
     add(cluster, appearance, clubs);
     clusters.push(cluster);
   };
@@ -84,7 +95,7 @@ function peopleOf(appearances: Appearance[]): Cluster[] {
   for (const appearance of clubless) {
     const homes = clusters.filter((c) => fits(appearance, c));
     if (homes.length === 1) add(homes[0] as Cluster, appearance, []);
-    else open(appearance, []);
+    else open(appearance, [], homes);
   }
   return clusters;
 }
@@ -93,6 +104,8 @@ function peopleOf(appearances: Appearance[]): Cluster[] {
  * Matches one booklet's results under one name to the stored divers who have it. A diver is taken
  * when exactly one of those the results fit has dived for the club; or, when either side prints no
  * club, when exactly one diver fits at all. Each stored diver is at most one person of a booklet.
+ * A label naming two clubs (a synchro pair) is neither's history, but a diver of a third club is
+ * not taken for it.
  */
 export function assignDivers(appearances: Appearance[], known: KnownDiver[]): Person[] {
   const knownClubs = known.map((diver) =>
@@ -107,13 +120,16 @@ export function assignDivers(appearances: Appearance[], known: KnownDiver[]): Pe
   );
   const taken = new Set<number>();
   const chosen = clusters.map((cluster, c) => {
-    const free = (fitting[c] as number[]).filter((i) => !taken.has(i));
+    const free = (fitting[c] as number[]).filter((i) => !taken.has(i) && !known[i]?.taken);
     const sameHistory = free.filter((i) => hasClubOf(cluster.clubs, knownClubs[i] as string[]));
     let pick: number | undefined;
     if (sameHistory.length === 1) pick = sameHistory[0];
     else if (sameHistory.length === 0 && free.length === 1) {
       const only = free[0] as number;
-      if (cluster.clubs.length === 0 || (knownClubs[only] as string[]).length === 0) pick = only;
+      const theirs = knownClubs[only] as string[];
+      const named = cluster.appearances.flatMap((a) => namedClubs(a.clubName, a.group));
+      const elsewhere = named.length > 0 && !hasClubOf(named, theirs);
+      if (theirs.length === 0 || (cluster.clubs.length === 0 && !elsewhere)) pick = only;
     }
     if (pick !== undefined) taken.add(pick);
     return pick;
@@ -125,10 +141,9 @@ export function assignDivers(appearances: Appearance[], known: KnownDiver[]): Pe
       aliasId: pick === undefined ? null : (known[pick] as KnownDiver).aliasId,
       namesakes:
         pick === undefined
-          ? (fitting[c] as number[])
-              .filter((i) => !taken.has(i))
-              .map((i) => (known[i] as KnownDiver).aliasId)
+          ? (fitting[c] as number[]).map((i) => (known[i] as KnownDiver).aliasId)
           : [],
+      couldBe: pick === undefined ? cluster.couldBe.map((other) => clusters.indexOf(other)) : [],
     };
   });
 }

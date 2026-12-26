@@ -10,7 +10,7 @@ name: deploy (diveten Worker)
 # variables DIVETEN_ACCESS_ISSUER, DIVETEN_ACCESS_AUD, DIVETEN_ACCESS_ADMIN_MODE (shared or
 # separate), DIVETEN_ACCESS_ADMIN_AUD (separate mode only) and DIVETEN_LEGACY_APP_SIGNIN (on or
 # off); optional DIVETEN_ACCESS_MLDSA_ALG (unset until Access signs with ML-DSA) and
-# DIVETEN_PROVINCES_PUBLIC (province codes everyone reads, or on; unset: Quebec only, the owner reads all); see
+# DIVETEN_PROVINCES_PUBLIC (province codes everyone reads, or all; unset: Quebec only, the owner reads all); see
 # docs/SETUP.md.
 
 on:

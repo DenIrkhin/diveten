@@ -186,8 +186,17 @@ const CLUB_SPELLINGS: Record<string, string> = {
   WRD: "SSWR",
 };
 
-/** The clubs a printed label names (a synchro pair's names two), as keys; none for a non-club. */
+/**
+ * The one club a printed label says the diver dives for, as keys; none for a non-club, or for a
+ * label naming two clubs (a synchro pair), which says nothing about which is whose.
+ */
 export function realClubs(label: string, group: string): string[] {
+  const clubs = [...new Set(namedClubs(label, group))];
+  return clubs.length === 1 ? clubs : [];
+}
+
+/** Every club a printed label names, as keys. */
+export function namedClubs(label: string, group: string): string[] {
   if (isCategoryCountClub(label, group, null)) return [];
   return label.split(",").flatMap((part) => {
     if (/^\s*TEAM\b|^\s*[FMG][A-F]\s*\d[\d\s]*$/iu.test(part)) return [];

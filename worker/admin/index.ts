@@ -788,13 +788,13 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
         .set({ hidden: 1, hidden_by_reread: 0 })
         .where("id", "=", diverId)
         .compile(),
-      // A namesake of another province may be the same person: hidden too, and listed on
-      // /admin/status for the owner to keep hidden or unhide.
+      // A namesake may be the same person: hidden too, and listed on /admin/status for the owner
+      // to keep hidden or unhide.
       sql`UPDATE diver SET hidden = 1, hidden_by_reread = 1
           WHERE hidden = 0 AND id IN (
             SELECT other.diver_id FROM diver_alias own
             JOIN diver_alias other
-              ON other.normalized = own.normalized AND other.province <> own.province
+              ON other.normalized = own.normalized AND other.diver_id <> own.diver_id
             WHERE own.diver_id = ${diverId})`.compile(db),
       bumpDataVersion(db),
     ]);

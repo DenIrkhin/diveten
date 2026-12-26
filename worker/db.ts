@@ -96,7 +96,7 @@ export interface DiverAliasTable {
   raw_name: string;
   normalized: string;
   unmatched: Generated<number>; // 0 | 1: stored and not yet matched by the ingest pass
-  province: Generated<Province>; // unique with `normalized`
+  province: Generated<Province>; // namesakes of one province may share `normalized`
 }
 
 export interface EntryTable {
