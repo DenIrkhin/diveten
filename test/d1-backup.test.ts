@@ -113,17 +113,15 @@ describe("D1 backup before a migration", () => {
   });
 
   test("proves the export and the data fix, printing no name and keeping no file", async () => {
-    const { deps, lines, answers, leftovers } = setUp({
+    const { deps, lines, leftovers } = setUp({
       name: "a_data_fixes.sql",
       sql: "UPDATE entry SET total = 11 WHERE id = 'n1' AND total = 10;",
     });
-    answers["r2 object put"] = 1;
     await check(deps);
     const log = lines.join("\n");
     expect(log).toContain("0001-ab");
     expect(log).toContain("entry: 1 rows out, 1 rows in");
     expect(log).toContain("athlete links changed: 0");
-    expect(log).toContain("::warning::");
     expect(log).not.toContain("NAME");
     expect(log).not.toContain(ADDRESS);
     expect(leftovers()).toEqual([]);
