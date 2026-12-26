@@ -103,9 +103,13 @@ export function pairOfTwo(pair: Appearance, stored: Child[], read: Child[]): boo
  * The people one booklet's results under one name are. Two clubs at one meet are two people, and so
  * are age groups no birth year fits. A result without a club of its own (none printed, a country, a
  * provincial team or a synchro pair's two) goes with the only person it fits, except a pair that
- * two children's clubs are in.
+ * two children's clubs are in, or one of `either`.
  */
-function peopleOf(appearances: Appearance[], stored: Child[]): Cluster[] {
+function peopleOf(
+  appearances: Appearance[],
+  stored: Child[],
+  either: ReadonlySet<Appearance>,
+): Cluster[] {
   const clubbed: Array<[Appearance, string[]]> = [];
   const clubless: Appearance[] = [];
   for (const appearance of appearances) {
@@ -127,7 +131,7 @@ function peopleOf(appearances: Appearance[], stored: Child[]): Cluster[] {
   for (const appearance of clubless) {
     const homes = clusters.filter((c) => c.pair === undefined && fits(appearance, c));
     const read = clusters.map((c) => ({ sex: c.sex, entries: c.appearances }));
-    if (pairOfTwo(appearance, stored, read)) {
+    if (either.has(appearance) || pairOfTwo(appearance, stored, read)) {
       const pair = namedClubs(appearance.clubName, appearance.group).sort().join();
       const same = clusters.find((c) => c.pair === pair && fits(appearance, c));
       if (same) add(same, appearance, []);
@@ -147,15 +151,21 @@ function peopleOf(appearances: Appearance[], stored: Child[]): Cluster[] {
  * club, when exactly one diver fits at all. Each stored diver is at most one person of a booklet.
  * A label naming two clubs (a synchro pair) is neither's history, but results whose labels share no
  * club are never one diver's. A pair that either of two children can be is a diver of its own, for
- * the owner to place.
+ * the owner to place; `either` are those the caller already found to be such a pair, from results
+ * not passed here.
  */
-export function assignDivers(appearances: Appearance[], known: KnownDiver[]): Person[] {
+export function assignDivers(
+  appearances: Appearance[],
+  known: KnownDiver[],
+  either: ReadonlySet<Appearance> = new Set(),
+): Person[] {
   const knownClubs = known.map((diver) =>
     diver.entries.flatMap((entry) => realClubs(entry.clubName, entry.group)),
   );
   const clusters = peopleOf(
     appearances,
     known.map(({ sex, entries, reread = [] }) => ({ sex, entries: [...entries, ...reread] })),
+    either,
   );
   const fitting = clusters.map((cluster) =>
     known.flatMap((diver, i) => {
