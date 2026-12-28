@@ -1082,9 +1082,10 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
     const restored = sql`EXISTS (SELECT 1 FROM diver WHERE id = ${discardedId})
       AND EXISTS (SELECT 1 FROM diver_merge_undo WHERE id = ${undoId})`;
     const aliasIds = sql`SELECT value FROM json_each((SELECT alias_ids FROM diver_merge_undo WHERE id = ${undoId}))`;
-    // The copies a province split made of those aliases, unless since merged elsewhere.
+    // The copies a later province split made of those aliases, unless since merged elsewhere.
     const splitIds = sql`SELECT s.alias_id FROM diver_split s JOIN diver_alias a ON a.id = s.alias_id
-      WHERE s.from_alias_id IN (${aliasIds}) AND a.diver_id IN (${keptId}, ${discardedId}, s.diver_id)`;
+      WHERE s.undo_through >= ${undoId} AND s.from_alias_id IN (${aliasIds})
+        AND a.diver_id IN (${keptId}, ${discardedId}, s.diver_id)`;
 
     const statements: CompiledQuery[] = [
       // 1. Re-create the discarded diver; the checks above repeat inside the batch
@@ -1140,13 +1141,14 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
            AND alias_b IN (SELECT id FROM diver_alias WHERE diver_id = ${discardedId})
            AND ${restored}`.compile(db),
 
-      // and each split record of either diver is offered to both, so no pass joins them by itself
+      // and each split record of either diver is offered to both, so no pass joins them by itself;
+      // a merge newer than the split changed neither, and its own pairs are open again
       sql`INSERT OR IGNORE INTO merge_candidate (id, alias_a, alias_b, score, status)
          SELECT lower(hex(randomblob(16))), MIN(n.alias_id, o.alias_id),
                 MAX(n.alias_id, o.alias_id), 1, 'open'
          FROM (SELECT s.diver_id, MIN(s.alias_id) AS alias_id
                FROM diver_split s JOIN diver_alias a ON a.id = s.alias_id AND a.diver_id = s.diver_id
-               WHERE s.from_alias_id IN
+               WHERE s.undo_through >= ${undoId} AND s.from_alias_id IN
                  (SELECT id FROM diver_alias WHERE diver_id IN (${keptId}, ${discardedId}))
                GROUP BY s.diver_id) n
          CROSS JOIN (SELECT a.diver_id, MIN(a.id) AS alias_id FROM diver_alias a

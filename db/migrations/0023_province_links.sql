@@ -6,11 +6,13 @@
 -- largest one's. Each split is undone by merging the pair in admin > Duplicates.
 
 -- diver_split remembers which alias and record a split made from which alias, so that undoing an
--- older merge also brings back the results the split moved.
+-- older merge also brings back the results the split moved. `undo_through` is the newest merge the
+-- split is later than: undoing a newer one leaves the split records as they are.
 CREATE TABLE diver_split (
   alias_id TEXT PRIMARY KEY REFERENCES diver_alias(id) ON DELETE CASCADE,
   from_alias_id TEXT NOT NULL,
-  diver_id TEXT NOT NULL
+  diver_id TEXT NOT NULL,
+  undo_through INTEGER NOT NULL
 );
 CREATE INDEX idx_diver_split_from ON diver_split(from_alias_id);
 
@@ -116,8 +118,8 @@ FROM split_alias sa
 JOIN diver_alias a ON a.id = sa.alias_id
 JOIN split_diver sd ON sd.diver_id = sa.diver_id AND sd.province = sa.province;
 
-INSERT INTO diver_split (alias_id, from_alias_id, diver_id)
-SELECT sa.new_id, sa.alias_id, sd.new_id
+INSERT INTO diver_split (alias_id, from_alias_id, diver_id, undo_through)
+SELECT sa.new_id, sa.alias_id, sd.new_id, (SELECT COALESCE(MAX(id), 0) FROM diver_merge_undo)
 FROM split_alias sa
 JOIN split_diver sd ON sd.diver_id = sa.diver_id AND sd.province = sa.province;
 

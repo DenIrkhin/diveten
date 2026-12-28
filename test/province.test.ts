@@ -832,6 +832,88 @@ describe("meets published before provinces", () => {
   });
 });
 
+describe("undoing a merge made after migration 0023", () => {
+  let jwtIssuer: TestJwtIssuer;
+  let worker: TestWorker;
+  let split: string;
+
+  const post = async (path: string, body: unknown) =>
+    worker.fetch(path, {
+      method: "POST",
+      headers: {
+        "cf-access-jwt-assertion": await jwtIssuer.signToken(),
+        "content-type": "application/json",
+        origin: worker.url.origin,
+      },
+      body: JSON.stringify(body),
+    });
+  const all = async (sql: string) => (await worker.db.prepare(sql).all()).results;
+  /** Who holds which result and name, and which pairs are offered. */
+  const stored = async () => ({
+    divers: await all("SELECT id, display_name, sex, hidden, province FROM diver ORDER BY id"),
+    aliases: await all("SELECT id, diver_id FROM diver_alias ORDER BY id"),
+    results: await all(
+      "SELECT entry_id, diver_id, alias_id FROM entry_diver ORDER BY entry_id, position",
+    ),
+    pairs: await all(
+      "SELECT alias_a, alias_b, status FROM merge_candidate ORDER BY alias_a, alias_b",
+    ),
+  });
+
+  beforeAll(async () => {
+    jwtIssuer = await createTestJwtIssuer("split-undo-aud");
+    worker = await createTestWorker({
+      migrationsThrough: "0022_short_names.sql",
+      accessIssuer: jwtIssuer.issuer,
+      accessAud: jwtIssuer.audience,
+      ownerEmail: "owner@example.com",
+    });
+    const statements = ["QC", "ON"].flatMap((province) => [
+      `INSERT INTO source_file (id, url, sha256, fetched_at, kind, parser_version, status, raw_key, problems) VALUES ('${province}', '${province}', '${province}', '', 'iss_booklet', '1.12.0', 'ingested', '', '[]')`,
+      `INSERT INTO meet (id, slug, name, source_file_id, province) VALUES ('${province}', '${province}', '${province}', '${province}', '${province}')`,
+      `INSERT INTO event (id, meet_id, source_ordinal, source_line, title, age_group) VALUES ('${province}', '${province}', 0, 1, 't', 'A')`,
+      `INSERT INTO entry (id, event_id, source_ordinal, source_line, group_name, total, status) VALUES ('${province}', '${province}', 0, 1, 'A', 1, 'ranked')`,
+    ]);
+    statements.push(
+      "INSERT INTO diver (id, display_name, sex, hidden, province) VALUES ('known', 'ROY, Kim', 'F', 0, 'QC')",
+      "INSERT INTO diver_alias (id, diver_id, raw_name, normalized, province) VALUES ('ka', 'known', 'ROY, Kim', 'ROY, KIM', 'QC')",
+      "INSERT INTO diver (id, display_name, sex, hidden, province) VALUES ('unrelated', 'CÔTÉ, Sam', 'F', 0, 'QC')",
+      "INSERT INTO diver_alias (id, diver_id, raw_name, normalized, province) VALUES ('ua', 'unrelated', 'CÔTÉ, Sam', 'COTE, SAM', 'QC')",
+      "INSERT INTO entry_diver (entry_id, position, diver_id, alias_id, raw_name) VALUES ('QC', 0, 'known', 'ka', 'ROY, Kim')",
+      "INSERT INTO entry_diver (entry_id, position, diver_id, alias_id, raw_name) VALUES ('ON', 0, 'known', 'ka', 'ROY, Kim')",
+      // A merge from before the split: the merges below are numbered after it.
+      `INSERT INTO diver_merge_undo (resolution_key, merged_at, kept_id, discarded_id, discarded_name,
+         discarded_sex, discarded_hidden, kept_sex, kept_hidden, alias_ids, redirected_ids)
+       VALUES ('k', '', 'unrelated', 'gone', 'CÔTÉ, Sam', 'F', 0, 'F', 0, '[]', '[]')`,
+    );
+    await worker.db.batch(statements.map((sql) => worker.db.prepare(sql)));
+    await applyMigration(worker.db, "0023_province_links.sql");
+    split =
+      (await worker.db
+        .prepare("SELECT diver_id FROM entry_diver WHERE entry_id = 'ON'")
+        .first<string>("diver_id")) ?? "";
+    expect(split).not.toBe("known");
+  });
+
+  afterAll(async () => {
+    jwtIssuer.close();
+    await worker.dispose();
+  });
+
+  test.each([
+    ["its split record", () => split],
+    ["an unrelated diver", () => "unrelated"],
+  ])("the old record merged into %s comes back without the split's results", async (_, keep) => {
+    const before = await stored();
+    expect((await post("/admin/api/divers/known/merge", { keepDiverId: keep() })).status).toBe(200);
+    const merge = await worker.db
+      .prepare("SELECT max(id) AS id FROM diver_merge_undo")
+      .first<number>("id");
+    expect((await post(`/admin/api/merges/${merge}/undo`, {})).status).toBe(200);
+    expect(await stored()).toEqual(before);
+  });
+});
+
 describe("migration 0023 on stored links", () => {
   test("another province's results leave a known diver's record for one of their own", async () => {
     const jwtIssuer = await createTestJwtIssuer("split-aud");
