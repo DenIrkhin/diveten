@@ -170,8 +170,9 @@ describe("provinces in the Worker", () => {
         "SELECT a.normalized, a.province, COUNT(ed.entry_id) AS entries FROM diver_alias a JOIN entry_diver ed ON ed.alias_id = a.id GROUP BY a.id ORDER BY a.normalized, a.province",
       ),
     ).toEqual([
-      // A listed Quebec club's diver is one record at the Ontario meet too.
-      { normalized: "GAGNON, LEA", province: "QC", entries: 2 },
+      // Another province's meet never adds to a record known only from elsewhere.
+      { normalized: "GAGNON, LEA", province: "QC", entries: 1 },
+      { normalized: "GAGNON, LEA", province: "QC", entries: 1 },
       { normalized: "ROY, ANA", province: "ON", entries: 1 },
       { normalized: "ROY, ANA", province: "QC", entries: 1 },
       // An unlisted club at a national meet joins the diver already stored under the name.
@@ -574,6 +575,118 @@ describe("children who share a name", () => {
   });
 });
 
+describe("results of another province's meets", () => {
+  test("stay off a known diver's page, then follow their own record until the owner joins them", async () => {
+    resetWorkerBundleCache();
+    const worker = await createTestWorker({ ingestToken: "t" });
+    const read = (hash: string, booklet: ParsedBooklet) =>
+      storeBookletAtomic(
+        worker.db,
+        { url: URL_UNTOLD, sha256: hash.repeat(64), fetchedAt: "", parserVersion: "1.12.0" },
+        booklet,
+      );
+    const diversOf = async (meet: string) =>
+      (
+        await worker.db
+          .prepare(
+            `SELECT ed.diver_id FROM entry_diver ed JOIN entry en ON en.id = ed.entry_id
+               JOIN event e ON e.id = en.event_id JOIN meet m ON m.id = e.meet_id
+             WHERE m.slug = ?1`,
+          )
+          .bind(meet.repeat(64))
+          .all<{ diver_id: string }>()
+      ).results.map((r) => r.diver_id);
+    const meet = (name: string, venue: string) => meetOf(name, venue, [["ROY, Kim", "CAMO"]]);
+    try {
+      await read("a", meet("Coupe Agami", "Brossard, Qc"));
+      await read("b", meet("Summer Provincials", "Etobicoke, Ontario"));
+      await read("c", meet("Spring Provincials", "Etobicoke, Ontario"));
+      await read("d", meet("Coupe Automne", "Laval, Qc"));
+      const [quebec] = await diversOf("a");
+      const [ontario] = await diversOf("b");
+      expect(ontario).not.toBe(quebec);
+      expect(await diversOf("c")).toEqual([ontario]);
+      expect(await diversOf("d")).toEqual([quebec]);
+      const candidates = await worker.db.prepare("SELECT status FROM merge_candidate").all();
+      expect(candidates.results).toEqual([{ status: "open" }]);
+
+      // The pair's alias has lost its results to another spelling: the reconcile pass still reads
+      // the pair on both divers, so it cannot merge them.
+      const [held] = (
+        await worker.db
+          .prepare("SELECT DISTINCT alias_id FROM entry_diver WHERE diver_id = ?1")
+          .bind(quebec)
+          .all<{ alias_id: string }>()
+      ).results;
+      await worker.db.batch([
+        worker.db.prepare(
+          `INSERT INTO diver_alias (id, diver_id, raw_name, normalized, province)
+           SELECT 'other', diver_id, raw_name, 'ROY, KIMM', province FROM diver_alias
+           WHERE id = '${held?.alias_id}'`,
+        ),
+        worker.db.prepare(
+          `UPDATE entry_diver SET alias_id = 'other' WHERE alias_id = '${held?.alias_id}'`,
+        ),
+      ]);
+      const state = await worker.fetch("/api/ingest/state?dedup=1", {
+        headers: { authorization: "Bearer t" },
+      });
+      const { candidatePairs } = (await state.json()) as {
+        candidatePairs: Array<{ aliasA: string; aliasB: string }>;
+      };
+      const ontarioAlias = (
+        await worker.db
+          .prepare("SELECT alias_id FROM entry_diver WHERE diver_id = ?1")
+          .bind(ontario)
+          .first<{ alias_id: string }>()
+      )?.alias_id;
+      expect(candidatePairs.map((p) => [p.aliasA, p.aliasB].sort())).toEqual([
+        ["other", ontarioAlias].sort(),
+      ]);
+
+      // A result that prints no club of its own follows the record that has dived in the province.
+      await read("e", meetOf("Coupe Printemps", "Laval, Qc", [["ROY, Kim", "CAN"]]));
+      expect(await diversOf("e")).toEqual([quebec]);
+
+      // Two spellings of one name, one seen only in Quebec and one only in Ontario: the reconcile
+      // pass leaves them to the owner.
+      await read("f", meetOf("Coupe Hiver", "Laval, Qc", [["CÔTÉ, Anne Marie", "CAMO"]]));
+      await read(
+        "9",
+        meetOf("Fall Provincials", "Etobicoke, Ontario", [["CÔTÉ, Anne-Marie", "CAMO"]]),
+      );
+      const spellings = await worker.db
+        .prepare("SELECT id FROM diver_alias WHERE raw_name LIKE 'CÔTÉ%'")
+        .all<{ id: string }>();
+      const [first, second] = spellings.results.map((a) => a.id).sort();
+      const merged = await worker.fetch("/api/ingest/merges", {
+        method: "POST",
+        headers: { authorization: "Bearer t", "content-type": "application/json" },
+        body: JSON.stringify({ pairs: [{ aliasA: first, aliasB: second }] }),
+      });
+      expect(await merged.json()).toMatchObject({
+        results: [{ status: "skipped", reason: "doubt" }],
+      });
+
+      // A synchro pair naming the club goes to the record that has dived in the province.
+      await read("8", meetOf("Coupe Été", "Laval, Qc", [["ROY, Kim", "CAMO,PCDC"]]));
+      expect(await diversOf("8")).toEqual([quebec]);
+
+      // At a national meet, a result without a club cannot choose between namesakes of two homes.
+      await read("7", meetOf("Coupe Sud", "Laval, Qc", [["LAVOIE, Max", "CAMO"]]));
+      await read("6", meetOf("Winter Provincials", "Etobicoke, Ontario", [["LAVOIE, Max", "TDA"]]));
+      await read(
+        "5",
+        meetOf("Senior National Championships", "Regina, SK", [["LAVOIE, Max", "CAN"]]),
+      );
+      const [national] = await diversOf("5");
+      expect([...(await diversOf("7")), ...(await diversOf("6"))]).not.toContain(national);
+    } finally {
+      await worker.dispose();
+    }
+  });
+});
+
 describe("the public switch", () => {
   test("a province it lists opens to every account, the others stay the owner's", async () => {
     const jwtIssuer = await createTestJwtIssuer("province-list-aud");
@@ -712,6 +825,313 @@ describe("meets published before provinces", () => {
         "Polar Bear Winter Provincials",
       ]);
       expect((await names("/api/v1/meets", owner)).sort()).toEqual(before);
+    } finally {
+      jwtIssuer.close();
+      await worker.dispose();
+    }
+  });
+});
+
+describe("undoing a merge made after migration 0023", () => {
+  let jwtIssuer: TestJwtIssuer;
+  let worker: TestWorker;
+  let split: string;
+
+  const post = async (path: string, body: unknown) =>
+    worker.fetch(path, {
+      method: "POST",
+      headers: {
+        "cf-access-jwt-assertion": await jwtIssuer.signToken(),
+        "content-type": "application/json",
+        origin: worker.url.origin,
+      },
+      body: JSON.stringify(body),
+    });
+  const all = async (sql: string) => (await worker.db.prepare(sql).all()).results;
+  /** Who holds which result and name, and which pairs are offered. */
+  const stored = async () => ({
+    divers: await all("SELECT id, display_name, sex, hidden, province FROM diver ORDER BY id"),
+    aliases: await all("SELECT id, diver_id FROM diver_alias ORDER BY id"),
+    results: await all(
+      "SELECT entry_id, diver_id, alias_id FROM entry_diver ORDER BY entry_id, position",
+    ),
+    pairs: await all(
+      "SELECT alias_a, alias_b, status FROM merge_candidate ORDER BY alias_a, alias_b",
+    ),
+  });
+
+  beforeAll(async () => {
+    jwtIssuer = await createTestJwtIssuer("split-undo-aud");
+    worker = await createTestWorker({
+      migrationsThrough: "0022_short_names.sql",
+      accessIssuer: jwtIssuer.issuer,
+      accessAud: jwtIssuer.audience,
+      ownerEmail: "owner@example.com",
+    });
+    const statements = ["QC", "ON"].flatMap((province) => [
+      `INSERT INTO source_file (id, url, sha256, fetched_at, kind, parser_version, status, raw_key, problems) VALUES ('${province}', '${province}', '${province}', '', 'iss_booklet', '1.12.0', 'ingested', '', '[]')`,
+      `INSERT INTO meet (id, slug, name, source_file_id, province) VALUES ('${province}', '${province}', '${province}', '${province}', '${province}')`,
+      `INSERT INTO event (id, meet_id, source_ordinal, source_line, title, age_group) VALUES ('${province}', '${province}', 0, 1, 't', 'A')`,
+      `INSERT INTO entry (id, event_id, source_ordinal, source_line, group_name, total, status) VALUES ('${province}', '${province}', 0, 1, 'A', 1, 'ranked')`,
+    ]);
+    statements.push(
+      "INSERT INTO diver (id, display_name, sex, hidden, province) VALUES ('known', 'ROY, Kim', 'F', 0, 'QC')",
+      "INSERT INTO diver_alias (id, diver_id, raw_name, normalized, province) VALUES ('ka', 'known', 'ROY, Kim', 'ROY, KIM', 'QC')",
+      "INSERT INTO diver (id, display_name, sex, hidden, province) VALUES ('unrelated', 'CÔTÉ, Sam', 'F', 0, 'QC')",
+      "INSERT INTO diver_alias (id, diver_id, raw_name, normalized, province) VALUES ('ua', 'unrelated', 'CÔTÉ, Sam', 'COTE, SAM', 'QC')",
+      "INSERT INTO entry_diver (entry_id, position, diver_id, alias_id, raw_name) VALUES ('QC', 0, 'known', 'ka', 'ROY, Kim')",
+      "INSERT INTO entry_diver (entry_id, position, diver_id, alias_id, raw_name) VALUES ('ON', 0, 'known', 'ka', 'ROY, Kim')",
+      // A merge from before the split: the merges below are numbered after it.
+      `INSERT INTO diver_merge_undo (resolution_key, merged_at, kept_id, discarded_id, discarded_name,
+         discarded_sex, discarded_hidden, kept_sex, kept_hidden, alias_ids, redirected_ids)
+       VALUES ('k', '', 'unrelated', 'gone', 'CÔTÉ, Sam', 'F', 0, 'F', 0, '[]', '[]')`,
+    );
+    await worker.db.batch(statements.map((sql) => worker.db.prepare(sql)));
+    await applyMigration(worker.db, "0023_province_links.sql");
+    split =
+      (await worker.db
+        .prepare("SELECT diver_id FROM entry_diver WHERE entry_id = 'ON'")
+        .first<string>("diver_id")) ?? "";
+    expect(split).not.toBe("known");
+  });
+
+  afterAll(async () => {
+    jwtIssuer.close();
+    await worker.dispose();
+  });
+
+  test.each([
+    ["its split record", () => split],
+    ["an unrelated diver", () => "unrelated"],
+  ])("the old record merged into %s comes back without the split's results", async (_, keep) => {
+    const before = await stored();
+    expect((await post("/admin/api/divers/known/merge", { keepDiverId: keep() })).status).toBe(200);
+    const merge = await worker.db
+      .prepare("SELECT max(id) AS id FROM diver_merge_undo")
+      .first<number>("id");
+    expect((await post(`/admin/api/merges/${merge}/undo`, {})).status).toBe(200);
+    expect(await stored()).toEqual(before);
+  });
+});
+
+describe("migration 0023 on stored links", () => {
+  test("another province's results leave a known diver's record for one of their own", async () => {
+    const jwtIssuer = await createTestJwtIssuer("split-aud");
+    const worker = await createTestWorker({
+      migrationsThrough: "0022_short_names.sql",
+      accessIssuer: jwtIssuer.issuer,
+      accessAud: jwtIssuer.audience,
+      ownerEmail: "owner@example.com",
+    });
+    try {
+      // 'known' has Quebec results, Ontario ones (one meet public before provinces), Manitoba and
+      // Saskatchewan ones; 'away' has Ontario and Manitoba ones only, and is hidden.
+      const meets: Array<[string, Province, 0 | 1]> = [
+        ["qc", "QC", 0],
+        ["on", "ON", 0],
+        ["kept", "ON", 1],
+        ["on2", "ON", 0],
+        ["mb", "MB", 0],
+        ["sk", "SK", 0],
+      ];
+      const statements = meets.flatMap(([id, province, kept]) => [
+        `INSERT INTO source_file (id, url, sha256, fetched_at, kind, parser_version, status, raw_key, problems) VALUES ('${id}', '${id}', '${id}', '', 'iss_booklet', '1.12.0', 'ingested', '', '[]')`,
+        `INSERT INTO meet (id, slug, name, source_file_id, province, kept_public) VALUES ('${id}', '${id}', '${id}', '${id}', '${province}', ${kept})`,
+        `INSERT INTO event (id, meet_id, source_ordinal, source_line, title, age_group) VALUES ('${id}', '${id}', 0, 1, 't', 'A')`,
+      ]);
+      statements.push(
+        "INSERT INTO diver (id, display_name, sex, hidden, province) VALUES ('known', 'ROY, Kim', 'F', 0, 'QC')",
+        "INSERT INTO diver (id, display_name, sex, hidden, province) VALUES ('away', 'CÔTÉ, Sam', 'M', 1, 'ON')",
+        "INSERT INTO diver_alias (id, diver_id, raw_name, normalized, province) VALUES ('ka', 'known', 'ROY, Kim', 'ROY, KIM', 'QC')",
+        "INSERT INTO diver_alias (id, diver_id, raw_name, normalized, province) VALUES ('aw', 'away', 'CÔTÉ, Sam', 'COTE, SAM', 'ON')",
+        // The owner once refused that 'known' is this namesake, and once merged a spelling into it.
+        "INSERT INTO diver (id, display_name, sex, hidden, province) VALUES ('other', 'ROY, Kim', 'F', 0, 'QC')",
+        "INSERT INTO diver_alias (id, diver_id, raw_name, normalized, province) VALUES ('zz', 'other', 'ROY, Kim', 'ROY, KIM', 'QC')",
+        "INSERT INTO merge_candidate (id, alias_a, alias_b, score, status) VALUES ('no', 'ka', 'zz', 1, 'rejected')",
+        "INSERT INTO diver_alias (id, diver_id, raw_name, normalized, province) VALUES ('kb', 'known', 'ROY, Kym', 'ROY, KYM', 'QC')",
+        `INSERT INTO diver_merge_undo (resolution_key, merged_at, kept_id, discarded_id, discarded_name,
+           discarded_sex, discarded_hidden, kept_sex, kept_hidden, alias_ids, redirected_ids)
+         VALUES ('k', '', 'known', 'gone', 'ROY, Kym', 'F', 0, 'F', 0, '["kb"]', '[]')`,
+      );
+      const results: Array<[string, string, string]> = [
+        ["qc", "known", "ka"],
+        ["on", "known", "ka"],
+        ["kept", "known", "ka"],
+        ["on", "away", "aw"],
+        ["on2", "away", "aw"],
+        ["mb", "away", "aw"],
+        ["mb", "known", "ka"],
+        ["sk", "known", "ka"],
+        ["on2", "known", "ka"],
+        ["mb", "known", "kb"],
+      ];
+      for (const [i, [meet, diver, alias]] of results.entries()) {
+        statements.push(
+          `INSERT INTO entry (id, event_id, source_ordinal, source_line, group_name, total, status) VALUES ('r${i}', '${meet}', ${i}, 1, 'A', 1, 'ranked')`,
+          `INSERT INTO entry_diver (entry_id, position, diver_id, alias_id, raw_name) VALUES ('r${i}', 0, '${diver}', '${alias}', 'x')`,
+        );
+      }
+      // The Ontario and Saskatchewan results are an Alberta club's, once printed after a tier mark.
+      statements.push(
+        "INSERT INTO club (id, code, name, province) VALUES ('c', 'CALGARY', 'CALGARY', 'AB')",
+        "INSERT INTO club_alias (club_id, raw_code, normalized, province) VALUES ('c', 'CALGARY', 'CALGARY', 'AB')",
+        "UPDATE entry SET club_id = 'c', raw_club = 'T1 CALGARY' WHERE id IN ('r1', 'r7')",
+      );
+      await worker.db.batch(statements.map((sql) => worker.db.prepare(sql)));
+
+      await applyMigration(worker.db, "0023_province_links.sql");
+
+      const all = async <T>(sql: string) => (await worker.db.prepare(sql).all<T>()).results;
+      const links = await all<{ meet: string; diver: string; alias: string; owner: string }>(
+        `SELECT en.event_id AS meet, ed.diver_id AS diver, ed.alias_id AS alias, a.diver_id AS owner
+         FROM entry_diver ed JOIN entry en ON en.id = ed.entry_id
+           JOIN diver_alias a ON a.id = ed.alias_id ORDER BY en.id`,
+      );
+      expect(links.every((l) => l.owner === l.diver)).toBe(true);
+      const [qc, on, kept, awayOn, awayOn2, awayMb, mb, sk, laterOn, spelled] = links;
+      // Quebec results stay; each other province's moved to a record of its own, whole, the meet
+      // public before provinces with it.
+      expect(qc.diver).toBe("known");
+      expect([kept.diver, laterOn.diver]).toEqual([on.diver, on.diver]);
+      expect(spelled.diver).toBe(mb.diver);
+      expect(new Set([on.diver, mb.diver, sk.diver, "known"]).size).toBe(4);
+      // A new record's home is its listed club's, else its meet's province, under which the next
+      // booklet finds it.
+      expect(
+        await all(
+          `SELECT home, alias FROM (
+             SELECT DISTINCT d.id, d.province AS home, a.province AS alias FROM diver d
+               JOIN diver_alias a ON a.diver_id = d.id
+             WHERE d.id IN ('${on.diver}', '${mb.diver}', '${sk.diver}')
+           ) ORDER BY 1`,
+        ),
+      ).toEqual([
+        { home: "AB", alias: "AB" },
+        { home: "AB", alias: "AB" },
+        { home: "MB", alias: "MB" },
+      ]);
+      // A record with no Quebec result keeps its home province's.
+      expect([awayOn.diver, awayOn2.diver]).toEqual(["away", "away"]);
+      expect(awayMb.diver).not.toBe("away");
+      expect(await all(`SELECT hidden FROM diver WHERE id IN ('away', '${awayMb.diver}')`)).toEqual(
+        [{ hidden: 1 }, { hidden: 1 }],
+      );
+      // Each pair by its two divers: the new records are offered, and the refusal follows them.
+      const pairs = await all<{ status: string; a: string; b: string }>(
+        `SELECT c.status, a.diver_id AS a, b.diver_id AS b FROM merge_candidate c
+           JOIN diver_alias a ON a.id = c.alias_a JOIN diver_alias b ON b.id = c.alias_b`,
+      );
+      expect([...new Set(pairs.map((p) => `${p.status} ${[p.a, p.b].sort()}`))].sort()).toEqual(
+        [
+          ...[
+            ["known", on.diver],
+            ["known", mb.diver],
+            ["known", sk.diver],
+            [on.diver, sk.diver],
+            ["away", awayMb.diver],
+          ].map((pair) => `open ${pair.sort()}`),
+          ...[
+            ["other", "known"],
+            ["other", on.diver],
+            ["other", mb.diver],
+            ["other", sk.diver],
+          ].map((pair) => `rejected ${pair.sort()}`),
+        ].sort(),
+      );
+
+      // Undoing the older merge still gives the spelling's diver the result the split moved.
+      const undo = await worker.fetch("/admin/api/merges/1/undo", {
+        method: "POST",
+        headers: {
+          "cf-access-jwt-assertion": await jwtIssuer.signToken(),
+          "content-type": "application/json",
+          origin: worker.url.origin,
+        },
+        body: "{}",
+      });
+      expect(undo.status).toBe(200);
+      expect(
+        await all(
+          `SELECT ed.diver_id AS diver, a.diver_id AS owner FROM entry_diver ed
+             JOIN diver_alias a ON a.id = ed.alias_id WHERE ed.entry_id = 'r9'`,
+        ),
+      ).toEqual([{ diver: "gone", owner: "gone" }]);
+      // No pair is left inside the restored diver, and the split record is offered to both.
+      const after = await all<{ a: string; b: string }>(
+        `SELECT a.diver_id AS a, b.diver_id AS b FROM merge_candidate c
+           JOIN diver_alias a ON a.id = c.alias_a JOIN diver_alias b ON b.id = c.alias_b
+         WHERE c.status = 'open'`,
+      );
+      expect(after.filter((pair) => pair.a === pair.b)).toEqual([]);
+      expect(after.map((pair) => `${[pair.a, pair.b].sort()}`)).toEqual(
+        expect.arrayContaining([`${["known", mb.diver].sort()}`, `${["gone", mb.diver].sort()}`]),
+      );
+      expect(await all("SELECT * FROM pragma_foreign_key_check")).toEqual([]);
+    } finally {
+      jwtIssuer.close();
+      await worker.dispose();
+    }
+  });
+});
+
+describe("migration 0023 on a meet public before provinces", () => {
+  test("leaves no page with two provinces, and both pages stay readable", async () => {
+    resetWorkerBundleCache();
+    const jwtIssuer = await createTestJwtIssuer("apart-aud");
+    const worker = await createTestWorker({
+      migrationsThrough: "0022_short_names.sql",
+      accessIssuer: jwtIssuer.issuer,
+      accessAud: jwtIssuer.audience,
+      ownerEmail: "owner@example.com",
+    });
+    try {
+      // One name under two clubs: perhaps two children. Both meets were public before provinces.
+      const statements = [
+        ["qc", "QC", "SRI"],
+        ["on", "ON", "TDA"],
+      ].flatMap(([id, province, club]) => [
+        `INSERT INTO source_file (id, url, sha256, fetched_at, kind, parser_version, status, raw_key, problems) VALUES ('${id}', '${id}', '${id}', '', 'iss_booklet', '1.12.0', 'ingested', '', '[]')`,
+        `INSERT INTO meet (id, slug, name, source_file_id, province, kept_public, published) VALUES ('${id}', '${id}', '${id}', '${id}', '${province}', 1, 1)`,
+        `INSERT INTO event (id, meet_id, source_ordinal, source_line, title, age_group) VALUES ('${id}', '${id}', 0, 1, 't', 'A')`,
+        `INSERT INTO entry (id, event_id, source_ordinal, source_line, group_name, raw_club, total, status) VALUES ('${id}', '${id}', 0, 1, 'A', '${club}', 1, 'ranked')`,
+      ]);
+      const known = "11111111-1111-4111-8111-111111111111";
+      statements.push(
+        `INSERT INTO diver (id, display_name, sex, province) VALUES ('${known}', 'B., A.', 'F', 'QC')`,
+        `INSERT INTO diver_alias (id, diver_id, raw_name, normalized, province) VALUES ('ka', '${known}', 'B., A.', 'B., A.', 'QC')`,
+        `INSERT INTO entry_diver (entry_id, position, diver_id, alias_id, raw_name) VALUES ('qc', 0, '${known}', 'ka', 'B., A.')`,
+        `INSERT INTO entry_diver (entry_id, position, diver_id, alias_id, raw_name) VALUES ('on', 0, '${known}', 'ka', 'B., A.')`,
+      );
+      await worker.db.batch(statements.map((sql) => worker.db.prepare(sql)));
+
+      await applyMigration(worker.db, "0023_province_links.sql");
+
+      const all = async <T>(sql: string) => (await worker.db.prepare(sql).all<T>()).results;
+      expect(
+        await all(
+          `SELECT ed.diver_id FROM entry_diver ed JOIN entry en ON en.id = ed.entry_id
+             JOIN event e ON e.id = en.event_id JOIN meet m ON m.id = e.meet_id
+           GROUP BY ed.diver_id HAVING COUNT(DISTINCT m.province) > 1`,
+        ),
+      ).toEqual([]);
+      const pairs = await all<{ status: string; a: string; b: string }>(
+        `SELECT c.status, a.diver_id AS a, b.diver_id AS b FROM merge_candidate c
+           JOIN diver_alias a ON a.id = c.alias_a JOIN diver_alias b ON b.id = c.alias_b`,
+      );
+      expect(pairs.map((p) => p.status)).toEqual(["open"]);
+      const other = [pairs[0]?.a, pairs[0]?.b].find((id) => id !== known);
+
+      // An account that is not the owner's still reads both results, one on each page.
+      const parent = {
+        "cf-access-jwt-assertion": await jwtIssuer.signToken({ email: "parent@example.com" }),
+      };
+      const meetsOf = async (id: string | undefined) => {
+        const res = await worker.fetch(`/api/v1/athletes/${id}`, { headers: parent });
+        const body = (await res.json()) as { results: Array<{ meet: { slug: string } }> };
+        return body.results.map((r) => r.meet.slug);
+      };
+      expect(await meetsOf(known)).toEqual(["qc"]);
+      expect(await meetsOf(other)).toEqual(["on"]);
     } finally {
       jwtIssuer.close();
       await worker.dispose();

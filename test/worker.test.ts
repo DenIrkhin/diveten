@@ -9199,7 +9199,8 @@ describe("Worker re-read of stored booklets and one meet per set of results", ()
     // `results_change` table, which every ingest and merge fills. 0017 only adds
     // `club_merge_undo`, which the club merge below writes. 0018 only adds
     // `diver_alias.unmatched`, which every ingest writes. 0020 adds the province columns every
-    // ingest writes.
+    // ingest writes. 0024 adds `data_fix_log`, which every /admin publish writes; with no row
+    // stored yet its fixes change nothing.
     await applyMigration(worker.db, "0018_diver_alias_unmatched.sql");
     await applyMigration(worker.db, "0006_calendar_diver_merge.sql");
     await applyMigration(worker.db, "0007_admin_edits.sql");
@@ -9212,6 +9213,7 @@ describe("Worker re-read of stored booklets and one meet per set of results", ()
     await applyMigration(worker.db, "0016_ingest_write_budget.sql");
     await applyMigration(worker.db, "0017_club_merge_undo.sql");
     await applyMigration(worker.db, "0020_province.sql");
+    await applyMigration(worker.db, "0024_booklet_data_fixes.sql");
     const eventSql = async () =>
       (
         await worker.db
@@ -9399,6 +9401,8 @@ describe("Worker re-read of stored booklets and one meet per set of results", ()
     expect(before).toHaveLength(1);
 
     await applyMigration(worker.db, "0010_hand_merge_undo.sql");
+    // 0023 adds `diver_split`, which an undo reads.
+    await applyMigration(worker.db, "0023_province_links.sql");
 
     expect(await undoRows()).toEqual(before);
     expect(

@@ -98,7 +98,10 @@ export interface IngestStateResponse {
   observations: DiverObservation[];
   /** Each diver's first and last meet date. Present only on `?dedup=1`. */
   divers?: DiverDates[];
-  /** Every merge candidate's alias pair, whatever its status. Present only on `?dedup=1`. */
+  /**
+   * Every merge candidate's alias pair, whatever its status; an alias left without results is
+   * replaced by another of its diver's. Present only on `?dedup=1`.
+   */
   candidatePairs?: AliasPair[];
   /** Aliases no pass has matched yet (`diver_alias.unmatched`). Present only on `?dedup=1`. */
   unmatchedAliases?: string[];
