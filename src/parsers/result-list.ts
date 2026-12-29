@@ -495,8 +495,10 @@ function isHeaderRow(line: string): boolean {
  */
 function nameOrder(line: string, tabled = false): NameOrder | null {
   // Cells stand three spaces apart, so titles one space apart are one cell's and head one column.
+  // With no club column that cell may be merged over two, so two cells stay unclear.
   const spaced = SPACED_TITLES.test(line);
-  if (spaced && !tabled) return CLUB_COLUMN.test(line) ? "spaced" : "spaced-bare";
+  const club = CLUB_COLUMN.test(line);
+  if (spaced && !(tabled && club)) return club ? "spaced" : "spaced-bare";
   const first = NAME_TITLE.exec(line)?.[1];
   if (!spaced && first !== undefined && !ONE_NAME_COLUMN.test(line)) {
     const firstName = /^(?:first|pr)/i.test(first);
@@ -1108,8 +1110,10 @@ export function parseResultList(text: string): ParsedBooklet {
           continue;
         }
         const sex = row.sex ?? heading.sex;
-        // A matrix row marks its own board; its header names them all.
-        const marked = row.sex !== null && columns !== null && MARK.test(line) ? columns : null;
+        // A matrix row marks its own board; its header names them all. A row with no sex of its own
+        // has its mark read only under that header, with a heading that gives the sex.
+        const matrix = row.sex !== null || (combinedColumns === "boards" && heading.sex !== null);
+        const marked = matrix && columns !== null && MARK.test(line) ? columns : null;
         const apparatus =
           row.board ?? (marked !== null ? markedBoard(line, marked) : heading.apparatus);
         // The row marks no board of its own, and its own heading names the one it is on.

@@ -185,6 +185,26 @@ describe("spreadsheet and document results", () => {
     ]);
   });
 
+  test("stores no split name under a one-cell title of a sheet with no club column", () => {
+    const booklet = parseBooklet(
+      officeText(
+        workbook([
+          {
+            rows: [
+              ["Sample Invitational 2019"],
+              ["Girls C 3m"],
+              ["Place", "Last Name First Name", "", "Score"],
+              [1, "Van Example", "Anna", 101.5],
+            ],
+          },
+        ]),
+      ),
+    );
+
+    expect(booklet.events).toEqual([]);
+    expect(booklet.problems.map((p) => p.reason)).toEqual(["name columns unclear"]);
+  });
+
   test("heads no sheet's rows by another sheet's division or heading", () => {
     const booklet = parseBooklet(
       officeText(
