@@ -2,8 +2,9 @@ import { inflateRawSync } from "node:zlib";
 
 // Turns an Excel workbook (.xlsx) or a Word document (.docx) into the text `parseBooklet` reads:
 // one line per row or paragraph, cells apart by three spaces and, in a sheet, padded to their
-// column, so that side-by-side lists stay side by side. Each sheet starts a page. Only cell
-// values are read: formulas are taken as last computed, and dates print as their serial number.
+// column, so that side-by-side lists stay side by side. Each sheet starts a page. Only what a
+// reader sees is read: hidden sheets, rows and columns are left out. Formulas are taken as last
+// computed, and a date cell prints as `May 3, 2019`.
 
 /** Longest one file inside the zip may unpack to. */
 const MAX_PART_BYTES = 32 * 1024 * 1024;
@@ -89,28 +90,78 @@ function columnOf(reference: string): number {
   return column - 1;
 }
 
-function cellValue(attributes: string, body: string, shared: readonly string[]): string {
+// Excel's built-in number formats that print a date; times of day alone are left as numbers.
+const DATE_FORMATS: ReadonlySet<number> = new Set([14, 15, 16, 17, 22, 27, 30, 36, 50, 57]);
+
+/** The indexes of the cell styles that print a date. */
+function dateStyles(styles: string): ReadonlySet<number> {
+  const custom = new Set<number>();
+  for (const format of styles.matchAll(/<numFmt\b[^>]*>/g)) {
+    const id = /\bnumFmtId="(\d+)"/.exec(format[0])?.[1];
+    const code = /\bformatCode="([^"]*)"/.exec(format[0])?.[1];
+    // Text in quotes or brackets is not a date part: `0" days"`, `[Red]0.00`.
+    if (
+      id !== undefined &&
+      code !== undefined &&
+      /[dy]/i.test(code.replace(/&quot;.*?&quot;|\[[^\]]*\]|\\./g, ""))
+    ) {
+      custom.add(Number(id));
+    }
+  }
+  const dated = new Set<number>();
+  const formats = /<cellXfs\b[^>]*>([\s\S]*?)<\/cellXfs>/.exec(styles)?.[1] ?? "";
+  for (const [index, style] of [...formats.matchAll(/<xf\b[^>]*>/g)].entries()) {
+    const id = Number(/\bnumFmtId="(\d+)"/.exec(style[0])?.[1] ?? 0);
+    if (DATE_FORMATS.has(id) || custom.has(id)) dated.add(index);
+  }
+  return dated;
+}
+
+const DATE_TEXT = new Intl.DateTimeFormat("en-US", { dateStyle: "long", timeZone: "UTC" });
+
+/** What the sheets of a workbook share. */
+interface Workbook {
+  strings: readonly string[];
+  dated: ReadonlySet<number>;
+  /** The day serial numbers count from, in milliseconds. */
+  epoch: number;
+}
+
+function cellValue(attributes: string, body: string, book: Workbook): string {
   const type = /\bt="(\w+)"/.exec(attributes)?.[1] ?? "n";
   if (type === "inlineStr") return oneLine(textOf(body));
   const value = /<v>([^<]*)<\/v>/.exec(body)?.[1];
   if (value === undefined || type === "e") return "";
-  if (type === "s") return shared[Number(value)] ?? "";
+  if (type === "s") return book.strings[Number(value)] ?? "";
   if (type === "str") return oneLine(decodeXml(value));
+  const style = Number(/\bs="(\d+)"/.exec(attributes)?.[1] ?? 0);
+  // A value under 1 is a time of day, whatever its format says.
+  if (book.dated.has(style) && Number(value) >= 1) {
+    return DATE_TEXT.format(book.epoch + Math.floor(Number(value)) * 86_400_000);
+  }
   // A computed sum is stored with its binary tail (`308.79999999999995`).
   return String(Number(Number(value).toFixed(3)));
 }
 
 /** The rows of one sheet, each cell padded to its column's width. */
-function sheetLines(xml: string, shared: readonly string[]): string[] {
+function sheetLines(xml: string, book: Workbook): string[] {
+  const hidden = new Set<number>();
+  for (const range of xml.matchAll(/<col\b[^>]*>/g)) {
+    if (!/\bhidden="(?:1|true)"/.test(range[0])) continue;
+    const min = Number(/\bmin="(\d+)"/.exec(range[0])?.[1]);
+    const max = Number(/\bmax="(\d+)"/.exec(range[0])?.[1]);
+    for (let column = min; column <= Math.min(max, MAX_COLUMNS); column++) hidden.add(column - 1);
+  }
   const rows: string[][] = [];
   const widths: number[] = [];
-  for (const row of xml.matchAll(/<row\b[^>]*?(?:\/>|>([\s\S]*?)<\/row>)/g)) {
+  for (const row of xml.matchAll(/<row\b([^>]*?)(?:\/>|>([\s\S]*?)<\/row>)/g)) {
+    if (/\bhidden="(?:1|true)"/.test(row[1])) continue;
     const cells: string[] = [];
-    for (const cell of (row[1] ?? "").matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
+    for (const cell of (row[2] ?? "").matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
       const reference = /\br="([A-Z]+)\d+"/.exec(cell[1])?.[1];
       const column = reference === undefined ? cells.length : columnOf(reference);
-      if (column >= MAX_COLUMNS) continue;
-      const value = cellValue(cell[1], cell[2] ?? "", shared);
+      if (column >= MAX_COLUMNS || hidden.has(column)) continue;
+      const value = cellValue(cell[1], cell[2] ?? "", book);
       if (value === "") continue;
       cells[column] = value;
       widths[column] = Math.max(widths[column] ?? 0, Math.min(value.length, MAX_COLUMN_WIDTH));
@@ -130,10 +181,19 @@ function sheetLines(xml: string, shared: readonly string[]): string[] {
 
 function workbookText(part: ReadPart, workbook: string): string {
   const shared: string[] = [];
-  for (const item of (part("xl/sharedStrings.xml") ?? "").matchAll(/<si>([\s\S]*?)<\/si>/g)) {
+  // An empty item (`<si/>`) still takes its number.
+  for (const item of (part("xl/sharedStrings.xml") ?? "").matchAll(
+    /<si\b[^>]*?(?:\/>|>([\s\S]*?)<\/si>)/g,
+  )) {
     // `rPh` holds a phonetic reading of the cell, not its text.
-    shared.push(oneLine(textOf(item[1].replace(/<rPh\b[\s\S]*?<\/rPh>/g, ""))));
+    shared.push(oneLine(textOf((item[1] ?? "").replace(/<rPh\b[\s\S]*?<\/rPh>/g, ""))));
   }
+  const book: Workbook = {
+    strings: shared,
+    dated: dateStyles(part("xl/styles.xml") ?? ""),
+    // A workbook from an old Mac counts from 1904.
+    epoch: /\bdate1904="(?:1|true)"/.test(workbook) ? Date.UTC(1904, 0, 1) : Date.UTC(1899, 11, 30),
+  };
   const targets = new Map<string, string>();
   for (const link of (part("xl/_rels/workbook.xml.rels") ?? "").matchAll(
     /<Relationship\b[^>]*>/g,
@@ -149,7 +209,7 @@ function workbookText(part: ReadPart, workbook: string): string {
     const target = targets.get(/\br:id="([^"]+)"/.exec(sheet[0])?.[1] ?? "");
     if (target === undefined) continue;
     const xml = part(target.startsWith("/") ? target.slice(1) : `xl/${target}`);
-    if (xml !== null) pages.push(sheetLines(xml, shared).join("\n"));
+    if (xml !== null) pages.push(sheetLines(xml, book).join("\n"));
   }
   return pages.join("\n\f");
 }

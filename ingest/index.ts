@@ -671,14 +671,21 @@ async function drainStderr(reader: ByteReader): Promise<string> {
 
 /**
  * The text of a downloaded or stored results file: a workbook or document is unpacked here, any
- * other file goes to `pdftotext`.
+ * other file goes to `pdftotext`. A zip that cannot be unpacked has no text: the file is counted
+ * unsupported, not failed.
  */
 export async function extractResultsText(path: string, timeoutMs: number): Promise<string> {
   const file = Bun.file(path);
   if (!isZip(await file.slice(0, 4).bytes())) {
     return extractTextFromPdf(path, undefined, timeoutMs);
   }
-  const text = officeText(await file.bytes());
+  let text: string;
+  try {
+    text = officeText(await file.bytes());
+  } catch (err) {
+    console.error(`Office file not read: ${err instanceof Error ? err.message : String(err)}`);
+    return "";
+  }
   if (Buffer.byteLength(text) > MAX_BOOKLET_TEXT_BYTES) {
     throw new OversizedTextError(MAX_BOOKLET_TEXT_BYTES);
   }

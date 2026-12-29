@@ -36,8 +36,8 @@ const PLONGEON_QUEBEC_FILE_PATH =
 /** A link to an Excel workbook or a Word document. */
 export const OFFICE_FILE = /\.(?:xlsx|docx)$/i;
 // Sites link registration workbooks too: a workbook or document is read only when its link names
-// results.
-const NAMES_RESULTS = /r[eé]s[uy]lt|r%C3%A9sultat/i;
+// results (`Results`, `Résultats`, however the accent is encoded).
+const NAMES_RESULTS = /res[uy]lt/i;
 const SQUARESPACE_FILE_HOSTS: Record<string, true> = {
   "static.squarespace.com": true,
   "static1.squarespace.com": true,
@@ -142,7 +142,11 @@ export async function extractPdfLinksFromHtml(
         !resolved.pathname.toLowerCase().endsWith(".pdf") &&
         !(
           OFFICE_FILE.test(resolved.pathname) &&
-          NAMES_RESULTS.test(`${resolved.pathname} ${item.text}`)
+          NAMES_RESULTS.test(
+            `${decodeURIComponent(resolved.pathname)} ${item.text}`
+              .normalize("NFD")
+              .replace(/\p{M}/gu, ""),
+          )
         )
       ) {
         continue;

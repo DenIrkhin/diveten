@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { deflateRawSync } from "node:zlib";
+import { downloadPdf, extractResultsText } from "../ingest/index.ts";
 import { officeText } from "../ingest/office-text.ts";
 import { extractPdfLinksFromHtml } from "../ingest/sources.ts";
 import { parseBooklet } from "../src/parsers/parse-booklet.ts";
@@ -104,6 +108,59 @@ describe("spreadsheet and document results", () => {
     ]);
   });
 
+  test("leaves hidden rows and columns, prints date cells, keeps empty shared strings", () => {
+    const sheet =
+      '<cols><col min="2" max="2" hidden="1"/></cols><sheetData>' +
+      '<row r="1"><c r="A1" t="s"><v>1</v></c><c r="C1" s="1"><v>43588</v></c></row>' +
+      '<row r="2" hidden="1"><c r="A2" t="s"><v>2</v></c></row>' +
+      '<row r="3"><c r="A3" t="s"><v>2</v></c><c r="B3"><v>7</v></c><c r="C3"><v>12.5</v></c></row>' +
+      "</sheetData>";
+    const text = officeText(
+      zip({
+        "xl/workbook.xml": '<workbook><sheets><sheet name="S" r:id="r1"/></sheets></workbook>',
+        "xl/_rels/workbook.xml.rels":
+          '<Relationships><Relationship Id="r1" Target="s.xml"/></Relationships>',
+        "xl/sharedStrings.xml":
+          "<sst><si/><si><t>Sample Meet</t></si><si><t>Anna Example</t></si></sst>",
+        "xl/styles.xml":
+          '<styleSheet><cellXfs><xf numFmtId="0"/><xf numFmtId="14"/></cellXfs></styleSheet>',
+        "xl/s.xml": `<worksheet>${sheet}</worksheet>`,
+      }),
+    );
+
+    expect(text.split("\n").map((line) => line.split(/\s{3,}/))).toEqual([
+      ["Sample Meet", "May 3, 2019"],
+      ["Anna Example", "12.5"],
+    ]);
+  });
+
+  test("downloads a workbook link and unpacks it; a web page or a broken zip gives no text", async () => {
+    const files: Record<string, Uint8Array> = {
+      "/results.xlsx": workbook([{ rows: [["Sample Results 2019"]] }]),
+      "/results-broken.xlsx": zip({ "other.txt": "x" }),
+      "/results-blocked.xlsx": new TextEncoder().encode("<!DOCTYPE html>"),
+    };
+    const server = Bun.serve({
+      port: 0,
+      fetch: (request) => new Response(files[new URL(request.url).pathname]),
+    });
+    const dir = await mkdtemp(join(tmpdir(), "diveten-office-"));
+    try {
+      const read = async (path: string) => {
+        const saved = join(dir, "file");
+        await downloadPdf(`http://127.0.0.1:${server.port}${path}`, saved, true);
+        return extractResultsText(saved, 1000);
+      };
+
+      expect(await read("/results.xlsx")).toBe("Sample Results 2019");
+      expect(await read("/results-broken.xlsx")).toBe("");
+      await expect(read("/results-blocked.xlsx")).rejects.toThrow("first bytes");
+    } finally {
+      server.stop(true);
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   test("reads a document's table rows as lines of cells", () => {
     const cell = (text: string) => `<w:tc><w:p><w:r><w:t>${text}</w:t></w:r></w:p></w:tc>`;
     const paragraph = (text: string) => `<w:p><w:r><w:t>${text}</w:t></w:r></w:p>`;
@@ -123,6 +180,7 @@ describe("spreadsheet and document results", () => {
   test("discovers a workbook only when its link names results", async () => {
     const links = await extractPdfLinksFromHtml(
       `<a href="/s/Tableau-des-resultats-2026.xlsx">Régionale</a>
+       <a href="/s/Re%CC%81sultats.xlsx">Régionale</a>
        <a href="/s/Feuille.docx">Résultats</a>
        <a href="/s/FORM-TEST.xlsx">Formulaire d’inscription</a>`,
       "https://www.plongeon.qc.ca/saison",
@@ -130,6 +188,7 @@ describe("spreadsheet and document results", () => {
 
     expect(links.map((link) => new URL(link.url).pathname)).toEqual([
       "/s/Tableau-des-resultats-2026.xlsx",
+      "/s/Re%CC%81sultats.xlsx",
       "/s/Feuille.docx",
     ]);
   });
