@@ -195,8 +195,8 @@ describe("results database ingest", () => {
 
   test("drops a meet still being read when the time is up: nothing of it is stored", async () => {
     hangEventPages = true;
-    // The limit is read from the real clock: one second covers the loopback requests before it.
-    const summary = await ingest([MEET], "--max-seconds", "1");
+    // The limit is read from the real clock: three seconds cover the loopback requests before it.
+    const summary = await ingest([MEET], "--max-seconds", "3");
     expect([summary.ingested, summary.failed, summary.deferred]).toEqual([0, 0, 1]);
     expect(asked.length).toBeGreaterThan(0);
     expect(await rows("SELECT id FROM meet")).toEqual([]);

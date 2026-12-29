@@ -4,6 +4,7 @@ import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseFrenchDateRange, parseSeasonCalendar } from "../ingest/calendar.ts";
+import { DPC_MEET_ROWS } from "../ingest/dpc.ts";
 import {
   type HttpRetryOptions,
   IntakeLimitError,
@@ -36,9 +37,11 @@ import {
 import { formatReportOutcomeAndSummary, parseIngestStdout } from "../scripts/nightly.ts";
 import { BOOKLET_PARSER_VERSION } from "../src/ingest/booklet.ts";
 import { DAILY_INGEST_ROW_BUDGET } from "../src/ingest/budget.ts";
+import type { DpcMeet } from "../src/ingest/dpc-meets.ts";
 import {
   DEFAULT_SOURCE_PAGES,
   LISTED_BOOKLETS,
+  ONTARIO_BOOKLETS,
   SEASON_INDEX_PAGE,
 } from "../src/ingest/source-pages.ts";
 import type { CalendarEntry, IngestStateResponse } from "../src/ingest/types.ts";
@@ -3520,12 +3523,12 @@ describe("ingest --reread of stored booklets", () => {
         if (new URL(url).hostname === "diving.ca") return new Response("<html></html>");
         return site(input, init);
       };
-      const run = (args: string[], archiveTimeLimitMs?: number) =>
+      const run = (args: string[], archiveTimeLimitMs?: number, dpcMeets: DpcMeet[] = []) =>
         withAccessEnv({}, () =>
           runIngest(["--api-url", `https://${API_HOST}`, ...args], {
             http: { retryDelaysMs: [1, 1], fetch },
             archiveTimeLimitMs,
-            dpcMeets: [],
+            dpcMeets,
           }),
         );
       const errSpy = spyOn(console, "error").mockImplementation(() => {});
@@ -3543,10 +3546,23 @@ describe("ingest --reread of stored booklets", () => {
         expect(noRows).toMatchObject({ skipped: 1, deferred: LISTED_BOOKLETS.length, failed: 0 });
         expect(asked).toEqual([]);
 
-        // Past the pass's time the source pages are still read; no listed booklet is.
+        // Past the pass's time the source pages and Ontario's listed booklets are still read; no
+        // other listed booklet is.
+        const backlog = LISTED_BOOKLETS.length - ONTARIO_BOOKLETS.length;
         const late = await run(["--max-seconds", "0"]);
-        expect(late).toMatchObject({ skipped: 1, deferred: LISTED_BOOKLETS.length, failed: 0 });
-        expect(asked).toEqual([]);
+        expect(late).toMatchObject({ skipped: 1, deferred: backlog, failed: 0 });
+        expect(asked).toEqual([...ONTARIO_BOOKLETS]);
+
+        // Rows a waiting database meet needs stay free of the other provinces' booklets, not of
+        // Ontario's: with room for one booklet and half a meet, only Ontario's are asked for.
+        asked = [];
+        const kept = await run(
+          ["--max-rows", String(BOOKLET_ROW_CEILING + DPC_MEET_ROWS / 2)],
+          undefined,
+          [[700, 9001, "2024-03-01"]],
+        );
+        expect(kept).toMatchObject({ skipped: 1, deferred: backlog });
+        expect(asked).toEqual([...ONTARIO_BOOKLETS]);
       } finally {
         errSpy.mockRestore();
       }

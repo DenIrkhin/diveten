@@ -85,11 +85,11 @@ export interface IngestCliOptions {
    */
   maxRows: number;
   /**
-   * Seconds after the pass starts from which no listed booklet and no database meet is started, and
-   * a database meet being read is dropped (both counted `deferred`), so the pass ends in time for
-   * the publish step. Null: no limit.
+   * Seconds after the pass starts from which no booklet listed outside Ontario and no database meet
+   * is started, and a database meet being read is dropped (both counted `deferred`), so the pass
+   * ends in time for the publish step. `DEFAULT_MAX_SECONDS` without `--max-seconds`.
    */
-  maxSeconds: number | null;
+  maxSeconds: number;
   /**
    * Cloudflare Access service-token headers for the production API; empty in `--local` mode or
    * when no token is set.
@@ -162,7 +162,7 @@ export function parseCliArgs(
   let reread = false;
   let mergeExistingNames = false;
   let maxRows = DAILY_INGEST_ROW_BUDGET;
-  let maxSeconds: number | null = null;
+  let maxSeconds = DEFAULT_MAX_SECONDS;
   let apiUrl: string | undefined;
   const sourcePages: string[] = [];
   let seasonIndexFlag: string | null = null;
@@ -810,6 +810,10 @@ async function readStoredOriginal(
 // text is refused before upload and counted unsupported.
 export const MAX_BOOKLET_TEXT_BYTES = 8 * 1024 * 1024;
 
+// The pass's time limit when the caller names none. It ends well inside 45 minutes: a nightly that
+// started from a checkout with that run limit passes no `--max-seconds` to the ingest it updates.
+export const DEFAULT_MAX_SECONDS = 30 * 60;
+
 // D1 rows one booklet can write, rounded up from the largest booklet seen (18,400 rows, the 2023
 // Junior National Diving Festival). The run keeps this much room before each attempt, so one more
 // booklet never takes it past `--max-rows`.
@@ -817,7 +821,7 @@ export const BOOKLET_ROW_CEILING = 19_000;
 // D1 rows the season calendar can write: up to 100 entries deleted and inserted, plus the season row.
 export const CALENDAR_ROW_CEILING = 500;
 
-// The Internet Archive takes seconds to minutes per copy, and the nightly stops a run after 45
+// The Internet Archive takes seconds to minutes per copy, and the nightly stops a run after 90
 // minutes: once a pass has spent this long on archived copies, the rest wait for the next run.
 const ARCHIVE_TIME_LIMIT_MS = 10 * 60_000;
 
@@ -887,11 +891,8 @@ export async function runIngest(
   const converterTimeoutMs = options.converterTimeoutMs ?? CONVERTER_TIMEOUT_MS;
   const archiveTimeLimitMs = options.archiveTimeLimitMs ?? ARCHIVE_TIME_LIMIT_MS;
   const opts = parseCliArgs(cliArgs);
-  // When listed booklets and database meets stop being started (`--max-seconds`).
-  const endsAt =
-    opts.maxSeconds === null
-      ? Number.POSITIVE_INFINITY
-      : performance.now() + opts.maxSeconds * 1000;
+  // When the backlog and the database meets stop being started (`--max-seconds`).
+  const endsAt = performance.now() + opts.maxSeconds * 1000;
   const tempDir = await mkdtemp(join(tmpdir(), "diveten-ingest-"));
 
   try {
@@ -1288,7 +1289,9 @@ export async function runIngest(
         const tempPdfPath = join(tempDir, `booklet-${i}.pdf`);
         const isListed = listed.has(pdfUrl);
         const isArchived = isListed && new URL(pdfUrl).hostname === "web.archive.org";
-        const rowLimit = opts.maxRows - (isListed && !ontario.has(pdfUrl) ? databaseRows : 0);
+        // Listed for another province: it gives way to the database meets and to the time limit.
+        const isBacklog = isListed && !ontario.has(pdfUrl);
+        const rowLimit = opts.maxRows - (isBacklog ? databaseRows : 0);
         const outOfRows = workerFull || rowsUsed + BOOKLET_ROW_CEILING > rowLimit;
 
         // Set while a POST is unanswered: a lost answer may hide committed rows.
@@ -1299,7 +1302,8 @@ export async function runIngest(
           // A listed booklet is asked for only until stored, so with no rows or time left, or the
           // time for archived copies used up, it waits for the next run without a download.
           if (
-            (isListed && (outOfRows || performance.now() >= endsAt)) ||
+            (isListed && outOfRows) ||
+            (isBacklog && performance.now() >= endsAt) ||
             (isArchived && archiveMs >= archiveTimeLimitMs)
           ) {
             deferredCount++;
@@ -1440,10 +1444,7 @@ export async function runIngest(
       // run.
       if (waiting.length > 0) {
         // Ends a meet being read when the pass's time is up.
-        const timeUp =
-          endsAt === Number.POSITIVE_INFINITY
-            ? new AbortController().signal
-            : AbortSignal.timeout(Math.max(0, Math.floor(endsAt - performance.now())));
+        const timeUp = AbortSignal.timeout(Math.max(0, Math.floor(endsAt - performance.now())));
         const readMeet = dpcMeetReader({
           ...http,
           signal: http?.signal ? AbortSignal.any([http.signal, timeUp]) : timeUp,
