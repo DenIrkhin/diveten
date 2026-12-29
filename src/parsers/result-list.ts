@@ -138,18 +138,16 @@ const DATE_DAY_FIRST = new RegExp(
 );
 
 const MONTH_WRITTEN = `(?:${MONTH}|(?:janv?|feb|f[eé]vr?|mar|apr|avr|jun|juil?|jul|aug|sept?|oct|nov|d[eé]c)(?![\\p{L}])\\.?)`;
-// One day in any form and of any century: `May 3, 1999`, `3-May-99`, `05/03/1999`, `1999-05-03`.
+// One day in any form and of any century: `May 3, 1999`, `3-May-99`, `05.03.99`, `1999-05-03`.
 const ANY_DATE = new RegExp(
   "(?<![\\p{L}\\d])(?:" +
-    `${MONTH_WRITTEN}[ -]?\\d{1,2}(?:st|nd|rd|th)?(?:, ?|[ /-])(?:19|20)\\d{2}` +
-    `|${MONTH_WRITTEN}[ -]\\d{1,2}[/-]\\d{2}` +
-    `|\\d{1,2}(?:er)?[ -]${MONTH_WRITTEN},?[ -](?:19|20)\\d{2}` +
-    `|\\d{1,2}[/-]${MONTH_WRITTEN}[/-]\\d{2}` +
+    `${MONTH_WRITTEN}[ .-]?\\d{1,2}(?:st|nd|rd|th)?(?:, ?|[ ./-])(?:19|20)?\\d{2}` +
+    `|\\d{1,2}(?:er)?[ ./-]${MONTH_WRITTEN},?[ ./-](?:19|20)?\\d{2}` +
     `|${MONTH_WRITTEN} (?:19|20)\\d{2}` +
-    "|\\d{1,2}([/.-])\\d{1,2}\\1(?:19|20)\\d{2}" +
-    "|\\d{1,2}/\\d{1,2}/\\d{2}" +
-    "|(?:19|20)\\d{2}([/.-])\\d{1,2}\\2\\d{1,2}" +
-    ")(?!\\d)",
+    "|\\d{1,2}([/.-])\\d{1,2}\\1(?:19|20)?\\d{2}" +
+    "|(?:19|20)?\\d{2}([/.-])\\d{1,2}\\2\\d{1,2}" +
+    "|\\d{1,2}/(?:19|20)\\d{2}" +
+    ")(?!\\d|[.,]\\d)",
   "giu",
 );
 
@@ -490,6 +488,8 @@ function readRow(text: string, layout: Layout = NO_HEADER): Row | null {
   const tight = /^(.+\s.+)\s(\p{Lu}{3,5})$/u.exec(name);
   // An all-capitals name ends in a surname, not a code.
   if (words.length === 1 && tight !== null && /\p{Ll}/u.test(tight[1])) [, name, club] = tight;
+  // No club is written with a number: one may be a birth year or a date in a form not listed above.
+  if (/\d/.test(club)) club = "";
   if (words.length > 2 || name.length > 80 || club.length > 64 || !NAME.test(name)) return null;
   if (name.split(/\s+/).every((word) => HEADER_WORD.test(word))) return null;
   return {
