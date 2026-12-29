@@ -1264,7 +1264,10 @@ export async function runIngest(
 
           // Unsupported check
           if (booklet.events.length === 0) {
-            reportProblems(sha256, booklet);
+            // Every file with no booklet page says only that: an invitation, a timetable.
+            if (booklet.problems.some((p) => p.reason !== "no results pages")) {
+              reportProblems(sha256, booklet);
+            }
             unsupportedCount++;
             continue;
           }

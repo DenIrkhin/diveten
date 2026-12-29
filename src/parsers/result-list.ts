@@ -22,10 +22,10 @@ import type {
 // A list whose rows print the diver's sex (and age group) needs no heading for them. A list that
 // totals its events printed beside them (`1m 3m Cumulatif`) is not stored: a row of both
 // springboards, by its heading, its columns or its sum, is listed in `problems`, and so is a row
-// whose name cells a header of titles one space apart does not tell apart. A heading that names
-// one board wins over the word `combined`, over a summed total (rounds added up) and over the
-// board columns of a header row above it. A file whose rows are all left out this way yields no
-// events and keeps the lines that say why.
+// whose name cells a header of titles one space apart does not tell apart. A heading that itself
+// names one board wins over the word `combined`, over a summed total (rounds added up) and over
+// the board columns of a header row above it. A file whose rows are all left out yields no events
+// and keeps the lines that say why.
 
 /**
  * Longest line read; a longer one is reported. Wider than a booklet's, as a sheet's side-by-side
@@ -217,10 +217,8 @@ interface Heading {
   apparatus: Board;
   /** Set by a heading that names a board and no age group: later age headings keep it. */
   section: Board;
-  /** The section's heading names that one board and no other. */
-  oneSection: boolean;
-  /** The one board of the rows was named by this line, or by the section it stands in. */
-  named: "own" | "section" | null;
+  /** This heading's own line names the one board of its rows, not one above it. */
+  ownBoard: boolean;
   title: string;
 }
 
@@ -230,8 +228,7 @@ const NO_HEADING: Heading = {
   ageGroup: "",
   apparatus: null,
   section: null,
-  oneSection: false,
-  named: null,
+  ownBoard: false,
   title: "",
 };
 
@@ -402,7 +399,9 @@ function readHeading(text: string, before: Heading): Heading | null {
     .replace(/^[\s./-]+|[\s./-]+$/g, "");
   if (board !== null && (ageGroup === "" || code === null)) {
     // `Mens 1 metre`, `1m`, `NOVICE 1 METRE` head a section; `Girls E 3m` heads one event.
-    const section = /^(?:|novice|masters?|open|t[23]|tier (?:2|3|ii|iii))$/i.test(ageGroup)
+    // `3m Combined` is a section too.
+    const plain = ageGroup.replace(COMBINED_WORDS, "").trim();
+    const section = /^(?:|novice|masters?|open|t[23]|tier (?:2|3|ii|iii))$/i.test(plain)
       ? both
         ? "both"
         : board.apparatus
@@ -412,20 +411,17 @@ function readHeading(text: string, before: Heading): Heading | null {
       ageGroup,
       apparatus: both ? "both" : board.apparatus,
       section,
-      oneSection: section !== null && one,
       // A note that only mentions a board (`3m scores include …`) heads nothing.
-      named: one && (sex !== null || section !== null) ? "own" : null,
+      ownBoard: one && (sex !== null || section !== null),
       title,
     };
   }
-  const inherited = before.oneSection ? "section" : null;
   return {
     sex,
     ageGroup,
     apparatus: both ? "both" : (board?.apparatus ?? before.section),
     section: before.section,
-    oneSection: before.oneSection,
-    named: board === null ? (both ? null : inherited) : one && sex !== null ? "own" : null,
+    ownBoard: board !== null && one && sex !== null,
     title,
   };
 }
@@ -1041,7 +1037,7 @@ export function parseResultList(text: string): ParsedBooklet {
           const headed = readHeadedRow(line, heading, layout);
           if (headed !== null) {
             ({ row, heading } = headed);
-            if (heading.named === "own") combinedColumns = null;
+            if (heading.ownBoard) combinedColumns = null;
           } else if (row === null) {
             const trimmed = line.trim();
             // A line shaped like a row is never taken for a heading. Whole totals print no
@@ -1069,7 +1065,7 @@ export function parseResultList(text: string): ParsedBooklet {
             if (next !== null) {
               heading = next;
               // The columns of an earlier table head nothing under a heading of one board.
-              if (next.named === "own") combinedColumns = null;
+              if (next.ownBoard) combinedColumns = null;
               // A heading that names its own age group too keeps the division to itself.
               // One that repeats its section's division leaves it standing.
               if (labels !== null && label?.toLowerCase() !== division.toLowerCase()) {
@@ -1098,8 +1094,8 @@ export function parseResultList(text: string): ParsedBooklet {
         const marked = row.sex !== null && columns !== null && MARK.test(line) ? columns : null;
         const apparatus =
           row.board ?? (marked !== null ? markedBoard(line, marked) : heading.apparatus);
-        // The row marks no board of its own, and a heading or its section names the one it is on.
-        const boardNamed = heading.named !== null && marked === null && row.board === null;
+        // The row marks no board of its own, and its own heading names the one it is on.
+        const boardNamed = heading.ownBoard && marked === null && row.board === null;
         // What could be another board's, or name another diver, is reported and not stored.
         if (
           apparatus === "both" ||
