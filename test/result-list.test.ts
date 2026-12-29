@@ -88,6 +88,28 @@ Girls E - 1 metre                                Girls E - 3 metre
     ]);
   });
 
+  test("splits tables where their header row repeats, with places headed by nothing", () => {
+    const booklet = parseResultList(`
+Sample Spring Invitational 2015
+              1m                                             3m
+Girls F       Name                    Club      Score        Name                    Club      Score
+          1   Anna Example            FVD       114          1   Bea Sample          FVD       85
+          2   Bea Sample              FVD       86                                         
+          3   Cleo Invented           WRD       83           2   Anna Example        FVD       60
+`);
+
+    // The list names no place column, so only places that stand before a name are read.
+    expect(booklet.problems).toEqual([]);
+    expect(heads(booklet.events)).toEqual([
+      ["F", "1m", "F"],
+      ["F", "3m", "F"],
+    ]);
+    expect(rows(booklet.events[1])).toEqual([
+      [1, "Bea Sample", "FVD", 85],
+      [2, "Anna Example", "FVD", 60],
+    ]);
+  });
+
   test("reads rows that print the diver's sex, age group and marked board", () => {
     const booklet = parseResultList(`
 Sample Cane 2024

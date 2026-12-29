@@ -40,7 +40,7 @@ const PLATFORM = /(?<![\p{L}])(?:platform|tower|plate-?forme|tour)(?![\p{L}])/iu
 const SYNCHRO = /(?<![\p{L}])synchro\p{L}*/iu;
 // Words a heading can carry besides sex and board; what is left of a heading is its age group.
 const HEADING_NOISE =
-  /(?<![\p{L}])(?:springboard|tremplin|finals?|finales?|results?|r[eé]sultats?|event|cont\.?)(?![\p{L}])/giu;
+  /(?<![\p{L}])(?:springboard|tremplin|finals?|finales?|results?|r[eé]sultats?|event|cont\.?|name|nom|pr[eé]nom|club|score|place|rank|rang|points?|total)(?![\p{L}])/giu;
 
 const PLACE = /^(\d{1,2})(?:st|nd|rd|th|er|re|e)?[.)]?$/i;
 const ORDINAL = /^(\d{1,2})(?:st|nd|rd|th|er|re|e|\.|\))$/i;
@@ -61,7 +61,9 @@ const SUBHEADING =
 const HEADING_WORD =
   /^(?:[A-F]\d?|[MFW]|[A-F]?[135]\s?m|\d{1,2}(?:\s?-\s?\d{1,2})?\+?|m|met(?:re|er)s?|m[eè]tres?|platform|tower|synchro|open|novice|masters?|tier|t[1-4]|i{1,3}|senior|junior|groupe?|and|et|[-–+/&.]|[MFW]\d{2}[\d+-]*)$/iu;
 // Cells a row can carry besides its place, names, club and total.
-const IGNORED_CELL = /^(?:X|MIX|BE\d|\$\d+|[BGMW][A-F][135]|espoir|provincial|sting)$/i;
+const IGNORED_CELL = /^(?:X|MIX|CC|1\/3|BE\d|\$\d+|[BGMW][A-F][135]|espoir|provincial|sting)$/i;
+// A board printed in a row of its own diver's.
+const BOARD_CELL = /^([13])\s?m$/i;
 const SEX_CELL = /^(?:M|F|male|female)$/i;
 const CATEGORY_CELL =
   /^(?:LTD|novice|masters?|recreational|candy cane|open|elite|tier\s?(?:[1-4]|i{1,3}))$/i;
@@ -144,6 +146,7 @@ interface Row {
   sex: Sex | null;
   group: string;
   category: string;
+  board: Apparatus | null;
 }
 
 const isoDate = (year: string, month: string, day: string): string =>
@@ -203,7 +206,9 @@ function readHeading(text: string, before: Heading): Heading | null {
     title.length > 80 ||
     DECIMAL.test(title.replace(BOARD, "")) ||
     /\d{2,3}\s+\d{1,2}$/.test(title) ||
-    title.split(" ").filter((word) => HEADER_WORD.test(word)).length >= 2
+    (title.split(" ").filter((word) => HEADER_WORD.test(word)).length >= 2 &&
+      !F_WORDS.test(title) &&
+      !M_WORDS.test(title))
   ) {
     return null;
   }
@@ -335,6 +340,7 @@ function readRow(text: string, order: NameOrder): Row | null {
   let sex: Sex | null = null;
   let group = "";
   let category = "";
+  let board: Apparatus | null = null;
   const cells = cellsOf(text);
   // `1 Name …`: the leading number is the place.
   if (cells.length > 1 && /^\d{1,2}$/.test(cells[0]) && /^\p{L}/u.test(cells[1])) cells[0] += ".";
@@ -345,7 +351,8 @@ function readRow(text: string, order: NameOrder): Row | null {
       // A second letter `F` is the age group.
       if (sex === null) sex = /^m/i.test(cell) ? "M" : "F";
       else group = cell.toUpperCase();
-    } else if (sexed && /^(?:[A-E]|\d{2}\s?-\s?\d{2}|\d{2}\+)$/.test(cell)) group = cell;
+    } else if (sexed && BOARD_CELL.test(cell)) board = cell.startsWith("1") ? "1m" : "3m";
+    else if (sexed && /^(?:[A-E]|\d{2}\s?-\s?\d{2}|\d{2}\+)$/.test(cell)) group = cell;
     else if (sexed && CATEGORY_CELL.test(cell)) category = cell;
     else if (EXHIBITION.test(cell)) exhibition = true;
     else if (ORDINAL.test(cell)) places.push(Number(ORDINAL.exec(cell)?.[1]));
@@ -359,6 +366,8 @@ function readRow(text: string, order: NameOrder): Row | null {
   const scored = placeAndTotal(numbers, !inferred);
   if (scored === null) return null;
   places.push(...scored[0]);
+  // A bare number beside a small whole total is a fee or a count, not a place beside its total.
+  if (inferred && medal === null && !/[.,]/.test(scored[1]) && Number(scored[1]) <= 60) return null;
   if (places.length === 0 && medal !== null) places.push(medal);
   if (places.length !== 1 || places[0] === 0) return null;
   if (words.length === 0 || words.length > 3) return null;
@@ -390,6 +399,7 @@ function readRow(text: string, order: NameOrder): Row | null {
     sex,
     group,
     category,
+    board,
     inferred: inferred && medal === null,
   };
 }
@@ -424,12 +434,36 @@ function readHeadedRow(
 const SECOND =
   /(?<=\S)\s{3,}(?=\d{1,2}[.)]?\s+\p{Lu}\p{L}|(?:girls|boys|women|men|filles|gar[cç]ons)(?![\p{L}])|(?:nom|name)\s{2,})/giu;
 
+/** Where a page printed in columns starts its second list; `headed` when a header row says so. */
+interface Gutter {
+  cut: number;
+  headed: boolean;
+}
+
+// The event a table's left margin names for the rows of every table beside it.
+const MARGIN_LABEL = /^\s*((?:girls|boys|women|men|filles|gar[cç]ons)\s+[A-F])(?=\s{2,}|$)/i;
+
+/** How far from a header's column a row of that list can start. */
+const HEADER_SLACK = 8;
+
 /**
- * The column where a page printed in two columns starts its right-hand list: the leftmost place
- * that follows a whole row, on a page where at least three lines hold two rows. 0 when the page is
+ * The column of the second list: where a header row repeats itself, else the leftmost place that
+ * follows a whole row, on a page where at least three lines hold two rows. Null when the page is
  * one column.
  */
-function gutter(page: readonly Line[]): number {
+function gutter(page: readonly Line[]): Gutter | null {
+  // A header row printed once per list says where the second one starts.
+  let repeated = 0;
+  for (const { text } of page) {
+    const header =
+      /^(\s*(?:(?:girls|boys|women|men|filles|gar[cç]ons)\s+[A-F]\s+)?(place|name|nom)(?![\p{L}]).*?\s{3,})\2(?![\p{L}])/iu.exec(
+        text,
+      );
+    if (header !== null && (repeated === 0 || header[1].length < repeated)) {
+      repeated = header[1].length;
+    }
+  }
+  if (repeated > 0) return { cut: repeated, headed: true };
   const starts: number[] = [];
   for (const { text } of page) {
     for (const second of text.matchAll(SECOND)) {
@@ -439,31 +473,68 @@ function gutter(page: readonly Line[]): number {
       break;
     }
   }
-  return starts.length < 3 ? 0 : Math.min(...starts);
+  return starts.length < 3 ? null : { cut: Math.min(...starts), headed: false };
 }
 
-/** Each page as its columns, left first; a one-column page is itself. */
-function columnsOf(page: readonly Line[]): (readonly Line[])[] {
-  const cut = gutter(page);
-  if (cut === 0) return [page];
+/** Where one line of a page in columns divides: its length when it holds the left list only. */
+function divide(text: string, { cut, headed }: Gutter): number {
+  if (headed) {
+    // The gap whose right side starts nearest the header's column.
+    let at = text.search(/\S/) >= cut - HEADER_SLACK ? 0 : text.length;
+    let off = HEADER_SLACK + 1;
+    for (const gap of text.matchAll(/(?<=\S)\s{2,}(?=\S)/g)) {
+      const distance = Math.abs(gap.index + gap[0].length - cut);
+      if (distance < off) {
+        off = distance;
+        at = gap.index;
+      }
+    }
+    // A list whose rows hold almost nothing here still starts at its column.
+    if (at === text.length && text.length > cut && text.slice(cut - 2, cut) === "  ") at = cut - 2;
+    // A place column headed by nothing stands left of the header's column: after a total, a bare
+    // number before a name is the next list's.
+    const place = /(?<=\d)\s{2,}\d{1,2}[.)]?$/.exec(text.slice(0, at));
+    return place !== null && /^\s*\p{L}/u.test(text.slice(at)) ? place.index : at;
+  }
   // A right-hand heading can start some way left of its rows.
   const low = Math.floor(cut * 0.7);
+  for (const second of text.matchAll(SECOND)) {
+    if (second.index + second[0].length >= low) return second.index;
+  }
+  // A line that ends in no number is a pair of headings: any wide gap divides it.
+  if (!/\d$/.test(text)) {
+    for (const gap of text.matchAll(/(?<=\S)\s{3,}(?=\S)/g)) {
+      if (gap.index + gap[0].length >= low) return gap.index;
+    }
+  }
+  if (text.search(/\S/) >= low) return 0;
+  // A row whose next list starts exactly at the cut.
+  return text.length > cut && text.slice(cut - 2, cut) === "  " ? cut - 2 : text.length;
+}
+
+/** Each page as its lists side by side, left first; a one-column page is itself. */
+function columnsOf(page: readonly Line[]): (readonly Line[])[] {
+  const columns = gutter(page);
+  if (columns === null) return [page];
   const left: Line[] = [];
   const right: Line[] = [];
   for (const line of page) {
     const { no, text } = line;
-    let at = text.search(/\S/) >= low ? 0 : text.length;
-    // A line with no total is a pair of headings: any wide gap divides it.
-    for (const second of text.matchAll(DECIMAL.test(text) ? SECOND : /(?<=\S)\s{3,}(?=\S)/g)) {
-      if (second.index + second[0].length < low) continue;
-      at = second.index;
-      break;
-    }
+    const at = divide(text, columns);
     if (at > 0) left.push(at === text.length ? line : { no, text: text.slice(0, at) });
-    if (at < text.length) right.push({ no, text: text.slice(at) });
+    const label = columns.headed ? MARGIN_LABEL.exec(text.slice(0, at))?.[1] : undefined;
+    const rest = at < text.length ? text.slice(at) : "";
+    if (label !== undefined && !F_WORDS.test(rest) && !M_WORDS.test(rest)) {
+      right.push({ no, text: label });
+    }
+    // Padding keeps every column where the page printed it, for a third list.
+    if (rest !== "") right.push({ no, text: " ".repeat(at) + rest });
   }
-  return [left, right];
+  return [left, ...columnsOf(right)];
 }
+
+// The `X` that marks a matrix column.
+const MARK = /(?<=\s)X(?=\s)/;
 
 /** Where a header row prints the columns a matrix row marks its board in. */
 type BoardColumns = ReadonlyArray<readonly [number, Apparatus | null]>;
@@ -483,7 +554,7 @@ function boardColumns(line: string): BoardColumns | null {
 
 /** The board of the one column a matrix row marks with `X`; null when it marks none or several. */
 function markedBoard(line: string, columns: BoardColumns): Apparatus | null {
-  const marks = [...line.matchAll(/(?<=\s)X(?=\s)/g)];
+  const marks = [...line.matchAll(new RegExp(MARK, "g"))];
   if (marks.length !== 1) return null;
   const at = marks[0].index;
   let nearest = columns[0];
@@ -581,14 +652,17 @@ export function parseResultList(text: string): ParsedBooklet {
   const all = pages.flat();
   let order: NameOrder = "unknown";
   for (const { text: line } of all) {
+    // The name column a header row prints first says how the two are ordered.
+    const first = /(?<![\p{L}])(first\s?name|last\s?name|pr[eé]nom|nom)(?![\p{L}])/iu.exec(
+      line,
+    )?.[1];
+    if (first === undefined) continue;
+    const other = /^(?:first|pr)/i.test(first)
+      ? /(?<![\p{L}])(?:last\s?name|nom)(?![\p{L}])/iu
+      : /(?<![\p{L}])(?:first\s?name|pr[eé]nom)(?![\p{L}])/iu;
+    if (!other.test(line)) continue;
     const bare = /(?<![\p{L}])club(?![\p{L}])/iu.test(line) ? "" : "-bare";
-    if (/(?<![\p{L}])(?:first\s?name\s+.*last\s?name|pr[eé]nom\s+.*nom)(?![\p{L}])/iu.test(line)) {
-      order = `first-last${bare}`;
-    } else if (
-      /(?<![\p{L}])(?:last\s?name\s+.*first\s?name|nom\s+.*pr[eé]nom)(?![\p{L}])/iu.test(line)
-    ) {
-      order = `last-first${bare}`;
-    } else continue;
+    order = /^(?:first|pr)/i.test(first) ? `first-last${bare}` : `last-first${bare}`;
     break;
   }
   // Without a column named for places, a bare number beside a total can be a fee or a count.
@@ -631,7 +705,10 @@ export function parseResultList(text: string): ParsedBooklet {
         }
         const sex = row.sex ?? heading.sex;
         const apparatus =
-          row.sex === null || columns === null ? heading.apparatus : markedBoard(line, columns);
+          row.board ??
+          (row.sex !== null && columns !== null && MARK.test(line)
+            ? markedBoard(line, columns)
+            : heading.apparatus);
         if (sex === null) {
           // A mixed fun dive or open list: its rows are read and left out, as a booklet's are.
           if (!unsexed.has(heading.title)) unsexed.set(heading.title, no);
