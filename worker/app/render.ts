@@ -1495,7 +1495,9 @@ export function renderDivesPage(
             : `${escapeHtml(codeText)}<span class="dive-name"><span class="dive-name-sep"> · </span>${escapeHtml(nameText)}</span>`
         }</a>`,
         "dive-col-dd num": `<span class="dive-cell-label">${escapeHtml(t.scoreDd)} </span>${dv.dd.toFixed(1)}`,
-        "dive-col-scores": `<span class="dive-cell-label">${escapeHtml(t.colScores)} </span><div class="scores-wrap">${scoresHtml}</div>`,
+        "dive-col-scores": scoresHtml
+          ? `<span class="dive-cell-label">${escapeHtml(t.colScores)} </span><div class="scores-wrap">${scoresHtml}</div>`
+          : "",
         "dive-col-penalty num": penaltyText
           ? `<span class="dive-cell-label">${escapeHtml(t.scorePenalty)} </span>${escapeHtml(penaltyText)}`
           : "",

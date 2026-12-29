@@ -12,6 +12,7 @@ import type {
   Round,
   Sex,
 } from "../domain/types.ts";
+import { normalizeName } from "../match/names.ts";
 
 /** The first and last lines of a page's content part. */
 export const DPC_CONTENT_BEGIN = "<!-- Content Begin -->";
@@ -77,7 +78,7 @@ function diverNames(printed: string): string[] | null {
     givens[i] === "" ? family : `${family}, ${givenName(givens[i])}`,
   );
   // The store refuses a whole meet whose entry names one diver twice.
-  return new Set(names.map((name) => name.toUpperCase())).size === names.length ? names : null;
+  return new Set(names.map(normalizeName)).size === names.length ? names : null;
 }
 
 /** The three heading lines: `Womens`, `3 Meter` or `Platform`, then group and round. */

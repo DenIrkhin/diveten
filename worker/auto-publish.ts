@@ -18,7 +18,7 @@ export interface PublishReply {
   published: number;
   /** Unpublished meets in scope that failed a rule and stay unpublished. */
   held: number;
-  /** Unpublished meets with no start date or one before AUTO_PUBLISH_FROM, never touched. */
+  /** Unpublished meets outside the scope (`scopeReason`) and second copies, never touched. */
   outOfScope: number;
   /** Published meets that start on or after AUTO_PUBLISH_FROM, left as they are. */
   alreadyPublished: number;
@@ -68,7 +68,8 @@ export function heldReasons(meet: AdminMeet, hasFingerprint: boolean): string[] 
 /**
  * Publishes every unpublished meet that is parsed, has an event, passes the admin Meets list's own
  * checks and starts on or after AUTO_PUBLISH_FROM, or on any date in a province that
- * `PROVINCES_PUBLIC` opens. Never unpublishes and never touches a meet outside the scope. It also
+ * `PROVINCES_PUBLIC` opens; a meet from the results database is left to the owner. Never
+ * unpublishes and never touches a meet outside the scope. It also
  * counts the published meets that start on or after AUTO_PUBLISH_FROM and changes none of them.
  * Changes only `meet.published` and the data version in D1, one batch per at most PUBLISH_BATCH
  * meets; nothing is written when no meet is ready. The admin checks copy in R2 may be refreshed,

@@ -16,6 +16,9 @@ const EMPTY_LIST = page("meet").replace(/<tr bgcolor='#9CC5E0'>[\s\S]*<\/tr>/, "
 const MEET: DpcMeet = [700, 9001, "2024-03-01"];
 const EMPTY_MEET: DpcMeet = [701, 9002, "2024-02-01"];
 const OLD_MEET: DpcMeet = [12, 40, "2009-05-01"];
+/** A meet whose one event page is gone. */
+const BROKEN_MEET: DpcMeet = [702, 9003, "2024-04-01"];
+const BROKEN_LIST = page("meet").replace("id=11", "id=13");
 
 describe("results database ingest", () => {
   let worker: TestWorker;
@@ -66,9 +69,13 @@ describe("results database ingest", () => {
         asked.push(url.pathname.slice("/dpc/".length) + url.search);
         if (url.pathname === "/dpc/mresults.asp") {
           if (listStatus !== 200) return new Response("Forbidden", { status: listStatus });
-          return served(url.searchParams.get("meet") === "700" ? page("meet") : EMPTY_LIST);
+          const meet = url.searchParams.get("meet");
+          if (meet === "702") return served(BROKEN_LIST);
+          return served(meet === "700" ? page("meet") : EMPTY_LIST);
         }
-        return served(page(url.searchParams.get("id") === "11" ? "final" : "synchro"));
+        const id = url.searchParams.get("id");
+        if (id === "13") return new Response("Not Found", { status: 404 });
+        return served(page(id === "11" ? "final" : "synchro"));
       },
     });
   });
@@ -168,6 +175,11 @@ describe("results database ingest", () => {
     await worker.db.prepare("UPDATE source_file SET parser_version = '1.0.0'").run();
     const reread = await ingest([MEET], "--reread");
     expect([reread.ingested, reread.failed, asked]).toEqual([1, 0, []]);
+  });
+
+  test("a meet with a gone page fails alone: the next one is still read", async () => {
+    const summary = await ingest([BROKEN_MEET, MEET]);
+    expect([summary.ingested, summary.failed]).toEqual([1, 1]);
   });
 
   test("stops asking the database after a refusal", async () => {

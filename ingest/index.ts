@@ -1363,10 +1363,16 @@ export async function runIngest(
             bundle = await readMeet(meetUrl);
           } catch (err) {
             if (http?.signal?.aborted) throw err;
-            // The host is down, refusing or changed: leave it alone for the rest of the run.
             failedCount++;
             console.error(`Database meet failed (${meetUrl}): ${formatSafeError(err, opts.token)}`);
-            break;
+            // One bad page fails its meet only. A refusal, or a host that does not answer, is left
+            // alone for the rest of the run.
+            const badPage =
+              err instanceof NonRetriableError ||
+              (err instanceof HttpStatusError && err.status !== 403 && err.status !== 429);
+            if (!badPage) break;
+            taken++;
+            continue;
           }
           if (bundle !== "") taken++;
           const booklet = parseDpcMeet(bundle);
