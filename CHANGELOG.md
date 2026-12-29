@@ -3,7 +3,8 @@
 ## Unreleased
 - Results published as a hand-made list (places, names, clubs and totals, no dives) are now read
   as well as meet booklets. A list is read only when it is plainly one. A list gives no venue and no
-  dives, so its meet waits for the owner to check it before it is published.
+  dives, so its meet waits for the owner to check it before it is published. A diver's birth date
+  in a list is never read.
 - The nightly also reads the results booklets that no results page links, from 2010-11 on: federation,
   club and Diving Canada uploads, archived copies of removed booklets, and Plongeon Québec's
   2011-2012 season. They cover Ontario, Quebec, British Columbia, Alberta, Saskatchewan, Manitoba,
