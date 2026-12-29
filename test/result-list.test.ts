@@ -666,6 +666,32 @@ Girls D 1m
     expect(booklet.events.map((e) => e.entries[0].total)).toEqual([201.5, 201.5, 95.5]);
   });
 
+  test("takes no sum for the board of an earlier section line", () => {
+    const booklet = parseResultList(`
+Sample Invitational 2019
+3m
+Girls E
+  1   Anna Example      KEL       120.5
+Cumulatif
+Girls E
+  1   Anna Example      KEL       101.5     120.5     222.0
+`);
+
+    expect(booklet.events.map((e) => e.entries.length)).toEqual([1]);
+    expect(booklet.problems).toEqual([{ line: 8, reason: "combined 1m and 3m result" }]);
+  });
+
+  test("keeps `3m Combined` a section of 3m", () => {
+    const booklet = parseResultList(`
+Sample Invitational 2019
+3m Combined
+Girls E
+  1   Anna Example      KEL       120.5
+`);
+
+    expect(heads(booklet.events)).toEqual([["F", "3m", "E"]]);
+  });
+
   test("keeps the board columns of a header row printed under a heading of one board", () => {
     const booklet = parseResultList(`
 Sample Invitational 2019
