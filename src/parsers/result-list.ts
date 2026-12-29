@@ -491,10 +491,14 @@ function divide(text: string, { cut, headed }: Gutter): number {
     }
     // A list whose rows hold almost nothing here still starts at its column.
     if (at === text.length && text.length > cut && text.slice(cut - 2, cut) === "  ") at = cut - 2;
-    // A place column headed by nothing stands left of the header's column: after a total, a bare
-    // number before a name is the next list's.
+    // A place column headed by nothing stands left of the header's column: where the left list
+    // already prints its places before its names, a number that ends it is the next list's.
     const place = /(?<=\d)\s{2,}\d{1,2}[.)]?$/.exec(text.slice(0, at));
-    return place !== null && /^\s*\p{L}/u.test(text.slice(at)) ? place.index : at;
+    return place !== null &&
+      /^\s*\p{L}/u.test(text.slice(at)) &&
+      /(?:^|\s)\d{1,2}[.)]?\s+\p{L}/u.test(text.slice(0, place.index))
+      ? place.index
+      : at;
   }
   // A right-hand heading can start some way left of its rows.
   const low = Math.floor(cut * 0.7);
