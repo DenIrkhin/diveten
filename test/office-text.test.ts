@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { deflateRawSync } from "node:zlib";
+import { officeText } from "../ingest/office-text.ts";
 import { extractPdfLinksFromHtml } from "../ingest/sources.ts";
-import { officeText } from "../src/parsers/office-text.ts";
 import { parseBooklet } from "../src/parsers/parse-booklet.ts";
 
 /** A zip of the given files, each deflated; checksums are left zero, as nothing reads them. */

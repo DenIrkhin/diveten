@@ -28,7 +28,6 @@ import {
   type IngestStateResponse,
 } from "../src/ingest/types.ts";
 import { generateCandidates } from "../src/match/names.ts";
-import { isZip, officeText } from "../src/parsers/office-text.ts";
 import { parseBooklet } from "../src/parsers/parse-booklet.ts";
 import { parseSeasonCalendar } from "./calendar.ts";
 import { type FrenchPassResult, runFrenchPass } from "./french-pass.ts";
@@ -47,6 +46,7 @@ import {
   readCappedBytes,
   requestWithRetry,
 } from "./http.ts";
+import { isZip, officeText } from "./office-text.ts";
 import {
   extractPdfLinksFromHtml,
   extractSeasonLinksFromHtml,
