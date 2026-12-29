@@ -20,6 +20,12 @@
 - Stored results of other provinces' meets, already public ones included, move off the record of an
   athlete known elsewhere, onto one of their own listed in admin > Duplicates; merging the pair joins
   them again.
+- The nightly also reads meets that have no results booklet from the federation's results database
+  (Diving Plongeon Canada on Integrated Sports): meets from 2010-11 on, five a night. Its pages give
+  each dive's code, difficulty and points but no judge scores or ranks, so places follow the totals
+  and these meets are published only by the owner, in /admin. The privacy page names the database.
+- A meet held abroad whose venue ends in a country code (`London, GBR`) is no longer taken for a
+  Canadian city of the same name.
 - A province other than Quebec that is open to everyone now publishes its earlier seasons by itself:
   the nightly publishes each complete meet that passes the admin's checks, whatever its date.
 - Results of a meet in a province other than Quebec no longer join an athlete known only from
