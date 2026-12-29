@@ -816,11 +816,17 @@ function looksLikeRow(line: string): boolean {
 /** Reads the `pdftotext -layout` text of one hand-made result list. */
 export function parseResultList(text: string): ParsedBooklet {
   const pages: Line[][] = [[]];
+  // The pages that are a workbook's next sheet (`\v`): nothing above one heads its rows.
+  const sheets = new Set<Line[]>();
   const problems: BookletProblem[] = [];
   for (const [index, raw] of text.split("\n").entries()) {
     let rest = raw;
     while (rest.startsWith("\f")) {
       pages.push([]);
+      rest = rest.slice(1);
+    }
+    if (rest.startsWith("\v")) {
+      sheets.add(pages[pages.length - 1]);
       rest = rest.slice(1);
     }
     rest = rest.trimEnd();
@@ -866,6 +872,11 @@ export function parseResultList(text: string): ParsedBooklet {
     if (side !== null) break;
   }
   for (const page of pages) {
+    if (sheets.has(page)) {
+      headings.length = 0;
+      division = "";
+      columns = null;
+    }
     for (const [column, lines] of columnsOf(page).entries()) {
       let heading = headings[column] ?? headings[0] ?? NO_HEADING;
       for (const { no, text: printed } of lines) {

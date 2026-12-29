@@ -161,6 +161,38 @@ describe("spreadsheet and document results", () => {
     }
   });
 
+  test("heads no sheet's rows by another sheet's division or heading", () => {
+    const booklet = parseBooklet(
+      officeText(
+        workbook([
+          {
+            rows: [
+              ["Sample Invitational 2019"],
+              ["Novice"],
+              ["Girls A 3m"],
+              [1, "Anna Example", "WRD", 101.5],
+            ],
+          },
+          { rows: [["Girls A 3m"], [1, "Bea Sample", "WRD", 201.5]] },
+          { rows: [[1, "Cleo Invented", "WRD", 91.5]] },
+          {
+            rows: [
+              ["Filles", "11 ans et moins", "1m"],
+              [1, "Dana Madeup", "WRD", 81.5],
+            ],
+          },
+        ]),
+      ),
+    );
+
+    expect(booklet.events.map((e) => [e.ageGroup, e.entries.map((row) => row.club)])).toEqual([
+      ["A Novice", ["WRD"]],
+      ["A", ["WRD"]],
+      ["11 ans et moins", ["WRD"]],
+    ]);
+    expect(booklet.problems.map((p) => p.reason)).toEqual(["event heading names no sex"]);
+  });
+
   test("reads a document's table rows as lines of cells", () => {
     const cell = (text: string) => `<w:tc><w:p><w:r><w:t>${text}</w:t></w:r></w:p></w:tc>`;
     const paragraph = (text: string) => `<w:p><w:r><w:t>${text}</w:t></w:r></w:p>`;

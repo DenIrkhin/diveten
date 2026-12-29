@@ -211,7 +211,8 @@ function workbookText(part: ReadPart, workbook: string): string {
     const xml = part(target.startsWith("/") ? target.slice(1) : `xl/${target}`);
     if (xml !== null) pages.push(sheetLines(xml, book).join("\n"));
   }
-  return pages.join("\n\f");
+  // `\v` marks a page that is a sheet, which the list reader heads afresh.
+  return pages.join("\n\f\v");
 }
 
 /** A document's paragraphs as lines, and each table row as one line of its cells. */
