@@ -27,9 +27,8 @@
   venue, and five region teams no longer show as divers. These corrections split or join no athlete
   record.
 - Up to 25 athletes who showed as two records, because a booklet printed the given name first or
-  spelled the family name two ways, are each one record now. A pair is left as it is when the results
-  checked for one of its two records have since been parted by province. Every join is listed in
-  admin with its undo.
+  spelled the family name two ways, are each one record now. A pair whose results are of more than
+  one province stays two records. Every join is listed in admin with its undo.
 - A change to the live database is now backed up first, and the backup is restored and checked
   before the change is applied.
 - A new or changed booklet is read more completely: a club printed after its tier mark ("T1")

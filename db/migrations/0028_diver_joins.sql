@@ -3,7 +3,9 @@
 -- in its booklets. A pair is joined only while each listed result (booklet, line, total) is stored
 -- as it was listed, each side is one record, the record that goes holds no other result, the two
 -- were never in one event, and /admin holds no rejected candidate between them: that says they are
--- two people. The join writes what a merge by hand in /admin writes, so /admin can undo
+-- two people. A pair whose two records' results, taken together, are of meets of more than one
+-- province (national and international meets are Quebec's) stays two pages: a doubtful pair is
+-- never one public page. The join writes what a merge by hand in /admin writes, so /admin can undo
 -- each one, and data_fix_log keeps which record went into which. No name is in this migration.
 -- On an empty database this changes nothing.
 CREATE TABLE fix_result (pair INTEGER, side TEXT, file TEXT, line INTEGER, total REAL);
@@ -158,6 +160,11 @@ WHERE g.side = 'goes' AND g.diver_id <> k.diver_id
     JOIN entry xb ON xb.event_id = xa.event_id
     JOIN entry_diver eb ON eb.entry_id = xb.id
     WHERE ea.diver_id = g.diver_id AND eb.diver_id = k.diver_id)
+  AND (SELECT COUNT(DISTINCT m.province) FROM entry_diver ed
+    JOIN entry en ON en.id = ed.entry_id
+    JOIN event ev ON ev.id = en.event_id
+    JOIN meet m ON m.id = ev.meet_id
+    WHERE ed.diver_id IN (g.diver_id, k.diver_id)) = 1
   AND NOT EXISTS (
     SELECT 1 FROM merge_candidate mc
     JOIN diver_alias a ON a.id = mc.alias_a

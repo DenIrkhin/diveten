@@ -429,7 +429,7 @@ test("0026 merges only the club a listed booklet shows, into the one club of the
   db.close();
 });
 
-test("0028 leaves a pair whose listed record gained a result, or that /admin rejected", () => {
+test("0028 leaves a pair that gained a result, was rejected, or spans two provinces", () => {
   const db = new Database(":memory:");
   db.exec("PRAGMA foreign_keys = ON");
   const migrations = join(REPO, "db/migrations");
@@ -438,16 +438,17 @@ test("0028 leaves a pair whose listed record gained a result, or that /admin rej
     db.exec(readFileSync(join(migrations, name), "utf8"));
   }
   const fix = readFileSync(join(migrations, "0028_diver_joins.sql"), "utf8");
-  // Three pairs from the migration's own list, each stored as listed. Since then the second pair's
-  // record that goes has gained one more result, and the third pair was rejected in /admin.
+  // Four pairs from the migration's own list, each stored as listed. Since then the second pair's
+  // record that goes has gained one more result, the third pair was rejected in /admin, and the
+  // fourth pair's kept record holds a result of an Ontario meet beside its Quebec ones.
   const listed = [
-    ...fix.matchAll(/\((41|79|104), '(goes|keep)', '([0-9a-f]{64})', (\d+), ([\d.]+)\)/g),
+    ...fix.matchAll(/\((41|79|104|105), '(goes|keep)', '([0-9a-f]{64})', (\d+), ([\d.]+)\)/g),
   ];
-  expect(listed).toHaveLength(9);
+  expect(listed).toHaveLength(12);
   const meets = new Map<string, string>();
   db.exec(`INSERT INTO diver (id, display_name, sex) VALUES
     ('goes41','A','M'), ('keep41','B','M'), ('goes79','C','M'), ('keep79','D','M'),
-    ('goes104','E','M'), ('keep104','F','M');
+    ('goes104','E','M'), ('keep104','F','M'), ('goes105','G','M'), ('keep105','H','M');
     INSERT INTO diver_alias (id, diver_id, raw_name, normalized)
     SELECT 'a-' || id, id, display_name, display_name FROM diver`);
   const meetOf = (sha: string) => {
@@ -479,13 +480,17 @@ test("0028 leaves a pair whose listed record gained a result, or that /admin rej
     addResult(sha as string, Number(line), Number(total), `${side}${pair}`);
   }
   addResult("other", 1, 10, "goes79");
+  addResult("ontario", 1, 10, "keep105");
+  db.query("UPDATE meet SET province = 'ON' WHERE id = ?1").run(meetOf("ontario"));
   db.exec(`INSERT INTO merge_candidate (id, alias_a, alias_b, score, status)
     VALUES ('c1','a-goes104','a-keep104',1,'rejected')`);
   db.exec(fix);
   expect(db.query("SELECT id FROM diver ORDER BY id").all()).toEqual([
     { id: "goes104" },
+    { id: "goes105" },
     { id: "goes79" },
     { id: "keep104" },
+    { id: "keep105" },
     { id: "keep41" },
     { id: "keep79" },
   ]);

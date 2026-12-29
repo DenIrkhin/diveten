@@ -424,10 +424,9 @@ Migrations live in `db/migrations/*.sql` and are applied before running code:
   stored as athletes; logged the same way, and it changes nothing on an empty database),
   `0028_diver_joins` (joins 25 listed pairs of one athlete's records as a merge in /admin would, so
   /admin can undo each; a pair is joined only while its listed results are as they were, and never
-  when /admin rejected it. A pair is left as it is when `0023_province_links` parted the listed
-  results of one of its two records; it does not compare the provinces of the two records. It is not
-  named `*_data_fixes.sql`, whose check forbids a join. It changes nothing on an
-  empty database), then
+  when /admin rejected it, or when the two records' results together are of meets of more than one
+  province, national and international meets counting as Quebec's. It is not named
+  `*_data_fixes.sql`, whose check forbids a join. It changes nothing on an empty database), then
   `0030_unpublished_meet_marks` (marks as unpublished by you, in `data_fix_log`, every meet that was
   public when provinces came and is unpublished without a data fix's mark, so the nightly leaves it
   so; changes no meet. A meet you unpublished before `0020`, or first published after it and
