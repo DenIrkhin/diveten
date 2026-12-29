@@ -137,6 +137,30 @@ const DATE_DAY_FIRST = new RegExp(
   "iu",
 );
 
+const MONTH_WRITTEN = `(?:${MONTH}|(?:janv?|feb|f[eé]vr?|mar|apr|avr|jun|juil?|jul|aug|sept?|oct|nov|d[eé]c)(?![\\p{L}])\\.?)`;
+// One day in any form and of any century: `May 3, 1999`, `3-May-99`, `05/03/1999`, `1999-05-03`.
+const ANY_DATE = new RegExp(
+  "(?<![\\p{L}\\d])(?:" +
+    `${MONTH_WRITTEN}[ -]?\\d{1,2}(?:st|nd|rd|th)?(?:, ?|[ /-])(?:19|20)\\d{2}` +
+    `|${MONTH_WRITTEN}[ -]\\d{1,2}[/-]\\d{2}` +
+    `|\\d{1,2}(?:er)?[ -]${MONTH_WRITTEN},?[ -](?:19|20)\\d{2}` +
+    `|\\d{1,2}[/-]${MONTH_WRITTEN}[/-]\\d{2}` +
+    `|${MONTH_WRITTEN} (?:19|20)\\d{2}` +
+    "|\\d{1,2}([/.-])\\d{1,2}\\1(?:19|20)\\d{2}" +
+    "|\\d{1,2}/\\d{1,2}/\\d{2}" +
+    "|(?:19|20)\\d{2}([/.-])\\d{1,2}\\2\\d{1,2}" +
+    ")(?!\\d)",
+  "giu",
+);
+
+/**
+ * The line with its dates blanked, its columns where they were. A date in a table is a diver's
+ * birth date, which is never read.
+ */
+function undated(line: string): string {
+  return line.replace(ANY_DATE, (date) => " ".repeat(date.length));
+}
+
 interface Line {
   no: number;
   text: string;
@@ -191,7 +215,9 @@ function dateRange(
  */
 function readDates(lines: readonly Line[]): Pick<BookletMeet, "startDate" | "endDate"> {
   for (const { text } of lines) {
-    if (readRow(text) !== null || isHeaderRow(text)) break;
+    // A line with a sex cell is a diver's, read or not: its date is not the meet's.
+    const diver = cellsOf(text).some((cell) => SEX_CELL.test(cell));
+    if (diver || readRow(text) !== null || isHeaderRow(text)) break;
     const monthFirst = DATE_MONTH_FIRST.exec(text);
     if (monthFirst !== null) {
       const [, month, first, endMonth, last, year] = monthFirst;
@@ -407,14 +433,12 @@ function readRow(text: string, layout: Layout = NO_HEADER): Row | null {
   let group = "";
   let category = "";
   let board: Apparatus | null = null;
-  const cells = cellsOf(text);
+  const cells = cellsOf(undated(text));
   // `1 Name …`: the leading number is the place.
   if (cells.length > 1 && /^\d{1,2}$/.test(cells[0]) && /^\p{L}/u.test(cells[1])) cells[0] += ".";
   const sexed = cells.some((cell) => SEX_CELL.test(cell));
   for (const cell of cells) {
-    // A date in a row is a diver's birth date: never a club.
-    if (IGNORED_CELL.test(cell) || DATE_MONTH_FIRST.test(cell) || DATE_DAY_FIRST.test(cell))
-      continue;
+    if (IGNORED_CELL.test(cell)) continue;
     if (sexed && SEX_CELL.test(cell)) {
       // A second letter `F` is the age group.
       if (sex === null) sex = /^m/i.test(cell) ? "M" : "F";
@@ -709,7 +733,7 @@ function readName(lines: readonly Line[]): string {
     const named = parts.join(" ").replace(SHEET_WORDS, "").trim() !== "";
     if ((named && /(?:19|20)\d{2}/.test(line)) || parts.length === 3) break;
   }
-  const name = parts.join(" ");
+  const name = undated(parts.join(" ")).replace(/\s+/g, " ").trim();
   return name.replace(SHEET_WORDS, "").trim() === "" ? "" : name.slice(0, 200);
 }
 
@@ -798,7 +822,8 @@ export function parseResultList(text: string): ParsedBooklet {
   for (const page of pages) {
     for (const [column, lines] of columnsOf(page).entries()) {
       let heading = headings[column] ?? headings[0] ?? empty;
-      for (const { no, text: line } of lines) {
+      for (const { no, text: printed } of lines) {
+        const line = undated(printed);
         if (line.trim() === "") continue;
         columns = boardColumns(line) ?? columns;
         const header = headerSide(line);
@@ -818,7 +843,7 @@ export function parseResultList(text: string): ParsedBooklet {
             // decimal, and such a row must not go missing unsaid; only a decimal counts against
             // the file, as entry sheets are full of the rest.
             const sexed = heading.sex !== null || cellsOf(line).some((cell) => SEX_CELL.test(cell));
-            if (sexed && looksLikeRow(line)) {
+            if (sexed && looksLikeRow(printed)) {
               if (DECIMAL.test(line)) unread++;
               problems.push({ line: no, reason: "unrecognized line" });
               continue;
