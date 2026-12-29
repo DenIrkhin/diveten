@@ -3,6 +3,21 @@
 ## Unreleased
 - When a page or the app's data fails to load, the server log now says what kind of error it was and
   on which kind of page. That line never holds search words, ids or other details of the request.
+- The nightly also reads the results booklets that no results page links, from 2010-11 on: federation,
+  club and Diving Canada uploads, archived copies of removed booklets, and Plongeon Québec's
+  2011-2012 season. They cover Ontario, Quebec, British Columbia, Alberta, Saskatchewan, Manitoba,
+  Newfoundland and Labrador, and national meets.
+- A meet the owner unpublishes in admin stays unpublished: no import and no nightly publishes it
+  again, or a second copy of it under another file, until the owner publishes it. Meets unpublished
+  earlier stay so too if they were public when provinces came; one unpublished before that, or first
+  published since, has no record until the owner unpublishes it again with the bulk button.
+- Stored results of other provinces' meets, already public ones included, move off the record of an
+  athlete known elsewhere, onto one of their own listed in admin > Duplicates; merging the pair joins
+  them again.
+- A province other than Quebec that is open to everyone now publishes its earlier seasons by itself:
+  the nightly publishes each complete meet that passes the admin's checks, whatever its date.
+- Results of a meet in a province other than Quebec no longer join an athlete known only from
+  elsewhere: they start their own record, listed in admin > Duplicates for the owner to join.
 - DiveTen can be opened without sign-in, on the web and in the iOS app, behind a switch that is off:
   nothing is open today. Open, it stays out of search engines and limits how fast one address can
   read; the admin pages keep their sign-in.
@@ -26,7 +41,7 @@
   last choice is kept.
 - Two children with the same name stay two divers: a new result joins a diver only through a club
   they have dived for and an age that fits. A diver who changes club appears twice until the owner
-  merges the two records in admin > Duplicates. Records already stored stay as they are.
+  merges the two records in admin > Duplicates. Stored records are not split by club.
 - The support page no longer says the iPhone app is on the App Store in Canada only.
 - The iOS app is version 1.1.1: version 1.1.0 is approved, so App Store Connect takes no more builds
   of it.
