@@ -342,7 +342,7 @@ export async function report(deps: Deps): Promise<void> {
   const rows = await remoteRows(
     deps,
     "data fixes",
-    "SELECT fix, kind, COUNT(*) AS n FROM data_fix_log GROUP BY fix, kind ORDER BY fix, kind",
+    "SELECT fix, kind, COUNT(*) AS n FROM data_fix_log WHERE fix <> 'owner' GROUP BY fix, kind ORDER BY fix, kind",
   );
   for (const row of rows) {
     const fix = /^\d{4}$/.test(String(row.fix)) ? String(row.fix) : "?";

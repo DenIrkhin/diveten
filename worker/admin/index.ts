@@ -7,6 +7,7 @@ import {
   createDb,
   type Database,
   executeBatch,
+  ownerHideStatement,
   publishManyStatements,
   resultsChanged,
 } from "../db.ts";
@@ -857,7 +858,10 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
       );
     }
 
-    const results = await executeBatch(env.DB, publishManyStatements(db, slugs, published ? 1 : 0));
+    const results = await executeBatch(env.DB, [
+      ...publishManyStatements(db, slugs, published ? 1 : 0),
+      ownerHideStatement(db, slugs, published),
+    ]);
     const notFound = ((results[0]?.results ?? []) as Array<{ value: string }>).map(
       (row) => row.value,
     );
@@ -894,6 +898,7 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
         .where("slug", "=", slug)
         .compile(),
       bumpDataVersion(db),
+      ownerHideStatement(db, [slug], published),
     ]);
 
     if ((results[0]?.meta.changes ?? 0) === 0) {
