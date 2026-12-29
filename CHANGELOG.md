@@ -3,10 +3,10 @@
 ## Unreleased
 - When a page or the app's data fails to load, the server log now says what kind of error it was and
   on which kind of page. That line never holds search words, ids or other details of the request.
-- The nightly also reads the results booklets that no results page links, from 2010-11 on: federation,
-  club and Diving Canada uploads, archived copies of removed booklets, and Plongeon Québec's
-  2011-2012 season. They cover Ontario, Quebec, British Columbia, Alberta, Saskatchewan, Manitoba,
-  Newfoundland and Labrador, and national meets.
+- The Ontario meets stored unpublished wait for a publish in admin; the nightly leaves them. The
+  extra booklet links are taken out again until they are approved.
+- The nightly also reads the Ontario results booklets that no results page links: federation and
+  Diving Canada uploads.
 - A meet the owner unpublishes in admin stays unpublished: no import and no nightly publishes it
   again, or a second copy of it under another file, until the owner publishes it. Meets unpublished
   earlier stay so too if they were public when provinces came; one unpublished before that, or first
