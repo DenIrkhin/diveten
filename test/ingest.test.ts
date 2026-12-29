@@ -3455,6 +3455,44 @@ describe("ingest --reread of stored booklets", () => {
         .join(" ");
     }
 
+    test("an archived copy the Internet Archive does not serve waits for the next run; another host's fails", async () => {
+      const linked = buildCourierPdf(
+        baseFixture.replaceAll("Rencontre Test 2026", "Rencontre Test 2026 - Archive"),
+      );
+      sitePages.set(
+        "/competitions-resultats",
+        `<a href="/saison-20262027-copie">SAISON 2026-2027</a>`,
+      );
+      sitePages.set(
+        "/saison-20262027-copie",
+        `<html><body><h1>SAISON 2026-2027</h1><h2><strong>Compétitions provinciales (par ordre chronologique)</strong></h2>
+      <p><strong>Championnat provincial Test 1</strong></p>
+      <ul><li><p><strong>Dates: </strong>4 au 6 décembre 2026</p></li></ul>
+      <p><a href="/s/archive-2026.pdf">Résultats</a></p></body></html>`,
+      );
+      sitePages.set("/s/archive-2026.pdf", linked);
+      const unserved = new Set(
+        ["web.archive.org", "www.bcdiving.ca"].map(
+          (host) => LISTED_BOOKLETS.find((url) => new URL(url).hostname === host) as string,
+        ),
+      );
+      const site = stubFetch([]) as NonNullable<HttpRetryOptions["fetch"]>;
+      const fetch: HttpRetryOptions["fetch"] = async (input, init) => {
+        const url = String(input instanceof Request ? input.url : input);
+        if (unserved.has(url)) return new Response("busy", { status: 503 });
+        if (new URL(url).hostname === "diving.ca") return new Response("<html></html>");
+        return site(input, init);
+      };
+      // Every other listed booklet and the archive season pages answer 404 here.
+      const errSpy = spyOn(console, "error").mockImplementation(() => {});
+      const summary = await withAccessEnv({}, () =>
+        runIngest(["--api-url", `https://${API_HOST}`], {
+          http: { retryDelaysMs: [1, 1], fetch },
+        }),
+      ).finally(() => errSpy.mockRestore());
+      expect(summary).toMatchObject({ ingested: 1, deferred: 1, failed: 1 });
+    });
+
     test("Access service token: both variables set, every production API request carries both headers next to authorization", async () => {
       const stored = await seedOld("A");
       const rereadSeen: SeenRequest[] = [];

@@ -1295,6 +1295,19 @@ export async function runIngest(
               unsupportedCount++;
               continue;
             }
+            // The Internet Archive does not serve every copy in time on a given night. Nothing is
+            // stored, so the next run asks for it again.
+            if (
+              sha256 === "" &&
+              opts.listedBooklets.includes(pdfUrl) &&
+              new URL(pdfUrl).hostname === "web.archive.org"
+            ) {
+              console.error(
+                `Archived booklet not served (${pdfUrl}): ${formatSafeError(err, opts.token)}`,
+              );
+              deferredCount++;
+              continue;
+            }
             failedCount++;
             console.error(
               `Booklet failed (${pdfUrl}): ${formatSafeError(err, opts.token)}${

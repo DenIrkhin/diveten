@@ -1,8 +1,10 @@
 # Changelog
 
 ## Unreleased
-- The nightly also reads the Ontario results booklets that no results page links: federation and
-  Diving Canada uploads.
+- The nightly also reads the results booklets that no results page links, from 2010-11 on: federation,
+  club and Diving Canada uploads, archived copies of removed booklets, and Plongeon Québec's
+  2011-2012 season. They cover Ontario, Quebec, British Columbia, Alberta, Saskatchewan, Manitoba,
+  Newfoundland and Labrador, and national meets.
 - A province other than Quebec that is open to everyone now publishes its earlier seasons by itself:
   the nightly publishes each complete meet that passes the admin's checks, whatever its date.
 - Results of a meet in a province other than Quebec no longer join an athlete known only from
