@@ -108,9 +108,14 @@ const TRAILING_CODE = new RegExp(String.raw`^(?=.*\p{Ll})(?:.+\s.+\s|.*\p{Ll})${
 const SPACED_CODE = new RegExp(String.raw`^(.+\s.+)\s(${CODE})$`, "u");
 const GLUED_CODE = new RegExp(String.raw`^(.*\s\p{Lu}\p{Ll}+)(${CODE})$`, "u");
 const NO_CLUBS: ReadonlySet<string> = new Set();
-// Both names under one column title (`Last Name, First Name`, `Nom et prénom`) order no two columns.
+// The titles of name columns; the first one a header row prints says how two are ordered.
+const NAME_TITLE = /(?<![\p{L}])(first\s?name|last\s?name|pr[eé]nom|nom)(?![\p{L}])/iu;
+const FIRST_TITLE = /(?<![\p{L}])(?:first\s?name|pr[eé]nom)(?![\p{L}])/iu;
+const LAST_TITLE = /(?<![\p{L}])(?:last\s?name|nom)(?![\p{L}])/iu;
+// Both names under one column title (`First Name Last Name`, `Nom, Prénom`, `Nom et prénom`), at
+// most one space apart, order no two columns.
 const ONE_NAME_COLUMN =
-  /(?<![\p{L}])(?:first\s?name|last\s?name|pr[eé]nom|nom) ?(?:,|\/|&|\+| et | and ) ?(?:first\s?name|last\s?name|pr[eé]nom|nom)(?![\p{L}])/iu;
+  /(?<![\p{L}])(?:first\s?name|last\s?name|pr[eé]nom|nom)(?: ?[,/&+] ?| (?:(?:et|and) )?)(?:first\s?name|last\s?name|pr[eé]nom|nom)(?![\p{L}])/iu;
 // The columns of a header row that say where a row's place and total stand.
 const PLACE_WORD = /(?<![\p{L}])(?:place|rank|rang|position|classement)(?![\p{L}])/iu;
 // `Final Rank` names the place column, not the score's; `Final` and `Rank` set apart are two columns.
@@ -410,6 +415,22 @@ type NameOrder = "first-last" | "last-first" | "first-last-bare" | "last-first-b
 /** Whether a line names at least two columns. */
 function isHeaderRow(line: string): boolean {
   return line.split(/\s+/).filter((word) => HEADER_WORD.test(word)).length >= 2;
+}
+
+/**
+ * How a line orders the names in the rows under it: by its two name columns, `unknown` for a
+ * header row with one name column, null when it says nothing of names.
+ */
+function nameOrder(line: string): NameOrder | null {
+  const first = NAME_TITLE.exec(line)?.[1];
+  if (first !== undefined && !ONE_NAME_COLUMN.test(line)) {
+    const firstName = /^(?:first|pr)/i.test(first);
+    if ((firstName ? LAST_TITLE : FIRST_TITLE).test(line)) {
+      const bare = CLUB_COLUMN.test(line) ? "" : "-bare";
+      return firstName ? `first-last${bare}` : `last-first${bare}`;
+    }
+  }
+  return DIVER_COLUMN.test(line) && isHeaderRow(line) ? "unknown" : null;
 }
 
 /** Which side of the total a header row puts the place column; `unknown` when it names none. */
@@ -879,19 +900,13 @@ export function parseResultList(text: string): ParsedBooklet {
   let columns: BoardColumns | null = null;
   const all = pages.flat();
   const clubs = clubsOf(all);
+  // As with the place column below, the first header row that titles names stands for the rows
+  // above it.
   let order: NameOrder = "unknown";
   for (const { text: line } of all) {
-    // The name column a header row prints first says how the two are ordered.
-    const first = /(?<![\p{L}])(first\s?name|last\s?name|pr[eé]nom|nom)(?![\p{L}])/iu.exec(
-      line,
-    )?.[1];
-    if (first === undefined) continue;
-    const other = /^(?:first|pr)/i.test(first)
-      ? /(?<![\p{L}])(?:last\s?name|nom)(?![\p{L}])/iu
-      : /(?<![\p{L}])(?:first\s?name|pr[eé]nom)(?![\p{L}])/iu;
-    if (!other.test(line) || ONE_NAME_COLUMN.test(line)) continue;
-    const bare = CLUB_COLUMN.test(line) ? "" : "-bare";
-    order = /^(?:first|pr)/i.test(first) ? `first-last${bare}` : `last-first${bare}`;
+    const named = nameOrder(line);
+    if (named === null) continue;
+    order = named;
     break;
   }
   // Without a column named for places, a bare number beside a total can be a fee or a count.
@@ -916,6 +931,7 @@ export function parseResultList(text: string): ParsedBooklet {
         columns = boardColumns(line) ?? columns;
         const header = headerSide(line);
         if (header !== undefined) side = header;
+        order = nameOrder(line) ?? order;
         const diverAt = DIVER_COLUMN.exec(line)?.index;
         const clubAt = CLUB_COLUMN.exec(line)?.index;
         if (diverAt !== undefined && clubAt !== undefined && isHeaderRow(line)) {
@@ -989,7 +1005,9 @@ export function parseResultList(text: string): ParsedBooklet {
         rows++;
         if (row.clubInName) problems.push({ line: no, reason: "club may be part of the name" });
         // A row that prints its sex may leave the age group to its heading.
-        const inherited = heading.sex === null || heading.sex === row.sex ? heading.ageGroup : "";
+        // A heading of both sexes, or a mixed one, gives its age group to either.
+        const shared = heading.sex === null || heading.sex === "X" || heading.sex === row.sex;
+        const inherited = shared ? heading.ageGroup : "";
         const named = row.sex === null ? heading.ageGroup : row.group || inherited;
         const part = row.category === "" ? division : row.category;
         const ageGroup = named.toLowerCase().includes(part.toLowerCase())
