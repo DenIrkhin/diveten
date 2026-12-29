@@ -11,5 +11,6 @@ export function parseBooklet(text: string): ParsedBooklet {
   const booklet = parseIssBooklet(text);
   if (booklet.events.length > 0 || BOOKLET_CREDIT.test(text)) return booklet;
   const list = parseResultList(text);
-  return list.events.length > 0 ? list : booklet;
+  // A list whose rows were all left out has no event and still says why.
+  return list.events.length > 0 || list.problems.length > 0 ? list : booklet;
 }
