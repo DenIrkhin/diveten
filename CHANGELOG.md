@@ -3,7 +3,8 @@
 ## Unreleased
 - A meet the owner unpublishes in admin stays unpublished: no import and no nightly publishes it
   again, or a second copy of it under another file, until the owner publishes it. Meets unpublished
-  earlier, after having been public, stay so too.
+  earlier stay so too if they were public when provinces came; one unpublished before that, or first
+  published since, has no record until the owner unpublishes it again with the bulk button.
 - Stored results of other provinces' meets, already public ones included, move off the record of an
   athlete known elsewhere, onto one of their own listed in admin > Duplicates; merging the pair joins
   them again.
