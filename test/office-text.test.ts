@@ -149,7 +149,7 @@ describe("spreadsheet and document results", () => {
       const read = async (path: string) => {
         const saved = join(dir, "file");
         await downloadPdf(`http://127.0.0.1:${server.port}${path}`, saved, true);
-        return extractResultsText(saved, 1000);
+        return extractResultsText(saved, 1000, path);
       };
 
       expect(await read("/results.xlsx")).toBe("Sample Results 2019");
@@ -182,6 +182,7 @@ describe("spreadsheet and document results", () => {
       `<a href="/s/Tableau-des-resultats-2026.xlsx">Régionale</a>
        <a href="/s/Re%CC%81sultats.xlsx">Régionale</a>
        <a href="/s/Feuille.docx">Résultats</a>
+       <a href="/s/R%E9gionale.xlsx">Résultats</a>
        <a href="/s/FORM-TEST.xlsx">Formulaire d’inscription</a>`,
       "https://www.plongeon.qc.ca/saison",
     );
@@ -190,6 +191,7 @@ describe("spreadsheet and document results", () => {
       "/s/Tableau-des-resultats-2026.xlsx",
       "/s/Re%CC%81sultats.xlsx",
       "/s/Feuille.docx",
+      "/s/R%E9gionale.xlsx",
     ]);
   });
 });

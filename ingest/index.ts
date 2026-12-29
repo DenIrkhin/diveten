@@ -672,9 +672,13 @@ async function drainStderr(reader: ByteReader): Promise<string> {
 /**
  * The text of a downloaded or stored results file: a workbook or document is unpacked here, any
  * other file goes to `pdftotext`. A zip that cannot be unpacked has no text: the file is counted
- * unsupported, not failed.
+ * unsupported, not failed. `source` names the file in the log.
  */
-export async function extractResultsText(path: string, timeoutMs: number): Promise<string> {
+export async function extractResultsText(
+  path: string,
+  timeoutMs: number,
+  source: string,
+): Promise<string> {
   const file = Bun.file(path);
   if (!isZip(await file.slice(0, 4).bytes())) {
     return extractTextFromPdf(path, undefined, timeoutMs);
@@ -683,7 +687,9 @@ export async function extractResultsText(path: string, timeoutMs: number): Promi
   try {
     text = officeText(await file.bytes());
   } catch (err) {
-    console.error(`Office file not read: ${err instanceof Error ? err.message : String(err)}`);
+    console.error(
+      `Office file not read (${source}): ${err instanceof Error ? err.message : String(err)}`,
+    );
     return "";
   }
   if (Buffer.byteLength(text) > MAX_BOOKLET_TEXT_BYTES) {
@@ -1009,7 +1015,9 @@ export async function runIngest(
         let postUnanswered = false;
         try {
           await downloadStoredPdf(opts, sha256, tempPdfPath, http);
-          const booklet = parseBooklet(await extractResultsText(tempPdfPath, converterTimeoutMs));
+          const booklet = parseBooklet(
+            await extractResultsText(tempPdfPath, converterTimeoutMs, `sha256 ${sha256}`),
+          );
           if (booklet.events.length === 0) {
             throw new Error(`Re-read of ${sha256} produced no events`);
           }
@@ -1203,7 +1211,11 @@ export async function runIngest(
           }
 
           // Extract layout text
-          const text = await extractResultsText(tempPdfPath, converterTimeoutMs);
+          const text = await extractResultsText(
+            tempPdfPath,
+            converterTimeoutMs,
+            `${pdfUrl}, sha256 ${sha256}`,
+          );
           const booklet = parseBooklet(text);
 
           // Unsupported check

@@ -138,18 +138,17 @@ export async function extractPdfLinksFromHtml(
         }
       }
 
-      if (
-        !resolved.pathname.toLowerCase().endsWith(".pdf") &&
-        !(
-          OFFICE_FILE.test(resolved.pathname) &&
-          NAMES_RESULTS.test(
-            `${decodeURIComponent(resolved.pathname)} ${item.text}`
-              .normalize("NFD")
-              .replace(/\p{M}/gu, ""),
-          )
-        )
-      ) {
-        continue;
+      if (!resolved.pathname.toLowerCase().endsWith(".pdf")) {
+        if (!OFFICE_FILE.test(resolved.pathname)) continue;
+        let name = resolved.pathname;
+        try {
+          name = decodeURIComponent(name);
+        } catch {
+          // A Latin-1 escape (`R%E9sultats`) is not UTF-8: match the path as it is written.
+        }
+        if (!NAMES_RESULTS.test(`${name} ${item.text}`.normalize("NFD").replace(/\p{M}/gu, ""))) {
+          continue;
+        }
       }
 
       const year = newestYearNamed(`${resolved.pathname} ${item.text}`);
