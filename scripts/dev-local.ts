@@ -237,9 +237,13 @@ async function bookletsFromSourcePages(): Promise<Booklet[]> {
   const index = await readCacheIndex();
   const { pages } = await expandSeasonIndex(DEFAULT_SOURCE_PAGES, SEASON_INDEX_PAGE);
   const urls = [...new Set([...(await discoverPdfs(pages)), ...LISTED_BOOKLETS])];
-  console.log(`Discovered ${urls.length} PDFs on ${DEFAULT_SOURCE_PAGES.length} source pages`);
+  console.log(
+    `Discovered ${urls.length} PDFs on ${DEFAULT_SOURCE_PAGES.length} source pages and the listed booklets`,
+  );
+  const listed = new Set(LISTED_BOOKLETS);
   const booklets: Booklet[] = [];
   let downloaded = 0;
+  let skipped = 0;
   let failed = 0;
   try {
     for (const url of urls) {
@@ -249,9 +253,18 @@ async function bookletsFromSourcePages(): Promise<Booklet[]> {
         try {
           sha256 = (await downloadPdf(url, partial)).sha256;
         } catch (err) {
-          failed++;
           await rm(partial, { force: true });
-          console.error(`Download failed (${url}): ${err instanceof Error ? err.message : err}`);
+          const reason = err instanceof Error ? err.message : err;
+          // As in the nightly, a listed booklet its site removed, or an archived copy that does
+          // not download, does not stop the load.
+          const gone = err instanceof HttpStatusError && (err.status === 404 || err.status === 410);
+          if (listed.has(url) && (gone || new URL(url).hostname === "web.archive.org")) {
+            skipped++;
+            console.error(`Listed booklet skipped (${url}): ${reason}`);
+            continue;
+          }
+          failed++;
+          console.error(`Download failed (${url}): ${reason}`);
           continue;
         }
         await rename(partial, join(PDF_CACHE, `${sha256}.pdf`));
@@ -270,7 +283,9 @@ async function bookletsFromSourcePages(): Promise<Booklet[]> {
   } finally {
     await Bun.write(CACHE_INDEX, `${JSON.stringify(index, null, 2)}\n`);
   }
-  console.log(`Downloaded ${downloaded}, reused ${booklets.length - downloaded} cached`);
+  console.log(
+    `Downloaded ${downloaded}, reused ${booklets.length - downloaded} cached, skipped ${skipped} listed`,
+  );
   // A partial load must not look complete.
   if (failed > 0) throw new Error(`${failed} PDFs could not be downloaded (see above)`);
   return booklets;
