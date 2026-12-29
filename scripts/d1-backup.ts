@@ -27,7 +27,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { LISTED_BOOKLETS } from "../src/ingest/source-pages.ts";
+import { ONTARIO_BOOKLETS } from "../src/ingest/source-pages.ts";
 import { normalizeName } from "../src/match/names.ts";
 
 const DATABASE = "diveten";
@@ -412,12 +412,13 @@ const RESULTS =
   "JOIN meet m ON m.id = ev.meet_id";
 
 /**
- * Every Ontario meet and every meet a listed booklet went to, whatever its province, and whether
- * any athlete of those booklets is otherwise known only outside Ontario.
+ * Every Ontario meet and every meet a listed Ontario booklet went to, whatever its province, and
+ * whether any athlete of those booklets is otherwise known only outside Ontario. Booklets listed for
+ * other provinces are no part of it.
  */
 async function reportMeets(deps: Deps): Promise<void> {
   // A fixed list of addresses, none with a quote.
-  const urls = LISTED_BOOKLETS.map((url) => `'${url}'`).join(", ");
+  const urls = ONTARIO_BOOKLETS.map((url) => `'${url}'`).join(", ");
   const booklets = `meet_source ms JOIN source_file f ON f.id = ms.source_file_id WHERE f.url IN (${urls})`;
   const listed = `SELECT ms.meet_id FROM ${booklets}`;
   const meets = await remoteRows(
@@ -435,7 +436,7 @@ async function reportMeets(deps: Deps): Promise<void> {
   const [stored] = await remoteRows(deps, "booklets", `SELECT COUNT(*) AS n FROM ${booklets}`);
   const results = meets.reduce((sum, meet) => sum + (meet.listed ? Number(meet.results) : 0), 0);
   deps.log(
-    `listed booklets stored: ${Number(stored?.n)} of ${LISTED_BOOKLETS.length}, results on their meets: ${results}`,
+    `listed booklets stored: ${Number(stored?.n)} of ${ONTARIO_BOOKLETS.length}, results on their meets: ${results}`,
   );
   // A listed booklet's result on a record otherwise known only outside Ontario: there must be none.
   const [joined] = await remoteRows(

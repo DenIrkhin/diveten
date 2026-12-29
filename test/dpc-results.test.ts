@@ -26,6 +26,8 @@ describe("results database ingest", () => {
   /** Database pages asked for, as `page?query`. */
   let asked: string[];
   let listStatus: number;
+  /** The database answers no event page: the request hangs until its caller gives up. */
+  let hangEventPages: boolean;
   let origToken: string | undefined;
   const pdfBytes = Buffer.from("%PDF-1.4\n%synthetic\n%%EOF");
   const pdfSha = new Bun.CryptoHasher("sha256").update(pdfBytes).digest("hex");
@@ -35,6 +37,7 @@ describe("results database ingest", () => {
     worker = await createTestWorker({ ingestToken: "test-token" });
     asked = [];
     listStatus = 200;
+    hangEventPages = false;
     origToken = process.env.INGEST_TOKEN;
     process.env.INGEST_TOKEN = "test-token";
     server = Bun.serve({
@@ -75,6 +78,9 @@ describe("results database ingest", () => {
         }
         const id = url.searchParams.get("id");
         if (id === "13") return new Response("Not Found", { status: 404 });
+        if (hangEventPages) {
+          await new Promise((gone) => req.signal.addEventListener("abort", gone, { once: true }));
+        }
         return served(page(id === "11" ? "final" : "synchro"));
       },
     });
@@ -180,6 +186,20 @@ describe("results database ingest", () => {
   test("a meet with a gone page fails alone: the next one is still read", async () => {
     const summary = await ingest([BROKEN_MEET, MEET]);
     expect([summary.ingested, summary.failed]).toEqual([1, 1]);
+  });
+
+  test("starts no meet once the pass's time is up, and still ends with its summary", async () => {
+    const summary = await ingest([MEET, EMPTY_MEET], "--max-seconds", "0");
+    expect([summary.ingested, summary.failed, summary.deferred, asked]).toEqual([0, 0, 2, []]);
+  });
+
+  test("drops a meet still being read when the time is up: nothing of it is stored", async () => {
+    hangEventPages = true;
+    // The limit is read from the real clock: one second covers the loopback requests before it.
+    const summary = await ingest([MEET], "--max-seconds", "1");
+    expect([summary.ingested, summary.failed, summary.deferred]).toEqual([0, 0, 1]);
+    expect(asked.length).toBeGreaterThan(0);
+    expect(await rows("SELECT id FROM meet")).toEqual([]);
   });
 
   test("stops asking the database after a refusal", async () => {

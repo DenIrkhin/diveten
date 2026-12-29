@@ -3455,6 +3455,103 @@ describe("ingest --reread of stored booklets", () => {
         .join(" ");
     }
 
+    test("an archived copy the Internet Archive does not serve waits for the next run; another host's fails", async () => {
+      const linked = buildCourierPdf(
+        baseFixture.replaceAll("Rencontre Test 2026", "Rencontre Test 2026 - Archive"),
+      );
+      sitePages.set(
+        "/competitions-resultats",
+        `<a href="/saison-20262027-copie">SAISON 2026-2027</a>`,
+      );
+      sitePages.set(
+        "/saison-20262027-copie",
+        `<html><body><h1>SAISON 2026-2027</h1><h2><strong>Compétitions provinciales (par ordre chronologique)</strong></h2>
+      <p><strong>Championnat provincial Test 1</strong></p>
+      <ul><li><p><strong>Dates: </strong>4 au 6 décembre 2026</p></li></ul>
+      <p><a href="/s/archive-2026.pdf">Résultats</a></p></body></html>`,
+      );
+      sitePages.set("/s/archive-2026.pdf", linked);
+      const unserved = new Set(
+        ["web.archive.org", "www.bcdiving.ca"].map(
+          (host) => LISTED_BOOKLETS.find((url) => new URL(url).hostname === host) as string,
+        ),
+      );
+      const site = stubFetch([]) as NonNullable<HttpRetryOptions["fetch"]>;
+      const fetch: HttpRetryOptions["fetch"] = async (input, init) => {
+        const url = String(input instanceof Request ? input.url : input);
+        if (unserved.has(url)) return new Response("busy", { status: 503 });
+        if (new URL(url).hostname === "diving.ca") return new Response("<html></html>");
+        return site(input, init);
+      };
+      // Every other listed booklet and the archive season pages answer 404 here.
+      const errSpy = spyOn(console, "error").mockImplementation(() => {});
+      const summary = await withAccessEnv({}, () =>
+        runIngest(["--api-url", `https://${API_HOST}`], {
+          http: { retryDelaysMs: [1, 1], fetch },
+          dpcMeets: [],
+        }),
+      ).finally(() => errSpy.mockRestore());
+      expect(summary).toMatchObject({ ingested: 1, deferred: 1, failed: 1 });
+    });
+
+    test("no archived copy is asked for once its time is used up, and no listed booklet without rows", async () => {
+      const linked = buildCourierPdf(
+        baseFixture.replaceAll("Rencontre Test 2026", "Rencontre Test 2026 - Limits"),
+      );
+      sitePages.set(
+        "/competitions-resultats",
+        `<a href="/saison-20262027-copie">SAISON 2026-2027</a>`,
+      );
+      sitePages.set(
+        "/saison-20262027-copie",
+        `<html><body><h1>SAISON 2026-2027</h1><h2><strong>Compétitions provinciales (par ordre chronologique)</strong></h2>
+      <p><strong>Championnat provincial Test 1</strong></p>
+      <ul><li><p><strong>Dates: </strong>4 au 6 décembre 2026</p></li></ul>
+      <p><a href="/s/limits-2026.pdf">Résultats</a></p></body></html>`,
+      );
+      sitePages.set("/s/limits-2026.pdf", linked);
+      const listed = new Set(LISTED_BOOKLETS);
+      const archived = LISTED_BOOKLETS.filter((url) => new URL(url).hostname === "web.archive.org");
+      const site = stubFetch([]) as NonNullable<HttpRetryOptions["fetch"]>;
+      let asked: string[] = [];
+      const fetch: HttpRetryOptions["fetch"] = async (input, init) => {
+        const url = String(input instanceof Request ? input.url : input);
+        if (listed.has(url)) asked.push(url);
+        if (new URL(url).hostname === "diving.ca") return new Response("<html></html>");
+        return site(input, init);
+      };
+      const run = (args: string[], archiveTimeLimitMs?: number) =>
+        withAccessEnv({}, () =>
+          runIngest(["--api-url", `https://${API_HOST}`, ...args], {
+            http: { retryDelaysMs: [1, 1], fetch },
+            archiveTimeLimitMs,
+            dpcMeets: [],
+          }),
+        );
+      const errSpy = spyOn(console, "error").mockImplementation(() => {});
+      try {
+        expect(await run([], 0)).toMatchObject({
+          ingested: 1,
+          deferred: archived.length,
+          failed: 0,
+        });
+        expect(asked.some((url) => archived.includes(url))).toBe(false);
+        expect(asked.length).toBeGreaterThan(0);
+
+        asked = [];
+        const noRows = await run(["--max-rows", "0"]);
+        expect(noRows).toMatchObject({ skipped: 1, deferred: LISTED_BOOKLETS.length, failed: 0 });
+        expect(asked).toEqual([]);
+
+        // Past the pass's time the source pages are still read; no listed booklet is.
+        const late = await run(["--max-seconds", "0"]);
+        expect(late).toMatchObject({ skipped: 1, deferred: LISTED_BOOKLETS.length, failed: 0 });
+        expect(asked).toEqual([]);
+      } finally {
+        errSpy.mockRestore();
+      }
+    });
+
     test("Access service token: both variables set, every production API request carries both headers next to authorization", async () => {
       const stored = await seedOld("A");
       const rereadSeen: SeenRequest[] = [];
