@@ -209,7 +209,10 @@ const boardOf = (text: string): { apparatus: Apparatus | null; match: string } |
   const synchro = SYNCHRO.test(text);
   const board = BOARD.exec(text);
   if (board !== null) {
-    const combined = /(?<![\d.,])1\s?m?\s*(?:et|and|&|\+|\/)\s*3\s?m/i.exec(text);
+    const combined =
+      /(?<![\d.,])(?:1\s?m?\s*(?:et|and|&|\+|\/)\s*3|3\s?m?\s*(?:et|and|&|\+|\/)\s*1)\s?m/i.exec(
+        text,
+      );
     if (combined !== null) return { apparatus: null, match: combined[0] };
     const height = board[1].replace(",", ".");
     let apparatus: Apparatus;
@@ -407,7 +410,9 @@ function readRow(text: string, layout: Layout = NO_HEADER): Row | null {
   if (cells.length > 1 && /^\d{1,2}$/.test(cells[0]) && /^\p{L}/u.test(cells[1])) cells[0] += ".";
   const sexed = cells.some((cell) => SEX_CELL.test(cell));
   for (const cell of cells) {
-    if (IGNORED_CELL.test(cell)) continue;
+    // A date in a row is a diver's birth date: never a club.
+    if (IGNORED_CELL.test(cell) || DATE_MONTH_FIRST.test(cell) || DATE_DAY_FIRST.test(cell))
+      continue;
     if (sexed && SEX_CELL.test(cell)) {
       // A second letter `F` is the age group.
       if (sex === null) sex = /^m/i.test(cell) ? "M" : "F";
@@ -688,7 +693,16 @@ function readName(lines: readonly Line[]): string {
     ) {
       break;
     }
-    if (DATE_MONTH_FIRST.test(line) || DATE_DAY_FIRST.test(line)) break;
+    // A date ends the name; a title printed on its line is kept.
+    const dated = DATE_MONTH_FIRST.exec(line) ?? DATE_DAY_FIRST.exec(line);
+    if (dated !== null) {
+      const beside = line
+        .replace(dated[0], " ")
+        .replace(/[\s,|–-]+$/, "")
+        .trim();
+      if (parts.length === 0 && beside.replace(SHEET_WORDS, "").trim() !== "") parts.push(beside);
+      break;
+    }
     if (line.replace(SHEET_WORDS, "").trim() !== "" || /20\d{2}/.test(line)) parts.push(line);
     const named = parts.join(" ").replace(SHEET_WORDS, "").trim() !== "";
     if ((named && /(?:19|20)\d{2}/.test(line)) || parts.length === 3) break;
