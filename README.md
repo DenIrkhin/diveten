@@ -53,7 +53,8 @@ on 8789, all on 127.0.0.1. A load publishes nothing: new meets wait in `/admin`.
 nightly then publishes by default every complete meet that starts on or after 2026-08-15 and passes
 the admin's checks (`POST /api/ingest/publish`), and its report says why each other meet is left
 alone (`<k> left alone (<reasons>)`); earlier meets wait for the owner, except those of a province
-other than Quebec that `PROVINCES_PUBLIC` opens, which publish the same way. Set
+other than Quebec that `PROVINCES_PUBLIC` opens, which publish the same way. A meet read from the
+federation's results database always waits for the owner. Set
 `DEV_LOCAL_INGEST_TOKEN` to choose the Worker's ingest token and call that step on the local
 Worker. A load prints a table
 per booklet and writes it, with the problem lines, to `temp/dev-local/load-report.md`. Booklets from

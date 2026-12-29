@@ -926,6 +926,7 @@ export type AppKey =
   | "noAthletes"
   | "noDate"
   | "originalPdf"
+  | "originalPages"
   | "colRank"
   | "colAthlete"
   | "colClub"
@@ -1163,6 +1164,7 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     noAthletes: "Aucun athlète trouvé.",
     noDate: "Date inconnue",
     originalPdf: "Résultats originaux (PDF)",
+    originalPages: "Résultats originaux (pages web)",
     colRank: "Rang",
     colAthlete: "Athlète",
     colClub: "Club",
@@ -1400,6 +1402,7 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     noAthletes: "No athlete found.",
     noDate: "Date unknown",
     originalPdf: "Original results (PDF)",
+    originalPages: "Original results (web pages)",
     colRank: "Rank",
     colAthlete: "Athlete",
     colClub: "Club",

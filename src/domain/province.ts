@@ -130,6 +130,9 @@ const VENUE_SUFFIX: readonly (readonly [Province, RegExp])[] = [
   ["NL", /,\s*(nl|newfoundland)\b/i],
 ];
 
+// A venue ending in another country's three-letter code (`London, GBR`).
+const ABROAD = /,\s*(?!CAN\b)[A-Z]{3}\s*$/;
+
 // A province or one of its pool cities named anywhere in the meet's name, venue or file name.
 const NAMED: readonly (readonly [Province, RegExp])[] = [
   [
@@ -148,8 +151,9 @@ const NAMED: readonly (readonly [Province, RegExp])[] = [
 
 /**
  * Where a booklet's meet belongs. Plongeon Québec's own files and national or international meets
- * are Quebec's (the default view). Otherwise the venue line's province, then a province or pool
- * city named in the meet's name, venue or file name; Quebec when none is named.
+ * are Quebec's (the default view). Otherwise the venue line's province, Quebec for a venue abroad,
+ * then a province or pool city named in the meet's name, venue or file name; Quebec when none is
+ * named.
  */
 export function meetProvince(
   meet: { name: string; venue: string | null },
@@ -163,6 +167,7 @@ export function meetProvince(
   const venue = meet.venue ?? "";
   const suffix = VENUE_SUFFIX.find(([, re]) => re.test(venue));
   if (suffix) return suffix[0];
+  if (ABROAD.test(venue)) return "QC";
   const file = url.pathname.slice(url.pathname.lastIndexOf("/") + 1).replace(/[-_.]|%20/g, " ");
   const text = `${meet.name} ${venue} ${file}`;
   return NAMED.find(([, re]) => re.test(text))?.[0] ?? "QC";

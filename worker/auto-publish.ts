@@ -62,11 +62,18 @@ export interface PublishReply {
 }
 
 /**
+ * The source host of a meet read from the federation's results database. Its pages print no judge
+ * marks and no rank, so the owner publishes such a meet by hand.
+ */
+const DATABASE_SOURCE = "integratedsports.net";
+
+/**
  * Why the step never touches an unpublished meet, or null when the meet is in scope.
  * `openedProvince` marks a meet of a province other than Quebec that everyone may read: every
  * season of it publishes.
  */
 export function scopeReason(meet: AdminMeet, openedProvince = false): string | null {
+  if (meet.source === DATABASE_SOURCE) return "results database";
   if (meet.startDate === null) return "no start date";
   if (meet.startDate < AUTO_PUBLISH_FROM && !openedProvince) {
     return `starts before ${AUTO_PUBLISH_FROM}`;
@@ -92,8 +99,9 @@ export function heldReasons(meet: AdminMeet, hasFingerprint: boolean): string[] 
 /**
  * Publishes every unpublished meet that is parsed, has an event, passes the admin Meets list's own
  * checks and starts on or after AUTO_PUBLISH_FROM, or on any date in a province that
- * `PROVINCES_PUBLIC` opens, except a meet the owner or a data fix unpublished and a second copy of
- * a meet the owner unpublished. Never unpublishes and never touches a meet outside the scope. It also
+ * `PROVINCES_PUBLIC` opens, except a meet from the results database, a meet the owner or a data
+ * fix unpublished and a second copy of a meet the owner unpublished. Never unpublishes and never
+ * touches a meet outside the scope. It also
  * counts the published meets that start on or after AUTO_PUBLISH_FROM and changes none of them.
  * Changes only `meet.published` and the data version in D1, one batch per at most PUBLISH_BATCH
  * meets; nothing is written when no meet is ready. The admin checks copy in R2 may be refreshed,

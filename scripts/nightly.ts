@@ -795,8 +795,9 @@ export function formatPublishCounts(publish: PublishSummary): string {
 }
 
 /**
- * `<n> left alone (<reasons>)` for the meets the step never touches (before the start date or with
- * none), ranked like the held reasons; null when no meet is left alone.
+ * `<n> left alone (<reasons>)` for the meets the step never touches (before the start date, with
+ * none, read from the results database or a second copy), ranked like the held reasons; null when
+ * no meet is left alone.
  */
 export function formatLeftAlone(publish: PublishSummary): string | null {
   if (publish.outOfScope === 0) return null;
