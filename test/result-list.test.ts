@@ -170,6 +170,48 @@ Sample      Bea        209,3      252,7          462        2
     ]);
   });
 
+  test("takes the place from the column the header names, for small whole totals too", () => {
+    const booklet = parseResultList(`
+Sample Riptech 2019
+Girls E 1m
+Name                 Club      Score    Place
+Anna Example         RIP       60       1
+Bea Sample           KEL       45       4
+Cleo Invented        KEL       3        5
+Dana Madeup          KEL       2
+`);
+
+    expect(rows(booklet.events[0])).toEqual([
+      [1, "Anna Example", "RIP", 60],
+      [4, "Bea Sample", "KEL", 45],
+      [5, "Cleo Invented", "KEL", 3],
+    ]);
+    // A row with no place prints no decimal; it is reported all the same.
+    expect(booklet.problems).toEqual([{ line: 8, reason: "unrecognized line" }]);
+  });
+
+  test("reports a line too long to read, and reads no one-word or endless name", () => {
+    const listed = Array.from(
+      { length: 20 },
+      (_, i) => `  ${i + 1}   Diver Number${"abcdefghijklmnopqrst"[i]}      Club     ${300 - i}.50`,
+    );
+    const booklet = parseResultList(
+      [
+        "Sample Invitational 2019",
+        "Girls C - 3 metre",
+        ...listed,
+        `  21   ${"a".repeat(60)}*      Club     100.50`,
+        `  22   Anna Example${" ".repeat(1100)}Club     99.50`,
+      ].join("\n"),
+    );
+
+    expect(booklet.events[0].entries).toHaveLength(20);
+    expect(booklet.problems).toEqual([
+      { line: 24, reason: "line too long: 1133 characters" },
+      { line: 23, reason: "unrecognized line" },
+    ]);
+  });
+
   test("yields nothing for dive lists, entry forms and results with dive lines", () => {
     const booklet = parseResultList(`
 Sample Invitational 2020
