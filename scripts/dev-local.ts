@@ -34,6 +34,7 @@ import { connect } from "node:net";
 import { basename, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
+import { HttpStatusError } from "../ingest/http.ts";
 import {
   discoverPdfs,
   downloadPdf,
