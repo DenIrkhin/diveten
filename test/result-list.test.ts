@@ -554,6 +554,55 @@ ${title}
     }
   });
 
+  test("takes two name titles one space apart for one column", () => {
+    for (const [titles, row] of [
+      ["First Name Last Name   Club         Score", "Anna Example           WRD          101.5"],
+      ["Nom Prénom             Club         Résultat", "Example Anna           WRD          101.5"],
+      ["First Name Last Name                Score", "Anna Example           WRD          101.5"],
+    ]) {
+      const booklet = parseResultList(`
+Sample Invitational 2019
+Girls C 3m
+Place  ${titles}
+1      ${row}
+`);
+
+      expect(booklet.problems).toEqual([]);
+      expect(rows(booklet.events[0]).map((r) => r[2])).toEqual(["WRD"]);
+      expect(rows(booklet.events[0])[0][1]).toBe(row.slice(0, 12));
+    }
+  });
+
+  test("gives rows that print their sex the age group of a heading of both sexes", () => {
+    const booklet = parseResultList(`
+Sample Invitational 2019
+Girls & Boys E 1m
+  1   Anna Example      F      WRD     101.50
+  1   Carl Invented     M      WRD     91.50
+`);
+
+    expect(heads(booklet.events)).toEqual([
+      ["F", "1m", "E"],
+      ["M", "1m", "E"],
+    ]);
+  });
+
+  test("reads the name order anew at each header row", () => {
+    const booklet = parseResultList(`
+Sample Invitational 2019
+Girls E 1m
+First Name   Last Name                   Score      Place
+Anna         Example                     101.5      1
+Girls D 1m
+Name                  Club               Score      Place
+Bea Sample            Kelowna Divers     45.5       1
+`);
+
+    expect(booklet.problems).toEqual([]);
+    expect(rows(booklet.events[0])).toEqual([[1, "Example, Anna", "", 101.5]]);
+    expect(rows(booklet.events[1])).toEqual([[1, "Bea Sample", "Kelowna Divers", 45.5]]);
+  });
+
   test("swaps a leading club back when one column holds the whole name", () => {
     for (const column of ["Last Name, First Name", "Nom et prénom"]) {
       const booklet = parseResultList(`
