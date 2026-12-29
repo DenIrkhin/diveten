@@ -84,6 +84,8 @@ const NAME =
 const PLACE_WORD = /(?<![\p{L}])(?:place|rank|rang|position|classement)(?![\p{L}])/iu;
 const SCORE_WORD =
   /(?<![\p{L}])(?:scores?|points?|pts|total|cumulatif|results?|pointage)(?![\p{L}])/iu;
+const DIVER_COLUMN = /(?<![\p{L}])(?:diver|name|athl[eè]te|nom)(?![\p{L}])/iu;
+const CLUB_COLUMN = /(?<![\p{L}])(?:club|team)(?![\p{L}])/iu;
 // Column words of a header row (`Place Name Team Score`), in English and French.
 const HEADER_WORD =
   /^(?:place|rank|rang|position|classement|name|nom|pr[eé]nom|athl[eè]te|diver'?s?(?: name)?|club|team|score|points?|pts\.?|total|cumulatif|a\/g|event)$/i;
@@ -166,7 +168,7 @@ const isoDate = (year: string, month: string, day: string): string =>
 function readDates(lines: readonly Line[]): Pick<BookletMeet, "startDate" | "endDate"> {
   for (const { text } of lines) {
     // A date in a row is a diver's, not the meet's.
-    if (readRow(text, "unknown") !== null) continue;
+    if (readRow(text) !== null) continue;
     const monthFirst = DATE_MONTH_FIRST.exec(text);
     if (monthFirst !== null) {
       const [, month, first, endMonth, last, year] = monthFirst;
@@ -310,6 +312,17 @@ type NameOrder = "first-last" | "last-first" | "first-last-bare" | "last-first-b
 /** Which side of the total a header row puts the place column; `unknown` when it names none. */
 type PlaceSide = "before" | "after" | "unknown";
 
+/** What a file's header rows say of the columns of the rows under them. */
+interface Layout {
+  order: NameOrder;
+  side: PlaceSide;
+  /** The club column stands left of the diver's. */
+  clubFirst: boolean;
+}
+
+/** A line read before, or without, any header row. */
+const NO_HEADER: Layout = { order: "unknown", side: "unknown", clubFirst: false };
+
 /**
  * The place among numbers that are not the total: a list can print each event's total beside the
  * sum of them (`1m 3m Cumulatif Classement`), or meet points after the total.
@@ -357,7 +370,8 @@ function placeAndTotal(
  * and in some lists the diver's sex, age group and category. Null when the line is not exactly
  * that.
  */
-function readRow(text: string, order: NameOrder, side: PlaceSide = "unknown"): Row | null {
+function readRow(text: string, layout: Layout = NO_HEADER): Row | null {
+  const { order, side } = layout;
   const places: number[] = [];
   const numbers: string[] = [];
   let words: string[] = [];
@@ -395,6 +409,7 @@ function readRow(text: string, order: NameOrder, side: PlaceSide = "unknown"): R
   if (places.length === 0 && medal !== null) places.push(medal);
   if (places.length !== 1 || places[0] === 0) return null;
   if (words.length === 0 || words.length > 3) return null;
+  if (layout.clubFirst && words.length === 2) words = [words[1], words[0]];
   let name = words[0];
   // Three words under a header that orders two name columns: first, last and club.
   const bare = order.endsWith("-bare");
@@ -435,8 +450,7 @@ function readRow(text: string, order: NameOrder, side: PlaceSide = "unknown"): R
 function readHeadedRow(
   text: string,
   before: Heading,
-  order: NameOrder,
-  side: PlaceSide,
+  layout: Layout,
 ): { heading: Heading; row: Row } | null {
   const trimmed = text.trimStart();
   for (const gap of trimmed.matchAll(/\s{2,}/g)) {
@@ -449,7 +463,7 @@ function readHeadedRow(
     if (!words.every((word) => HEADING_WORD.test(word))) continue;
     const heading = readHeading(label, before);
     if (heading === null) continue;
-    const row = readRow(trimmed.slice(gap.index), order, side);
+    const row = readRow(trimmed.slice(gap.index), layout);
     if (row !== null) return { heading, row };
   }
   return null;
@@ -493,7 +507,7 @@ function gutter(page: readonly Line[]): Gutter | null {
   for (const { text } of page) {
     for (const second of text.matchAll(SECOND)) {
       // Only after a whole row: a heading or a place column before a name is not a second list.
-      if (readRow(text.slice(0, second.index), "unknown") === null) continue;
+      if (readRow(text.slice(0, second.index)) === null) continue;
       starts.push(second.index + second[0].length);
       break;
     }
@@ -628,7 +642,7 @@ function readName(lines: readonly Line[]): string {
       .replace(/\s+/g, " ")
       .trim();
     if (line === "") continue;
-    if (readRow(text, "unknown") !== null) break;
+    if (readRow(text) !== null) break;
     const heading = readHeading(line, before);
     if (
       heading !== null &&
@@ -652,13 +666,15 @@ function readName(lines: readonly Line[]): string {
 }
 
 /**
- * What a header row says of the place column: its side of the total, null when it names no place.
- * Undefined when the line is no header row.
+ * What a header row says of the place column: its side of the total, or null for a fee table, whose
+ * numbers are never places. Undefined when the line is no header row or names no place: a list can
+ * leave its place column unheaded under a later header.
  */
 function headerSide(line: string): PlaceSide | null | undefined {
   if (line.split(/\s+/).filter((word) => HEADER_WORD.test(word)).length < 2) return undefined;
+  if (/(?<![\p{L}])fees?(?![\p{L}])/iu.test(line)) return null;
   const place = PLACE_WORD.exec(line);
-  if (place === null) return null;
+  if (place === null) return undefined;
   const score = SCORE_WORD.exec(line);
   if (score === null) return "unknown";
   return score.index < place.index ? "after" : "before";
@@ -725,6 +741,7 @@ export function parseResultList(text: string): ParsedBooklet {
   // Without a column named for places, a bare number beside a total can be a fee or a count.
   // Until a header row is met, the first one that names places stands for the rows above it.
   let side: PlaceSide | null = null;
+  let clubFirst = false;
   for (const { text: line } of all) {
     side = headerSide(line) ?? null;
     if (side !== null) break;
@@ -737,10 +754,14 @@ export function parseResultList(text: string): ParsedBooklet {
         columns = boardColumns(line) ?? columns;
         const header = headerSide(line);
         if (header !== undefined) side = header;
-        let row = readRow(line, order, side ?? "unknown");
+        const diverAt = DIVER_COLUMN.exec(line)?.index;
+        const clubAt = CLUB_COLUMN.exec(line)?.index;
+        if (diverAt !== undefined && clubAt !== undefined) clubFirst = clubAt < diverAt;
+        const layout: Layout = { order, side: side ?? "unknown", clubFirst };
+        let row = readRow(line, layout);
         if (row === null) {
           const label = DIVISION.exec(line);
-          const headed = readHeadedRow(line, heading, order, side ?? "unknown");
+          const headed = readHeadedRow(line, heading, layout);
           if (headed === null) {
             const next = readHeading(line, heading);
             const trimmed = line.trim();
