@@ -703,6 +703,22 @@ describe("Publishing the ready fall 2026 meets", () => {
     ]);
   });
 
+  test("0031 holds the Ontario meets stored unpublished, and no other", async () => {
+    await seed([
+      { n: 2, startDate: "2026-09-12" },
+      { n: 3, startDate: "2026-09-13", published: 1 },
+      { n: 4, startDate: "2026-09-14" },
+    ]);
+    await worker.db.batch([
+      worker.db.prepare("UPDATE meet SET province = 'ON' WHERE id IN ('m-2', 'm-3')"),
+    ]);
+    await applyMigration(worker.db, "0031_ontario_hold.sql");
+    check("marked meets", await ownerMarks(), ["m-2"]);
+
+    await publishStep();
+    check("the Ontario one stays held", await published(), [slugOf(1), slugOf(3), slugOf(4)]);
+  });
+
   const read = (
     file: string,
     booklet: ParsedBooklet,
