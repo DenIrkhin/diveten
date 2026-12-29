@@ -28,6 +28,7 @@ import {
   type IngestStateResponse,
 } from "../src/ingest/types.ts";
 import { generateCandidates } from "../src/match/names.ts";
+import { isZip, officeText } from "../src/parsers/office-text.ts";
 import { parseBooklet } from "../src/parsers/parse-booklet.ts";
 import { parseSeasonCalendar } from "./calendar.ts";
 import { type FrenchPassResult, runFrenchPass } from "./french-pass.ts";
@@ -51,6 +52,7 @@ import {
   extractSeasonLinksFromHtml,
   fetchWithBoundedRedirects,
   isHostAllowed,
+  OFFICE_FILE,
   type PdfLink,
   seasonStartYearFromHtml,
   seasonStartYearFromPath,
@@ -519,14 +521,18 @@ class NotPdfError extends NonRetriableError {
   }
 }
 
-/** Downloads a booklet; a body that is not a PDF throws `NotPdfError` before any write. */
+/**
+ * Downloads a results file; a body that is not a PDF, or for a `.xlsx` or `.docx` link not a zip,
+ * throws `NotPdfError` before any write.
+ */
 export async function downloadPdf(
   url: string,
   destPath: string,
   allowLoopback = false,
   http?: HttpRetryOptions,
 ): Promise<{ sha256: string }> {
-  const host = new URL(url).hostname;
+  const { hostname: host, pathname } = new URL(url);
+  const office = OFFICE_FILE.test(pathname);
   const bytes = await fetchWithBoundedRedirects(
     url,
     async (res, finalUrl) => {
@@ -543,7 +549,7 @@ export async function downloadPdf(
             `PDF response exceeds ${MAX_PDF_BYTES} bytes from ${finalHost}`,
           ),
       );
-      if (!startsWithPdfSignature(bytes)) {
+      if (office ? !isZip(bytes) : !startsWithPdfSignature(bytes)) {
         throw new NotPdfError(res.status, res.headers.get("content-type"), bytes);
       }
       return bytes;
@@ -661,6 +667,22 @@ async function drainStderr(reader: ByteReader): Promise<string> {
     }
   }
   return new TextDecoder().decode(Buffer.concat(kept));
+}
+
+/**
+ * The text of a downloaded or stored results file: a workbook or document is unpacked here, any
+ * other file goes to `pdftotext`.
+ */
+export async function extractResultsText(path: string, timeoutMs: number): Promise<string> {
+  const file = Bun.file(path);
+  if (!isZip(await file.slice(0, 4).bytes())) {
+    return extractTextFromPdf(path, undefined, timeoutMs);
+  }
+  const text = officeText(await file.bytes());
+  if (Buffer.byteLength(text) > MAX_BOOKLET_TEXT_BYTES) {
+    throw new OversizedTextError(MAX_BOOKLET_TEXT_BYTES);
+  }
+  return text;
 }
 
 /**
@@ -980,9 +1002,7 @@ export async function runIngest(
         let postUnanswered = false;
         try {
           await downloadStoredPdf(opts, sha256, tempPdfPath, http);
-          const booklet = parseBooklet(
-            await extractTextFromPdf(tempPdfPath, undefined, converterTimeoutMs),
-          );
+          const booklet = parseBooklet(await extractResultsText(tempPdfPath, converterTimeoutMs));
           if (booklet.events.length === 0) {
             throw new Error(`Re-read of ${sha256} produced no events`);
           }
@@ -1176,7 +1196,7 @@ export async function runIngest(
           }
 
           // Extract layout text
-          const text = await extractTextFromPdf(tempPdfPath, undefined, converterTimeoutMs);
+          const text = await extractResultsText(tempPdfPath, converterTimeoutMs);
           const booklet = parseBooklet(text);
 
           // Unsupported check

@@ -1,0 +1,136 @@
+import { describe, expect, test } from "bun:test";
+import { deflateRawSync } from "node:zlib";
+import { extractPdfLinksFromHtml } from "../ingest/sources.ts";
+import { officeText } from "../src/parsers/office-text.ts";
+import { parseBooklet } from "../src/parsers/parse-booklet.ts";
+
+/** A zip of the given files, each deflated; checksums are left zero, as nothing reads them. */
+function zip(files: Record<string, string>): Uint8Array {
+  const local: Buffer[] = [];
+  const central: Buffer[] = [];
+  let offset = 0;
+  for (const [name, content] of Object.entries(files)) {
+    const data = deflateRawSync(Buffer.from(content));
+    const head = Buffer.alloc(30);
+    head.writeUInt32LE(0x04034b50, 0);
+    head.writeUInt16LE(8, 8);
+    head.writeUInt32LE(data.length, 18);
+    head.writeUInt16LE(name.length, 26);
+    local.push(head, Buffer.from(name), data);
+    const entry = Buffer.alloc(46);
+    entry.writeUInt32LE(0x02014b50, 0);
+    entry.writeUInt16LE(8, 10);
+    entry.writeUInt32LE(data.length, 20);
+    entry.writeUInt16LE(name.length, 28);
+    entry.writeUInt32LE(offset, 42);
+    central.push(entry, Buffer.from(name));
+    offset += 30 + name.length + data.length;
+  }
+  const directory = Buffer.concat(central);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt16LE(central.length / 2, 10);
+  end.writeUInt32LE(offset, 16);
+  return Buffer.concat([...local, directory, end]);
+}
+
+/** A workbook whose cells are the given rows: strings shared, numbers as values. */
+function workbook(sheets: Array<{ rows: Array<Array<string | number>>; hidden?: true }>) {
+  const shared: string[] = [];
+  const files: Record<string, string> = {};
+  let listed = "";
+  let links = "";
+  for (const [index, sheet] of sheets.entries()) {
+    const rows = sheet.rows.map((row, r) => {
+      const cells = row.map((value, c) => {
+        if (value === "") return "";
+        const at = `${String.fromCharCode(65 + c)}${r + 1}`;
+        if (typeof value === "number") return `<c r="${at}"><v>${value}</v></c>`;
+        shared.push(value);
+        return `<c r="${at}" t="s"><v>${shared.length - 1}</v></c>`;
+      });
+      return `<row r="${r + 1}">${cells.join("")}</row>`;
+    });
+    files[`xl/worksheets/sheet${index + 1}.xml`] =
+      `<worksheet><sheetData>${rows.join("")}</sheetData></worksheet>`;
+    listed += `<sheet name="S${index}" ${sheet.hidden ? 'state="hidden" ' : ""}r:id="r${index}"/>`;
+    links += `<Relationship Id="r${index}" Target="worksheets/sheet${index + 1}.xml"/>`;
+  }
+  files["xl/workbook.xml"] = `<workbook><sheets>${listed}</sheets></workbook>`;
+  files["xl/_rels/workbook.xml.rels"] = `<Relationships>${links}</Relationships>`;
+  files["xl/sharedStrings.xml"] =
+    `<sst>${shared.map((s) => `<si><t>${s.replace(/&/g, "&amp;")}</t></si>`).join("")}</sst>`;
+  return zip(files);
+}
+
+describe("spreadsheet and document results", () => {
+  test("reads the visible sheets of a workbook, side-by-side tables apart", () => {
+    const header = ["Name", "Club", "Score", "Place", "", "Name", "Club", "Score", "Place"];
+    const text = officeText(
+      workbook([
+        {
+          rows: [
+            ["Sample Riptech & Friends 2019"],
+            ["Girls E 1m", "", "", "", "", "Girls E 3m"],
+            header,
+            ["Anna Example", "RIP", 208.79999999999995, 1, "", "Bea Sample", "KEL", 190.5, 1],
+            ["Bea Sample", "KEL", 180, 2, "", "Anna Example", "RIP", 150.25, 2],
+          ],
+        },
+        { rows: [["Girls E 1m"], header, ["Hidden Draft", "X", 1.5, 1]], hidden: true },
+      ]),
+    );
+    const booklet = parseBooklet(text);
+
+    expect(booklet.problems).toEqual([]);
+    expect(booklet.meet.name).toBe("Sample Riptech & Friends 2019");
+    expect(
+      booklet.events.map((e) => [e.apparatus, e.entries.map((x) => [x.divers[0], x.total])]),
+    ).toEqual([
+      [
+        "1m",
+        [
+          ["Anna Example", 208.8],
+          ["Bea Sample", 180],
+        ],
+      ],
+      [
+        "3m",
+        [
+          ["Bea Sample", 190.5],
+          ["Anna Example", 150.25],
+        ],
+      ],
+    ]);
+  });
+
+  test("reads a document's table rows as lines of cells", () => {
+    const cell = (text: string) => `<w:tc><w:p><w:r><w:t>${text}</w:t></w:r></w:p></w:tc>`;
+    const paragraph = (text: string) => `<w:p><w:r><w:t>${text}</w:t></w:r></w:p>`;
+    const text = officeText(
+      zip({
+        "word/document.xml": `<w:document><w:body>${paragraph("Sample Memorial 2015")}${paragraph(
+          "Girls F - 1 metre",
+        )}<w:tbl><w:tr>${cell("1")}${cell("Anna Example")}${cell("FVD")}${cell(
+          "101.25",
+        )}</w:tr></w:tbl></w:body></w:document>`,
+      }),
+    );
+
+    expect(text).toBe("Sample Memorial 2015\nGirls F - 1 metre\n1   Anna Example   FVD   101.25");
+  });
+
+  test("discovers a workbook only when its link names results", async () => {
+    const links = await extractPdfLinksFromHtml(
+      `<a href="/s/Tableau-des-resultats-2026.xlsx">Régionale</a>
+       <a href="/s/Feuille.docx">Résultats</a>
+       <a href="/s/FORM-TEST.xlsx">Formulaire d’inscription</a>`,
+      "https://www.plongeon.qc.ca/saison",
+    );
+
+    expect(links.map((link) => new URL(link.url).pathname)).toEqual([
+      "/s/Tableau-des-resultats-2026.xlsx",
+      "/s/Feuille.docx",
+    ]);
+  });
+});

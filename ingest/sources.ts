@@ -31,13 +31,19 @@ const REDIRECT_ONLY_FILE_HOSTS: Record<string, true> = {
 // host answers 404 to a file asked under another site's id, so such a path holds a file Plongeon
 // Québec uploaded.
 const PLONGEON_QUEBEC_FILE_PATH =
-  /^\/static\/533f0549e4b0a3ebd0e568a2\/t\/[0-9a-f]{24}\/\d+\/[^/]+\.pdf$/i;
+  /^\/static\/533f0549e4b0a3ebd0e568a2\/t\/[0-9a-f]{24}\/\d+\/[^/]+\.(?:pdf|xlsx|docx)$/i;
+
+/** A link to an Excel workbook or a Word document. */
+export const OFFICE_FILE = /\.(?:xlsx|docx)$/i;
+// Sites link registration workbooks too: a workbook or document is read only when its link names
+// results.
+const NAMES_RESULTS = /r[eé]s[uy]lt|r%C3%A9sultat/i;
 const SQUARESPACE_FILE_HOSTS: Record<string, true> = {
   "static.squarespace.com": true,
   "static1.squarespace.com": true,
 };
 
-/** A PDF Plongeon Québec stored on Squarespace's file host. */
+/** A file Plongeon Québec stored on Squarespace's file host. */
 function isPlongeonQuebecFile(url: URL): boolean {
   return (
     url.protocol === "https:" &&
@@ -132,7 +138,13 @@ export async function extractPdfLinksFromHtml(
         }
       }
 
-      if (!resolved.pathname.toLowerCase().endsWith(".pdf")) {
+      if (
+        !resolved.pathname.toLowerCase().endsWith(".pdf") &&
+        !(
+          OFFICE_FILE.test(resolved.pathname) &&
+          NAMES_RESULTS.test(`${resolved.pathname} ${item.text}`)
+        )
+      ) {
         continue;
       }
 

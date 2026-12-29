@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- Results published as an Excel or Word file are now read the same way as a hand-made list, when a
+  results page links them as results.
 - Results published as a hand-made list (places, names, clubs and totals, no dives) are now read
   as well as meet booklets. A list is read only when it is plainly one; a line it cannot read, or
   places that do not follow the totals, keep that meet unpublished until the owner checks it.
