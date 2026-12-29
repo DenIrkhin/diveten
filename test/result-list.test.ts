@@ -327,6 +327,159 @@ Girls C 3m   born 12/04/1999
     expect(JSON.stringify(booklet)).not.toMatch(/199\d|May|mai|\d\/\d/);
   });
 
+  test("reports an unplaced row under the first heading, and one that prints a birth date", () => {
+    const listed = Array.from(
+      { length: 20 },
+      (_, i) => `  ${i + 1}   Diver Number${"abcdefghijklmnopqrst"[i]}      Club     ${300 - i}.50`,
+    );
+    const booklet = parseResultList(
+      [
+        "Sample Invitational 2019",
+        "Girls E 3m   Anna Unplaced   WR   116",
+        "Girls E 3m",
+        ...listed,
+        "  Bea Unplaced   May 3, 2009   WRD   116",
+      ].join("\n"),
+    );
+
+    expect(booklet.problems).toEqual([
+      { line: 2, reason: "unrecognized line" },
+      { line: 24, reason: "unrecognized line" },
+    ]);
+    expect(heads(booklet.events)).toEqual([["F", "3m", "E"]]);
+  });
+
+  test("takes a heading with a written age or both boards for no row", () => {
+    const booklet = parseResultList(`
+Sample Invitational 2019
+Girls A 3m
+  1   Anna Example      WRD     101.50
+Girls – 11 and under – 3m
+  1   Bea Sample        WRD     91.50
+Filles – 13 ans et moins – 3m
+  1   Cleo Invented     WRD     81.50
+Girls C – 1 et 3m
+  1   Dana Madeup       WRD     71.50
+`);
+
+    expect(booklet.problems).toEqual([]);
+    expect(heads(booklet.events)).toEqual([
+      ["F", "3m", "A"],
+      ["F", "3m", "11 and under"],
+      ["F", "3m", "13 ans et moins"],
+      ["F", null, "C"],
+    ]);
+  });
+
+  test("keeps a section's division through a heading that repeats it", () => {
+    const booklet = parseResultList(`
+Sample Invitational 2019
+Tier 2
+Tier 2 Girls E 1m
+  1   Anna Example      WRD     101.50
+Girls D 1m
+  1   Bea Sample        WRD     201.50
+`);
+
+    expect(heads(booklet.events)).toEqual([
+      ["F", "1m", "Tier 2 E"],
+      ["F", "1m", "D Tier 2"],
+    ]);
+  });
+
+  test("reads Final Rank as the place column, not the score's", () => {
+    const booklet = parseResultList(`
+Sample Riptech 2019
+Girls E 1m
+Name                 Club      Final Rank    Score
+Anna Example         WRD       1             45
+Bea Sample           WRD       2             44
+`);
+
+    expect(rows(booklet.events[0])).toEqual([
+      [1, "Anna Example", "WRD", 45],
+      [2, "Bea Sample", "WRD", 44],
+    ]);
+  });
+
+  test("reads the first day of a range written with a dash or `to`", () => {
+    const meet = (dates: string) =>
+      parseResultList(`
+${dates} - Sample Open
+Girls C 3m
+  1   Anna Example      WRD     45.5
+`).meet;
+
+    for (const dates of ["3 – 5 mai 2022", "May 3 – 5, 2022", "May 3 – May 5, 2022"]) {
+      expect(meet(dates)).toMatchObject({
+        name: "Sample Open",
+        startDate: "2022-05-03",
+        endDate: "2022-05-05",
+      });
+    }
+    expect(meet("3 to 5 May 2022").startDate).toBe("2022-05-03");
+  });
+
+  test("takes no date for the meet's from a row it cannot read or from under a heading", () => {
+    const meet = (first: string) =>
+      parseResultList(`
+Sample Open
+${first}
+  1   Bea Sample        WRD     45.5
+`).meet;
+
+    expect(meet("Anna Example      May 3, 2009     WRD     45.5\nGirls C 3m").startDate).toBeNull();
+    expect(meet("Girls C 3m\nAnna Example      May 3, 2009").startDate).toBeNull();
+    expect(meet("May 3, 2019\nGirls C 3m").startDate).toBe("2019-05-03");
+  });
+
+  test("keeps a title beside a date under a sheet title", () => {
+    const booklet = parseResultList(`
+Results 2019
+Sample Meet   May 3, 2019
+Girls C 3m
+  1   Anna Example      WRD     45.5
+`);
+
+    expect(booklet.meet.name).toContain("Sample Meet");
+    expect(booklet.events).toHaveLength(1);
+  });
+
+  test("cuts a capitalised surname only at a code the file prints as a club", () => {
+    const booklet = parseResultList(`
+Sample Invitational 2019
+Girls C 3m
+  1   Anna McTEST      101.5
+  2   Anna Marie TEST      91.5
+  3   Bea Sample WRD      81.5
+  4   Cleo InventedKSDC      71.5
+  5   Dana Madeup      WRD     61.5
+  6   Elle Pretend      KSDC     51.5
+`);
+
+    expect(rows(booklet.events[0]).map((r) => [r[1], r[2]])).toEqual([
+      ["Anna McTEST", ""],
+      ["Anna Marie TEST", ""],
+      ["Bea Sample", "WRD"],
+      ["Cleo Invented", "KSDC"],
+      ["Dana Madeup", "WRD"],
+      ["Elle Pretend", "KSDC"],
+    ]);
+  });
+
+  test("swaps a leading club back when one column holds the whole name", () => {
+    for (const column of ["Last Name, First Name", "Nom et prénom"]) {
+      const booklet = parseResultList(`
+Sample Games Trials 2016
+Girls C 1m
+Club              ${column}    Score    Place
+Sample Divers     Example, Bea             45.5     1
+`);
+
+      expect(rows(booklet.events[0])).toEqual([[1, "Example, Bea", "Sample Divers", 45.5]]);
+    }
+  });
+
   test("yields nothing for dive lists, entry forms and results with dive lines", () => {
     const booklet = parseResultList(`
 Sample Invitational 2020

@@ -43,6 +43,13 @@ const BOARD =
 const BOARDS = new RegExp(BOARD, "giu");
 const PLATFORM = /(?<![\p{L}])(?:platform|tower|plate-?forme|tour)(?![\p{L}])/iu;
 const SYNCHRO = /(?<![\p{L}])synchro\p{L}*/iu;
+// Both boards of a combined event: `1 et 3m`, `3m & 1m`.
+const COMBINED_BOARD =
+  /(?<![\d.,])(?:1\s?m?\s*(?:et|and|&|\+|\/)\s*3|3\s?m?\s*(?:et|and|&|\+|\/)\s*1)\s?m/i;
+const COMBINED_BOARDS = new RegExp(COMBINED_BOARD, "gi");
+// An age written out (`11 and under`, `13 ans et moins`): a heading's number, not a total.
+const WRITTEN_AGE =
+  /(?<![\p{L}\d.,])\d{1,2}(?:\s?(?:ans|years?(?: old)?|yrs?)(?![\p{L}])|(?=\s?(?:and|&|et)\s?(?:under|over|younger|older|moins|plus)(?![\p{L}])))/giu;
 // Words a heading can carry besides sex and board; what is left of a heading is its age group.
 const HEADING_NOISE =
   /(?<![\p{L}])(?:springboard|tremplin|finals?|finales?|results?|r[eé]sultats?|event|cont\.?|name|nom|pr[eé]nom|club|score|place|rank|rang|points?|total)(?![\p{L}])/giu;
@@ -86,10 +93,16 @@ const NAME =
   /^\p{L}[\p{L}\p{M}'’".-]*(?:(?:,\s*|\s*\/\s*|\s+(?:-\s+)?)[\p{L}(][\p{L}\p{M}'’".()-]*)+$/u;
 // A club written as its initials.
 const CLUB_CODE = /^(?:\p{Lu}{2,6}|iDive)$/u;
+const CLUB_LEGEND = /(?<![\p{L}])(\p{Lu}{2,6})\s?=/gu;
+const NO_CLUBS: ReadonlySet<string> = new Set();
+// Both names under one column title (`Last Name, First Name`, `Nom et prénom`) order no two columns.
+const ONE_NAME_COLUMN =
+  /(?<![\p{L}])(?:first\s?name|last\s?name|pr[eé]nom|nom) ?(?:,|\/|&|\+| et | and ) ?(?:first\s?name|last\s?name|pr[eé]nom|nom)(?![\p{L}])/iu;
 // The columns of a header row that say where a row's place and total stand.
 const PLACE_WORD = /(?<![\p{L}])(?:place|rank|rang|position|classement)(?![\p{L}])/iu;
+// `Final Rank` names the place column, not the score's.
 const SCORE_WORD =
-  /(?<![\p{L}])(?:scores?|points?|pts|total|cumulatif|results?|r[eé]sultats?|final|pointage)(?![\p{L}])/iu;
+  /(?<![\p{L}])(?:scores?|points?|pts|total|cumulatif|results?|r[eé]sultats?|final(?!\s*(?:place|rank|rang|position|classement))|pointage)(?![\p{L}])/iu;
 const DIVER_COLUMN = /(?<![\p{L}])(?:diver|name|athl[eè]te|nom)(?![\p{L}])/iu;
 const CLUB_COLUMN = /(?<![\p{L}])(?:club|team)(?![\p{L}])/iu;
 // Column words of a header row (`Place Name Team Score`), in English and French.
@@ -126,16 +139,20 @@ const MONTHS: Readonly<Record<string, number>> = {
   decembre: 12,
 };
 const MONTH = Object.keys(MONTHS).join("|");
-// `June 16-17, 2012`, `Dec 8th 2012` is not read (abbreviated month).
+// What stands between the days of a range.
+const UNTIL = "(?:-|–|—|to|and|&|à|au|et)";
+// `June 16-17, 2012`, `May 23 – May 25, 2003`; `Dec 8th 2012` is not read (abbreviated month).
 const DATE_MONTH_FIRST = new RegExp(
-  `(?<![\\p{L}])(${MONTH})\\s+(\\d{1,2})(?:st|nd|rd|th)?(?:\\s*(?:-|to|&|and)\\s*(?:(${MONTH})\\s+)?(\\d{1,2})(?:st|nd|rd|th)?)?,?\\s+(20\\d{2})(?!\\d)`,
+  `(?<![\\p{L}])(${MONTH})\\s+(\\d{1,2})(?:st|nd|rd|th)?(?:\\s*${UNTIL}\\s*(?:(${MONTH})\\s+)?(\\d{1,2})(?:st|nd|rd|th)?)?,?\\s+(20\\d{2})(?!\\d)`,
   "iu",
 );
 // `21 mai 2022`, `22-23-24 février 2019`, `30 avril au 1er mai 2022`.
 const DATE_DAY_FIRST = new RegExp(
-  `(?<![\\d])(\\d{1,2})(?:er)?(?:\\s+(${MONTH}))?(?:(?:\\s*(?:-|au|et)\\s*\\d{1,2}(?:er)?)*?\\s*(?:-|au|et)\\s*(\\d{1,2})(?:er)?)?\\s+(${MONTH})\\s+(20\\d{2})(?!\\d)`,
+  `(?<![\\d])(\\d{1,2})(?:er)?(?:\\s+(${MONTH}))?(?:(?:\\s*${UNTIL}\\s*\\d{1,2}(?:er)?)*?\\s*${UNTIL}\\s*(\\d{1,2})(?:er)?)?\\s+(${MONTH})\\s+(20\\d{2})(?!\\d)`,
   "iu",
 );
+// Every range on a line: blanked whole, as its first day left behind reads as a row's number.
+const DATE_RANGES = [new RegExp(DATE_MONTH_FIRST, "giu"), new RegExp(DATE_DAY_FIRST, "giu")];
 
 const MONTH_WRITTEN = `(?:${MONTH}|(?:janv?|feb|f[eé]vr?|mar|apr|avr|jun|juil?|jul|aug|sept?|oct|nov|d[eé]c)(?![\\p{L}])\\.?)`;
 // One day in any form and of any century: `May 3, 1999`, `3-May-99`, `05.03.99`, `1999-05-03`.
@@ -147,7 +164,8 @@ const ANY_DATE = new RegExp(
     "|\\d{1,2}([/.-])\\d{1,2}\\1(?:19|20)?\\d{2}" +
     "|(?:19|20)?\\d{2}([/.-])\\d{1,2}\\2\\d{1,2}" +
     "|\\d{1,2}/(?:19|20)\\d{2}" +
-    ")(?!\\d|[.,]\\d)",
+    // `10-11-12 ans` lists ages.
+    ")(?!\\d|[.,]\\d|\\s?ans(?![\\p{L}]))",
   "giu",
 );
 
@@ -173,6 +191,9 @@ interface Heading {
   section: Apparatus | null;
   title: string;
 }
+
+/** A file, or a section, before its first heading. */
+const NO_HEADING: Heading = { sex: null, ageGroup: "", apparatus: null, section: null, title: "" };
 
 interface Row {
   place: number;
@@ -208,14 +229,24 @@ function dateRange(
   };
 }
 
+/** Whether a line heads one event or a section of them: rows follow it. */
+function opensEvents(line: string): boolean {
+  const heading = readHeading(line, NO_HEADING);
+  return (
+    heading !== null &&
+    (heading.apparatus !== null || /\d\s?\+|\d\s?-\s?\d|^\S+(?: \S+)?$|[-–]\s?[A-F]$/.test(line))
+  );
+}
+
 /**
  * The first date range printed above the first table. A date lower down can be a diver's.
  */
 function readDates(lines: readonly Line[]): Pick<BookletMeet, "startDate" | "endDate"> {
   for (const { text } of lines) {
-    // A line with a sex cell is a diver's, read or not: its date is not the meet's.
+    // A line with a sex cell, or shaped like a row, is a diver's, read or not: its date is not
+    // the meet's.
     const diver = cellsOf(text).some((cell) => SEX_CELL.test(cell));
-    if (diver || readRow(text) !== null || isHeaderRow(text)) break;
+    if (diver || readRow(text) !== null || isHeaderRow(text) || looksLikeRow(text)) break;
     const monthFirst = DATE_MONTH_FIRST.exec(text);
     if (monthFirst !== null) {
       const [, month, first, endMonth, last, year] = monthFirst;
@@ -226,6 +257,8 @@ function readDates(lines: readonly Line[]): Pick<BookletMeet, "startDate" | "end
       const [, first, firstMonth, last, month, year] = dayFirst;
       return dateRange(year, firstMonth ?? month, first, month, last ?? first);
     }
+    // Under an event's heading a date can be a diver's, on a line with no total.
+    if (opensEvents(text.replace(/\s+/g, " ").trim())) break;
   }
   return { startDate: null, endDate: null };
 }
@@ -235,10 +268,7 @@ const boardOf = (text: string): { apparatus: Apparatus | null; match: string } |
   const synchro = SYNCHRO.test(text);
   const board = BOARD.exec(text);
   if (board !== null) {
-    const combined =
-      /(?<![\d.,])(?:1\s?m?\s*(?:et|and|&|\+|\/)\s*3|3\s?m?\s*(?:et|and|&|\+|\/)\s*1)\s?m/i.exec(
-        text,
-      );
+    const combined = COMBINED_BOARD.exec(text);
     if (combined !== null) return { apparatus: null, match: combined[0] };
     const height = board[1].replace(",", ".");
     let apparatus: Apparatus;
@@ -310,8 +340,11 @@ function readHeading(text: string, before: Heading): Heading | null {
   };
 }
 
-/** The printed line as cells: split at runs of spaces and tabs, around a club in brackets. */
-function cellsOf(text: string): string[] {
+/**
+ * The printed line as cells: split at runs of spaces and tabs, around a club in brackets. A code
+ * that touches a name is split off when `clubs` holds it; null splits every one.
+ */
+function cellsOf(text: string, clubs: ReadonlySet<string> | null = null): string[] {
   const cells: string[] = [];
   for (const part of text.trim().split(/\s{2,}|\t|\s*[()|]\s*|\s+[–\u00ad]\s+|\s+X(?=\s|$)/)) {
     if (part === "") continue;
@@ -341,7 +374,10 @@ function cellsOf(text: string): string[] {
   // A club that touches a full-width name (`ExampleKSDC`), and a club after an age group's words.
   return cells.flatMap((cell) => {
     const glued = /^(.*\s\p{Lu}\p{Ll}+)(iDive|\p{Lu}{3,5})$/u.exec(cell);
-    if (glued !== null) return [glued[1], glued[2]];
+    // `McTEST` is a surname unless the file prints `TEST` as a club.
+    if (glued !== null && (clubs === null || glued[2] === "iDive" || clubs.has(glued[2]))) {
+      return [glued[1], glued[2]];
+    }
     const grouped = /^\d{1,2}\s?-\s?\d{1,2}\s?ans\b.*?\s+(Club\b.*)$/i.exec(cell);
     return grouped === null ? [cell] : [grouped[1]];
   });
@@ -367,10 +403,22 @@ interface Layout {
   side: PlaceSide;
   /** The club column stands left of the diver's. */
   clubFirst: boolean;
+  /** The codes the file prints as clubs. */
+  clubs: ReadonlySet<string>;
 }
 
 /** A line read before, or without, any header row. */
-const NO_HEADER: Layout = { order: "unknown", side: "unknown", clubFirst: false };
+const NO_HEADER: Layout = { order: "unknown", side: "unknown", clubFirst: false, clubs: NO_CLUBS };
+
+/** The codes a file prints as clubs: in cells of their own, or in a legend (`WRD=White Rock`). */
+function clubsOf(lines: readonly Line[]): ReadonlySet<string> {
+  const clubs = new Set<string>();
+  for (const { text } of lines) {
+    for (const cell of cellsOf(undated(text), NO_CLUBS)) if (CLUB_CODE.test(cell)) clubs.add(cell);
+    for (const legend of text.matchAll(CLUB_LEGEND)) clubs.add(legend[1]);
+  }
+  return clubs;
+}
 
 /**
  * The place among numbers that are not the total: a list can print each event's total beside the
@@ -431,7 +479,7 @@ function readRow(text: string, layout: Layout = NO_HEADER): Row | null {
   let group = "";
   let category = "";
   let board: Apparatus | null = null;
-  const cells = cellsOf(undated(text));
+  const cells = cellsOf(undated(text), layout.clubs);
   // `1 Name …`: the leading number is the place.
   if (cells.length > 1 && /^\d{1,2}$/.test(cells[0]) && /^\p{L}/u.test(cells[1])) cells[0] += ".";
   const sexed = cells.some((cell) => SEX_CELL.test(cell));
@@ -486,8 +534,10 @@ function readRow(text: string, layout: Layout = NO_HEADER): Row | null {
   let club = words[1] ?? "";
   // A full-width name leaves one space before its club: `Anna Example WRD`.
   const tight = /^(.+\s.+)\s(\p{Lu}{3,5})$/u.exec(name);
-  // An all-capitals name ends in a surname, not a code.
-  if (words.length === 1 && tight !== null && /\p{Ll}/u.test(tight[1])) [, name, club] = tight;
+  // An all-capitals name ends in a surname, not a code, and so does a code printed nowhere else.
+  if (words.length === 1 && tight !== null && /\p{Ll}/u.test(tight[1])) {
+    if (layout.clubs.has(tight[2])) [, name, club] = tight;
+  }
   // No club is written with a number: one may be a birth year or a date in a form not listed above.
   if (/\d/.test(club)) club = "";
   if (words.length > 2 || name.length > 80 || club.length > 64 || !NAME.test(name)) return null;
@@ -696,7 +746,8 @@ const SHEET_WORDS =
  */
 function readName(lines: readonly Line[]): string {
   const parts: string[] = [];
-  const before: Heading = { sex: null, ageGroup: "", apparatus: null, section: null, title: "" };
+  // Whether a part holds more than a sheet title.
+  let named = false;
   for (const { text } of lines) {
     const line = text
       .split(/\s{3,}/)
@@ -705,14 +756,7 @@ function readName(lines: readonly Line[]): string {
       .replace(/\s+/g, " ")
       .trim();
     if (line === "") continue;
-    if (readRow(text) !== null) break;
-    const heading = readHeading(line, before);
-    if (
-      heading !== null &&
-      (heading.apparatus !== null || /\d\s?\+|\d\s?-\s?\d|^\S+(?: \S+)?$|[-–]\s?[A-F]$/.test(line))
-    ) {
-      break;
-    }
+    if (readRow(text) !== null || opensEvents(line)) break;
     // A header row of the columns.
     if (
       line.split(" ").filter((word) => HEADER_WORD.test(word) || /^gender$/i.test(word)).length >= 2
@@ -722,15 +766,13 @@ function readName(lines: readonly Line[]): string {
     // A date ends the name; a title printed on its line is kept.
     const dated = DATE_MONTH_FIRST.exec(line) ?? DATE_DAY_FIRST.exec(line);
     if (dated !== null) {
-      const beside = line
-        .replace(dated[0], " ")
-        .replace(/[\s,|–-]+$/, "")
-        .trim();
-      if (parts.length === 0 && beside.replace(SHEET_WORDS, "").trim() !== "") parts.push(beside);
+      const beside = line.replace(dated[0], " ").replace(/^[\s,|–—-]+|[\s,|–—-]+$/g, "");
+      if (!named && beside.replace(SHEET_WORDS, "").trim() !== "") parts.push(beside);
       break;
     }
-    if (line.replace(SHEET_WORDS, "").trim() !== "" || /20\d{2}/.test(line)) parts.push(line);
-    const named = parts.join(" ").replace(SHEET_WORDS, "").trim() !== "";
+    const real = line.replace(SHEET_WORDS, "").trim() !== "";
+    if (real || /20\d{2}/.test(line)) parts.push(line);
+    named ||= real;
     if ((named && /(?:19|20)\d{2}/.test(line)) || parts.length === 3) break;
   }
   const name = undated(parts.join(" ")).replace(/\s+/g, " ").trim();
@@ -754,12 +796,16 @@ function headerSide(line: string): PlaceSide | null | undefined {
 
 /**
  * Whether a line holds what a row does: two short cells of words (a name, a club) and a number.
- * A dated line or a sentence is not one.
+ * A sentence is not one. Dates are blanked first, so that a birth date does not keep a row from
+ * being one.
  */
 function looksLikeRow(line: string): boolean {
-  if (DATE_MONTH_FIRST.test(line) || DATE_DAY_FIRST.test(line)) return false;
-  // A board's height (`Boys D – 1 Metre`) is not a row's number.
-  const cells = cellsOf(line.replace(BOARDS, " "));
+  let rest = line;
+  for (const range of DATE_RANGES) rest = rest.replace(range, "  ");
+  // A board's height (`Boys D – 1 Metre`) and a written age are not a row's number.
+  const cells = cellsOf(
+    undated(rest).replace(COMBINED_BOARDS, " ").replace(BOARDS, " ").replace(WRITTEN_AGE, " "),
+  );
   return (
     cells.every((cell) => cell.length <= 40) &&
     cells.filter((cell) => /\p{L}{2}/u.test(cell)).length >= 2 &&
@@ -790,12 +836,12 @@ export function parseResultList(text: string): ParsedBooklet {
   let unread = 0;
   // Headings with rows and no sex, by title: the first such row's line.
   const unsexed = new Map<string, number>();
-  const empty: Heading = { sex: null, ageGroup: "", apparatus: null, section: null, title: "" };
   // Per column: a heading carries over to the next page's same column.
   const headings: Heading[] = [];
   let division = "";
   let columns: BoardColumns | null = null;
   const all = pages.flat();
+  const clubs = clubsOf(all);
   let order: NameOrder = "unknown";
   for (const { text: line } of all) {
     // The name column a header row prints first says how the two are ordered.
@@ -806,7 +852,7 @@ export function parseResultList(text: string): ParsedBooklet {
     const other = /^(?:first|pr)/i.test(first)
       ? /(?<![\p{L}])(?:last\s?name|nom)(?![\p{L}])/iu
       : /(?<![\p{L}])(?:first\s?name|pr[eé]nom)(?![\p{L}])/iu;
-    if (!other.test(line)) continue;
+    if (!other.test(line) || ONE_NAME_COLUMN.test(line)) continue;
     const bare = /(?<![\p{L}])club(?![\p{L}])/iu.test(line) ? "" : "-bare";
     order = /^(?:first|pr)/i.test(first) ? `first-last${bare}` : `last-first${bare}`;
     break;
@@ -821,7 +867,7 @@ export function parseResultList(text: string): ParsedBooklet {
   }
   for (const page of pages) {
     for (const [column, lines] of columnsOf(page).entries()) {
-      let heading = headings[column] ?? headings[0] ?? empty;
+      let heading = headings[column] ?? headings[0] ?? NO_HEADING;
       for (const { no, text: printed } of lines) {
         const line = undated(printed);
         if (line.trim() === "") continue;
@@ -833,7 +879,7 @@ export function parseResultList(text: string): ParsedBooklet {
         if (diverAt !== undefined && clubAt !== undefined && isHeaderRow(line)) {
           clubFirst = clubAt < diverAt;
         }
-        const layout: Layout = { order, side: side ?? "unknown", clubFirst };
+        const layout: Layout = { order, side: side ?? "unknown", clubFirst, clubs };
         let row = readRow(line, layout);
         if (row === null) {
           const headed = readHeadedRow(line, heading, layout);
@@ -842,7 +888,12 @@ export function parseResultList(text: string): ParsedBooklet {
             // A line shaped like a row is never taken for a heading. Whole totals print no
             // decimal, and such a row must not go missing unsaid; only a decimal counts against
             // the file, as entry sheets are full of the rest.
-            const sexed = heading.sex !== null || cellsOf(line).some((cell) => SEX_CELL.test(cell));
+            const sexed =
+              heading.sex !== null ||
+              F_WORDS.test(line) ||
+              M_WORDS.test(line) ||
+              X_WORDS.test(line) ||
+              cellsOf(line).some((cell) => SEX_CELL.test(cell));
             if (sexed && looksLikeRow(printed)) {
               if (DECIMAL.test(line)) unread++;
               problems.push({ line: no, reason: "unrecognized line" });
@@ -859,7 +910,8 @@ export function parseResultList(text: string): ParsedBooklet {
             if (next !== null) {
               heading = next;
               // A heading that names its own age group too keeps the division to itself.
-              if (labels !== null) {
+              // One that repeats its section's division leaves it standing.
+              if (labels !== null && label?.toLowerCase() !== division.toLowerCase()) {
                 const own = NAMES_MORE.test(next.ageGroup.replace(DIVISIONS, ""));
                 division = label === null || own ? "" : label;
               }
@@ -868,7 +920,7 @@ export function parseResultList(text: string): ParsedBooklet {
               problems.push({ line: no, reason: "unrecognized line" });
             } else if (label !== null && trimmed.length <= 60) {
               division = label;
-              heading = empty;
+              heading = NO_HEADING;
             } else if (heading.sex !== null && SUBHEADING.test(trimmed)) {
               heading = { ...heading, ageGroup: trimmed, title: `${heading.title} ${trimmed}` };
             }
