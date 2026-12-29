@@ -16,6 +16,7 @@ import { ADMIN_TEXT } from "../worker/i18n.ts";
 import type { Bindings } from "../worker/index.ts";
 import { storeBookletAtomic } from "../worker/store.ts";
 import {
+  applyMigration,
   createTestJwtIssuer,
   createTestWorker,
   resetWorkerBundleCache,
@@ -670,6 +671,36 @@ describe("Publishing the ready fall 2026 meets", () => {
     await setMany([slugOf(3)], true);
     check("publishing by hand lifts the mark", await ownerMarks(), []);
     check("published again", await published(), [slugOf(1), slugOf(2), slugOf(3)]);
+  });
+
+  test("0030 marks the meets unpublished before the mark existed, and only those", async () => {
+    await seed([
+      { n: 2, startDate: "2026-09-12" },
+      { n: 3, startDate: "2026-09-13" },
+      { n: 4, startDate: "2026-09-14", published: 1 },
+      { n: 5, startDate: "2026-09-15" },
+    ]);
+    // 2, 4 and 5 were public when provinces came; a data fix unpublished 5 since, a person 2.
+    await worker.db.batch([
+      worker.db.prepare("UPDATE meet SET kept_public = 1 WHERE id IN ('m-2', 'm-4', 'm-5')"),
+      worker.db.prepare(
+        "INSERT INTO data_fix_log (fix, kind, id, old, new) VALUES ('0024', 'hide', 'm-5', 1, 0)",
+      ),
+    ]);
+    await applyMigration(worker.db, "0030_unpublished_meet_marks.sql");
+    check("marked meets", await ownerMarks(), ["m-2"]);
+
+    const reply = await publishStep();
+    check(
+      "the nightly after it",
+      [reply.published, reply.outOfScopeReasons],
+      [1, { "unpublished by the owner": 1, "second copy": 1 }],
+    );
+    check("only the never-public meet is new", await published(), [
+      slugOf(1),
+      slugOf(3),
+      slugOf(4),
+    ]);
   });
 
   const read = (
