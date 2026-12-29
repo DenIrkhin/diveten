@@ -73,6 +73,8 @@ const SEX_CELL = /^(?:M|F|male|female)$/i;
 const CATEGORY_CELL =
   /^(?:LTD|novice|masters?|recreational|candy cane|open|elite|tier\s?(?:[1-4]|i{1,3}))$/i;
 // A line that opens a division: the same age groups follow again under each.
+// Letters or an age (`E`, `60 TO 64`) beside the divisions; `Fun Dive 2/3` has neither.
+const NAMES_MORE = /\p{L}|\d{2}/u;
 const DIVISIONS =
   /(?<![\p{L}])(?:tier\s?(?:[1-4]|iv|i{1,3})|t[1-4]|novice|masters?|recreational|learn to dive|fun dive|stage\s?[1-4])(?![\p{L}])/giu;
 // An age group letter glued to its board: `Girls E1m`.
@@ -821,15 +823,20 @@ export function parseResultList(text: string): ParsedBooklet {
               problems.push({ line: no, reason: "unrecognized line" });
               continue;
             }
-            // One division word opens a division; a line with two is a title.
+            // A line with two divisions and other words is a title, not a division.
             const labels = line.match(DIVISIONS);
-            const label = labels?.length === 1 ? labels[0].replace(/\s+/g, " ") : null;
+            const label =
+              labels !== null &&
+              (labels.length === 1 || !NAMES_MORE.test(line.replace(DIVISIONS, "")))
+                ? labels.join(" ").replace(/\s+/g, " ")
+                : null;
             const next = readHeading(line, heading);
             if (next !== null) {
               heading = next;
               // A heading that names its own age group too keeps the division to itself.
-              if (label !== null) {
-                division = next.ageGroup.replace(DIVISIONS, "").trim() === "" ? label : "";
+              if (labels !== null) {
+                const own = NAMES_MORE.test(next.ageGroup.replace(DIVISIONS, ""));
+                division = label === null || own ? "" : label;
               }
             } else if (DECIMAL.test(line)) {
               unread++;
