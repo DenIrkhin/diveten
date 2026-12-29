@@ -62,6 +62,8 @@ interface SeedMeet {
   parsed?: boolean;
   /** `none`: no event row; `empty`: a second event with no result row; `full`: one complete event. */
   events?: "none" | "empty" | "full";
+  /** The source file's URL; a made-up booklet's when unset. */
+  url?: string;
 }
 
 interface Snapshot {
@@ -135,7 +137,7 @@ const seedStatements = (db: D1Database, meets: SeedMeet[]): D1PreparedStatement[
   const empty = meets.filter((m) => m.events === "empty");
   const statements = [
     `INSERT INTO source_file (id, url, sha256, fetched_at, kind, parser_version, status, raw_key, problems) VALUES
-${rows(meets, (m) => `('sf-${m.n}', 'https://results.example.invalid/${m.n}.pdf', '${slugOf(m.n)}', '2026-09-01T00:00:00Z', 'iss_booklet', '1.0.0', 'ingested', 'iss_booklet/${slugOf(m.n)}.pdf', '[]')`)}`,
+${rows(meets, (m) => `('sf-${m.n}', '${m.url ?? `https://results.example.invalid/${m.n}.pdf`}', '${slugOf(m.n)}', '2026-09-01T00:00:00Z', 'iss_booklet', '1.0.0', 'ingested', 'iss_booklet/${slugOf(m.n)}.pdf', '[]')`)}`,
     `INSERT INTO meet (id, slug, name, venue, start_date, end_date, published, source_file_id, results_fingerprint) VALUES
 ${rows(
   meets,
@@ -348,6 +350,23 @@ describe("Publishing the ready fall 2026 meets", () => {
     check("a1 ready meet.published", (await published()).includes(slugOf(2)), true);
     check("a1 ready data_version.version", after.versions.version, before.versions.version + 1);
     expectOnlyPublishedChanged(before, after, [slugOf(2)], "a1 ready");
+  });
+
+  test("a meet read from the results database waits for the owner", async () => {
+    await seed([
+      {
+        n: 2,
+        startDate: "2026-09-12",
+        url: "https://www.integratedsports.net/dpc/dpc/mresults.asp?id=%209001&meet=700",
+      },
+    ]);
+    const body = (await (await publish()).json()) as PublishReply;
+    check(
+      "database meet reply",
+      [body.published, body.outOfScopeReasons],
+      [0, { "results database": 1 }],
+    );
+    check("database meet published", (await published()).includes(slugOf(2)), false);
   });
 
   // One test per held case: the meet stays unpublished, nothing is bumped, the reason is reported.
