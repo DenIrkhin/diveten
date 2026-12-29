@@ -16,6 +16,7 @@ import {
   DEFAULT_SOURCE_PAGES,
   isBeforeFirstSeason,
   LISTED_BOOKLETS,
+  ONTARIO_BOOKLETS,
   SEASON_INDEX_PAGE,
   seasonStartYearBounds,
 } from "../src/ingest/source-pages.ts";
@@ -33,7 +34,7 @@ import { generateCandidates } from "../src/match/names.ts";
 import { DPC_CONTENT_BEGIN, parseDpcMeet } from "../src/parsers/dpc-results.ts";
 import { parseBooklet } from "../src/parsers/parse-booklet.ts";
 import { parseSeasonCalendar } from "./calendar.ts";
-import { DPC_MEETS_PER_RUN, dpcMeetReader } from "./dpc.ts";
+import { DPC_MEET_ROWS, DPC_MEETS_PER_RUN, dpcMeetReader } from "./dpc.ts";
 import { type FrenchPassResult, runFrenchPass } from "./french-pass.ts";
 import {
   ACCESS_CLIENT_ID_HEADER,
@@ -83,6 +84,12 @@ export interface IngestCliOptions {
    * the rows used so far plus `BOOKLET_ROW_CEILING` would exceed it.
    */
   maxRows: number;
+  /**
+   * Seconds after the pass starts from which no booklet listed outside Ontario and no database meet
+   * is started, and a database meet being read is dropped (both counted `deferred`), so the pass
+   * ends in time for the publish step. `DEFAULT_MAX_SECONDS` without `--max-seconds`.
+   */
+  maxSeconds: number;
   /**
    * Cloudflare Access service-token headers for the production API; empty in `--local` mode or
    * when no token is set.
@@ -155,6 +162,7 @@ export function parseCliArgs(
   let reread = false;
   let mergeExistingNames = false;
   let maxRows = DAILY_INGEST_ROW_BUDGET;
+  let maxSeconds = DEFAULT_MAX_SECONDS;
   let apiUrl: string | undefined;
   const sourcePages: string[] = [];
   let seasonIndexFlag: string | null = null;
@@ -183,6 +191,16 @@ export function parseCliArgs(
         throw new Error("--max-rows must be a non-negative integer");
       }
       maxRows = parsed;
+    } else if (arg === "--max-seconds") {
+      if (i + 1 >= args.length) {
+        throw new Error("--max-seconds requires a value");
+      }
+      const value = args[++i];
+      const parsed = /^(0|[1-9]\d*)$/.test(value) ? Number(value) : Number.NaN;
+      if (!Number.isSafeInteger(parsed)) {
+        throw new Error("--max-seconds must be a non-negative integer");
+      }
+      maxSeconds = parsed;
     } else if (arg === "--source-page") {
       if (i + 1 >= args.length) {
         throw new Error("--source-page requires a value");
@@ -310,6 +328,7 @@ export function parseCliArgs(
     reread,
     mergeExistingNames,
     maxRows,
+    maxSeconds,
     accessHeaders,
   };
 }
@@ -791,12 +810,20 @@ async function readStoredOriginal(
 // text is refused before upload and counted unsupported.
 export const MAX_BOOKLET_TEXT_BYTES = 8 * 1024 * 1024;
 
+// The pass's time limit when the caller names none. It ends well inside 45 minutes: a nightly that
+// started from a checkout with that run limit passes no `--max-seconds` to the ingest it updates.
+export const DEFAULT_MAX_SECONDS = 30 * 60;
+
 // D1 rows one booklet can write, rounded up from the largest booklet seen (18,400 rows, the 2023
 // Junior National Diving Festival). The run keeps this much room before each attempt, so one more
 // booklet never takes it past `--max-rows`.
 export const BOOKLET_ROW_CEILING = 19_000;
 // D1 rows the season calendar can write: up to 100 entries deleted and inserted, plus the season row.
 export const CALENDAR_ROW_CEILING = 500;
+
+// The Internet Archive takes seconds to minutes per copy, and the nightly stops a run after 90
+// minutes: once a pass has spent this long on archived copies, the rest wait for the next run.
+const ARCHIVE_TIME_LIMIT_MS = 10 * 60_000;
 
 function parseStateResponse(text: string, context: string): IngestStateResponse {
   const obj = parseJsonObject(text, context);
@@ -852,6 +879,8 @@ export interface IngestRunOptions {
   converterTimeoutMs?: number;
   /** The database meets to read; defaults to `DPC_MEETS`. */
   dpcMeets?: readonly DpcMeet[];
+  /** Time a pass may spend downloading archived copies; defaults to `ARCHIVE_TIME_LIMIT_MS`. */
+  archiveTimeLimitMs?: number;
 }
 
 export async function runIngest(
@@ -860,7 +889,10 @@ export async function runIngest(
 ): Promise<IngestRunSummary> {
   const http = options.http;
   const converterTimeoutMs = options.converterTimeoutMs ?? CONVERTER_TIMEOUT_MS;
+  const archiveTimeLimitMs = options.archiveTimeLimitMs ?? ARCHIVE_TIME_LIMIT_MS;
   const opts = parseCliArgs(cliArgs);
+  // When the backlog and the database meets stop being started (`--max-seconds`).
+  const endsAt = performance.now() + opts.maxSeconds * 1000;
   const tempDir = await mkdtemp(join(tmpdir(), "diveten-ingest-"));
 
   try {
@@ -1231,6 +1263,23 @@ export async function runIngest(
         throw new Error("no supported booklets: zero PDF links discovered");
       }
       pdfUrls.push(...unreadListedBooklets(pdfUrls, opts.listedBooklets, state.files));
+      const listed = new Set(opts.listedBooklets);
+      const ontario = new Set(ONTARIO_BOOKLETS);
+      // Database meets this run still has to read, newest first. A stored meet's pages are never
+      // asked for again.
+      const { dpcBase } = opts;
+      const knownUrls = new Set(state.files.map((file) => file.url));
+      const waiting =
+        dpcBase === null
+          ? []
+          : (options.dpcMeets ?? DPC_MEETS)
+              .filter(([, , startDate]) => !isBeforeFirstSeason(startDate))
+              .map((meet) => dpcMeetUrl(dpcBase, meet))
+              .filter((url) => !knownUrls.has(url));
+      // Rows the booklets listed outside Ontario leave free for this run's database meets.
+      const databaseRows = Math.min(waiting.length, DPC_MEETS_PER_RUN) * DPC_MEET_ROWS;
+      // Time this pass has spent downloading archived copies.
+      let archiveMs = 0;
 
       // 3. Process each PDF, newest season first (see discoverPdfs)
       for (let i = 0; i < pdfUrls.length; i++) {
@@ -1239,20 +1288,41 @@ export async function runIngest(
         }
         const pdfUrl = pdfUrls[i];
         const tempPdfPath = join(tempDir, `booklet-${i}.pdf`);
+        const isListed = listed.has(pdfUrl);
+        const isArchived = isListed && new URL(pdfUrl).hostname === "web.archive.org";
+        // Listed for another province: it gives way to the database meets and to the time limit.
+        const isBacklog = isListed && !ontario.has(pdfUrl);
+        const rowLimit = opts.maxRows - (isBacklog ? databaseRows : 0);
+        const outOfRows = workerFull || rowsUsed + BOOKLET_ROW_CEILING > rowLimit;
 
         // Set while a POST is unanswered: a lost answer may hide committed rows.
         let postUnanswered = false;
         // Set once the PDF is downloaded: the refusal log names it.
         let sha256 = "";
         try {
-          ({ sha256 } = await downloadPdf(pdfUrl, tempPdfPath, opts.local, http));
+          // A listed booklet is asked for only until stored, so with no rows or time left, or the
+          // time for archived copies used up, it waits for the next run without a download.
+          if (
+            (isListed && outOfRows) ||
+            (isBacklog && performance.now() >= endsAt) ||
+            (isArchived && archiveMs >= archiveTimeLimitMs)
+          ) {
+            deferredCount++;
+            if (workerFull) workerDeferredBooklets++;
+            continue;
+          }
+
+          const requestedAt = performance.now();
+          ({ sha256 } = await downloadPdf(pdfUrl, tempPdfPath, opts.local, http).finally(() => {
+            if (isArchived) archiveMs += performance.now() - requestedAt;
+          }));
 
           if (knownShas.has(sha256)) {
             skippedCount++;
             continue;
           }
 
-          if (workerFull || rowsUsed + BOOKLET_ROW_CEILING > opts.maxRows) {
+          if (outOfRows) {
             deferredCount++;
             if (workerFull) workerDeferredBooklets++;
             continue;
@@ -1317,7 +1387,7 @@ export async function runIngest(
             if (
               err instanceof HttpStatusError &&
               (err.status === 404 || err.status === 410) &&
-              opts.listedBooklets.includes(pdfUrl)
+              isListed
             ) {
               console.error(`Listed booklet gone: HTTP ${err.status} (${pdfUrl})`);
               continue;
@@ -1337,6 +1407,18 @@ export async function runIngest(
                 `Booklet refused (${pdfUrl}): extracted text over ${MAX_BOOKLET_TEXT_BYTES} bytes, sha256 ${sha256}`,
               );
               unsupportedCount++;
+              continue;
+            }
+            // An archived copy that did not download: nothing is stored. A timeout, a network
+            // error, a 429 or a 5xx can pass, so it counts as deferred; a refusal is only logged.
+            if (isArchived && sha256 === "") {
+              const refused =
+                err instanceof NonRetriableError ||
+                (err instanceof HttpStatusError && !err.retriable);
+              if (!refused) deferredCount++;
+              console.error(
+                `Archived booklet ${refused ? "refused" : "not served"} (${pdfUrl}): ${formatSafeError(err, opts.token)}`,
+              );
               continue;
             }
             failedCount++;
@@ -1363,16 +1445,15 @@ export async function runIngest(
         throw new Error("no supported booklets: zero readable or previously ingested booklets");
       }
 
-      // 4. Meets of the federation's database that no booklet holds, newest first, a few a run. A
-      // stored meet's pages are never asked for again.
-      const { dpcBase } = opts;
-      if (dpcBase !== null) {
-        const knownUrls = new Set(state.files.map((file) => file.url));
-        const waiting = (options.dpcMeets ?? DPC_MEETS)
-          .filter(([, , startDate]) => !isBeforeFirstSeason(startDate))
-          .map((meet) => dpcMeetUrl(dpcBase, meet))
-          .filter((url) => !knownUrls.has(url));
-        const readMeet = dpcMeetReader(http);
+      // 4. Meets of the federation's database that no booklet holds, newest first, up to a number a
+      // run.
+      if (waiting.length > 0) {
+        // Ends a meet being read when the pass's time is up.
+        const timeUp = AbortSignal.timeout(Math.max(0, Math.floor(endsAt - performance.now())));
+        const readMeet = dpcMeetReader({
+          ...http,
+          signal: http?.signal ? AbortSignal.any([http.signal, timeUp]) : timeUp,
+        });
         // Meets whose pages were read; one that lists no event costs a single request.
         let taken = 0;
         for (const [at, meetUrl] of waiting.entries()) {
@@ -1380,6 +1461,10 @@ export async function runIngest(
             throw new Error("Ingest aborted");
           }
           if (taken === DPC_MEETS_PER_RUN) break;
+          if (performance.now() >= endsAt) {
+            deferredCount += Math.min(DPC_MEETS_PER_RUN - taken, waiting.length - at);
+            break;
+          }
           if (workerFull || rowsUsed + BOOKLET_ROW_CEILING > opts.maxRows) {
             const left = Math.min(DPC_MEETS_PER_RUN - taken, waiting.length - at);
             deferredCount += left;
@@ -1392,6 +1477,10 @@ export async function runIngest(
             bundle = await readMeet(meetUrl);
           } catch (err) {
             if (http?.signal?.aborted) throw err;
+            if (timeUp.aborted) {
+              deferredCount += Math.min(DPC_MEETS_PER_RUN - taken, waiting.length - at);
+              break;
+            }
             failedCount++;
             console.error(`Database meet failed (${meetUrl}): ${formatSafeError(err, opts.token)}`);
             // One bad page fails its meet only. A refusal, or a host that does not answer, is left

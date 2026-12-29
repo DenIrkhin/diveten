@@ -12,7 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { BackupError, check, type Deps, pageCode, report } from "../scripts/d1-backup.ts";
-import { LISTED_BOOKLETS } from "../src/ingest/source-pages.ts";
+import { LISTED_BOOKLETS, ONTARIO_BOOKLETS } from "../src/ingest/source-pages.ts";
 
 const REPO = resolve(__dirname, "..");
 const ADDRESS = "https://signed.example/export?key=abc";
@@ -236,7 +236,7 @@ describe("D1 backup before a migration", () => {
     const set = setUp();
     set.live.exec(`
       UPDATE meet SET start_date = '2016-02-06', published = 1;
-      INSERT INTO source_file VALUES ('s2','${LISTED_BOOKLETS[0]}','h2','2026-01-01','iss_booklet','1','ingested','k','[]');
+      INSERT INTO source_file VALUES ('s2','${ONTARIO_BOOKLETS[0]}','h2','2026-01-01','iss_booklet','1','ingested','k','[]');
       INSERT INTO meet (id, slug, name, source_file_id, province, start_date)
         VALUES ('m2','n','Ontario Open','s2','${province}','2024-01-27');
       INSERT INTO meet_source VALUES ('m2','s2');
@@ -259,7 +259,7 @@ describe("D1 backup before a migration", () => {
     await report(deps, seeded("2016-02-06"));
     expect(lines).toEqual([
       "meet: ON | 2024-01-27 | Ontario Open | published=0 | results=1 | listed booklet",
-      `listed booklets stored: 1 of ${LISTED_BOOKLETS.length}, results on their meets: 1`,
+      `listed booklets stored: 1 of ${ONTARIO_BOOKLETS.length}, results on their meets: 1`,
       "listed booklets: athletes otherwise known only outside Ontario: 1",
       `${WATCHED_LINE}: yes`,
     ]);
@@ -316,12 +316,12 @@ describe("D1 backup before a migration", () => {
   test("counts a listed booklet linked to a meet first stored from another file", async () => {
     const { deps, live, lines } = setUp();
     live.exec(`
-      INSERT INTO source_file VALUES ('s2','${LISTED_BOOKLETS[0]}','h2','2026-01-01','iss_booklet','1','ingested','k','[]');
+      INSERT INTO source_file VALUES ('s2','${ONTARIO_BOOKLETS[0]}','h2','2026-01-01','iss_booklet','1','ingested','k','[]');
       INSERT INTO meet_source VALUES ('m1','s2');
     `);
     await report(deps);
     expect(lines).toContain(
-      `listed booklets stored: 1 of ${LISTED_BOOKLETS.length}, results on their meets: 1`,
+      `listed booklets stored: 1 of ${ONTARIO_BOOKLETS.length}, results on their meets: 1`,
     );
   });
 
@@ -333,6 +333,21 @@ describe("D1 backup before a migration", () => {
       "meet: QC | 2024-01-27 | Ontario Open | published=0 | results=1 | listed booklet",
     );
     expect(lines).toContain("listed booklets: athletes otherwise known only outside Ontario: 0");
+  });
+
+  test("leaves a booklet listed for another province out of Ontario's check", async () => {
+    const { deps, live, lines } = setUp();
+    live.exec(`
+      INSERT INTO source_file VALUES ('s2','${LISTED_BOOKLETS[ONTARIO_BOOKLETS.length]}','h2','2026-01-01','iss_booklet','1','ingested','k','[]');
+      INSERT INTO meet (id, slug, name, source_file_id, province, start_date)
+        VALUES ('m2','n','Western Open','s2','BC','2016-05-07');
+      INSERT INTO meet_source VALUES ('m2','s2');
+    `);
+    await report(deps);
+    expect(lines.some((line) => line.includes("Western Open"))).toBe(false);
+    expect(lines).toContain(
+      `listed booklets stored: 0 of ${ONTARIO_BOOKLETS.length}, results on their meets: 0`,
+    );
   });
 
   test("stops when the export fails, without repeating what wrangler printed", async () => {

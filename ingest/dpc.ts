@@ -11,8 +11,10 @@ import {
   requestWithRetry,
 } from "./http.ts";
 
-/** Meets with events one run reads at most: about ten minutes of requests inside the nightly's 45. */
-export const DPC_MEETS_PER_RUN = 5;
+/** Meets with events one run reads at most: about half an hour of requests inside the nightly's 90. */
+export const DPC_MEETS_PER_RUN = 30;
+/** D1 rows the booklets listed outside Ontario leave free for each of those meets. */
+export const DPC_MEET_ROWS = 6_000;
 /** Pause before every request to the database after a run's first. */
 export const DPC_REQUEST_INTERVAL_MS = 2_000;
 // The host drops about one connection in ten, so a request gives up sooner and gets one try more
