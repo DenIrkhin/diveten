@@ -1,0 +1,175 @@
+import { describe, expect, test } from "bun:test";
+import type { BookletEvent } from "../src/domain/types.ts";
+import { parseBooklet } from "../src/parsers/parse-booklet.ts";
+import { parseResultList } from "../src/parsers/result-list.ts";
+
+// Layouts of published hand-made result lists; every name and total is made up.
+
+const rows = (event: BookletEvent) =>
+  event.entries.map((e) => [e.rank, e.divers.join(" / "), e.club, e.total]);
+const heads = (events: BookletEvent[]) => events.map((e) => [e.sex, e.apparatus, e.ageGroup]);
+
+describe("hand-made result lists", () => {
+  test("reads headings, places, clubs, totals with a decimal comma and the printed dates", () => {
+    const booklet = parseResultList(`
+        2003 SAMPLE SUMMER CHAMPIONSHIPS
+              MAY 23 TO MAY 25, 2003
+                   Girls E - 3 Metre
+Place Name                        Team           Score
+  1   ANNA EXAMPLE                WHITE ROCK     229,90   16
+  2   BEA SAMPLE                  BOARDWORKS     220,40   14
+                   Mens 1 metre
+M 75-79
+                    1 Carl Invented        N. Somewhere          188.9
+                    2 Dan Madeup           Elsewhere             131.5
+`);
+
+    expect(booklet.meet).toEqual({
+      name: "2003 SAMPLE SUMMER CHAMPIONSHIPS",
+      venue: "",
+      startDate: "2003-05-23",
+      endDate: "2003-05-25",
+    });
+    expect(booklet.problems).toEqual([]);
+    expect(heads(booklet.events)).toEqual([
+      ["F", "3m", "E"],
+      ["M", "1m", "75-79"],
+    ]);
+    expect(rows(booklet.events[0])).toEqual([
+      [1, "ANNA EXAMPLE", "WHITE ROCK", 229.9],
+      [2, "BEA SAMPLE", "BOARDWORKS", 220.4],
+    ]);
+    expect(rows(booklet.events[1])[0]).toEqual([1, "Carl Invented", "N. Somewhere", 188.9]);
+  });
+
+  test("reads a heading printed before its first row, and columns in another order", () => {
+    const booklet = parseResultList(`
+2014 Sample Winter Provincials
+Tier 2 Results
+Event          Place Name               Club    Score
+
+Girls E 3m   1.     Anna Example        WR      116.35
+             2.     Bea Sample          WR      106.05
+
+Girls D 3m   1.     Cleo Invented       WR      152.40
+
+Name                         Place          Club    Points
+Boys D 1m
+Carl Madeup                      1      NSD       195.1
+`);
+
+    expect(booklet.problems).toEqual([]);
+    expect(heads(booklet.events)).toEqual([
+      ["F", "3m", "E Tier 2"],
+      ["F", "3m", "D Tier 2"],
+      ["M", "1m", "D Tier 2"],
+    ]);
+    expect(rows(booklet.events[2])).toEqual([[1, "Carl Madeup", "NSD", 195.1]]);
+  });
+
+  test("reads side-by-side lists one column at a time", () => {
+    const booklet = parseResultList(`
+Sample Memorial Meet
+Girls E - 1 metre                                Girls E - 3 metre
+         1 Anna Example      iDive      132.4            1 Bea Sample        WRD        120.5
+         2 Bea Sample        KGTC      131.55            2 Cleo Invented     WRD        113.6
+         3 Cleo Invented     WRD       119.95            3 Anna Example      iDive        112
+`);
+
+    expect(booklet.problems).toEqual([]);
+    expect(heads(booklet.events)).toEqual([
+      ["F", "1m", "E"],
+      ["F", "3m", "E"],
+    ]);
+    expect(rows(booklet.events[1]).map((r) => r[1])).toEqual([
+      "Bea Sample",
+      "Cleo Invented",
+      "Anna Example",
+    ]);
+  });
+
+  test("reads rows that print the diver's sex, age group and marked board", () => {
+    const booklet = parseResultList(`
+Sample Cane 2024
+
+ Divers First Name    Divers Last Name      M/F   Age Group      Club     Event   MIX   1M   3M     Results   Place
+Anna                 Example             Female   A           FVD       NOVICE           X          161.5         2
+Bea                  Sample              Female   A           NSD       NOVICE           X          270.25        1
+Anna                 Example             Female   A           FVD       NOVICE                X     190.35        1
+`);
+
+    expect(booklet.problems).toEqual([]);
+    expect(heads(booklet.events)).toEqual([
+      ["F", "1m", "A NOVICE"],
+      ["F", "3m", "A NOVICE"],
+    ]);
+    expect(rows(booklet.events[0])).toEqual([
+      [2, "Example, Anna", "FVD", 161.5],
+      [1, "Sample, Bea", "NSD", 270.25],
+    ]);
+  });
+
+  test("totals a row by its printed sum of events, under no one board", () => {
+    const booklet = parseResultList(`
+Sample Regional Final 2024
+                     Filles 1m et 3m
+Nom         Prénom      1m         3m      Cumulatif Classement
+Example     Anna       224,9      246,3        471,2        1
+Sample      Bea        209,3      252,7          462        2
+`);
+
+    expect(heads(booklet.events)).toEqual([["F", null, ""]]);
+    expect(rows(booklet.events[0])).toEqual([
+      [1, "Example, Anna", "", 471.2],
+      [2, "Sample, Bea", "", 462],
+    ]);
+  });
+
+  test("reports a row it cannot read and places that do not follow the totals", () => {
+    const listed = Array.from(
+      { length: 20 },
+      (_, i) => `  ${i + 1}   Diver Number${"abcdefghijklmnopqrst"[i]}      Club     ${300 - i}.50`,
+    );
+    const booklet = parseResultList(
+      [
+        "Sample Invitational 2019",
+        "Girls C - 3 metre",
+        ...listed,
+        "      Anna Unplaced      Club     101.50",
+        "Boys C - 3 metre",
+        "  1   Carl Invented      Club     100.50",
+        "  2   Dan Madeup         Club     200.50",
+      ].join("\n"),
+    );
+
+    expect(booklet.problems).toEqual([
+      { line: 23, reason: "unrecognized line" },
+      { line: 25, reason: "places do not follow totals" },
+    ]);
+  });
+
+  test("yields nothing for dive lists, entry forms and results with dive lines", () => {
+    const booklet = parseResultList(`
+Sample Invitational 2020
+Girls C - 3 metre
+ 1   Anna Example      Club     101.50
+   101 C 1.2           6.0 5.5 5.5    20.4    104.10
+   401 C 1.4           4.0 4.0 4.5    17.5
+Entry Fees: $50.00 per diver
+`);
+
+    expect(booklet.events).toEqual([]);
+    expect(booklet.problems).toEqual([]);
+  });
+
+  test("leaves a meet management file that yields no events to its own reader", () => {
+    const text = `Sample Open 2024
+Girls C - 3 metre
+  1   Anna Example      Club     101.50
+Created using the ISS MMS integratedsports.net        Printed: 09/12/2023 3:40:33 PM
+`;
+
+    expect(parseBooklet(text).events).toEqual([]);
+    expect(parseBooklet(text.replace("ISS MMS", "word processor")).events).toHaveLength(1);
+  });
+});

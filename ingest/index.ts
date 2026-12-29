@@ -28,7 +28,7 @@ import {
   type IngestStateResponse,
 } from "../src/ingest/types.ts";
 import { generateCandidates } from "../src/match/names.ts";
-import { parseIssBooklet } from "../src/parsers/iss-booklet.ts";
+import { parseBooklet } from "../src/parsers/parse-booklet.ts";
 import { parseSeasonCalendar } from "./calendar.ts";
 import { type FrenchPassResult, runFrenchPass } from "./french-pass.ts";
 import {
@@ -980,7 +980,7 @@ export async function runIngest(
         let postUnanswered = false;
         try {
           await downloadStoredPdf(opts, sha256, tempPdfPath, http);
-          const booklet = parseIssBooklet(
+          const booklet = parseBooklet(
             await extractTextFromPdf(tempPdfPath, undefined, converterTimeoutMs),
           );
           if (booklet.events.length === 0) {
@@ -1177,7 +1177,7 @@ export async function runIngest(
 
           // Extract layout text
           const text = await extractTextFromPdf(tempPdfPath, undefined, converterTimeoutMs);
-          const booklet = parseIssBooklet(text);
+          const booklet = parseBooklet(text);
 
           // Unsupported check
           if (booklet.events.length === 0) {

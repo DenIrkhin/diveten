@@ -1,0 +1,684 @@
+import type {
+  Apparatus,
+  BookletEntry,
+  BookletEvent,
+  BookletMeet,
+  BookletProblem,
+  ParsedBooklet,
+  Sex,
+} from "../domain/types.ts";
+
+// Reads a hand-made result list (a spreadsheet or word processor export, not a meet management
+// booklet), as printed by `pdftotext -layout`: headings that name the sex, age group and board,
+// each followed by rows of one diver with a printed place and total. Only the place, the diver,
+// the club and the total are read; such lists print no dives.
+// Nothing is guessed: a row needs a printed place, one name, one total, and headings that give a
+// sex and a board. Every other line that prints a decimal number is listed in `problems`, and so
+// is every event whose places do not follow its totals. A file where unread lines outnumber one
+// in ten of the rows read yields no events at all: it is not a list this reader understands
+// (a competition rule book, a results book with dive lines, a score matrix).
+// A file whose side-by-side columns hold two lists of rows is read one column at a time.
+// A list whose rows print the diver's sex (and age group) needs no heading for them. A list that
+// totals its events printed beside them (`1m 3m Cumulatif`) is read by that total, as one event
+// with no board.
+
+/** Lines over this length are never read. */
+const MAX_LINE_LENGTH = 512;
+/** Unread scored lines allowed per 10 rows read. */
+const MAX_UNREAD_PER_TEN = 1;
+
+const F_WORDS =
+  /(?<![\p{L}])(?:girls?|filles?|women(?:[`'’]?s)?|woman|femmes?|female)(?![\p{L}])/iu;
+const M_WORDS = /(?<![\p{L}])(?:boys?|gar[cç]ons?|gars|men(?:[`'’]?s)?|hommes?|male)(?![\p{L}])/iu;
+const X_WORDS = /(?<![\p{L}])(?:mixed|mixte)(?![\p{L}])/iu;
+// Masters age classes written with a sex letter: `M 75-79`, `F80-84`, `W 30-39`, `M50+`.
+const AGE_CODE =
+  /^(?:(?:masters?)\s+)?([MFW])(?=\s?(?:<\s?\d{2}|-\s?(?:<\s?)?\d{2}|\d{2}(?:\s?-\s?\d{2}|\+|-)(?!\d)))/i;
+const BOARD =
+  /(?<![\p{L}\d.,])([135]|7[.,]5|10)\s?-?\s?(?:m|metres?|meters?|m[eè]tres?)(?![\p{L}])/iu;
+const PLATFORM = /(?<![\p{L}])(?:platform|tower|plate-?forme|tour)(?![\p{L}])/iu;
+const SYNCHRO = /(?<![\p{L}])synchro\p{L}*/iu;
+// Words a heading can carry besides sex and board; what is left of a heading is its age group.
+const HEADING_NOISE =
+  /(?<![\p{L}])(?:springboard|tremplin|finals?|finales?|results?|r[eé]sultats?|event|cont\.?)(?![\p{L}])/giu;
+
+const PLACE = /^(\d{1,2})(?:st|nd|rd|th|er|re|e)?[.)]?$/i;
+const ORDINAL = /^(\d{1,2})(?:st|nd|rd|th|er|re|e|\.|\))$/i;
+const MEDALS: Readonly<Record<string, number>> = {
+  or: 1,
+  gold: 1,
+  argent: 2,
+  silver: 2,
+  bronze: 3,
+};
+const TOTAL = /^(\d{1,3}(?:[.,]\d{1,3})?)(?:\s*(?:points?|pts\.?))?$/i;
+const DECIMAL = /(?<![\d.,])\d{1,3}[.,]\d{1,3}(?![\d.,])/;
+const EXHIBITION = /^(?:\(?ex(?:h|hibition)?\.?\)?)$/i;
+// A line under a heading that names the next age group.
+const SUBHEADING =
+  /^(?:[A-F]|(?:groupe|cat[eé]gorie)\s*«?\s*[\p{L}\p{N}]+(?:\s+et\s+\p{Lu})?\s*»?|[^\d]*\d{1,2}(?:\s?-\s?\d{1,2})?\s?ans(?:\s+et\s+[+-])?)$/iu;
+// The words a heading printed on the same line as a row can be made of.
+const HEADING_WORD =
+  /^(?:[A-F]\d?|[MFW]|[A-F]?[135]\s?m|\d{1,2}(?:\s?-\s?\d{1,2})?\+?|m|met(?:re|er)s?|m[eè]tres?|platform|tower|synchro|open|novice|masters?|tier|t[1-4]|i{1,3}|senior|junior|groupe?|and|et|[-–+/&.]|[MFW]\d{2}[\d+-]*)$/iu;
+// Cells a row can carry besides its place, names, club and total.
+const IGNORED_CELL = /^(?:X|MIX|BE\d|\$\d+|[BGMW][A-F][135]|espoir|provincial|sting)$/i;
+const SEX_CELL = /^(?:M|F|male|female)$/i;
+const CATEGORY_CELL =
+  /^(?:LTD|novice|masters?|recreational|candy cane|open|elite|tier\s?(?:[1-4]|i{1,3}))$/i;
+// A line that opens a division: the same age groups follow again under each.
+const DIVISION =
+  /(?<![\p{L}])(?:tier\s?(?:[1-4]|iv|i{1,3})|t[1-4]|novice|masters?|recreational|learn to dive|fun dive|stage\s?[1-4])(?![\p{L}])/iu;
+// An age group letter glued to its board: `Girls E1m`.
+const GLUED_BOARD = /(?<![\p{L}])([A-F])([135]\s?m)(?![\p{L}])/iu;
+// A name: letters, spaces, hyphens, apostrophes and periods, at least two words, or `Last, First`.
+const NAME = /^\p{L}[\p{L}\p{M}'’".-]*(?:(?:,?\s*(?:\/\s*)?|\s-\s)[\p{L}(][\p{L}\p{M}'’".()-]*)+$/u;
+// Column words of a header row (`Place Name Team Score`), in English and French.
+const HEADER_WORD =
+  /^(?:place|rank|rang|position|classement|name|nom|pr[eé]nom|athl[eè]te|diver'?s?(?: name)?|club|team|score|points?|pts\.?|total|cumulatif|a\/g|event)$/i;
+
+const MONTHS: Readonly<Record<string, number>> = {
+  january: 1,
+  february: 2,
+  march: 3,
+  april: 4,
+  may: 5,
+  june: 6,
+  july: 7,
+  august: 8,
+  september: 9,
+  october: 10,
+  november: 11,
+  december: 12,
+  janvier: 1,
+  février: 2,
+  fevrier: 2,
+  mars: 3,
+  avril: 4,
+  mai: 5,
+  juin: 6,
+  juillet: 7,
+  août: 8,
+  aout: 8,
+  septembre: 9,
+  octobre: 10,
+  novembre: 11,
+  décembre: 12,
+  decembre: 12,
+};
+const MONTH = Object.keys(MONTHS).join("|");
+// `June 16-17, 2012`, `Dec 8th 2012` is not read (abbreviated month).
+const DATE_MONTH_FIRST = new RegExp(
+  `(?<![\\p{L}])(${MONTH})\\s+(\\d{1,2})(?:st|nd|rd|th)?(?:\\s*(?:-|to|&|and)\\s*(?:(${MONTH})\\s+)?(\\d{1,2})(?:st|nd|rd|th)?)?,?\\s+(20\\d{2})(?!\\d)`,
+  "iu",
+);
+// `21 mai 2022`, `22-23-24 février 2019`, `13 décembre 2026`.
+const DATE_DAY_FIRST = new RegExp(
+  `(?<![\\d])(\\d{1,2})(?:er)?(?:(?:\\s*(?:-|au|et)\\s*\\d{1,2})*\\s*(?:-|au|et)\\s*(\\d{1,2}))?\\s+(${MONTH})\\s+(20\\d{2})(?!\\d)`,
+  "iu",
+);
+
+interface Line {
+  no: number;
+  text: string;
+}
+
+/** The context the next rows are read under. */
+interface Heading {
+  sex: Sex | null;
+  ageGroup: string;
+  apparatus: Apparatus | null;
+  /** Set by a heading that names a board and no age group: later age headings keep it. */
+  section: Apparatus | null;
+  title: string;
+}
+
+interface Row {
+  place: number;
+  divers: string[];
+  club: string;
+  total: number;
+  exhibition: boolean;
+  /** Set by a list that prints each diver's sex; then `group` and `category` can be too. */
+  sex: Sex | null;
+  group: string;
+  category: string;
+}
+
+const isoDate = (year: string, month: string, day: string): string =>
+  `${year}-${String(MONTHS[month.toLowerCase()]).padStart(2, "0")}-${day.padStart(2, "0")}`;
+
+/** The first date range printed in the lines. */
+function readDates(lines: readonly Line[]): Pick<BookletMeet, "startDate" | "endDate"> {
+  for (const { text } of lines) {
+    const monthFirst = DATE_MONTH_FIRST.exec(text);
+    if (monthFirst !== null) {
+      const [, month, first, endMonth, last, year] = monthFirst;
+      return {
+        startDate: isoDate(year, month, first),
+        endDate: isoDate(year, endMonth ?? month, last ?? first),
+      };
+    }
+    const dayFirst = DATE_DAY_FIRST.exec(text);
+    if (dayFirst !== null) {
+      const [, first, last, month, year] = dayFirst;
+      return {
+        startDate: isoDate(year, month, first),
+        endDate: isoDate(year, month, last ?? first),
+      };
+    }
+  }
+  return { startDate: null, endDate: null };
+}
+
+/** The board a text names; null apparatus when it names two, as a combined event does. */
+const boardOf = (text: string): { apparatus: Apparatus | null; match: string } | null => {
+  const synchro = SYNCHRO.test(text);
+  const board = BOARD.exec(text);
+  if (board !== null) {
+    const combined = /(?<![\d.,])1\s?m?\s*(?:et|and|&|\+|\/)\s*3\s?m/i.exec(text);
+    if (combined !== null) return { apparatus: null, match: combined[0] };
+    const height = board[1].replace(",", ".");
+    let apparatus: Apparatus;
+    if (height === "1") apparatus = "1m";
+    else if (height === "3") apparatus = synchro ? "synchro_3m" : "3m";
+    else apparatus = synchro ? "synchro_10m" : "platform";
+    return { apparatus, match: board[0] };
+  }
+  const platform = PLATFORM.exec(text);
+  if (platform === null) return null;
+  return { apparatus: synchro ? "synchro_10m" : "platform", match: platform[0] };
+};
+
+/**
+ * The heading a line makes of the one before it; null when the line names no sex, age class or
+ * board.
+ */
+function readHeading(text: string, before: Heading): Heading | null {
+  const title = text.replace(/\s+/g, " ").trim().replace(GLUED_BOARD, "$1 $2");
+  // A line that ends in a total and a place is a row this reader could not read; one that names
+  // two columns (`Nom … Classement`) is a header row.
+  if (
+    title.length > 80 ||
+    DECIMAL.test(title.replace(BOARD, "")) ||
+    /\d{2,3}\s+\d{1,2}$/.test(title) ||
+    title.split(" ").filter((word) => HEADER_WORD.test(word)).length >= 2
+  ) {
+    return null;
+  }
+  let rest = title;
+  let sex: Sex | null = null;
+  const code = AGE_CODE.exec(rest);
+  if (code !== null) {
+    sex = code[1].toUpperCase() === "M" ? "M" : "F";
+    rest = rest.slice(code[0].length);
+  } else if (X_WORDS.test(rest)) {
+    sex = "X";
+    rest = rest.replace(X_WORDS, " ");
+  } else if (F_WORDS.test(rest)) {
+    sex = "F";
+    rest = rest.replace(F_WORDS, " ");
+  } else if (M_WORDS.test(rest)) {
+    sex = "M";
+    rest = rest.replace(M_WORDS, " ");
+  }
+  const board = boardOf(rest);
+  if (sex === null && board === null) return null;
+  if (board !== null) rest = rest.replace(board.match, " ").replace(SYNCHRO, " ");
+  const ageGroup = rest
+    .replace(HEADING_NOISE, " ")
+    .replace(/[^\p{L}\p{N}+./ -]+/gu, " ")
+    .replace(/\s+/g, " ")
+    .replace(/^[\s./-]+|[\s./-]+$/g, "");
+  if (board !== null && (ageGroup === "" || code === null)) {
+    // `Mens 1 metre`, `1m`, `NOVICE 1 METRE` head a section; `Girls E 3m` heads one event.
+    const section = /^(?:|novice|masters?|open|t[23]|tier (?:2|3|ii|iii))$/i.test(ageGroup)
+      ? board.apparatus
+      : null;
+    return { sex, ageGroup, apparatus: board.apparatus, section, title };
+  }
+  return {
+    sex,
+    ageGroup,
+    apparatus: board?.apparatus ?? before.section,
+    section: before.section,
+    title,
+  };
+}
+
+/** The printed line as cells: split at runs of spaces and tabs, around a club in brackets. */
+function cellsOf(text: string): string[] {
+  const cells: string[] = [];
+  for (const part of text.trim().split(/\s{2,}|\t|\s*[()|]\s*|\s+[–\u00ad]\s+|\s+X(?=\s|$)/)) {
+    if (part === "") continue;
+    let rest = part;
+    // A place glued to the name by one space: `1 Gordon Peak`, `2. Emma Comeau`, `1e Nolan`.
+    const lead = /^(\d{1,2}(?:st|nd|rd|th|er|re|e)?[.)]?)\s+(?=\p{L})(.*)$/iu.exec(rest);
+    if (lead !== null) {
+      cells.push(lead[1]);
+      rest = lead[2];
+    } else {
+      const glued = /^(\d{1,2}[.)])(?=\p{L})(.*)$/u.exec(rest);
+      if (glued !== null) {
+        cells.push(glued[1]);
+        rest = glued[2];
+      }
+    }
+    // A total followed by the club, or a name followed by its total, one space apart.
+    const totalFirst = /^(\d{1,3}(?:[.,]\d{1,3})?)\s+(\p{L}.*)$/u.exec(rest);
+    if (totalFirst !== null && !/^(?:points?|pts\.?)$/i.test(totalFirst[2])) {
+      cells.push(totalFirst[1], totalFirst[2]);
+      continue;
+    }
+    const totalLast = /^(\p{L}.*?)\s+(\d{1,3}[.,]\d{1,3}(?:\s*(?:points?|pts\.?))?)$/u.exec(rest);
+    if (totalLast !== null) cells.push(totalLast[1], totalLast[2]);
+    else cells.push(rest);
+  }
+  // A club that touches a full-width name (`SancheKSDC`), and a club after an age group's words.
+  return cells.flatMap((cell) => {
+    const glued = /^(.*\s\p{Lu}\p{Ll}+)(iDive|\p{Lu}{3,5})$/u.exec(cell);
+    if (glued !== null) return [glued[1], glued[2]];
+    const grouped = /^\d{1,2}\s?-\s?\d{1,2}\s?ans\b.*?\s+(Club\b.*)$/i.exec(cell);
+    return grouped === null ? [cell] : [grouped[1]];
+  });
+}
+
+/**
+ * How a file's header row orders first and last names printed in two cells; `-bare` when it has
+ * no club column, so two words beside the place are always the two names.
+ */
+type NameOrder = "first-last" | "last-first" | "first-last-bare" | "last-first-bare" | "unknown";
+
+/**
+ * The place among numbers that are not the total: a list can print each event's total beside the
+ * sum of them (`1m 3m Cumulatif Classement`), or meet points after the total.
+ */
+function placeAndTotal(numbers: string[], placed: boolean): [number[], string] | null {
+  const values = numbers.map((n) => Number(n.replace(",", ".")));
+  if (numbers.length >= 3) {
+    const total = Math.max(...values);
+    const at = values.indexOf(total);
+    const places: number[] = [];
+    const parts: number[] = [];
+    for (const [i, value] of values.entries()) {
+      if (i === at) continue;
+      if (!placed && PLACE.test(numbers[i])) places.push(value);
+      else parts.push(value);
+    }
+    // A diver of one event only prints it again as the total.
+    const sum = parts.reduce((all, value) => all + value, 0);
+    return Math.abs(sum - total) < 0.011 ? [places, numbers[at]] : null;
+  }
+  if (numbers.length === 2) {
+    // Meet points follow the total (`229,90   16`).
+    if (placed) {
+      return /[.,]/.test(numbers[0]) && /^\d{1,2}$/.test(numbers[1]) ? [[], numbers[0]] : null;
+    }
+    const at = numbers.findIndex((n) => PLACE.test(n));
+    return at === -1 ? null : [[values[at]], numbers[1 - at]];
+  }
+  return numbers.length === 1 ? [[], numbers[0]] : null;
+}
+
+/**
+ * One row: a place, a name (or first and last name in two cells), at most one club, one total,
+ * and in some lists the diver's sex, age group and category. Null when the line is not exactly
+ * that.
+ */
+function readRow(text: string, order: NameOrder): Row | null {
+  const places: number[] = [];
+  const numbers: string[] = [];
+  let words: string[] = [];
+  let exhibition = false;
+  let medal: number | null = null;
+  let sex: Sex | null = null;
+  let group = "";
+  let category = "";
+  const cells = cellsOf(text);
+  // `1 Name …`: the leading number is the place.
+  if (cells.length > 1 && /^\d{1,2}$/.test(cells[0]) && /^\p{L}/u.test(cells[1])) cells[0] += ".";
+  const sexed = cells.some((cell) => SEX_CELL.test(cell));
+  for (const cell of cells) {
+    if (IGNORED_CELL.test(cell)) continue;
+    if (sexed && SEX_CELL.test(cell)) {
+      // A second letter `F` is the age group.
+      if (sex === null) sex = /^m/i.test(cell) ? "M" : "F";
+      else group = cell.toUpperCase();
+    } else if (sexed && /^(?:[A-E]|\d{2}\s?-\s?\d{2}|\d{2}\+)$/.test(cell)) group = cell;
+    else if (sexed && CATEGORY_CELL.test(cell)) category = cell;
+    else if (EXHIBITION.test(cell)) exhibition = true;
+    else if (ORDINAL.test(cell)) places.push(Number(ORDINAL.exec(cell)?.[1]));
+    else if (TOTAL.test(cell)) numbers.push(TOTAL.exec(cell)?.[1] ?? "");
+    else if (Object.hasOwn(MEDALS, cell.toLowerCase()) && words.length > 0) {
+      medal = MEDALS[cell.toLowerCase()];
+    } else if (/\p{L}/u.test(cell)) words.push(cell);
+    else return null;
+  }
+  const scored = placeAndTotal(numbers, places.length > 0);
+  if (scored === null) return null;
+  places.push(...scored[0]);
+  if (places.length === 0 && medal !== null) places.push(medal);
+  if (places.length !== 1 || places[0] === 0) return null;
+  if (words.length === 0 || words.length > 3) return null;
+  let name = words[0];
+  // Three words under a header that orders two name columns: first, last and club.
+  const bare = order.endsWith("-bare");
+  const split = order !== "unknown" && sexed && words.length === (bare ? 2 : 3);
+  if (words.length >= 2 && (split || (!/\s/.test(name) && !/\s/.test(words[1])))) {
+    // First and last name in two columns.
+    name = order.startsWith("last-first")
+      ? `${words[0]}, ${words[1]}`
+      : order.startsWith("first-last")
+        ? `${words[1]}, ${words[0]}`
+        : `${words[0]} ${words[1]}`;
+    words = [name, ...words.slice(2)];
+  }
+  let club = words[1] ?? "";
+  // A full-width name leaves one space before its club: `Rachel Hutchinson WRD`.
+  const tight = /^(.+\s.+)\s(\p{Lu}{3,5})$/u.exec(name);
+  if (words.length === 1 && tight !== null) [, name, club] = tight;
+  if (words.length > 2 || !NAME.test(name) || name.length > 80 || club.length > 64) return null;
+  if (name.split(/\s+/).every((word) => HEADER_WORD.test(word))) return null;
+  return {
+    place: places[0],
+    divers: name.split(/\s*\/\s*/),
+    club,
+    total: Number(scored[1].replace(",", ".")),
+    exhibition,
+    sex,
+    group,
+    category,
+  };
+}
+
+/**
+ * A row with the heading of its event, or of its block of events, printed before it on the same
+ * line (`Girls E 3m   1.   Name   WR   116.35`). Null when the line is not that.
+ */
+function readHeadedRow(
+  text: string,
+  before: Heading,
+  order: NameOrder,
+): { heading: Heading; row: Row } | null {
+  const trimmed = text.trimStart();
+  for (const gap of trimmed.matchAll(/\s{2,}/g)) {
+    const label = trimmed.slice(0, gap.index);
+    const words = label
+      .replace(F_WORDS, " ")
+      .replace(M_WORDS, " ")
+      .split(/\s+/)
+      .filter((word) => word !== "");
+    if (!words.every((word) => HEADING_WORD.test(word))) continue;
+    const heading = readHeading(label, before);
+    if (heading === null) continue;
+    const row = readRow(trimmed.slice(gap.index), order);
+    if (row !== null) return { heading, row };
+  }
+  return null;
+}
+
+// What a second list on the same line starts with: a placed name, a heading or a header.
+const SECOND =
+  /(?<=\S)\s{3,}(?=\d{1,2}[.)]?\s+\p{Lu}\p{L}|(?:girls|boys|women|men|filles|gar[cç]ons)(?![\p{L}])|(?:nom|name)\s{2,})/giu;
+
+/**
+ * The column where a page printed in two columns starts its right-hand list: the leftmost place
+ * that follows a whole row, on a page where at least three lines hold two rows. 0 when the page is
+ * one column.
+ */
+function gutter(page: readonly Line[]): number {
+  const starts: number[] = [];
+  for (const { text } of page) {
+    for (const second of text.matchAll(SECOND)) {
+      // Only after a whole row: a heading or a place column before a name is not a second list.
+      if (readRow(text.slice(0, second.index), "unknown") === null) continue;
+      starts.push(second.index + second[0].length);
+      break;
+    }
+  }
+  return starts.length < 3 ? 0 : Math.min(...starts);
+}
+
+/** Each page as its columns, left first; a one-column page is itself. */
+function columnsOf(page: readonly Line[]): (readonly Line[])[] {
+  const cut = gutter(page);
+  if (cut === 0) return [page];
+  // A right-hand heading can start some way left of its rows.
+  const low = Math.floor(cut * 0.7);
+  const left: Line[] = [];
+  const right: Line[] = [];
+  for (const line of page) {
+    const { no, text } = line;
+    let at = text.search(/\S/) >= low ? 0 : text.length;
+    // A line with no total is a pair of headings: any wide gap divides it.
+    for (const second of text.matchAll(DECIMAL.test(text) ? SECOND : /(?<=\S)\s{3,}(?=\S)/g)) {
+      if (second.index + second[0].length < low) continue;
+      at = second.index;
+      break;
+    }
+    if (at > 0) left.push(at === text.length ? line : { no, text: text.slice(0, at) });
+    if (at < text.length) right.push({ no, text: text.slice(at) });
+  }
+  return [left, right];
+}
+
+/** Where a header row prints the columns a matrix row marks its board in. */
+type BoardColumns = ReadonlyArray<readonly [number, Apparatus | null]>;
+
+function boardColumns(line: string): BoardColumns | null {
+  const one = /(?<![\p{L}\d])1M(?![\p{L}])/u.exec(line);
+  const three = /(?<![\p{L}\d])3M(?![\p{L}])/u.exec(line);
+  if (one === null || three === null || !/(?<![\p{L}])club(?![\p{L}])/iu.test(line)) return null;
+  const columns: Array<[number, Apparatus | null]> = [
+    [one.index, "1m"],
+    [three.index, "3m"],
+  ];
+  const mix = /(?<![\p{L}])MIX(?![\p{L}])/u.exec(line);
+  if (mix !== null) columns.push([mix.index, null]);
+  return columns;
+}
+
+/** The board of the one column a matrix row marks with `X`; null when it marks none or several. */
+function markedBoard(line: string, columns: BoardColumns): Apparatus | null {
+  const marks = [...line.matchAll(/(?<=\s)X(?=\s)/g)];
+  if (marks.length !== 1) return null;
+  const at = marks[0].index;
+  let nearest = columns[0];
+  for (const column of columns) {
+    if (Math.abs(column[0] - at) < Math.abs(nearest[0] - at)) nearest = column;
+  }
+  return nearest[1];
+}
+
+/**
+ * Whether every event's places follow its totals: a better place never has a lower total, and one
+ * place is shared only by equal totals. Two events read as one fail this.
+ */
+function ordered(entries: readonly BookletEntry[]): boolean {
+  const ranked = entries
+    .filter((entry) => entry.status === "ranked")
+    .sort((a, b) => a.rank - b.rank || b.total - a.total);
+  return ranked.every((entry, at) => {
+    if (at === 0) return true;
+    const above = ranked[at - 1];
+    return entry.rank === above.rank ? entry.total === above.total : entry.total <= above.total;
+  });
+}
+
+// Words that title a sheet, not a meet: a name made of these and a year alone goes on to the
+// next line.
+const SHEET_WORDS =
+  /(?<![\p{L}])(?:team|meet|final|results?|r[eé]s[uy]?lt?ats?|novice|masters?|recreational|tier\s?(?:[1-4]|i{1,3})|20\d{2})(?![\p{L}])/giu;
+
+/**
+ * The meet's name: the first lines of the file up to a row, a board heading, a header or a date.
+ * Legends (`WRD=White Rock Divers`) and bare sheet titles are left out. Empty when none is left.
+ */
+function readName(lines: readonly Line[]): string {
+  const parts: string[] = [];
+  const before: Heading = { sex: null, ageGroup: "", apparatus: null, section: null, title: "" };
+  for (const { text } of lines) {
+    const line = text
+      .split(/\s{3,}/)
+      .filter((part) => !part.includes("="))
+      .join(" ")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (line === "") continue;
+    if (readRow(text, "unknown") !== null) break;
+    const heading = readHeading(line, before);
+    if (
+      heading !== null &&
+      (heading.apparatus !== null || /\d\s?\+|\d\s?-\s?\d|^\S+(?: \S+)?$|[-–]\s?[A-F]$/.test(line))
+    ) {
+      break;
+    }
+    // A header row of the columns.
+    if (
+      line.split(" ").filter((word) => HEADER_WORD.test(word) || /^gender$/i.test(word)).length >= 2
+    ) {
+      break;
+    }
+    if (DATE_MONTH_FIRST.test(line) || DATE_DAY_FIRST.test(line)) break;
+    if (line.replace(SHEET_WORDS, "").trim() !== "" || /20\d{2}/.test(line)) parts.push(line);
+    const named = parts.join(" ").replace(SHEET_WORDS, "").trim() !== "";
+    if ((named && /(?:19|20)\d{2}/.test(line)) || parts.length === 3) break;
+  }
+  const name = parts.join(" ");
+  return name.replace(SHEET_WORDS, "").trim() === "" ? "" : name.slice(0, 200);
+}
+
+/** Reads the `pdftotext -layout` text of one hand-made result list. */
+export function parseResultList(text: string): ParsedBooklet {
+  const pages: Line[][] = [[]];
+  for (const [index, raw] of text.split("\n").entries()) {
+    let rest = raw;
+    while (rest.startsWith("\f")) {
+      pages.push([]);
+      rest = rest.slice(1);
+    }
+    if (rest.length <= MAX_LINE_LENGTH) {
+      pages[pages.length - 1].push({ no: index + 1, text: rest.trimEnd() });
+    }
+  }
+  const events: BookletEvent[] = [];
+  // Per sex, board and age group: the event its next rows go to, and the heading that opened it.
+  const current = new Map<string, BookletEvent>();
+  const headedBy = new Map<BookletEvent, Heading>();
+  const problems: BookletProblem[] = [];
+  let rows = 0;
+  let unread = 0;
+  // Headings with rows and no sex, by title: the first such row's line.
+  const unsexed = new Map<string, number>();
+  const empty: Heading = { sex: null, ageGroup: "", apparatus: null, section: null, title: "" };
+  // Per column: a heading carries over to the next page's same column.
+  const headings: Heading[] = [];
+  let division = "";
+  let columns: BoardColumns | null = null;
+  const all = pages.flat();
+  let order: NameOrder = "unknown";
+  for (const { text: line } of all) {
+    const bare = /(?<![\p{L}])club(?![\p{L}])/iu.test(line) ? "" : "-bare";
+    if (/(?<![\p{L}])(?:first\s?name\s+.*last\s?name|pr[eé]nom\s+.*nom)(?![\p{L}])/iu.test(line)) {
+      order = `first-last${bare}`;
+    } else if (
+      /(?<![\p{L}])(?:last\s?name\s+.*first\s?name|nom\s+.*pr[eé]nom)(?![\p{L}])/iu.test(line)
+    ) {
+      order = `last-first${bare}`;
+    } else continue;
+    break;
+  }
+  for (const page of pages) {
+    for (const [column, lines] of columnsOf(page).entries()) {
+      let heading = headings[column] ?? headings[0] ?? empty;
+      for (const { no, text: line } of lines) {
+        if (line.trim() === "") continue;
+        columns = boardColumns(line) ?? columns;
+        let row = readRow(line, order);
+        if (row === null) {
+          const label = DIVISION.exec(line);
+          const headed = readHeadedRow(line, heading, order);
+          if (headed === null) {
+            const next = readHeading(line, heading);
+            const trimmed = line.trim();
+            if (next !== null) {
+              heading = next;
+              if (label !== null) division = label[0].replace(/\s+/g, " ");
+            } else if (DECIMAL.test(line)) {
+              unread++;
+              problems.push({ line: no, reason: "unrecognized line" });
+            } else if (label !== null && trimmed.length <= 60) {
+              division = label[0].replace(/\s+/g, " ");
+              heading = empty;
+            } else if (heading.sex !== null && SUBHEADING.test(trimmed)) {
+              heading = { ...heading, ageGroup: trimmed, title: `${heading.title} ${trimmed}` };
+            }
+            continue;
+          }
+          ({ row, heading } = headed);
+        }
+        const sex = row.sex ?? heading.sex;
+        const apparatus =
+          row.sex === null || columns === null ? heading.apparatus : markedBoard(line, columns);
+        if (sex === null) {
+          // A mixed fun dive or open list: its rows are read and left out, as a booklet's are.
+          if (!unsexed.has(heading.title)) unsexed.set(heading.title, no);
+          continue;
+        }
+        rows++;
+        const named = row.sex === null ? heading.ageGroup : row.group;
+        const part = row.category === "" ? division : row.category;
+        const ageGroup = named.toLowerCase().includes(part.toLowerCase())
+          ? named
+          : `${named} ${part}`.trim();
+        const key = `${sex}\n${apparatus}\n${ageGroup.toLowerCase()}`;
+        let event = current.get(key);
+        // A heading printed again that restarts at first place is another event (a second region).
+        if (
+          event === undefined ||
+          (row.place === 1 &&
+            headedBy.get(event) !== heading &&
+            event.entries.some((entry) => entry.rank === 1 && entry.total !== row.total))
+        ) {
+          event = {
+            line: no,
+            title: row.sex === null ? heading.title : `${sex} ${ageGroup}`,
+            sex,
+            ageGroup,
+            apparatus,
+            round: null,
+            judges: null,
+            entries: [],
+          };
+          current.set(key, event);
+          headedBy.set(event, heading);
+          events.push(event);
+        }
+        event.entries.push({
+          line: no,
+          rank: row.place,
+          status: row.exhibition ? "exhibition" : "ranked",
+          divers: row.divers,
+          group: named,
+          club: row.club,
+          total: row.total,
+          carriedTotal: 0,
+          dives: [],
+        });
+      }
+      headings[column] = heading;
+    }
+  }
+  const meet: BookletMeet = { name: readName(all), venue: "", ...readDates(all) };
+  if (meet.name === "" || rows === 0 || unread * 10 > rows * MAX_UNREAD_PER_TEN) {
+    return { meet, events: [], problems: [] };
+  }
+  for (const line of unsexed.values()) {
+    problems.push({ line, reason: "event heading names no sex" });
+  }
+  for (const event of events) {
+    if (!ordered(event.entries)) {
+      problems.push({ line: event.line, reason: "places do not follow totals" });
+    }
+  }
+  return { meet, events, problems };
+}
