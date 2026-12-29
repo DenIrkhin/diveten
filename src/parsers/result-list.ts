@@ -22,8 +22,11 @@ import type {
 // totals its events printed beside them (`1m 3m Cumulatif`) is read by that total, as one event
 // with no board.
 
-/** Lines over this length are never read. */
-const MAX_LINE_LENGTH = 512;
+/**
+ * Longest line read; a longer one is reported. Wider than a booklet's, as a sheet's side-by-side
+ * tables are padded to their columns.
+ */
+const MAX_LINE_LENGTH = 1024;
 /** Unread scored lines allowed per 10 rows read. */
 const MAX_UNREAD_PER_TEN = 1;
 
@@ -73,7 +76,14 @@ const DIVISION =
 // An age group letter glued to its board: `Girls E1m`.
 const GLUED_BOARD = /(?<![\p{L}])([A-F])([135]\s?m)(?![\p{L}])/iu;
 // A name: letters, spaces, hyphens, apostrophes and periods, at least two words, or `Last, First`.
-const NAME = /^\p{L}[\p{L}\p{M}'’".-]*(?:(?:,?\s*(?:\/\s*)?|\s-\s)[\p{L}(][\p{L}\p{M}'’".()-]*)+$/u;
+// Every word is parted from the next by a comma, a slash or space, which no word holds: a failed
+// match is found in one pass.
+const NAME =
+  /^\p{L}[\p{L}\p{M}'’".-]*(?:(?:,\s*|\s*\/\s*|\s+(?:-\s+)?)[\p{L}(][\p{L}\p{M}'’".()-]*)+$/u;
+// The columns of a header row that say where a row's place and total stand.
+const PLACE_WORD = /(?<![\p{L}])(?:place|rank|rang|position|classement)(?![\p{L}])/iu;
+const SCORE_WORD =
+  /(?<![\p{L}])(?:scores?|points?|pts|total|cumulatif|results?|pointage)(?![\p{L}])/iu;
 // Column words of a header row (`Place Name Team Score`), in English and French.
 const HEADER_WORD =
   /^(?:place|rank|rang|position|classement|name|nom|pr[eé]nom|athl[eè]te|diver'?s?(?: name)?|club|team|score|points?|pts\.?|total|cumulatif|a\/g|event)$/i;
@@ -155,6 +165,8 @@ const isoDate = (year: string, month: string, day: string): string =>
 /** The first date range printed in the lines. */
 function readDates(lines: readonly Line[]): Pick<BookletMeet, "startDate" | "endDate"> {
   for (const { text } of lines) {
+    // A date in a row is a diver's, not the meet's.
+    if (readRow(text, "unknown") !== null) continue;
     const monthFirst = DATE_MONTH_FIRST.exec(text);
     if (monthFirst !== null) {
       const [, month, first, endMonth, last, year] = monthFirst;
@@ -258,7 +270,7 @@ function cellsOf(text: string): string[] {
   for (const part of text.trim().split(/\s{2,}|\t|\s*[()|]\s*|\s+[–\u00ad]\s+|\s+X(?=\s|$)/)) {
     if (part === "") continue;
     let rest = part;
-    // A place glued to the name by one space: `1 Gordon Peak`, `2. Emma Comeau`, `1e Nolan`.
+    // A place glued to the name by one space: `1 Anna Example`, `2. Bea Sample`, `1e Carl`.
     const lead = /^(\d{1,2}(?:st|nd|rd|th|er|re|e)?[.)]?)\s+(?=\p{L})(.*)$/iu.exec(rest);
     if (lead !== null) {
       cells.push(lead[1]);
@@ -280,7 +292,7 @@ function cellsOf(text: string): string[] {
     if (totalLast !== null) cells.push(totalLast[1], totalLast[2]);
     else cells.push(rest);
   }
-  // A club that touches a full-width name (`SancheKSDC`), and a club after an age group's words.
+  // A club that touches a full-width name (`ExampleKSDC`), and a club after an age group's words.
   return cells.flatMap((cell) => {
     const glued = /^(.*\s\p{Lu}\p{Ll}+)(iDive|\p{Lu}{3,5})$/u.exec(cell);
     if (glued !== null) return [glued[1], glued[2]];
@@ -295,20 +307,30 @@ function cellsOf(text: string): string[] {
  */
 type NameOrder = "first-last" | "last-first" | "first-last-bare" | "last-first-bare" | "unknown";
 
+/** Which side of the total a header row puts the place column; `unknown` when it names none. */
+type PlaceSide = "before" | "after" | "unknown";
+
 /**
  * The place among numbers that are not the total: a list can print each event's total beside the
  * sum of them (`1m 3m Cumulatif Classement`), or meet points after the total.
  */
-function placeAndTotal(numbers: string[], placed: boolean): [number[], string] | null {
+function placeAndTotal(
+  numbers: string[],
+  placed: boolean,
+  side: PlaceSide,
+): [number[], string] | null {
   const values = numbers.map((n) => Number(n.replace(",", ".")));
   if (numbers.length >= 3) {
     const total = Math.max(...values);
-    const at = values.indexOf(total);
+    // A diver of one event prints its total twice (`45 45 1`): the place is beside the outer one.
+    const at = side === "after" ? values.lastIndexOf(total) : values.indexOf(total);
+    const beside = side === "after" ? at + 1 : side === "before" ? at - 1 : null;
     const places: number[] = [];
     const parts: number[] = [];
     for (const [i, value] of values.entries()) {
       if (i === at) continue;
-      if (!placed && PLACE.test(numbers[i])) places.push(value);
+      if (!placed && PLACE.test(numbers[i]) && (beside === null || beside === i))
+        places.push(value);
       else parts.push(value);
     }
     // A diver of one event only prints it again as the total.
@@ -320,8 +342,12 @@ function placeAndTotal(numbers: string[], placed: boolean): [number[], string] |
     if (placed) {
       return /[.,]/.test(numbers[0]) && /^\d{1,2}$/.test(numbers[1]) ? [[], numbers[0]] : null;
     }
-    const at = numbers.findIndex((n) => PLACE.test(n));
-    return at === -1 ? null : [[values[at]], numbers[1 - at]];
+    // Two small whole numbers are told apart only by a header row.
+    const found = numbers.filter((n) => PLACE.test(n)).length;
+    const at =
+      side === "before" ? 0 : side === "after" ? 1 : numbers.findIndex((n) => PLACE.test(n));
+    if (found === 0 || !PLACE.test(numbers[at]) || (side === "unknown" && found === 2)) return null;
+    return [[values[at]], numbers[1 - at]];
   }
   return numbers.length === 1 ? [[], numbers[0]] : null;
 }
@@ -331,7 +357,7 @@ function placeAndTotal(numbers: string[], placed: boolean): [number[], string] |
  * and in some lists the diver's sex, age group and category. Null when the line is not exactly
  * that.
  */
-function readRow(text: string, order: NameOrder): Row | null {
+function readRow(text: string, order: NameOrder, side: PlaceSide = "unknown"): Row | null {
   const places: number[] = [];
   const numbers: string[] = [];
   let words: string[] = [];
@@ -363,11 +389,9 @@ function readRow(text: string, order: NameOrder): Row | null {
     else return null;
   }
   const inferred = places.length === 0;
-  const scored = placeAndTotal(numbers, !inferred);
+  const scored = placeAndTotal(numbers, !inferred, side);
   if (scored === null) return null;
   places.push(...scored[0]);
-  // A bare number beside a small whole total is a fee or a count, not a place beside its total.
-  if (inferred && medal === null && !/[.,]/.test(scored[1]) && Number(scored[1]) <= 60) return null;
   if (places.length === 0 && medal !== null) places.push(medal);
   if (places.length !== 1 || places[0] === 0) return null;
   if (words.length === 0 || words.length > 3) return null;
@@ -385,10 +409,10 @@ function readRow(text: string, order: NameOrder): Row | null {
     words = [name, ...words.slice(2)];
   }
   let club = words[1] ?? "";
-  // A full-width name leaves one space before its club: `Rachel Hutchinson WRD`.
+  // A full-width name leaves one space before its club: `Anna Example WRD`.
   const tight = /^(.+\s.+)\s(\p{Lu}{3,5})$/u.exec(name);
   if (words.length === 1 && tight !== null) [, name, club] = tight;
-  if (words.length > 2 || !NAME.test(name) || name.length > 80 || club.length > 64) return null;
+  if (words.length > 2 || name.length > 80 || club.length > 64 || !NAME.test(name)) return null;
   if (name.split(/\s+/).every((word) => HEADER_WORD.test(word))) return null;
   return {
     place: places[0],
@@ -412,6 +436,7 @@ function readHeadedRow(
   text: string,
   before: Heading,
   order: NameOrder,
+  side: PlaceSide,
 ): { heading: Heading; row: Row } | null {
   const trimmed = text.trimStart();
   for (const gap of trimmed.matchAll(/\s{2,}/g)) {
@@ -424,7 +449,7 @@ function readHeadedRow(
     if (!words.every((word) => HEADING_WORD.test(word))) continue;
     const heading = readHeading(label, before);
     if (heading === null) continue;
-    const row = readRow(trimmed.slice(gap.index), order);
+    const row = readRow(trimmed.slice(gap.index), order, side);
     if (row !== null) return { heading, row };
   }
   return null;
@@ -626,24 +651,52 @@ function readName(lines: readonly Line[]): string {
   return name.replace(SHEET_WORDS, "").trim() === "" ? "" : name.slice(0, 200);
 }
 
+/**
+ * What a header row says of the place column: its side of the total, null when it names no place.
+ * Undefined when the line is no header row.
+ */
+function headerSide(line: string): PlaceSide | null | undefined {
+  if (line.split(/\s+/).filter((word) => HEADER_WORD.test(word)).length < 2) return undefined;
+  const place = PLACE_WORD.exec(line);
+  if (place === null) return null;
+  const score = SCORE_WORD.exec(line);
+  if (score === null) return "unknown";
+  return score.index < place.index ? "after" : "before";
+}
+
+/**
+ * Whether a line holds what a row does: two short cells of words (a name, a club) and a number.
+ * A dated line or a sentence is not one.
+ */
+function looksLikeRow(line: string): boolean {
+  if (DATE_MONTH_FIRST.test(line) || DATE_DAY_FIRST.test(line)) return false;
+  const cells = cellsOf(line);
+  return (
+    cells.every((cell) => cell.length <= 40) &&
+    cells.filter((cell) => /\p{L}{2}/u.test(cell)).length >= 2 &&
+    cells.some((cell) => TOTAL.test(cell))
+  );
+}
+
 /** Reads the `pdftotext -layout` text of one hand-made result list. */
 export function parseResultList(text: string): ParsedBooklet {
   const pages: Line[][] = [[]];
+  const problems: BookletProblem[] = [];
   for (const [index, raw] of text.split("\n").entries()) {
     let rest = raw;
     while (rest.startsWith("\f")) {
       pages.push([]);
       rest = rest.slice(1);
     }
-    if (rest.length <= MAX_LINE_LENGTH) {
-      pages[pages.length - 1].push({ no: index + 1, text: rest.trimEnd() });
-    }
+    rest = rest.trimEnd();
+    if (rest.length > MAX_LINE_LENGTH) {
+      problems.push({ line: index + 1, reason: `line too long: ${rest.length} characters` });
+    } else pages[pages.length - 1].push({ no: index + 1, text: rest });
   }
   const events: BookletEvent[] = [];
   // Per sex, board and age group: the event its next rows go to, and the heading that opened it.
   const current = new Map<string, BookletEvent>();
   const headedBy = new Map<BookletEvent, Heading>();
-  const problems: BookletProblem[] = [];
   let rows = 0;
   let unread = 0;
   // Headings with rows and no sex, by title: the first such row's line.
@@ -670,19 +723,24 @@ export function parseResultList(text: string): ParsedBooklet {
     break;
   }
   // Without a column named for places, a bare number beside a total can be a fee or a count.
-  const placeColumn = all.some(({ text: line }) =>
-    /(?<![\p{L}])(?:place|rank|rang|position|classement)(?![\p{L}])/iu.test(line),
-  );
+  // Until a header row is met, the first one that names places stands for the rows above it.
+  let side: PlaceSide | null = null;
+  for (const { text: line } of all) {
+    side = headerSide(line) ?? null;
+    if (side !== null) break;
+  }
   for (const page of pages) {
     for (const [column, lines] of columnsOf(page).entries()) {
       let heading = headings[column] ?? headings[0] ?? empty;
       for (const { no, text: line } of lines) {
         if (line.trim() === "") continue;
         columns = boardColumns(line) ?? columns;
-        let row = readRow(line, order);
+        const header = headerSide(line);
+        if (header !== undefined) side = header;
+        let row = readRow(line, order, side ?? "unknown");
         if (row === null) {
           const label = DIVISION.exec(line);
-          const headed = readHeadedRow(line, heading, order);
+          const headed = readHeadedRow(line, heading, order, side ?? "unknown");
           if (headed === null) {
             const next = readHeading(line, heading);
             const trimmed = line.trim();
@@ -691,6 +749,10 @@ export function parseResultList(text: string): ParsedBooklet {
               if (label !== null) division = label[0].replace(/\s+/g, " ");
             } else if (DECIMAL.test(line)) {
               unread++;
+              problems.push({ line: no, reason: "unrecognized line" });
+            } else if (heading.sex !== null && looksLikeRow(line)) {
+              // Whole totals print no decimal; such a row must not go missing unsaid. It does not
+              // count against the file: entry sheets are full of them.
               problems.push({ line: no, reason: "unrecognized line" });
             } else if (label !== null && trimmed.length <= 60) {
               division = label[0].replace(/\s+/g, " ");
@@ -702,7 +764,7 @@ export function parseResultList(text: string): ParsedBooklet {
           }
           ({ row, heading } = headed);
         }
-        if (row.inferred && !placeColumn) {
+        if (row.inferred && side === null) {
           unread++;
           problems.push({ line: no, reason: "no column names the place" });
           continue;
