@@ -138,6 +138,8 @@ interface Row {
   club: string;
   total: number;
   exhibition: boolean;
+  /** The place is a bare number, told from the total only by its size. */
+  inferred: boolean;
   /** Set by a list that prints each diver's sex; then `group` and `category` can be too. */
   sex: Sex | null;
   group: string;
@@ -353,7 +355,8 @@ function readRow(text: string, order: NameOrder): Row | null {
     } else if (/\p{L}/u.test(cell)) words.push(cell);
     else return null;
   }
-  const scored = placeAndTotal(numbers, places.length > 0);
+  const inferred = places.length === 0;
+  const scored = placeAndTotal(numbers, !inferred);
   if (scored === null) return null;
   places.push(...scored[0]);
   if (places.length === 0 && medal !== null) places.push(medal);
@@ -387,6 +390,7 @@ function readRow(text: string, order: NameOrder): Row | null {
     sex,
     group,
     category,
+    inferred: inferred && medal === null,
   };
 }
 
@@ -587,6 +591,10 @@ export function parseResultList(text: string): ParsedBooklet {
     } else continue;
     break;
   }
+  // Without a column named for places, a bare number beside a total can be a fee or a count.
+  const placeColumn = all.some(({ text: line }) =>
+    /(?<![\p{L}])(?:place|rank|rang|position|classement)(?![\p{L}])/iu.test(line),
+  );
   for (const page of pages) {
     for (const [column, lines] of columnsOf(page).entries()) {
       let heading = headings[column] ?? headings[0] ?? empty;
@@ -615,6 +623,11 @@ export function parseResultList(text: string): ParsedBooklet {
             continue;
           }
           ({ row, heading } = headed);
+        }
+        if (row.inferred && !placeColumn) {
+          unread++;
+          problems.push({ line: no, reason: "no column names the place" });
+          continue;
         }
         const sex = row.sex ?? heading.sex;
         const apparatus =

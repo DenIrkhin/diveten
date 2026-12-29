@@ -162,6 +162,17 @@ Entry Fees: $50.00 per diver
     expect(booklet.problems).toEqual([]);
   });
 
+  test("takes no bare number for a place in a file that names no place column", () => {
+    const booklet = parseResultList(`
+Sample Registration Sheet
+Girls C - 3 metre
+Anna Example      Club     25      30
+Bea Sample        Club     20      30
+`);
+
+    expect(booklet.events).toEqual([]);
+  });
+
   test("leaves a meet management file that yields no events to its own reader", () => {
     const text = `Sample Open 2024
 Girls C - 3 metre
