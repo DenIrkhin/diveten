@@ -27,11 +27,12 @@ const ENTRY =
 const DIVE = /<td>\s*\d+-\s*<\/td>\s*<td>([^<]*)<\/td>\s*<td>([^<]*)<\/td>\s*<td>([^<]*)<\/td>/g;
 
 const SEXES: Record<string, Sex> = { Mens: "M", Womens: "F", Mixed: "X" };
-const ROUNDS: Record<string, Round> = {
-  Finals: "final",
-  "Semi-Finals": "semi",
-  Preliminaries: "prelim",
-};
+// Trials split their semifinals into `Semi-A` and `Semi-B`.
+const ROUNDS: ReadonlyArray<readonly [RegExp, Round]> = [
+  [/^Finals?$/, "final"],
+  [/^(?:Preliminaries|Preliminary|Prelims?)$/, "prelim"],
+  [/^Semi(?:-Finals|-[A-Z])$/, "semi"],
+];
 const ENTITIES: Record<string, string> = {
   "&nbsp;": " ",
   "&amp;": "&",
@@ -65,14 +66,16 @@ function givenName(printed: string): string {
 }
 
 /**
- * `FAMILY&nbsp;GIVEN`, or `FAMILY;FAMILY&nbsp;GIVEN;GIVEN` for a synchro pair (some pages separate
- * the given names with a comma); null when unclear.
+ * `FAMILY&nbsp;GIVEN`, or `FAMILY;FAMILY&nbsp;GIVEN;GIVEN` for a synchro pair; null when unclear.
+ * Some pages separate a pair's given names with a comma, or only with a space.
  */
 function diverNames(printed: string): string[] | null {
   const parts = printed.split("&nbsp;");
   if (parts.length !== 2) return null;
   const families = parts[0].split(";").map(text);
-  const givens = parts[1].split(families.length > 1 ? /[;,]/ : ";").map(text);
+  let givens = parts[1].split(families.length > 1 ? /[;,]/ : ";").map(text);
+  // With no separator, a pair's two given names are clear only when there are two words.
+  if (families.length === 2 && givens.length === 1) givens = givens[0].split(" ");
   if (families.length !== givens.length || families.some((family) => family === "")) return null;
   const names = families.map((family, i) =>
     givens[i] === "" ? family : `${family}, ${givenName(givens[i])}`,
@@ -111,7 +114,7 @@ function eventHeading(
     sex: SEXES[sexWord] ?? null,
     ageGroup: group.replace(/'/g, "").replace(/\s*\bGroup\b/, ""),
     apparatus,
-    round: ROUNDS[printedRound] ?? null,
+    round: ROUNDS.find(([pattern]) => pattern.test(printedRound))?.[1] ?? null,
     judges: null,
   };
   if (event.sex === null || event.apparatus === null || (event.round === null && printedRound)) {
