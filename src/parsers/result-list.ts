@@ -1035,7 +1035,7 @@ export function parseResultList(text: string): ParsedBooklet {
       headings.length = 0;
       division = "";
       columns = null;
-      combinedColumns = false;
+      combinedColumns = null;
     }
     for (const [column, lines] of columnsOf(page).entries()) {
       let heading = headings[column] ?? headings[0] ?? NO_HEADING;
