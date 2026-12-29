@@ -19,6 +19,7 @@ Aquatics.
 | plongeon.qc.ca season pages from 2010-11 on, found from the results index and a list of older season pages it no longer links (`/s/*.pdf`, each redirecting to Squarespace's file host `static1.squarespace.com`, and on the 2014-15 page 17 links straight to Plongeon Québec's own files on `static.squarespace.com` and `static1.squarespace.com`) | Quebec provincial and regional meets | ISS MMS results booklet (PDF), dive by dive | Nightly ingest job | No terms page. `robots.txt` allows `/s/`; `static1.squarespace.com` has no `robots.txt` (404); `static.squarespace.com` has none (404). |
 | diving.ca results page | National and international meets since 2017; links naming 2010 or later are read | PDF links, mostly ISS booklets | Nightly ingest job | No terms page. `robots.txt` allows everything. |
 | ISS RezMan archive (`integratedsports.net/diving/results.asp`) | International meets 2014–2025 | Framed HTML, one page per event (rank, name, nation, round scores, total) | Backfill once, then nightly | No terms page. `robots.txt` blocks only `/oca/`. |
+| Diving Plongeon Canada results database (`integratedsports.net/dpc/dpc/`) | 662 meets 1999–2025, of which `src/ingest/dpc-meets.ts` lists those no booklet was found for; those from 2010-11 on are read | HTML, one page per event (name, club, total, each dive's code, DD and points; no judge marks, no rank) | Nightly ingest job, newest first, at most 5 meets a run, one request every 2 s; a stored meet is never asked for again | No terms page seen. `robots.txt` blocks only `/oca/`. |
 | ISS-Live (`integratedsports.net/diving/live/`) | National meets in progress | One PDF per event (start list, dive list, results), plus an HTML fragment that its own page re-fetches every 10 s | Live poller | Same as above. Poll no faster than every 10 s. |
 | World Aquatics | International senior and junior | JSON (`api.worldaquatics.com`) | **Not used** | Terms §3 forbid robots and data mining. Link out instead. |
 
@@ -31,6 +32,7 @@ flowchart LR
   PQ["plongeon.qc.ca season pages<br/>(from the results index)"] --> JOB
   DC["diving.ca PDFs"] --> JOB
   RZ["ISS RezMan HTML"] --> JOB
+  DB["DPC results database HTML"] --> JOB
   JOB["Ingest job<br/>Formik pinned chat, nightly<br/>Bun + pdftotext"] -->|"raw PDF + parsed JSON + token"| API
   ISSL["ISS-Live"] --> LIVE
   subgraph W["Worker: diveten"]
@@ -50,6 +52,11 @@ flowchart LR
 
 One Worker holds the API, the cron handler, the Durable Object class and the web app's static files.
 That is one deploy unit and one `wrangler.jsonc`.
+
+A database meet is stored like a booklet: its original in R2 is the content of its event pages (under
+the booklet's `.pdf` key, which a re-read recognises by its content), and `source_file.url` is the
+meet's page. An entry's rank is its place by total, a dive holds no scores (`check_status` `skipped`),
+and the publish step leaves such a meet to the owner.
 
 The newest season page on plongeon.qc.ca also gives the season calendar: the ingest job sends its meets
 with `PUT /api/ingest/calendar` and the app shows them in the Calendrier tab.
@@ -444,7 +451,7 @@ sequenceDiagram
 - Phones poll every 10 s. No WebSockets until polling proves too slow. Sepay made the same call
   (decision 29).
 
-- Only published meets (`meet.published = 1`) and non-hidden entries (`NOT_HIDDEN`: entry has no participant with `hidden = 1`) appear in results. A meet that starts on or after 2026-08-15 (`AUTO_PUBLISH_FROM` in `worker/auto-publish.ts`) is published by the nightly's publish step once it is parsed, has events and passes every check the admin Meets list shows, and so is a meet of any date in a province other than Quebec that `PROVINCES_PUBLIC` lists; any other meet before that date, a meet with no start date and a meet that fails a check wait for the owner, who also unpublishes; the nightly report names the reason of each meet it leaves alone and says how many fall 2026 meets are already published. A whole entry is suppressed if any participant (including a synchronised partner) is hidden. A re-read that creates a diver in a meet that held a hidden athlete inserts that diver hidden with `hidden_by_reread = 1`; /admin/status lists it until the owner keeps it hidden or unhides it, and either click clears the flag.
+- Only published meets (`meet.published = 1`) and non-hidden entries (`NOT_HIDDEN`: entry has no participant with `hidden = 1`) appear in results. A meet that starts on or after 2026-08-15 (`AUTO_PUBLISH_FROM` in `worker/auto-publish.ts`) is published by the nightly's publish step once it is parsed, has events and passes every check the admin Meets list shows, and so is a meet of any date in a province other than Quebec that `PROVINCES_PUBLIC` lists; a meet read from the results database, any other meet before that date, a meet with no start date and a meet that fails a check wait for the owner, who also unpublishes; the nightly report names the reason of each meet it leaves alone and says how many fall 2026 meets are already published. A whole entry is suppressed if any participant (including a synchronised partner) is hidden. A re-read that creates a diver in a meet that held a hidden athlete inserts that diver hidden with `hidden_by_reread = 1`; /admin/status lists it until the owner keeps it hidden or unhides it, and either click clears the flag.
 - Club and meet counts represent distinct participants and distinct published meets through visible entries only; private-only clubs answer 404.
 - Results app pages and API responses send `Cache-Control: no-store` and `X-Robots-Tag: noindex`, under strict CSP (`default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`).
 - Public athlete profile pages end with the note "To hide this profile, write to the address given in the privacy policy." / "Pour masquer ce profil, écrivez à l'adresse donnée dans la politique de confidentialité." and a link to `/privacy` (`/privacy#en` in English); no `mailto:` or email address is exposed. `/settings` shows the same note for any profile and links `/privacy` and `/support` (`#en` in English). A hidden athlete (`diver.hidden = 1`), or an athlete seen only in unpublished meets, appears nowhere in the public app, search or the diver index (`/athletes/index.json`). A phone that saved such a page for offline viewing deletes its copy the next time it opens that page online; other saved pages that listed the athlete refresh only when they are opened online. A phone's saved diver index, the web page's or the app's, drops such an athlete at its next daily refresh.

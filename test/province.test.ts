@@ -61,6 +61,7 @@ describe("province booklets", () => {
     ["Invitation", "Ottawa, Ontario", "https://www.plongeon.qc.ca/s/a.pdf", "QC"],
     ["Espoir Blainville 2025", "", URL_UNTOLD, "QC"],
     ["Competition Regionale 2026", "Saint-Jean, Qc", URL_UNTOLD, "QC"],
+    ["World Series 3", "London, GBR", URL_UNTOLD, "QC"],
     [
       "Winter Meet",
       "Aquatic Centre",
