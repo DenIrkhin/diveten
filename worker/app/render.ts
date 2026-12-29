@@ -1090,7 +1090,9 @@ export function renderMeetPage(
   try {
     const parsed = new URL(meet.source_url);
     if (parsed.protocol === "http:" || parsed.protocol === "https:") {
-      pdfLink = `<p class="pdf-link-wrap"><a href="${escapeHtml(parsed.href)}" class="btn-pdf" target="_blank" rel="noopener noreferrer">${escapeHtml(t.originalPdf)}</a></p>`;
+      // The federation's results database links a meet's page, not a PDF.
+      const label = parsed.pathname.endsWith(".asp") ? t.originalPages : t.originalPdf;
+      pdfLink = `<p class="pdf-link-wrap"><a href="${escapeHtml(parsed.href)}" class="btn-pdf" target="_blank" rel="noopener noreferrer">${escapeHtml(label)}</a></p>`;
     }
   } catch {
     pdfLink = "";
@@ -1493,7 +1495,9 @@ export function renderDivesPage(
             : `${escapeHtml(codeText)}<span class="dive-name"><span class="dive-name-sep"> · </span>${escapeHtml(nameText)}</span>`
         }</a>`,
         "dive-col-dd num": `<span class="dive-cell-label">${escapeHtml(t.scoreDd)} </span>${dv.dd.toFixed(1)}`,
-        "dive-col-scores": `<span class="dive-cell-label">${escapeHtml(t.colScores)} </span><div class="scores-wrap">${scoresHtml}</div>`,
+        "dive-col-scores": scoresHtml
+          ? `<span class="dive-cell-label">${escapeHtml(t.colScores)} </span><div class="scores-wrap">${scoresHtml}</div>`
+          : "",
         "dive-col-penalty num": penaltyText
           ? `<span class="dive-cell-label">${escapeHtml(t.scorePenalty)} </span>${escapeHtml(penaltyText)}`
           : "",
