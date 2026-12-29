@@ -205,6 +205,8 @@ function undated(line: string): string {
 interface Line {
   no: number;
   text: string;
+  /** A row of a sheet or of a document's table, marked `\v`: its cells stand apart. */
+  tabled?: boolean;
 }
 
 /** A board, `both` for the two springboards together, or null when none is named. */
@@ -495,10 +497,12 @@ function isHeaderRow(line: string): boolean {
  * How a line orders the names in the rows under it: by its two name columns, `unknown` for a
  * header row with one name column, null when it says nothing of names.
  */
-function nameOrder(line: string): NameOrder | null {
-  if (SPACED_TITLES.test(line)) return CLUB_COLUMN.test(line) ? "spaced" : "spaced-bare";
+function nameOrder(line: string, tabled = false): NameOrder | null {
+  // Cells stand three spaces apart, so titles one space apart are one cell's and head one column.
+  const spaced = SPACED_TITLES.test(line);
+  if (spaced && !tabled) return CLUB_COLUMN.test(line) ? "spaced" : "spaced-bare";
   const first = NAME_TITLE.exec(line)?.[1];
-  if (first !== undefined && !ONE_NAME_COLUMN.test(line)) {
+  if (!spaced && first !== undefined && !ONE_NAME_COLUMN.test(line)) {
     const firstName = /^(?:first|pr)/i.test(first);
     if ((firstName ? LAST_TITLE : FIRST_TITLE).test(line)) {
       const bare = CLUB_COLUMN.test(line) ? "" : "-bare";
@@ -827,14 +831,14 @@ function columnsOf(page: readonly Line[]): (readonly Line[])[] {
   for (const line of page) {
     const { no, text } = line;
     const at = divide(text, columns);
-    if (at > 0) left.push(at === text.length ? line : { no, text: text.slice(0, at) });
+    if (at > 0) left.push(at === text.length ? line : { ...line, text: text.slice(0, at) });
     const label = columns.headed ? MARGIN_LABEL.exec(text.slice(0, at))?.[1] : undefined;
     const rest = at < text.length ? text.slice(at) : "";
     if (label !== undefined && !F_WORDS.test(rest) && !M_WORDS.test(rest)) {
       right.push({ no, text: label });
     }
     // Padding keeps every column where the page printed it, for a third list.
-    if (rest !== "") right.push({ no, text: " ".repeat(at) + rest });
+    if (rest !== "") right.push({ ...line, text: " ".repeat(at) + rest });
   }
   return [left, ...columnsOf(right)];
 }
@@ -971,7 +975,8 @@ function looksLikeRow(line: string): boolean {
 /** Reads the `pdftotext -layout` text of one hand-made result list. */
 export function parseResultList(text: string): ParsedBooklet {
   const pages: Line[][] = [[]];
-  // The pages that are a workbook's next sheet (`\v`): nothing above one heads its rows.
+  // The pages holding rows of cells (`\v`), a workbook's sheets: nothing above one heads its rows.
+  // A document is one page, so its tables are headed as before.
   const sheets = new Set<Line[]>();
   const problems: BookletProblem[] = [];
   for (const [index, raw] of text.split("\n").entries()) {
@@ -980,14 +985,15 @@ export function parseResultList(text: string): ParsedBooklet {
       pages.push([]);
       rest = rest.slice(1);
     }
-    if (rest.startsWith("\v")) {
+    const tabled = rest.startsWith("\v");
+    if (tabled) {
       sheets.add(pages[pages.length - 1]);
       rest = rest.slice(1);
     }
     rest = rest.trimEnd();
     if (rest.length > MAX_LINE_LENGTH) {
       problems.push({ line: index + 1, reason: `line too long: ${rest.length} characters` });
-    } else pages[pages.length - 1].push({ no: index + 1, text: rest });
+    } else pages[pages.length - 1].push({ no: index + 1, text: rest, tabled });
   }
   const events: BookletEvent[] = [];
   // Per sex, board and age group: the event its next rows go to, and the heading that opened it.
@@ -1010,8 +1016,8 @@ export function parseResultList(text: string): ParsedBooklet {
   // As with the place column below, the first header row that titles names stands for the rows
   // above it.
   let order: NameOrder = "unknown";
-  for (const { text: line } of all) {
-    const named = nameOrder(line);
+  for (const { text: line, tabled } of all) {
+    const named = nameOrder(line, tabled);
     if (named === null) continue;
     order = named;
     break;
@@ -1033,13 +1039,13 @@ export function parseResultList(text: string): ParsedBooklet {
     }
     for (const [column, lines] of columnsOf(page).entries()) {
       let heading = headings[column] ?? headings[0] ?? NO_HEADING;
-      for (const { no, text: printed } of lines) {
+      for (const { no, text: printed, tabled } of lines) {
         const line = undated(printed);
         if (line.trim() === "") continue;
         columns = boardColumns(line) ?? columns;
         const header = headerSide(line);
         if (header !== undefined) side = header;
-        order = nameOrder(line) ?? order;
+        order = nameOrder(line, tabled) ?? order;
         if (isHeaderRow(line)) combinedColumns = combinedBy(line);
         const diverAt = DIVER_COLUMN.exec(line)?.index;
         const clubAt = CLUB_COLUMN.exec(line)?.index;

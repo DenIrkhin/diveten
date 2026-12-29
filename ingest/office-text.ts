@@ -2,9 +2,10 @@ import { inflateRawSync } from "node:zlib";
 
 // Turns an Excel workbook (.xlsx) or a Word document (.docx) into the text `parseBooklet` reads:
 // one line per row or paragraph, cells apart by three spaces and, in a sheet, padded to their
-// column, so that side-by-side lists stay side by side. Each sheet starts a page. Only what a
-// reader sees is read: hidden sheets, rows and columns are left out. Formulas are taken as last
-// computed, and a date cell prints as `May 3, 2019`.
+// column, so that side-by-side lists stay side by side. A line of cells (a sheet's row, a table's
+// row) starts with `\v`. Each sheet starts a page. Only what a reader sees is read: hidden sheets,
+// rows and columns are left out. Formulas are taken as last computed, and a date cell prints as
+// `May 3, 2019`.
 
 /** Longest one file inside the zip may unpack to. */
 const MAX_PART_BYTES = 32 * 1024 * 1024;
@@ -209,10 +210,15 @@ function workbookText(part: ReadPart, workbook: string): string {
     const target = targets.get(/\br:id="([^"]+)"/.exec(sheet[0])?.[1] ?? "");
     if (target === undefined) continue;
     const xml = part(target.startsWith("/") ? target.slice(1) : `xl/${target}`);
-    if (xml !== null) pages.push(sheetLines(xml, book).join("\n"));
+    if (xml !== null) {
+      pages.push(
+        sheetLines(xml, book)
+          .map((line) => `\v${line}`)
+          .join("\n"),
+      );
+    }
   }
-  // `\v` marks a page that is a sheet, which the list reader heads afresh.
-  return pages.join("\n\f\v");
+  return pages.join("\n\f");
 }
 
 /** A document's paragraphs as lines, and each table row as one line of its cells. */
@@ -222,10 +228,10 @@ function documentText(xml: string): string {
     /<w:tr\b[\s\S]*?<\/w:tr>|<w:p\b[^>]*?(?:\/>|>[\s\S]*?<\/w:p>)/g,
   )) {
     const text = block[0].startsWith("<w:tr")
-      ? [...block[0].matchAll(/<w:tc>[\s\S]*?<\/w:tc>/g)]
+      ? `\v${[...block[0].matchAll(/<w:tc>[\s\S]*?<\/w:tc>/g)]
           .map((cell) => oneLine(textOf(cell[0].replace(/<\/w:p>/g, "<w:t> </w:t></w:p>"))))
           .filter((cell) => cell !== "")
-          .join("   ")
+          .join("   ")}`
       : textOf(block[0].replace(/<w:tab\/>/g, "<w:t>\t</w:t>"));
     lines.push(text);
   }

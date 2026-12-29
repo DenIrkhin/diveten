@@ -129,8 +129,8 @@ describe("spreadsheet and document results", () => {
     );
 
     expect(text.split("\n").map((line) => line.split(/\s{3,}/))).toEqual([
-      ["Sample Meet", "May 3, 2019"],
-      ["Anna Example", "12.5"],
+      ["\vSample Meet", "May 3, 2019"],
+      ["\vAnna Example", "12.5"],
     ]);
   });
 
@@ -152,13 +152,37 @@ describe("spreadsheet and document results", () => {
         return extractResultsText(saved, 1000, path);
       };
 
-      expect(await read("/results.xlsx")).toBe("Sample Results 2019");
+      expect(await read("/results.xlsx")).toBe("\vSample Results 2019");
       expect(await read("/results-broken.xlsx")).toBe("");
       await expect(read("/results-blocked.xlsx")).rejects.toThrow("first bytes");
     } finally {
       server.stop(true);
       await rm(dir, { recursive: true, force: true });
     }
+  });
+
+  test("reads name titles one space apart as one column in a sheet's cells", () => {
+    const booklet = parseBooklet(
+      officeText(
+        workbook([
+          {
+            rows: [
+              ["Sample Invitational 2019"],
+              ["Girls C 3m"],
+              ["Place", "First Name Last Name", "Club", "Score"],
+              [1, "Anna Example", "Kelowna Divers", 101.5],
+              [2, "EXAMPLE BEA", "WRD", 91.5],
+            ],
+          },
+        ]),
+      ),
+    );
+
+    expect(booklet.problems).toEqual([]);
+    expect(booklet.events[0].entries.map((e) => [e.divers[0], e.club, e.total])).toEqual([
+      ["Anna Example", "Kelowna Divers", 101.5],
+      ["EXAMPLE BEA", "WRD", 91.5],
+    ]);
   });
 
   test("heads no sheet's rows by another sheet's division or heading", () => {
@@ -206,7 +230,7 @@ describe("spreadsheet and document results", () => {
       }),
     );
 
-    expect(text).toBe("Sample Memorial 2015\nGirls F - 1 metre\n1   Anna Example   FVD   101.25");
+    expect(text).toBe("Sample Memorial 2015\nGirls F - 1 metre\n\v1   Anna Example   FVD   101.25");
   });
 
   test("discovers a workbook only when its link names results", async () => {
