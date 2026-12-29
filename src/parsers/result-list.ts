@@ -35,6 +35,12 @@ const F_WORDS =
   /(?<![\p{L}])(?:girls?|filles?|women(?:[`'’]?s)?|woman|femmes?|female)(?![\p{L}])/iu;
 const M_WORDS = /(?<![\p{L}])(?:boys?|gar[cç]ons?|gars|men(?:[`'’]?s)?|hommes?|male)(?![\p{L}])/iu;
 const X_WORDS = /(?<![\p{L}])(?:mixed|mixte)(?![\p{L}])/iu;
+// A heading of both sexes: the two words and what joins them (`Girls & Boys`).
+const SEX_PAIR = new RegExp(
+  `(?:${F_WORDS.source}|${M_WORDS.source})\\s*(?:&|\\+|/|and(?![\\p{L}])|et(?![\\p{L}]))\\s*(?=${F_WORDS.source}|${M_WORDS.source})`,
+  "giu",
+);
+const SEX_WORDS = new RegExp(`${F_WORDS.source}|${M_WORDS.source}`, "giu");
 // Masters age classes written with a sex letter: `M 75-79`, `F80-84`, `W 30-39`, `M50+`.
 const AGE_CODE =
   /^(?:(?:masters?)\s+)?([MFW])(?=\s?(?:<\s?\d{2}|-\s?(?:<\s?)?\d{2}|\d{2}(?:\s?-\s?\d{2}|\+|-)(?!\d)))/i;
@@ -92,11 +98,15 @@ const GLUED_BOARD = /(?<![\p{L}])([A-F])([135]\s?m)(?![\p{L}])/iu;
 const NAME =
   /^\p{L}[\p{L}\p{M}'’".-]*(?:(?:,\s*|\s*\/\s*|\s+(?:-\s+)?)[\p{L}(][\p{L}\p{M}'’".()-]*)+$/u;
 // A club written as its initials.
-const CLUB_CODE = /^(?:\p{Lu}{2,6}|iDive)$/u;
+const CODE = String.raw`(?:\p{Lu}{2,6}|iDive)`;
+const CLUB_CODE = new RegExp(`^${CODE}$`, "u");
 const CLUB_LEGEND = /(?<![\p{L}])(\p{Lu}{2,6})\s?=/gu;
 // A mixed-case name that ends in a code, after two words or glued: a surname, or a club the file
 // prints nowhere else.
-const TRAILING_CODE = /^(?=.*\p{Ll})(?:.+\s.+\s|.*\p{Ll})\p{Lu}{3,5}$/u;
+const TRAILING_CODE = new RegExp(String.raw`^(?=.*\p{Ll})(?:.+\s.+\s|.*\p{Ll})${CODE}$`, "u");
+// A code after two words of a name, one space apart, and one that touches the second word.
+const SPACED_CODE = new RegExp(String.raw`^(.+\s.+)\s(${CODE})$`, "u");
+const GLUED_CODE = new RegExp(String.raw`^(.*\s\p{Lu}\p{Ll}+)(${CODE})$`, "u");
 const NO_CLUBS: ReadonlySet<string> = new Set();
 // Both names under one column title (`Last Name, First Name`, `Nom et prénom`) order no two columns.
 const ONE_NAME_COLUMN =
@@ -314,6 +324,9 @@ function readHeading(text: string, before: Heading): Heading | null {
   } else if (X_WORDS.test(rest)) {
     sex = "X";
     rest = rest.replace(X_WORDS, " ");
+  } else if (F_WORDS.test(rest) && M_WORDS.test(rest)) {
+    sex = "X";
+    rest = rest.replace(SEX_PAIR, "").replace(SEX_WORDS, " ");
   } else if (F_WORDS.test(rest)) {
     sex = "F";
     rest = rest.replace(F_WORDS, " ");
@@ -378,7 +391,7 @@ function cellsOf(text: string, clubs: ReadonlySet<string> | null = null): string
   }
   // A club that touches a full-width name (`ExampleKSDC`), and a club after an age group's words.
   return cells.flatMap((cell) => {
-    const glued = /^(.*\s\p{Lu}\p{Ll}+)(iDive|\p{Lu}{3,5})$/u.exec(cell);
+    const glued = GLUED_CODE.exec(cell);
     // `McTEST` is a surname unless the file prints `TEST` as a club.
     if (glued !== null && (clubs === null || glued[2] === "iDive" || clubs.has(glued[2]))) {
       return [glued[1], glued[2]];
@@ -519,7 +532,13 @@ function readRow(text: string, layout: Layout = NO_HEADER): Row | null {
   let name = words[0];
   // Three words under a header that orders two name columns: first, last and club.
   const bare = order.endsWith("-bare");
-  const split = order !== "unknown" && sexed && words.length === (bare ? 2 : 3);
+  // With no club column, two cells are the two names; with one, three are, the club last.
+  const split = order !== "unknown" && words.length === (bare ? 2 : 3) && (bare || sexed);
+  // Two cells beside a club column are two names or a name and a club: a cell of two words does
+  // not say which, so the row is reported.
+  if (order !== "unknown" && !bare && words.length === 2 && words.some((w) => /\s/.test(w))) {
+    return null;
+  }
   // `Last,First` is a whole name, and a lone code beside a lone word is a club, not a last name.
   const apart =
     words.length >= 2 &&
@@ -538,15 +557,20 @@ function readRow(text: string, layout: Layout = NO_HEADER): Row | null {
   }
   let club = words[1] ?? "";
   // A full-width name leaves one space before its club: `Anna Example WRD`.
-  const tight = /^(.+\s.+)\s(\p{Lu}{3,5})$/u.exec(name);
-  // An all-capitals name ends in a surname, not a code, and so does a code printed nowhere else.
-  if (words.length === 1 && tight !== null && /\p{Ll}/u.test(tight[1])) {
-    if (layout.clubs.has(tight[2])) [, name, club] = tight;
+  const tight = words.length === 1 ? SPACED_CODE.exec(name) : null;
+  // `iDive` is no surname. An all-capitals name ends in a surname, not a code, and so does a code
+  // printed nowhere else.
+  if (
+    tight !== null &&
+    (tight[2] === "iDive" || (/\p{Ll}/u.test(tight[1]) && layout.clubs.has(tight[2])))
+  ) {
+    [, name, club] = tight;
   }
   // No club is written with a number: one may be a birth year or a date in a form not listed above.
   if (/\d/.test(club)) club = "";
   if (words.length > 2 || name.length > 80 || club.length > 64 || !NAME.test(name)) return null;
   if (name.split(/\s+/).every((word) => HEADER_WORD.test(word))) return null;
+  const last = name.slice(name.lastIndexOf(" ") + 1);
   return {
     place: places[0],
     divers: name.split(/\s*\/\s*/),
@@ -558,7 +582,8 @@ function readRow(text: string, layout: Layout = NO_HEADER): Row | null {
     category,
     board,
     inferred: inferred && medal === null,
-    clubInName: club === "" && TRAILING_CODE.test(name),
+    clubInName:
+      club === "" && (TRAILING_CODE.test(name) || (last !== name && layout.clubs.has(last))),
   };
 }
 
@@ -859,7 +884,7 @@ export function parseResultList(text: string): ParsedBooklet {
       ? /(?<![\p{L}])(?:last\s?name|nom)(?![\p{L}])/iu
       : /(?<![\p{L}])(?:first\s?name|pr[eé]nom)(?![\p{L}])/iu;
     if (!other.test(line) || ONE_NAME_COLUMN.test(line)) continue;
-    const bare = /(?<![\p{L}])club(?![\p{L}])/iu.test(line) ? "" : "-bare";
+    const bare = CLUB_COLUMN.test(line) ? "" : "-bare";
     order = /^(?:first|pr)/i.test(first) ? `first-last${bare}` : `last-first${bare}`;
     break;
   }

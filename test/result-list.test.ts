@@ -491,6 +491,69 @@ Girls C 3m
     ]);
   });
 
+  test("asks about short, long and iDive codes, and splits one the file prints as a club", () => {
+    const booklet = parseResultList(`
+Sample Invitational 2019
+Girls C 3m
+  1   Anna Example WR      101.5
+  2   Bea Sample WRDIVE      91.5
+  3   Anna WR      81.5
+  4   Cleo InventedKC      71.5
+  5   Dana Madeup iDive      61.5
+  6   ELLE PRETEND iDive      51.5
+  7   Faye Notreal      WR      41.5
+  8   Gwen Fictive GO      31.5
+`);
+
+    expect(rows(booklet.events[0]).map((r) => [r[1], r[2]])).toEqual([
+      ["Anna Example", "WR"],
+      ["Bea Sample WRDIVE", ""],
+      ["Anna WR", ""],
+      ["Cleo InventedKC", ""],
+      ["Dana Madeup", "iDive"],
+      ["ELLE PRETEND", "iDive"],
+      ["Faye Notreal", "WR"],
+      ["Gwen Fictive GO", ""],
+    ]);
+    expect(booklet.problems.map((p) => p.line)).toEqual([5, 6, 7, 11]);
+  });
+
+  test("never takes a two-word surname for the diver and the first name for the club", () => {
+    const sheet = (header: string, row: string) =>
+      parseResultList(`
+Sample Regional Final 2024
+Filles 1m
+${header}
+Van Example   Anna        471          1
+${row}
+`);
+
+    for (const header of [
+      "Nom         Prénom      Cumulatif    Classement",
+      "Nom         Prénom      Team      Cumulatif    Classement",
+    ]) {
+      const booklet = sheet(header, "Sample        Bea         462          2");
+      const bare = !header.includes("Team");
+      expect(rows(booklet.events[0])).toEqual([
+        ...(bare ? [[1, "Van Example, Anna", "", 471]] : []),
+        [2, "Sample, Bea", "", 462],
+      ]);
+      expect(booklet.problems.map((p) => p.line)).toEqual(bare ? [] : [5]);
+    }
+  });
+
+  test("files a heading of both sexes as neither girls nor boys", () => {
+    for (const title of ["Girls & Boys E 1m", "Men's and Women's E 1m", "Filles et garçons E 1m"]) {
+      const booklet = parseResultList(`
+Sample Invitational 2019
+${title}
+  1   Anna Example      WRD     101.50
+`);
+
+      expect(heads(booklet.events)).toEqual([["X", "1m", "E"]]);
+    }
+  });
+
   test("swaps a leading club back when one column holds the whole name", () => {
     for (const column of ["Last Name, First Name", "Nom et prénom"]) {
       const booklet = parseResultList(`
