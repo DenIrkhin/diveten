@@ -563,8 +563,10 @@ function readRow(text: string, layout: Layout = NO_HEADER): Row | null {
       // A second letter `F` is the age group.
       if (sex === null) sex = /^m/i.test(cell) ? "M" : "F";
       else group = cell.toUpperCase();
-    } else if (sexed && BOARD_CELL.test(cell)) board = cell.startsWith("1") ? "1m" : "3m";
-    else if (sexed && /^(?:[A-E]|\d{2}\s?-\s?\d{2}|\d{2}\+)$/.test(cell)) group = cell;
+    } else if (sexed && BOARD_CELL.test(cell)) {
+      const named: Board = cell.startsWith("1") ? "1m" : "3m";
+      board = board === null || board === named ? named : "both";
+    } else if (sexed && /^(?:[A-E]|\d{2}\s?-\s?\d{2}|\d{2}\+)$/.test(cell)) group = cell;
     else if (sexed && CATEGORY_CELL.test(cell)) category = cell;
     else if (EXHIBITION.test(cell)) exhibition = true;
     else if (ORDINAL.test(cell)) places.push(Number(ORDINAL.exec(cell)?.[1]));
