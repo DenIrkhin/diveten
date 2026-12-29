@@ -94,15 +94,18 @@ const NAME =
 // A club written as its initials.
 const CLUB_CODE = /^(?:\p{Lu}{2,6}|iDive)$/u;
 const CLUB_LEGEND = /(?<![\p{L}])(\p{Lu}{2,6})\s?=/gu;
+// A mixed-case name that ends in a code, after two words or glued: a surname, or a club the file
+// prints nowhere else.
+const TRAILING_CODE = /^(?=.*\p{Ll})(?:.+\s.+\s|.*\p{Ll})\p{Lu}{3,5}$/u;
 const NO_CLUBS: ReadonlySet<string> = new Set();
 // Both names under one column title (`Last Name, First Name`, `Nom et prénom`) order no two columns.
 const ONE_NAME_COLUMN =
   /(?<![\p{L}])(?:first\s?name|last\s?name|pr[eé]nom|nom) ?(?:,|\/|&|\+| et | and ) ?(?:first\s?name|last\s?name|pr[eé]nom|nom)(?![\p{L}])/iu;
 // The columns of a header row that say where a row's place and total stand.
 const PLACE_WORD = /(?<![\p{L}])(?:place|rank|rang|position|classement)(?![\p{L}])/iu;
-// `Final Rank` names the place column, not the score's.
+// `Final Rank` names the place column, not the score's; `Final` and `Rank` set apart are two columns.
 const SCORE_WORD =
-  /(?<![\p{L}])(?:scores?|points?|pts|total|cumulatif|results?|r[eé]sultats?|final(?!\s*(?:place|rank|rang|position|classement))|pointage)(?![\p{L}])/iu;
+  /(?<![\p{L}])(?:scores?|points?|pts|total|cumulatif|results?|r[eé]sultats?|final(?! ?(?:place|rank|rang|position|classement))|pointage)(?![\p{L}])/iu;
 const DIVER_COLUMN = /(?<![\p{L}])(?:diver|name|athl[eè]te|nom)(?![\p{L}])/iu;
 const CLUB_COLUMN = /(?<![\p{L}])(?:club|team)(?![\p{L}])/iu;
 // Column words of a header row (`Place Name Team Score`), in English and French.
@@ -208,6 +211,8 @@ interface Row {
   group: string;
   category: string;
   board: Apparatus | null;
+  /** No club was read and the name ends in what may be one. */
+  clubInName: boolean;
 }
 
 const isoDate = (year: string, month: string, day: string): string =>
@@ -553,6 +558,7 @@ function readRow(text: string, layout: Layout = NO_HEADER): Row | null {
     category,
     board,
     inferred: inferred && medal === null,
+    clubInName: club === "" && TRAILING_CODE.test(name),
   };
 }
 
@@ -945,6 +951,7 @@ export function parseResultList(text: string): ParsedBooklet {
           continue;
         }
         rows++;
+        if (row.clubInName) problems.push({ line: no, reason: "club may be part of the name" });
         // A row that prints its sex may leave the age group to its heading.
         const inherited = heading.sex === null || heading.sex === row.sex ? heading.ageGroup : "";
         const named = row.sex === null ? heading.ageGroup : row.group || inherited;

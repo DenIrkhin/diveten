@@ -467,6 +467,30 @@ Girls C 3m
     ]);
   });
 
+  test("asks the owner about a code left in a name, glued or after one space", () => {
+    const booklet = parseResultList(`
+Sample Invitational 2019
+Girls C 3m
+  1   Anna Example WRD      101.5
+  2   Cleo InventedKSDC      91.5
+  3   Bea LEE      81.5
+  4   DANA MARIE ROY      71.5
+  5   Elle Marie ROY      WRDS      61.5
+`);
+
+    expect(rows(booklet.events[0]).map((r) => r[1])).toEqual([
+      "Anna Example WRD",
+      "Cleo InventedKSDC",
+      "Bea LEE",
+      "DANA MARIE ROY",
+      "Elle Marie ROY",
+    ]);
+    expect(booklet.problems).toEqual([
+      { line: 4, reason: "club may be part of the name" },
+      { line: 5, reason: "club may be part of the name" },
+    ]);
+  });
+
   test("swaps a leading club back when one column holds the whole name", () => {
     for (const column of ["Last Name, First Name", "Nom et prénom"]) {
       const booklet = parseResultList(`
