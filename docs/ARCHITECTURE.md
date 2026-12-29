@@ -124,8 +124,8 @@ Parser rules taken from real booklets:
 
 - A penalty follows the points: `17.85 -2`. The printed scores are before the penalty; 2 comes off
   each counted score: (5.5 + 5.5 + 5.5 − 3 × 2) × 1.7 = 17.85.
-- The parser skips any line over 512 characters (after leading form feeds and trailing blanks are
-  cut) with a `line too long: <n> characters` problem; its form feeds still break pages. A skipped
+- The booklet parser skips any line over 512 characters (after leading form feeds and trailing blanks
+  are cut; the hand-made list reader allows 1,024) with a `line too long: <n> characters` problem; its form feeds still break pages. A skipped
   line that starts like a ranked entry heading still ends the previous entry, so the next dives
   cannot be assigned to it. The entry patterns cap a name at 120 characters and a club at 64, and
   end each name or club on a non-space. Team and individual dive patterns take padding inside the
