@@ -306,6 +306,10 @@ Girls C 3m   born 12/04/1999
   3   Cleo Invented     WRD 1999-05-03  43.5
   4   Dana Madeup 3 mai 1998 WRD        42.5
   5   Elle Pretend      05/03/97        41.5
+  6   Faye Notreal      WRD 3 May 99    40.5
+  7   Gwen Fictive      May 3, 99       39.5
+  8   Hope Fabled       3.5.99          38.5
+  9   Iris Unreal       Born 1999       37.5
 `);
 
     expect(rows(booklet.events[0])).toEqual([
@@ -314,6 +318,10 @@ Girls C 3m   born 12/04/1999
       [3, "Cleo Invented", "WRD", 43.5],
       [4, "Dana Madeup", "WRD", 42.5],
       [5, "Elle Pretend", "", 41.5],
+      [6, "Faye Notreal", "WRD", 40.5],
+      [7, "Gwen Fictive", "", 39.5],
+      [8, "Hope Fabled", "", 38.5],
+      [9, "Iris Unreal", "", 37.5],
     ]);
     expect(booklet.meet.startDate).toBe("2019-05-03");
     expect(JSON.stringify(booklet)).not.toMatch(/199\d|May|mai|\d\/\d/);
