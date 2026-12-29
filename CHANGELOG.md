@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- When a page or the app's data fails to load, the server log now says what kind of error it was and
+  on which kind of page. That line never holds search words, ids or other details of the request.
 - The Ontario meets stored unpublished wait for a publish in admin; the nightly leaves them. The
   extra booklet links are taken out again until they are approved.
 - The nightly also reads the Ontario results booklets that no results page links: federation and

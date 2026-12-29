@@ -74,7 +74,7 @@ const APP_CSP_HEADER =
 
 // The app's static files, each with the content type the Worker sets itself: the service worker
 // script needs a JavaScript type and the manifest needs `application/manifest+json`.
-const APP_STATIC_FILES: Record<string, string> = {
+export const APP_STATIC_FILES: Record<string, string> = {
   "/app.css": "text/css; charset=utf-8",
   "/app.js": "text/javascript; charset=utf-8",
   "/sw.js": "text/javascript; charset=utf-8",
