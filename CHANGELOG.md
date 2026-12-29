@@ -1,12 +1,17 @@
 # Changelog
 
 ## Unreleased
+- The nightly run may take up to 90 minutes. It stops starting listed booklets and database meets
+  early enough for new meets to be published the same night.
 - When a page or the app's data fails to load, the server log now says what kind of error it was and
   on which kind of page. That line never holds search words, ids or other details of the request.
-- The Ontario meets stored unpublished wait for a publish in admin; the nightly leaves them. The
-  extra booklet links are taken out again until they are approved.
+- The Ontario meets stored unpublished wait for a publish in admin; the nightly leaves them.
 - The nightly also reads the Ontario results booklets that no results page links: federation and
   Diving Canada uploads.
+- The nightly also reads the results booklets outside Ontario that no results page links, from
+  2010-11 on: federation, club and Diving Canada uploads, archived copies of removed booklets, and
+  Plongeon Québec's 2011-2012 season. They cover Quebec, British Columbia, Alberta, Saskatchewan,
+  Manitoba, Newfoundland and Labrador, and national meets.
 - A meet the owner unpublishes in admin stays unpublished: no import and no nightly publishes it
   again, or a second copy of it under another file, until the owner publishes it. Meets unpublished
   earlier stay so too if they were public when provinces came; one unpublished before that, or first
@@ -15,7 +20,7 @@
   athlete known elsewhere, onto one of their own listed in admin > Duplicates; merging the pair joins
   them again.
 - The nightly also reads meets that have no results booklet from the federation's results database
-  (Diving Plongeon Canada on Integrated Sports): meets from 2010-11 on, five a night. Its pages give
+  (Diving Plongeon Canada on Integrated Sports): meets from 2010-11 on, up to thirty a night. Its pages give
   each dive's code, difficulty and points but no judge scores or ranks, so places follow the totals
   and these meets are published only by the owner, in /admin. The privacy page names the database.
 - A meet held abroad whose venue ends in a country code (`London, GBR`) is no longer taken for a

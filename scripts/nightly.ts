@@ -24,7 +24,9 @@ export const KEYCHAIN_HC_URL = "diveten-hc-ingest-url";
 export const KEYCHAIN_ACCESS_CLIENT_ID = "diveten-access-client-id";
 export const KEYCHAIN_ACCESS_CLIENT_SECRET = "diveten-access-client-secret";
 
-export const DEFAULT_HARD_LIMIT_MS = 45 * 60_000;
+export const DEFAULT_HARD_LIMIT_MS = 90 * 60_000;
+/** Time of the work budget the new-booklet pass leaves for reconciliation and the publish step. */
+export const PUBLISH_RESERVE_MS = 15 * 60_000;
 export const DEFAULT_CLEANUP_RESERVE_MS = 30_000;
 export const DEFAULT_HEALTH_TIMEOUT_MS = 120_000;
 export const DEFAULT_HEALTH_POLL_INTERVAL_MS = 5_000;
@@ -1645,6 +1647,11 @@ async function executeOwnedRun(params: {
         }
       }
       passArgs.push(...extraArgs);
+      // Listed booklets and database meets stop being started early enough for the publish step.
+      if (stage === "ingest") {
+        const left = hardDeadlineMs - cleanupReserveMs - PUBLISH_RESERVE_MS - Date.now();
+        passArgs.push("--max-seconds", String(Math.max(0, Math.floor(left / 1000))));
+      }
 
       const res = await runCommandFn(process.execPath, passArgs, {
         cwd: repoDir,
@@ -1829,7 +1836,7 @@ async function executeOwnedRun(params: {
         const cleanupController = new AbortController();
         activeCleanupController = cleanupController;
         cleanupTimer = setTimeout(() => {
-          cleanupController.abort(new Error("Hard 45-minute deadline reached during cleanup"));
+          cleanupController.abort(new Error("Hard run deadline reached during cleanup"));
         }, remainingMs);
 
         const runFailurePass = async (reason: string) => {

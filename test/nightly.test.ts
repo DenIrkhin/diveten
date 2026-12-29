@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import type { IngestSummary } from "../ingest/index.ts";
 import {
+  DEFAULT_HARD_LIMIT_MS,
   evaluateEligibility,
   formatLeftAlone,
   formatPublishCounts,
@@ -21,6 +22,7 @@ import {
   type NightlyState,
   normalizeTrigger,
   PRODUCTION_API_URL,
+  PUBLISH_RESERVE_MS,
   parseIngestStdout,
   parsePopplerVersion,
   REPORTER_SCRIPT_PATH,
@@ -1890,6 +1892,13 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
       expect(run1.ingestCalls[1].args).toContain("--source-page");
       expect(run1.ingestCalls[1].args).not.toContain("--reread");
       expect(maxRowsOf(run1.ingestCalls[1].args)).toBe("470000");
+      // The new-booklet pass stops starting work 15 minutes before the run's work budget ends, so
+      // the publish step still runs.
+      const args = run1.ingestCalls[1].args;
+      const maxSeconds = Number(args[args.indexOf("--max-seconds") + 1]);
+      const stopAtSeconds = (DEFAULT_HARD_LIMIT_MS - PUBLISH_RESERVE_MS) / 1000 - 30;
+      expect(maxSeconds).toBeLessThanOrEqual(stopAtSeconds);
+      expect(maxSeconds).toBeGreaterThan(stopAtSeconds - 300);
       expect(run1.outcome).toBe("update");
       expect(run1.summary).toBe(
         `2 stored; 26 skipped; 0 unsupported; 0 deferred; 0 failed; 0 candidate pairs added; re-read 3, 20 still outdated; 0 published, 0 held; 50,000 rows written today of 500,000. New booklets: ${shaA} (0 problems).`,
