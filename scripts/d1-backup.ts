@@ -9,14 +9,35 @@
 //      a few meets, and a code for each page of scripts/mixed-pages-apart.sql;
 //   4. applies the pending migrations to the copy, and fails when a data fix (*_data_fixes.sql)
 //      would give a result to another athlete, or split or join athletes.
-// `report` prints, after the migrations, how many rows the data fixes changed on the live database.
-// The repository and its logs are public: this prints numbers and codes only, never a row, a name,
-// initials, what wrangler said (an export prints a download address) or what SQLite said.
+// `report` prints, after the migrations, how many rows the data fixes changed on the live database,
+// and what Ontario's opening is checked on: its meets, and whether one athlete is listed.
+// With the province split (0023) pending, `check` also prints, on the copy, the numbers the split
+// changes or must keep, and `report` prints them again on the live database.
+// The repository and its logs are public: this prints numbers, codes and meet names only, never a
+// row, a person's name or initials, what wrangler said (an export prints a download address) or
+// what SQLite said.
 import { Database } from "bun:sqlite";
-import { copyFileSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
+import { LISTED_BOOKLETS } from "../src/ingest/source-pages.ts";
+import { normalizeName } from "../src/match/names.ts";
 
 const DATABASE = "diveten";
+
+/**
+ * One athlete checked before Ontario opens, by name as a code keyed like the page codes, and the
+ * days of the Quebec meets looked at.
+ */
+const WATCHED = { code: "53f8eb5f", days: ["2015-12-12", "2016-02-06", "2016-04-02"] };
+
 /** The tables whose rows the restored copy must hold in the live numbers. */
 const COUNTED = [
   "source_file",
@@ -39,6 +60,9 @@ const ATHLETE_LINKS = {
   diver: "id",
 };
 const DATA_FIX = /_data_fixes\.sql$/;
+const PROVINCE_SPLIT = "0023_province_links.sql";
+/** Left in `temp` by `check` when the split is pending, for the same job's `report`. */
+const SPLIT_MARKER = "d1-province-split";
 const COUNT_LABELS: Record<string, true> = {
   "2 mixed athlete pages": true,
   "seen today": true,
@@ -61,7 +85,7 @@ export interface Deps {
   now: () => Date;
   /** The run was started by hand: back up and count even with no migration pending. */
   byHand: boolean;
-  /** Keys the page codes, or nothing: the log then gives their count alone. */
+  /** Keys the page codes and the watched athlete's: unset, the log gives the page count alone. */
   codeKey?: string;
 }
 
@@ -293,6 +317,32 @@ function dryRun(deps: Deps, original: string, copy: string, pending: string[]): 
   });
 }
 
+/**
+ * Athlete records, results, dives, the pages that hold both Quebec (or national) and other
+ * provinces' results, and `diver_split`'s rows; `splitRows` is 0 before 0023, which adds that table.
+ */
+function splitNumbersSql(splitRows: string): string {
+  return `SELECT (SELECT COUNT(*) FROM diver) AS divers,
+    (SELECT COUNT(*) FROM entry_diver) AS entry_diver,
+    (SELECT COUNT(*) FROM dive) AS dive,
+    (SELECT COUNT(*) FROM (
+      SELECT ed.diver_id FROM entry_diver ed
+      JOIN entry en ON en.id = ed.entry_id
+      JOIN event e ON e.id = en.event_id
+      JOIN meet m ON m.id = e.meet_id
+      GROUP BY ed.diver_id
+      HAVING MAX(m.province = 'QC') = 1 AND MIN(m.province = 'QC') = 0
+    )) AS mixed_pages,
+    ${splitRows} AS diver_split`;
+}
+
+function splitLine(when: string, row: Row | null | undefined): string {
+  const numbers = ["divers", "entry_diver", "dive", "mixed_pages", "diver_split"].map(
+    (column) => `${column}=${Number(row?.[column])}`,
+  );
+  return `province split ${when}: ${numbers.join(" ")}`;
+}
+
 export async function check(deps: Deps): Promise<void> {
   const pending = await pendingMigrations(deps);
   if (pending.length === 0 && !deps.byHand) {
@@ -325,6 +375,17 @@ export async function check(deps: Deps): Promise<void> {
     await compareRowCounts(deps, original);
     printCounts(deps, original);
     printPages(deps, original);
+    if (pending.includes(PROVINCE_SPLIT)) {
+      writeFileSync(join(deps.temp, SPLIT_MARKER), "");
+      try {
+        const row = onCopy("province split", original, (db) =>
+          db.query<Row, []>(splitNumbersSql("0")).get(),
+        );
+        deps.log(splitLine("before", row));
+      } catch {
+        deps.log("::warning::province split: the query does not run on this database");
+      }
+    }
     copyFileSync(original, copy);
     dryRun(deps, original, copy, pending);
   } finally {
@@ -332,7 +393,108 @@ export async function check(deps: Deps): Promise<void> {
   }
 }
 
-export async function report(deps: Deps): Promise<void> {
+/** The split's numbers on the live database, when this job's `check` found the split pending. */
+async function reportSplit(deps: Deps): Promise<void> {
+  if (!existsSync(join(deps.temp, SPLIT_MARKER))) return;
+  try {
+    const sql = splitNumbersSql("(SELECT COUNT(*) FROM diver_split)");
+    const [row] = await remoteRows(deps, "province split", sql);
+    deps.log(splitLine("after, live", row));
+  } catch (error) {
+    if (!(error instanceof BackupError)) throw error;
+    deps.log(`::warning::${error.message}`);
+  }
+}
+
+/** Every result with its meet. */
+const RESULTS =
+  "entry_diver ed JOIN entry e ON e.id = ed.entry_id JOIN event ev ON ev.id = e.event_id " +
+  "JOIN meet m ON m.id = ev.meet_id";
+
+/**
+ * Every Ontario meet and every meet a listed booklet went to, whatever its province, and whether
+ * any athlete of those booklets is otherwise known only outside Ontario.
+ */
+async function reportMeets(deps: Deps): Promise<void> {
+  // A fixed list of addresses, none with a quote.
+  const urls = LISTED_BOOKLETS.map((url) => `'${url}'`).join(", ");
+  const booklets = `meet_source ms JOIN source_file f ON f.id = ms.source_file_id WHERE f.url IN (${urls})`;
+  const listed = `SELECT ms.meet_id FROM ${booklets}`;
+  const meets = await remoteRows(
+    deps,
+    "Ontario meets",
+    `SELECT o.name, o.start_date AS day, o.province, o.published, o.id IN (${listed}) AS listed,
+       (SELECT COUNT(*) FROM ${RESULTS} WHERE m.id = o.id) AS results
+     FROM meet o WHERE o.province = 'ON' OR o.id IN (${listed}) ORDER BY day, o.name`,
+  );
+  for (const meet of meets) {
+    deps.log(
+      `meet: ${meet.province} | ${meet.day} | ${meet.name} | published=${meet.published} | results=${meet.results}${meet.listed ? " | listed booklet" : ""}`,
+    );
+  }
+  const [stored] = await remoteRows(deps, "booklets", `SELECT COUNT(*) AS n FROM ${booklets}`);
+  const results = meets.reduce((sum, meet) => sum + (meet.listed ? Number(meet.results) : 0), 0);
+  deps.log(
+    `listed booklets stored: ${Number(stored?.n)} of ${LISTED_BOOKLETS.length}, results on their meets: ${results}`,
+  );
+  // A listed booklet's result on a record otherwise known only outside Ontario: there must be none.
+  const [joined] = await remoteRows(
+    deps,
+    "joins",
+    `SELECT COUNT(*) AS n FROM (SELECT diver_id FROM (
+       SELECT ed.diver_id, m.province, m.id IN (${listed}) AS listed FROM ${RESULTS})
+       GROUP BY diver_id HAVING MAX(listed) = 1 AND MAX(NOT listed AND province <> 'ON') = 1
+         AND MAX(NOT listed AND province = 'ON') = 0)`,
+  );
+  deps.log(`listed booklets: athletes otherwise known only outside Ontario: ${Number(joined?.n)}`);
+}
+
+/**
+ * One answer for the watched athlete, so the public log says no more than that: is the athlete's
+ * record in a published Quebec meet of every day looked at, with Ontario results on it too? A name
+ * printed another way, or another key, reads as "no". So do Ontario results still on a record of
+ * their own (the province split, 0023, and the ingest keep them apart): only after the owner merges
+ * the two does the answer turn "yes".
+ */
+async function reportWatched(deps: Deps, watched: typeof WATCHED): Promise<void> {
+  const key = deps.codeKey;
+  if (!key) {
+    deps.log("watched athlete: not checked (no key)");
+    return;
+  }
+  const days = watched.days.map((day) => `'${day}'`).join(", ");
+  const rows = await remoteRows(
+    deps,
+    "watched athlete",
+    `SELECT DISTINCT date(m.start_date) AS day, ed.diver_id AS diver, ed.raw_name AS name
+     FROM ${RESULTS} WHERE m.province = 'QC' AND m.published = 1 AND date(m.start_date) IN (${days})`,
+  );
+  // The days of each record under that name: one record must hold them all, not two between them.
+  const held = new Map<string, Set<string>>();
+  for (const row of rows) {
+    if (pageCode(key, normalizeName(String(row.name))) !== watched.code) continue;
+    const diver = String(row.diver);
+    held.set(diver, (held.get(diver) ?? new Set()).add(String(row.day)));
+  }
+  // Ids from the database, to count on; none is printed.
+  const divers = [...held]
+    .filter(([, seen]) => watched.days.every((day) => seen.has(day)))
+    .map(([diver]) => `'${diver}'`);
+  let yes = false;
+  if (divers.length > 0) {
+    const [ontario] = await remoteRows(
+      deps,
+      "watched athlete",
+      `SELECT COUNT(*) AS n FROM ${RESULTS} WHERE m.province = 'ON' AND ed.diver_id IN (${divers.join(", ")})`,
+    );
+    yes = Number(ontario?.n) > 0;
+  }
+  deps.log(
+    `watched athlete: in every Quebec meet looked at, published, with Ontario results on the same record (no while they are on a record not yet merged): ${yes ? "yes" : "no"}`,
+  );
+}
+
+async function reportDataFixes(deps: Deps): Promise<void> {
   const [table] = await remoteRows(
     deps,
     "data fixes",
@@ -342,12 +504,19 @@ export async function report(deps: Deps): Promise<void> {
   const rows = await remoteRows(
     deps,
     "data fixes",
-    "SELECT fix, kind, COUNT(*) AS n FROM data_fix_log GROUP BY fix, kind ORDER BY fix, kind",
+    "SELECT fix, kind, COUNT(*) AS n FROM data_fix_log WHERE fix <> 'owner' GROUP BY fix, kind ORDER BY fix, kind",
   );
   for (const row of rows) {
     const fix = /^\d{4}$/.test(String(row.fix)) ? String(row.fix) : "?";
     deps.log(`live data fix ${fix}: ${String(row.kind)} rows changed: ${Number(row.n)}`);
   }
+}
+
+export async function report(deps: Deps, watched = WATCHED): Promise<void> {
+  await reportSplit(deps);
+  await reportDataFixes(deps);
+  await reportMeets(deps);
+  await reportWatched(deps, watched);
 }
 
 if (import.meta.main) {

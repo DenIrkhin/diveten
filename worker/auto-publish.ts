@@ -13,16 +13,47 @@ export const PUBLISH_BATCH = 100;
 /** The most held meets a reply lists by name; `reasons` counts every held meet. */
 const HELD_LIST_LIMIT = 50;
 
+/**
+ * Unpublished meets that are a second copy of one the owner unpublished, under another file: they
+ * share more than half of the results (same diver, same total) of the smaller of the two.
+ */
+const COPIES_OF_HIDDEN_SQL = `WITH hidden AS (
+    SELECT DISTINCT m.id AS meet_id, ed.diver_id, en.total
+    FROM data_fix_log f
+    JOIN meet m ON m.id = f.id AND m.published = 0
+    JOIN event ev ON ev.meet_id = m.id
+    JOIN entry en ON en.event_id = ev.id
+    JOIN entry_diver ed ON ed.entry_id = en.id
+    WHERE f.fix = 'owner' AND f.kind = 'hide'
+  ), shared AS (
+    SELECT DISTINCT h.meet_id AS hidden_id, ev.meet_id AS copy_id, h.diver_id, h.total
+    FROM hidden h
+    JOIN entry_diver ed ON ed.diver_id = h.diver_id
+    JOIN entry en ON en.id = ed.entry_id AND en.total = h.total
+    JOIN event ev ON ev.id = en.event_id AND ev.meet_id <> h.meet_id
+  )
+  SELECT m.slug
+  FROM (SELECT hidden_id, copy_id, COUNT(*) AS n FROM shared GROUP BY hidden_id, copy_id) s
+  JOIN meet m ON m.id = s.copy_id AND m.published = 0
+  WHERE 2 * s.n > MIN(
+    (SELECT COUNT(*) FROM hidden WHERE meet_id = s.hidden_id),
+    (SELECT COUNT(*) FROM (
+      SELECT DISTINCT ed.diver_id, en.total
+      FROM event ev
+      JOIN entry en ON en.event_id = ev.id
+      JOIN entry_diver ed ON ed.entry_id = en.id
+      WHERE ev.meet_id = s.copy_id)))`;
+
 export interface PublishReply {
   /** Meets this call changed from unpublished to published. */
   published: number;
   /** Unpublished meets in scope that failed a rule and stay unpublished. */
   held: number;
-  /** Unpublished meets outside the scope (`scopeReason`) and second copies, never touched. */
+  /** Unpublished meets the step never touches: see `outOfScopeReasons`. */
   outOfScope: number;
   /** Published meets that start on or after AUTO_PUBLISH_FROM, left as they are. */
   alreadyPublished: number;
-  /** Unpublished meets left alone per reason (`scopeReason`); the counts add up to `outOfScope`. */
+  /** Meets left alone per reason (`scopeReason`, or why it was unpublished); adds up to `outOfScope`. */
   outOfScopeReasons: Record<string, number>;
   /** Held meets per reason, over all held meets. */
   reasons: Record<string, number>;
@@ -68,8 +99,9 @@ export function heldReasons(meet: AdminMeet, hasFingerprint: boolean): string[] 
 /**
  * Publishes every unpublished meet that is parsed, has an event, passes the admin Meets list's own
  * checks and starts on or after AUTO_PUBLISH_FROM, or on any date in a province that
- * `PROVINCES_PUBLIC` opens; a meet from the results database is left to the owner. Never
- * unpublishes and never touches a meet outside the scope. It also
+ * `PROVINCES_PUBLIC` opens, except a meet from the results database, a meet the owner or a data
+ * fix unpublished and a second copy of a meet the owner unpublished. Never unpublishes and never
+ * touches a meet outside the scope. It also
  * counts the published meets that start on or after AUTO_PUBLISH_FROM and changes none of them.
  * Changes only `meet.published` and the data version in D1, one batch per at most PUBLISH_BATCH
  * meets; nothing is written when no meet is ready. The admin checks copy in R2 may be refreshed,
@@ -82,12 +114,21 @@ export async function publishReadyMeets(
   const rows = (
     await env.DB.prepare(
       `SELECT slug, province, results_fingerprint IS NULL AS unparsed,
-         id IN (SELECT id FROM data_fix_log WHERE kind = 'hide') AS copy
+         id IN (SELECT id FROM data_fix_log WHERE kind = 'hide' AND fix = 'owner') AS hidden,
+         id IN (SELECT id FROM data_fix_log WHERE kind = 'hide' AND fix <> 'owner') AS copy
        FROM meet`,
-    ).all<{ slug: string; province: Province; unparsed: number; copy: number }>()
+    ).all<{ slug: string; province: Province; unparsed: number; hidden: number; copy: number }>()
   ).results;
-  // Second copies of a meet that a data fix unpublished stay so, in an opened province too.
-  const copies = new Set(rows.filter((row) => row.copy).map((row) => row.slug));
+  // Why a meet was unpublished on purpose; it stays so, in an opened province too.
+  const leftAlone = new Map<string, string>();
+  for (const { slug } of (await env.DB.prepare(COPIES_OF_HIDDEN_SQL).all<{ slug: string }>())
+    .results) {
+    leftAlone.set(slug, "copy of a meet the owner unpublished");
+  }
+  for (const row of rows) {
+    if (row.hidden) leftAlone.set(row.slug, "unpublished by the owner");
+    else if (row.copy) leftAlone.set(row.slug, "second copy");
+  }
   const unparsed = new Set(rows.filter((row) => row.unparsed).map((row) => row.slug));
   // What an account that is not the owner reads; Quebec's older meets stay the owner's to publish.
   const everyone = openProvinces(env, undefined);
@@ -109,9 +150,7 @@ export async function publishReadyMeets(
       if (scopeReason(meet) === null) alreadyPublished++;
       continue;
     }
-    const outside = copies.has(meet.slug)
-      ? "second copy"
-      : scopeReason(meet, inOpenedProvince.has(meet.slug));
+    const outside = leftAlone.get(meet.slug) ?? scopeReason(meet, inOpenedProvince.has(meet.slug));
     if (outside !== null) {
       outOfScope++;
       outOfScopeReasons[outside] = (outOfScopeReasons[outside] ?? 0) + 1;

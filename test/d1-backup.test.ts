@@ -12,6 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { BackupError, check, type Deps, pageCode, report } from "../scripts/d1-backup.ts";
+import { LISTED_BOOKLETS } from "../src/ingest/source-pages.ts";
 
 const REPO = resolve(__dirname, "..");
 const ADDRESS = "https://signed.example/export?key=abc";
@@ -45,9 +46,10 @@ function dump(db: Database): string {
 
 /**
  * A repository with one migration more than the live database, `0099_<migration>`, and a fake
- * wrangler over that database: one meet with one result of one athlete.
+ * wrangler over that database: one meet with one result of one athlete. `unapplied` names a
+ * migration of the repository that the live database has not had.
  */
-function setUp(migration?: { name: string; sql: string }) {
+function setUp(migration?: { name: string; sql: string }, unapplied?: string) {
   const dir = mkdtempSync(join(tmpdir(), "d1-backup-"));
   made.push(dir);
   cpSync(join(REPO, "db/migrations"), join(dir, "db/migrations"), { recursive: true });
@@ -60,6 +62,7 @@ function setUp(migration?: { name: string; sql: string }) {
   const live = new Database(":memory:");
   live.exec("CREATE TABLE d1_migrations (name TEXT)");
   for (const name of [...new Bun.Glob("*.sql").scanSync(join(dir, "db/migrations"))].sort()) {
+    if (name === unapplied) continue;
     live.exec(readFileSync(join(dir, "db/migrations", name), "utf8"));
     live.query("INSERT INTO d1_migrations VALUES (?1)").run(name);
   }
@@ -163,6 +166,37 @@ describe("D1 backup before a migration", () => {
     expect(lines.join("\n")).not.toContain("page code");
   });
 
+  test("prints the province split's numbers before it on the copy and after it on the live database", async () => {
+    const split = "0023_province_links.sql";
+    const { deps, live, lines, leftovers } = setUp(undefined, split);
+    // The athlete's page holds a Quebec result and an Ontario one.
+    live.exec(`
+      INSERT INTO source_file VALUES ('s2','u2','h2','2026-01-01','iss_booklet','1','ingested','k','[]');
+      INSERT INTO meet (id, slug, name, source_file_id, province) VALUES ('m2','n','N','s2','ON');
+      INSERT INTO event (id, meet_id, source_ordinal, source_line, title, age_group)
+        VALUES ('e2','m2',1,1,'T','A');
+      INSERT INTO entry (id, event_id, source_ordinal, source_line, group_name, total, status)
+        VALUES ('n2','e2',1,2,'G',10,'ranked');
+      INSERT INTO entry_diver VALUES ('n2',0,'d1','a1','SEEDNAME, A');
+      INSERT INTO dive (entry_id, round_no, code, dd, scores, points, running_total, performed, check_status)
+        VALUES ('n2',1,'101B',1.5,'[]',10,10,1,'ok');
+    `);
+    await check(deps);
+    expect(lines).toContain(
+      "province split before: divers=2 entry_diver=2 dive=1 mixed_pages=1 diver_split=0",
+    );
+    expect(lines.join("\n")).not.toContain("NAME");
+
+    live.exec(readFileSync(join(deps.root, "db/migrations", split), "utf8"));
+    lines.length = 0;
+    await report(deps);
+    expect(lines[0]).toBe(
+      "province split after, live: divers=3 entry_diver=2 dive=1 mixed_pages=0 diver_split=1",
+    );
+    expect(lines.join("\n")).not.toContain("NAME");
+    expect(leftovers()).toEqual([]);
+  });
+
   test("stops a data fix that gives a result to another athlete", async () => {
     const { deps, lines, leftovers } = setUp({
       name: "a_data_fixes.sql",
@@ -194,7 +228,111 @@ describe("D1 backup before a migration", () => {
       "INSERT INTO data_fix_log VALUES ('0024','entry','n1','c1','c2'), ('0024','entry','n2','c1','c2')",
     );
     await report(deps);
-    expect(lines).toEqual(["live data fix 0024: entry rows changed: 2"]);
+    expect(lines).toContain("live data fix 0024: entry rows changed: 2");
+  });
+
+  /** The seeded meet made a published Quebec one, and the athlete also in a listed booklet's meet. */
+  function withListedMeet(province: "ON" | "QC") {
+    const set = setUp();
+    set.live.exec(`
+      UPDATE meet SET start_date = '2016-02-06', published = 1;
+      INSERT INTO source_file VALUES ('s2','${LISTED_BOOKLETS[0]}','h2','2026-01-01','iss_booklet','1','ingested','k','[]');
+      INSERT INTO meet (id, slug, name, source_file_id, province, start_date)
+        VALUES ('m2','n','Ontario Open','s2','${province}','2024-01-27');
+      INSERT INTO meet_source VALUES ('m2','s2');
+      INSERT INTO event (id, meet_id, source_ordinal, source_line, title, age_group)
+        VALUES ('e2','m2',1,1,'T','A');
+      INSERT INTO entry (id, event_id, source_ordinal, source_line, group_name, total, status)
+        VALUES ('n2','e2',1,2,'G',10,'ranked');
+      INSERT INTO entry_diver VALUES ('n2',0,'d1','a1','SEEDNAME, A');
+    `);
+    set.deps.codeKey = "test-key";
+    return set;
+  }
+
+  const seeded = (...days: string[]) => ({ code: pageCode("test-key", "SEEDNAME, A"), days });
+  const WATCHED_LINE =
+    "watched athlete: in every Quebec meet looked at, published, with Ontario results on the same record (no while they are on a record not yet merged)";
+
+  test("lists a listed booklet's meet and answers once for the watched athlete, naming nobody", async () => {
+    const { deps, lines } = withListedMeet("ON");
+    await report(deps, seeded("2016-02-06"));
+    expect(lines).toEqual([
+      "meet: ON | 2024-01-27 | Ontario Open | published=0 | results=1 | listed booklet",
+      `listed booklets stored: 1 of ${LISTED_BOOKLETS.length}, results on their meets: 1`,
+      "listed booklets: athletes otherwise known only outside Ontario: 1",
+      `${WATCHED_LINE}: yes`,
+    ]);
+
+    // One of the days missing: the same single answer, no.
+    lines.length = 0;
+    await report(deps, seeded("2016-02-06", "2016-04-02"));
+    expect(lines.at(-1)).toBe(`${WATCHED_LINE}: no`);
+  });
+
+  test("answers no when two records under one name share the days between them", async () => {
+    const { deps, live, lines } = withListedMeet("ON");
+    live.exec(`
+      INSERT INTO diver (id, display_name, sex) VALUES ('d3','SEEDNAME, A','F');
+      INSERT INTO diver_alias (id, diver_id, raw_name, normalized)
+        VALUES ('a3','d3','SEEDNAME, A','seedname a 2');
+      INSERT INTO source_file VALUES ('s3','u3','h3','2026-01-01','iss_booklet','1','ingested','k','[]');
+      INSERT INTO meet (id, slug, name, source_file_id, start_date, published)
+        VALUES ('m3','o','O','s3','2016-04-02',1);
+      INSERT INTO event (id, meet_id, source_ordinal, source_line, title, age_group)
+        VALUES ('e3','m3',1,1,'T','A');
+      INSERT INTO entry (id, event_id, source_ordinal, source_line, group_name, total, status)
+        VALUES ('n3','e3',1,2,'G',10,'ranked');
+      INSERT INTO entry_diver VALUES ('n3',0,'d3','a3','SEEDNAME, A');
+    `);
+    await report(deps, seeded("2016-02-06", "2016-04-02"));
+    expect(lines.at(-1)).toBe(`${WATCHED_LINE}: no`);
+  });
+
+  test("answers yes for a split athlete only once the two records are merged", async () => {
+    const split = "0023_province_links.sql";
+    const { deps, live, lines } = setUp(undefined, split);
+    live.exec(`
+      UPDATE meet SET start_date = '2016-02-06', published = 1;
+      INSERT INTO source_file VALUES ('s2','u2','h2','2026-01-01','iss_booklet','1','ingested','k','[]');
+      INSERT INTO meet (id, slug, name, source_file_id, province) VALUES ('m2','n','N','s2','ON');
+      INSERT INTO event (id, meet_id, source_ordinal, source_line, title, age_group)
+        VALUES ('e2','m2',1,1,'T','A');
+      INSERT INTO entry (id, event_id, source_ordinal, source_line, group_name, total, status)
+        VALUES ('n2','e2',1,2,'G',10,'ranked');
+      INSERT INTO entry_diver VALUES ('n2',0,'d1','a1','SEEDNAME, A');
+    `);
+    live.exec(readFileSync(join(deps.root, "db/migrations", split), "utf8"));
+    deps.codeKey = "test-key";
+
+    await report(deps, seeded("2016-02-06"));
+    expect(lines.at(-1)).toBe(`${WATCHED_LINE}: no`);
+
+    live.exec("UPDATE entry_diver SET diver_id = 'd1' WHERE entry_id = 'n2'");
+    await report(deps, seeded("2016-02-06"));
+    expect(lines.at(-1)).toBe(`${WATCHED_LINE}: yes`);
+  });
+
+  test("counts a listed booklet linked to a meet first stored from another file", async () => {
+    const { deps, live, lines } = setUp();
+    live.exec(`
+      INSERT INTO source_file VALUES ('s2','${LISTED_BOOKLETS[0]}','h2','2026-01-01','iss_booklet','1','ingested','k','[]');
+      INSERT INTO meet_source VALUES ('m1','s2');
+    `);
+    await report(deps);
+    expect(lines).toContain(
+      `listed booklets stored: 1 of ${LISTED_BOOKLETS.length}, results on their meets: 1`,
+    );
+  });
+
+  test("still counts a listed booklet stored as a Quebec meet, and not as elsewhere", async () => {
+    const { deps, live, lines } = withListedMeet("QC");
+    live.exec("DELETE FROM entry_diver WHERE entry_id = 'n1'");
+    await report(deps, seeded("2016-02-06"));
+    expect(lines).toContain(
+      "meet: QC | 2024-01-27 | Ontario Open | published=0 | results=1 | listed booklet",
+    );
+    expect(lines).toContain("listed booklets: athletes otherwise known only outside Ontario: 0");
   });
 
   test("stops when the export fails, without repeating what wrangler printed", async () => {

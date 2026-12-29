@@ -25,6 +25,7 @@ import {
   parseCliArgs,
   problemsLogLine,
   runIngest,
+  unreadListedBooklets,
 } from "../ingest/index.ts";
 import {
   extractPdfLinksFromHtml,
@@ -35,7 +36,11 @@ import {
 import { formatReportOutcomeAndSummary, parseIngestStdout } from "../scripts/nightly.ts";
 import { BOOKLET_PARSER_VERSION } from "../src/ingest/booklet.ts";
 import { DAILY_INGEST_ROW_BUDGET } from "../src/ingest/budget.ts";
-import { DEFAULT_SOURCE_PAGES, SEASON_INDEX_PAGE } from "../src/ingest/source-pages.ts";
+import {
+  DEFAULT_SOURCE_PAGES,
+  LISTED_BOOKLETS,
+  SEASON_INDEX_PAGE,
+} from "../src/ingest/source-pages.ts";
 import type { CalendarEntry, IngestStateResponse } from "../src/ingest/types.ts";
 import { parseIssBooklet } from "../src/parsers/iss-booklet.ts";
 import { createTestWorker, resetWorkerBundleCache } from "./helpers/worker.ts";
@@ -102,6 +107,45 @@ describe("ingest sources discovery and download", () => {
     expect(isHostAllowed("__proto__")).toBe(false);
     expect(isHostAllowed("127.0.0.1", true)).toBe(true);
     expect(isHostAllowed("localhost", true)).toBe(true);
+  });
+
+  test("a listed booklet downloads from its own host, which is not otherwise a source", async () => {
+    // Exact addresses, as the request check compares them.
+    for (const url of LISTED_BOOKLETS) {
+      expect(new URL(url).href).toBe(url);
+      expect(url.startsWith("https://")).toBe(true);
+    }
+    expect(new Set(LISTED_BOOKLETS).size).toBe(LISTED_BOOKLETS.length);
+
+    const listed = LISTED_BOOKLETS.find((url) => !isHostAllowed(new URL(url).hostname)) as string;
+    const requested: string[] = [];
+    const http = {
+      fetch: async (input: string | URL | Request) => {
+        requested.push(String(input));
+        return new Response("%PDF-1.7 made up");
+      },
+    };
+    const dest = join(tempDir, "listed.pdf");
+    await downloadPdf(listed, dest, false, http);
+    expect(requested).toEqual([listed]);
+    await expect(downloadPdf(`${listed}?other`, dest, false, http)).rejects.toThrow(
+      "Disallowed host",
+    );
+    expect(requested).toEqual([listed]);
+  });
+
+  test("only listed booklets that no page links and that are not stored are fetched", () => {
+    expect(
+      unreadListedBooklets(
+        ["https://a.invalid/linked.pdf"],
+        [
+          "https://a.invalid/linked.pdf",
+          "https://b.invalid/stored.pdf",
+          "https://b.invalid/new.pdf",
+        ],
+        [{ url: "https://b.invalid/stored.pdf" }],
+      ),
+    ).toEqual(["https://b.invalid/new.pdf"]);
   });
 
   test("relative and duplicate links deduplication and HTTP-to-HTTPS upgrade", async () => {
@@ -637,6 +681,9 @@ describe("ingest sources discovery and download", () => {
     );
     expect(prodSingle.seasonIndex).toBeNull();
     expect(prodSingle.sourcePages).toEqual(["https://www.plongeon.qc.ca/saison-2025-2026"]);
+    // The listed booklets go with the default sources only.
+    expect(prodParsed.listedBooklets).toEqual(LISTED_BOOKLETS);
+    expect(prodSingle.listedBooklets).toEqual([]);
 
     // --season-index alone satisfies local mode and goes first in the page list.
     const localIndex = parseCliArgs(
@@ -3407,6 +3454,98 @@ describe("ingest --reread of stored booklets", () => {
         )
         .join(" ");
     }
+
+    test("an archived copy the Internet Archive does not serve waits for the next run; another host's fails", async () => {
+      const linked = buildCourierPdf(
+        baseFixture.replaceAll("Rencontre Test 2026", "Rencontre Test 2026 - Archive"),
+      );
+      sitePages.set(
+        "/competitions-resultats",
+        `<a href="/saison-20262027-copie">SAISON 2026-2027</a>`,
+      );
+      sitePages.set(
+        "/saison-20262027-copie",
+        `<html><body><h1>SAISON 2026-2027</h1><h2><strong>Compétitions provinciales (par ordre chronologique)</strong></h2>
+      <p><strong>Championnat provincial Test 1</strong></p>
+      <ul><li><p><strong>Dates: </strong>4 au 6 décembre 2026</p></li></ul>
+      <p><a href="/s/archive-2026.pdf">Résultats</a></p></body></html>`,
+      );
+      sitePages.set("/s/archive-2026.pdf", linked);
+      const unserved = new Set(
+        ["web.archive.org", "www.bcdiving.ca"].map(
+          (host) => LISTED_BOOKLETS.find((url) => new URL(url).hostname === host) as string,
+        ),
+      );
+      const site = stubFetch([]) as NonNullable<HttpRetryOptions["fetch"]>;
+      const fetch: HttpRetryOptions["fetch"] = async (input, init) => {
+        const url = String(input instanceof Request ? input.url : input);
+        if (unserved.has(url)) return new Response("busy", { status: 503 });
+        if (new URL(url).hostname === "diving.ca") return new Response("<html></html>");
+        return site(input, init);
+      };
+      // Every other listed booklet and the archive season pages answer 404 here.
+      const errSpy = spyOn(console, "error").mockImplementation(() => {});
+      const summary = await withAccessEnv({}, () =>
+        runIngest(["--api-url", `https://${API_HOST}`], {
+          http: { retryDelaysMs: [1, 1], fetch },
+          dpcMeets: [],
+        }),
+      ).finally(() => errSpy.mockRestore());
+      expect(summary).toMatchObject({ ingested: 1, deferred: 1, failed: 1 });
+    });
+
+    test("no archived copy is asked for once its time is used up, and no listed booklet without rows", async () => {
+      const linked = buildCourierPdf(
+        baseFixture.replaceAll("Rencontre Test 2026", "Rencontre Test 2026 - Limits"),
+      );
+      sitePages.set(
+        "/competitions-resultats",
+        `<a href="/saison-20262027-copie">SAISON 2026-2027</a>`,
+      );
+      sitePages.set(
+        "/saison-20262027-copie",
+        `<html><body><h1>SAISON 2026-2027</h1><h2><strong>Compétitions provinciales (par ordre chronologique)</strong></h2>
+      <p><strong>Championnat provincial Test 1</strong></p>
+      <ul><li><p><strong>Dates: </strong>4 au 6 décembre 2026</p></li></ul>
+      <p><a href="/s/limits-2026.pdf">Résultats</a></p></body></html>`,
+      );
+      sitePages.set("/s/limits-2026.pdf", linked);
+      const listed = new Set(LISTED_BOOKLETS);
+      const archived = LISTED_BOOKLETS.filter((url) => new URL(url).hostname === "web.archive.org");
+      const site = stubFetch([]) as NonNullable<HttpRetryOptions["fetch"]>;
+      let asked: string[] = [];
+      const fetch: HttpRetryOptions["fetch"] = async (input, init) => {
+        const url = String(input instanceof Request ? input.url : input);
+        if (listed.has(url)) asked.push(url);
+        if (new URL(url).hostname === "diving.ca") return new Response("<html></html>");
+        return site(input, init);
+      };
+      const run = (args: string[], archiveTimeLimitMs?: number) =>
+        withAccessEnv({}, () =>
+          runIngest(["--api-url", `https://${API_HOST}`, ...args], {
+            http: { retryDelaysMs: [1, 1], fetch },
+            archiveTimeLimitMs,
+            dpcMeets: [],
+          }),
+        );
+      const errSpy = spyOn(console, "error").mockImplementation(() => {});
+      try {
+        expect(await run([], 0)).toMatchObject({
+          ingested: 1,
+          deferred: archived.length,
+          failed: 0,
+        });
+        expect(asked.some((url) => archived.includes(url))).toBe(false);
+        expect(asked.length).toBeGreaterThan(0);
+
+        asked = [];
+        const noRows = await run(["--max-rows", "0"]);
+        expect(noRows).toMatchObject({ skipped: 1, deferred: LISTED_BOOKLETS.length, failed: 0 });
+        expect(asked).toEqual([]);
+      } finally {
+        errSpy.mockRestore();
+      }
+    });
 
     test("Access service token: both variables set, every production API request carries both headers next to authorization", async () => {
       const stored = await seedOld("A");
