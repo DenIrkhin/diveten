@@ -4,8 +4,8 @@
 - Results published as an Excel or Word file are now read the same way as a hand-made list, when a
   results page links them as results.
 - Results published as a hand-made list (places, names, clubs and totals, no dives) are now read
-  as well as meet booklets. A list is read only when it is plainly one; a line it cannot read, or
-  places that do not follow the totals, keep that meet unpublished until the owner checks it.
+  as well as meet booklets. A list is read only when it is plainly one. A list gives no venue and no
+  dives, so its meet waits for the owner to check it before it is published.
 - A province other than Quebec that is open to everyone now publishes its earlier seasons by itself:
   the nightly publishes each complete meet that passes the admin's checks, whatever its date.
 - Results of a meet in a province other than Quebec no longer join an athlete known only from

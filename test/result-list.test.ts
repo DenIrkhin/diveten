@@ -222,10 +222,79 @@ C 1M     F         NSD     Bea Sample         241.15    2
 `);
 
     expect(booklet.problems).toEqual([]);
+    expect(heads(booklet.events)).toEqual([["F", "1m", "C"]]);
     expect(rows(booklet.events[0])).toEqual([
       [1, "Anna Example", "IDIVE", 262.95],
       [2, "Bea Sample", "NSD", 241.15],
     ]);
+  });
+
+  test("puts a leading club back when the names stand in two columns", () => {
+    const booklet = parseResultList(`
+Sample Games Trials 2016
+Girls C 1m
+Club    Last Name    First Name    Score    Place
+KEL     Sample       Bea           45.5     1
+`);
+
+    expect(rows(booklet.events[0])).toEqual([[1, "Sample, Bea", "KEL", 45.5]]);
+  });
+
+  test("never takes a row for a heading, nor a lone word and a club code for a name", () => {
+    const listed = Array.from(
+      { length: 20 },
+      (_, i) => `  ${i + 1}   Diver Number${"abcdefghijklmnopqrst"[i]}      Club     ${300 - i}.50`,
+    );
+    const booklet = parseResultList(
+      [
+        "Sample Invitational 2019",
+        "Girls E 3m",
+        ...listed,
+        "Girls E 3m   Anna Unplaced   WR   116",
+        "  21   Anna        WRD     99.50",
+        "  22   MARIE EVE ROY       98.50",
+      ].join("\n"),
+    );
+
+    expect(booklet.problems).toEqual([
+      { line: 23, reason: "unrecognized line" },
+      { line: 24, reason: "unrecognized line" },
+    ]);
+    expect(booklet.events).toHaveLength(1);
+    expect(rows(booklet.events[0]).at(-1)).toEqual([22, "MARIE EVE ROY", "", 98.5]);
+  });
+
+  test("keeps a heading's own division from the events after it", () => {
+    const booklet = parseResultList(`
+2019 Novice & Masters Sample Invitational
+Novice Girls E 1m
+  1   Anna Example      WRD     101.50
+Girls A 3m
+  1   Bea Sample        WRD     201.50
+`);
+
+    expect(heads(booklet.events)).toEqual([
+      ["F", "1m", "Novice E"],
+      ["F", "3m", "A"],
+    ]);
+  });
+
+  test("reads ranges across months and years, and no diver's birth date", () => {
+    const sheet = (dates: string) =>
+      parseResultList(`
+Sample Open   ${dates}
+Girls C 3m
+  1   Anna Example      May 3, 2009     45.5
+`);
+
+    expect(sheet("30 avril au 1er mai 2022").meet).toMatchObject({
+      name: "Sample Open",
+      startDate: "2022-04-30",
+      endDate: "2022-05-01",
+    });
+    expect(sheet("December 30 - January 2, 2020").meet.startDate).toBe("2019-12-30");
+    expect(sheet("").meet.startDate).toBeNull();
+    expect(sheet("").events[0].entries[0].club).toBe("");
   });
 
   test("yields nothing for dive lists, entry forms and results with dive lines", () => {
