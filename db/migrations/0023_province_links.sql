@@ -1,9 +1,9 @@
 -- 0023_province_links.sql
 -- One-time split of the rows stored before another province's results were kept apart: they leave
 -- the record of a diver who is known elsewhere, for a record of their own, offered as a duplicate.
--- A record keeps its Quebec and national results, and every result of a province where one of its
--- meets was public before provinces; a record with neither keeps its home province's, or else its
--- largest one's. Each split is undone by merging the pair in admin > Duplicates.
+-- A record keeps one province's results: its Quebec and national ones, or without any, its home
+-- province's, or else its largest one's. Meets public before provinces stay public, on whichever
+-- record holds their results. Each split is undone by merging the pair in admin > Duplicates.
 
 -- diver_split remembers which alias and record a split made from which alias, so that undoing an
 -- older merge also brings back the results the split moved. `undo_through` is the newest merge the
@@ -16,38 +16,31 @@ CREATE TABLE diver_split (
 );
 CREATE INDEX idx_diver_split_from ON diver_split(from_alias_id);
 
--- Where each result was, and whether it stays on the record.
+-- Where each result was.
 CREATE TABLE split_row AS
-SELECT ed.entry_id, ed.position, ed.diver_id, ed.alias_id, m.province,
-  (m.province = 'QC' OR m.kept_public = 1) AS stays
+SELECT ed.entry_id, ed.position, ed.diver_id, ed.alias_id, m.province
 FROM entry_diver ed
 JOIN entry en ON en.id = ed.entry_id
 JOIN event e ON e.id = en.event_id
 JOIN meet m ON m.id = e.meet_id;
 CREATE INDEX idx_split_row_diver ON split_row(diver_id, province);
 
--- A province is never cut in two: a later booklet could not tell its two records apart.
-UPDATE split_row SET stays = 1
-WHERE (diver_id, province) IN (SELECT diver_id, province FROM split_row WHERE stays = 1);
-
--- The province a record with no staying result keeps.
+-- The one province each record keeps.
 CREATE TABLE split_home (diver_id TEXT PRIMARY KEY, province TEXT NOT NULL);
 INSERT INTO split_home (diver_id, province)
 SELECT diver_id, province FROM (
   SELECT r.diver_id, r.province,
     ROW_NUMBER() OVER (
       PARTITION BY r.diver_id
-      ORDER BY r.province <> d.province, COUNT(*) DESC, r.province
+      ORDER BY r.province <> 'QC', r.province <> d.province, COUNT(*) DESC, r.province
     ) AS place
   FROM split_row r JOIN diver d ON d.id = r.diver_id
-  WHERE r.diver_id NOT IN (SELECT diver_id FROM split_row WHERE stays = 1)
   GROUP BY r.diver_id, r.province
 ) WHERE place = 1;
 
 DELETE FROM split_row
-WHERE stays = 1
-  OR EXISTS (SELECT 1 FROM split_home h
-             WHERE h.diver_id = split_row.diver_id AND h.province = split_row.province);
+WHERE EXISTS (SELECT 1 FROM split_home h
+              WHERE h.diver_id = split_row.diver_id AND h.province = split_row.province);
 CREATE INDEX idx_split_row_entry ON split_row(entry_id, position);
 
 -- One new record per diver and province, and one new alias per stored alias and province.

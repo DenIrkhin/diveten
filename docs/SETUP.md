@@ -405,8 +405,8 @@ Migrations live in `db/migrations/*.sql` and are applied before running code:
   `diver_alias`, `entry_diver` and `merge_candidate` so two divers of a province can share a name;
   every id and result is kept), `0022_short_names` (the short-name switch, off; to turn it on, run
   `UPDATE name_display SET short_under14 = 1 WHERE id = 1` in the D1 console),
-  `0023_province_links`, which rewrites stored results once: another province's results leave the
-  record of a diver known elsewhere for a new one, offered in admin > Duplicates, and merging the pair
+  `0023_province_links`, which rewrites stored results once: another province's results, those of meets
+  public before provinces included, leave the record of a diver known elsewhere for a new one, offered in admin > Duplicates, and merging the pair
   undoes it (note the database's restore point first: `wrangler d1 time-travel info diveten`;
   restoring that bookmark also erases the record that `0023` ran, so revert pull request #195 on
   `main` before any redeploy, or the redeploy splits the pages again;
@@ -429,6 +429,15 @@ Migrations live in `db/migrations/*.sql` and are applied before running code:
   booklet dated by print stamps sets it. `0013` only adds the empty `results_change` table, the change log the admin
   Meets list reads to recompute only the meets a results write touched. `0014` adds `diver.hidden_by_reread`: a re-read that creates a diver in a meet that held a hidden athlete inserts it hidden with the flag set, and /admin/status lists it until the owner keeps it hidden or unhides it. Applying the migrations twice leaves the second run with nothing to apply.
   `0016` adds `ingest_write_budget` (one row per UTC date with the rows the Worker charged that day, seeded for the migration day from the successful booklet, calendar and candidate rows of `ingest_log`) and the always-empty `ingest_row_ceiling_guard` table that a re-read batch uses to abort itself over 50,000 planned rows; no existing row is rewritten or deleted. `0017` only adds the empty `club_merge_undo` table: each later /admin club merge writes one row to it so the merge can be undone; no existing row is rewritten.
+- **Way back from `0023`.** The deploy log prints `province split before` (read on the restored
+  copy) and `province split after, live`: athlete records, result links (`entry_diver`), dives,
+  pages holding both Quebec or national and other provinces' results, and `diver_split` rows.
+  `entry_diver` and `dive` stay as they were and `mixed_pages` ends at 0. To join one athlete again,
+  merge the pair in admin > Duplicates: every result returns to that record, under the split's copy
+  of the name. To take the whole split back, merging every pair does the same one pair at a time;
+  restoring the Time Travel bookmark the run printed (`bunx wrangler d1 time-travel restore diveten
+  --bookmark=<bookmark>`, the owner's decision) does it at once and also drops everything written
+  after it.
 - **`0005` empties the results and the nightly reloads them.** `0005` creates `event`, `entry`,
   `entry_diver` and `dive` again with no value list on `event.apparatus` and `event.round` (for
   `high_diving`, `rip` and `repechage`); from then on the Worker checks both, and a new kind needs no

@@ -10,10 +10,20 @@
 //   4. applies the pending migrations to the copy, and fails when a data fix (*_data_fixes.sql)
 //      would give a result to another athlete, or split or join athletes.
 // `report` prints, after the migrations, how many rows the data fixes changed on the live database.
+// With the province split (0023) pending, `check` also prints, on the copy, the numbers the split
+// changes or must keep, and `report` prints them again on the live database.
 // The repository and its logs are public: this prints numbers and codes only, never a row, a name,
 // initials, what wrangler said (an export prints a download address) or what SQLite said.
 import { Database } from "bun:sqlite";
-import { copyFileSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 
 const DATABASE = "diveten";
@@ -39,6 +49,9 @@ const ATHLETE_LINKS = {
   diver: "id",
 };
 const DATA_FIX = /_data_fixes\.sql$/;
+const PROVINCE_SPLIT = "0023_province_links.sql";
+/** Left in `temp` by `check` when the split is pending, for the same job's `report`. */
+const SPLIT_MARKER = "d1-province-split";
 const COUNT_LABELS: Record<string, true> = {
   "2 mixed athlete pages": true,
   "seen today": true,
@@ -293,6 +306,32 @@ function dryRun(deps: Deps, original: string, copy: string, pending: string[]): 
   });
 }
 
+/**
+ * Athlete records, results, dives, the pages that hold both Quebec (or national) and other
+ * provinces' results, and `diver_split`'s rows; `splitRows` is 0 before 0023, which adds that table.
+ */
+function splitNumbersSql(splitRows: string): string {
+  return `SELECT (SELECT COUNT(*) FROM diver) AS divers,
+    (SELECT COUNT(*) FROM entry_diver) AS entry_diver,
+    (SELECT COUNT(*) FROM dive) AS dive,
+    (SELECT COUNT(*) FROM (
+      SELECT ed.diver_id FROM entry_diver ed
+      JOIN entry en ON en.id = ed.entry_id
+      JOIN event e ON e.id = en.event_id
+      JOIN meet m ON m.id = e.meet_id
+      GROUP BY ed.diver_id
+      HAVING MAX(m.province = 'QC') = 1 AND MIN(m.province = 'QC') = 0
+    )) AS mixed_pages,
+    ${splitRows} AS diver_split`;
+}
+
+function splitLine(when: string, row: Row | null | undefined): string {
+  const numbers = ["divers", "entry_diver", "dive", "mixed_pages", "diver_split"].map(
+    (column) => `${column}=${Number(row?.[column])}`,
+  );
+  return `province split ${when}: ${numbers.join(" ")}`;
+}
+
 export async function check(deps: Deps): Promise<void> {
   const pending = await pendingMigrations(deps);
   if (pending.length === 0 && !deps.byHand) {
@@ -325,6 +364,17 @@ export async function check(deps: Deps): Promise<void> {
     await compareRowCounts(deps, original);
     printCounts(deps, original);
     printPages(deps, original);
+    if (pending.includes(PROVINCE_SPLIT)) {
+      writeFileSync(join(deps.temp, SPLIT_MARKER), "");
+      try {
+        const row = onCopy("province split", original, (db) =>
+          db.query<Row, []>(splitNumbersSql("0")).get(),
+        );
+        deps.log(splitLine("before", row));
+      } catch {
+        deps.log("::warning::province split: the query does not run on this database");
+      }
+    }
     copyFileSync(original, copy);
     dryRun(deps, original, copy, pending);
   } finally {
@@ -333,6 +383,16 @@ export async function check(deps: Deps): Promise<void> {
 }
 
 export async function report(deps: Deps): Promise<void> {
+  if (existsSync(join(deps.temp, SPLIT_MARKER))) {
+    try {
+      const sql = splitNumbersSql("(SELECT COUNT(*) FROM diver_split)");
+      const [row] = await remoteRows(deps, "province split", sql);
+      deps.log(splitLine("after, live", row));
+    } catch (error) {
+      if (!(error instanceof BackupError)) throw error;
+      deps.log(`::warning::${error.message}`);
+    }
+  }
   const [table] = await remoteRows(
     deps,
     "data fixes",

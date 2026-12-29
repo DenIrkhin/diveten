@@ -3,8 +3,9 @@
 ## Unreleased
 - A meet the owner unpublishes in admin stays unpublished: no import and no nightly publishes it
   again, or a second copy of it under another file, until the owner publishes it.
-- Stored results of other provinces' meets move off the record of an athlete known elsewhere, onto
-  one of their own listed in admin > Duplicates; merging the pair joins them again.
+- Stored results of other provinces' meets, already public ones included, move off the record of an
+  athlete known elsewhere, onto one of their own listed in admin > Duplicates; merging the pair joins
+  them again.
 - A province other than Quebec that is open to everyone now publishes its earlier seasons by itself:
   the nightly publishes each complete meet that passes the admin's checks, whatever its date.
 - Results of a meet in a province other than Quebec no longer join an athlete known only from
