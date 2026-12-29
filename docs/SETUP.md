@@ -380,6 +380,10 @@ Migrations live in `db/migrations/*.sql` and are applied before running code:
   and is never stored elsewhere, uploaded or printed. To go back to the bookmark:
   `bunx wrangler d1 time-travel restore diveten --bookmark=<bookmark>` (the owner's decision: it
   also undoes everything written since).
+  After the deploy, `bun scripts/d1-backup.ts report` reads the live database and prints how many
+  rows each data fix changed; every Ontario meet by date and name, with its result count and whether it
+  is published; how many of the listed Ontario booklets are stored; and one yes or no for a watched
+  athlete, matched by a code keyed with `DIVETEN_PAGE_CODE_KEY` (left out without the secret).
   Before the migration step it validates the Access variables, including a distinct admin AUD in
   separate mode, so a bad variable stops the deploy with production untouched.
   It runs on every push to `main`. A manual run needs `main` too: the job's `if` skips any other
