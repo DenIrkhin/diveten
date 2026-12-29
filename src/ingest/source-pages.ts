@@ -61,3 +61,23 @@ export const DEFAULT_SOURCE_PAGES = [
   "https://diving.ca/international-and-national-event-results/",
   "https://diving.ca/provincial-and-local-events/",
 ];
+
+/**
+ * Ontario booklets that no source page links in a way the CLI reads (federation and Diving Canada
+ * uploads). A run over the default source pages reads them after those pages' links. A listed address
+ * may be downloaded whatever its host; its host is not a source host.
+ */
+export const LISTED_BOOKLETS: readonly string[] = [
+  "https://diveontario.com/wp-content/uploads/2026/04/2026-FCDC-Asprie-Invitational-London-ON.pdf",
+  "https://diveontario.com/wp-content/uploads/2026/04/2025-KWDC-Phoenix-Invitational-Summary-Results.pdf",
+  "https://diveontario.com/wp-content/uploads/2026/04/2025-FCDC-Aspire-Invitational-London-Results.pdf",
+  "https://diveontario.com/wp-content/uploads/2022/07/20220618Aspire-Provincials-Ottawa.pdf",
+  "https://diving.ca/wp-content/uploads/2022/04/tier-II-2022-KWDC-Phoenix-Invitational-Brantford-ON.pdf",
+  "https://diving.ca/wp-content/uploads/2019/10/2020-ON-Spring-Provincials-Etobicoke-ON-1.pdf",
+  "https://diving.ca/wp-content/uploads/2019/10/2020-NODC-ASPIRE-Results-Booklet-1.pdf",
+  "https://diveontario.com/wp-content/uploads/2020/01/Forest-City-Invitational-London_-Ontario.pdf",
+  "https://diveontario.com/wp-content/uploads/2019/06/2019-Ontario-Aspire-Provincials-Results-Booklet.pdf",
+  "https://diveontario.com/wp-content/uploads/2019/05/2019-George-A.-Tinnerman-Aspire-Invitational.pdf",
+  "https://diveontario.com/wp-content/uploads/2019/03/PHOENIX-INVITATIONAL-2019-results.pdf",
+  "https://diveontario.com/wp-content/uploads/2019/03/FCDC-Invitational-2019-FCDC-Invitational-2019-1.pdf",
+];
