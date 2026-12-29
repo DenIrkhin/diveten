@@ -30,8 +30,8 @@ import {
   type IngestStateResponse,
 } from "../src/ingest/types.ts";
 import { generateCandidates } from "../src/match/names.ts";
-import { parseBooklet } from "../src/parsers/parse-booklet.ts";
 import { DPC_CONTENT_BEGIN, parseDpcMeet } from "../src/parsers/dpc-results.ts";
+import { parseBooklet } from "../src/parsers/parse-booklet.ts";
 import { parseSeasonCalendar } from "./calendar.ts";
 import { DPC_MEETS_PER_RUN, dpcMeetReader } from "./dpc.ts";
 import { type FrenchPassResult, runFrenchPass } from "./french-pass.ts";
