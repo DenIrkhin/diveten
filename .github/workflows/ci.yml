@@ -1,6 +1,6 @@
 name: ci
 
-# DiveTen: the web build, Biome, the typecheck (wrangler types + tsc), migrations, and tests.
+# DiveTen: the web build, Biome, the typecheck (wrangler types + tsrs), migrations, and tests.
 # The deploy is deploy.yml. Pull requests need a same-repository head and an owner, member or
 # collaborator as author. Every run, Renovate's pull requests included, uses formik-diveten: a
 # fresh runner pod on formik per job (503infra/formik-runners), deleted when the job ends.
@@ -45,8 +45,15 @@ jobs:
       - name: Lint (Biome, biome.json)
         run: bun run lint
 
-      - name: Typecheck (wrangler types + tsc)
+      - name: Typecheck (wrangler types + tsrs)
+        id: typecheck
         run: bun run typecheck
+
+      # tsc beside tsrs while the new checker is on trial; remove after three days and ten merges.
+      - name: Typecheck with tsc too
+        # Also after a tsrs failure, so the run shows whether the two agree.
+        if: ${{ !cancelled() && steps.typecheck.outcome != 'skipped' }}
+        run: bun run tsc --noEmit && bun run tsc --noEmit -p tsconfig.ingest.json
 
       - name: Apply local D1 migrations
         run: bunx wrangler d1 migrations apply diveten --local
