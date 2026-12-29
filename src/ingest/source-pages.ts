@@ -40,7 +40,7 @@ export interface ArchiveSeasonPage {
 
 /**
  * Older Plongeon Québec season pages, found on 2026-11-16: the index links 2022-2023 on. 2011-2012
- * has no page. A path resolves against the index's URL, so a copy of the index serves them too.
+ * has a page (/saison20112012) that is left out until approved. A path resolves against the index's URL, so a copy of the index serves them too.
  */
 export const ARCHIVE_SEASON_PAGES: readonly ArchiveSeasonPage[] = [
   { path: "/saison-20212022", startYear: 2021 },
