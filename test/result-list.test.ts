@@ -212,6 +212,22 @@ Dana Madeup          KEL       2
     ]);
   });
 
+  test("reads a club column that stands before the diver's", () => {
+    const booklet = parseResultList(`
+Sample Games Trials 2015
+Girls C 1m
+EVENT    GENDER    CLUB    DIVER              SCORE     PLACE
+C 1M     F         IDIVE   Anna Example       262.95    1
+C 1M     F         NSD     Bea Sample         241.15    2
+`);
+
+    expect(booklet.problems).toEqual([]);
+    expect(rows(booklet.events[0])).toEqual([
+      [1, "Anna Example", "IDIVE", 262.95],
+      [2, "Bea Sample", "NSD", 241.15],
+    ]);
+  });
+
   test("yields nothing for dive lists, entry forms and results with dive lines", () => {
     const booklet = parseResultList(`
 Sample Invitational 2020
