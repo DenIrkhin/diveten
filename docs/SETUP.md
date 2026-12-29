@@ -426,7 +426,9 @@ Migrations live in `db/migrations/*.sql` and are applied before running code:
   public when provinces came and is unpublished without a data fix's mark, so the nightly leaves it
   so; changes no meet. A meet you unpublished before `0020`, or first published after it and
   unpublished before the mark existed, gets none: select it in `/admin` and use the bulk
-  **Unpublish**, which marks it though it is already unpublished). `0003` adds
+  **Unpublish**, which marks it though it is already unpublished), then `0031_ontario_hold` (gives the
+  same mark to every Ontario meet stored unpublished, so it waits for you; publishing one in `/admin`
+  lifts it). `0003` adds
   `meet.results_fingerprint` (NULL until a real parse supplies it) and the `meet_source` table, and
   links every existing meet to its file. `0004` rebuilds `event`, `entry`, `entry_diver` and `dive` to
   allow the `handstand` event kind, the `visitor` entry status and team members past position 1, and

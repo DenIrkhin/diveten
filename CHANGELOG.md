@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- The Ontario meets stored unpublished wait for a publish in admin; the nightly leaves them. The
+  extra booklet links are taken out again until they are approved.
 - The nightly also reads the Ontario results booklets that no results page links: federation and
   Diving Canada uploads.
 - A meet the owner unpublishes in admin stays unpublished: no import and no nightly publishes it
