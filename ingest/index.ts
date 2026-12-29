@@ -761,6 +761,10 @@ export const BOOKLET_ROW_CEILING = 19_000;
 // D1 rows the season calendar can write: up to 100 entries deleted and inserted, plus the season row.
 export const CALENDAR_ROW_CEILING = 500;
 
+// The Internet Archive takes seconds to minutes per copy, and the nightly stops a run after 45
+// minutes: once a pass has spent this long on archived copies, the rest wait for the next run.
+const ARCHIVE_TIME_LIMIT_MS = 10 * 60_000;
+
 function parseStateResponse(text: string, context: string): IngestStateResponse {
   const obj = parseJsonObject(text, context);
   if (!Array.isArray(obj.files) || !Array.isArray(obj.observations)) {
@@ -813,6 +817,8 @@ export interface IngestRunOptions {
   http?: HttpRetryOptions;
   /** Longest one `pdftotext` run may take; defaults to `CONVERTER_TIMEOUT_MS`. */
   converterTimeoutMs?: number;
+  /** Time a pass may spend downloading archived copies; defaults to `ARCHIVE_TIME_LIMIT_MS`. */
+  archiveTimeLimitMs?: number;
 }
 
 export async function runIngest(
@@ -821,6 +827,7 @@ export async function runIngest(
 ): Promise<IngestRunSummary> {
   const http = options.http;
   const converterTimeoutMs = options.converterTimeoutMs ?? CONVERTER_TIMEOUT_MS;
+  const archiveTimeLimitMs = options.archiveTimeLimitMs ?? ARCHIVE_TIME_LIMIT_MS;
   const opts = parseCliArgs(cliArgs);
   const tempDir = await mkdtemp(join(tmpdir(), "diveten-ingest-"));
 
@@ -1163,6 +1170,9 @@ export async function runIngest(
         throw new Error("no supported booklets: zero PDF links discovered");
       }
       pdfUrls.push(...unreadListedBooklets(pdfUrls, opts.listedBooklets, state.files));
+      const listed = new Set(opts.listedBooklets);
+      // Time this pass has spent downloading archived copies.
+      let archiveMs = 0;
 
       // 3. Process each PDF, newest season first (see discoverPdfs)
       for (let i = 0; i < pdfUrls.length; i++) {
@@ -1171,20 +1181,34 @@ export async function runIngest(
         }
         const pdfUrl = pdfUrls[i];
         const tempPdfPath = join(tempDir, `booklet-${i}.pdf`);
+        const isListed = listed.has(pdfUrl);
+        const isArchived = isListed && new URL(pdfUrl).hostname === "web.archive.org";
+        const outOfRows = workerFull || rowsUsed + BOOKLET_ROW_CEILING > opts.maxRows;
 
         // Set while a POST is unanswered: a lost answer may hide committed rows.
         let postUnanswered = false;
         // Set once the PDF is downloaded: the refusal log names it.
         let sha256 = "";
         try {
-          ({ sha256 } = await downloadPdf(pdfUrl, tempPdfPath, opts.local, http));
+          // A listed booklet is asked for only until stored, so with no rows left, or the time for
+          // archived copies used up, it waits for the next run without a download.
+          if ((isListed && outOfRows) || (isArchived && archiveMs >= archiveTimeLimitMs)) {
+            deferredCount++;
+            if (workerFull) workerDeferredBooklets++;
+            continue;
+          }
+
+          const requestedAt = performance.now();
+          ({ sha256 } = await downloadPdf(pdfUrl, tempPdfPath, opts.local, http).finally(() => {
+            if (isArchived) archiveMs += performance.now() - requestedAt;
+          }));
 
           if (knownShas.has(sha256)) {
             skippedCount++;
             continue;
           }
 
-          if (workerFull || rowsUsed + BOOKLET_ROW_CEILING > opts.maxRows) {
+          if (outOfRows) {
             deferredCount++;
             if (workerFull) workerDeferredBooklets++;
             continue;
@@ -1273,7 +1297,7 @@ export async function runIngest(
             if (
               err instanceof HttpStatusError &&
               (err.status === 404 || err.status === 410) &&
-              opts.listedBooklets.includes(pdfUrl)
+              isListed
             ) {
               console.error(`Listed booklet gone: HTTP ${err.status} (${pdfUrl})`);
               continue;
@@ -1293,6 +1317,18 @@ export async function runIngest(
                 `Booklet refused (${pdfUrl}): extracted text over ${MAX_BOOKLET_TEXT_BYTES} bytes, sha256 ${sha256}`,
               );
               unsupportedCount++;
+              continue;
+            }
+            // An archived copy that did not download: nothing is stored. A timeout, a network
+            // error, a 429 or a 5xx can pass, so it counts as deferred; a refusal is only logged.
+            if (isArchived && sha256 === "") {
+              const refused =
+                err instanceof NonRetriableError ||
+                (err instanceof HttpStatusError && !err.retriable);
+              if (!refused) deferredCount++;
+              console.error(
+                `Archived booklet ${refused ? "refused" : "not served"} (${pdfUrl}): ${formatSafeError(err, opts.token)}`,
+              );
               continue;
             }
             failedCount++;
