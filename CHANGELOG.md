@@ -6,6 +6,8 @@
 - Results published as a hand-made list (places, names, clubs and totals, no dives) are now read
   as well as meet booklets. A list is read only when it is plainly one. A list gives no venue and no
   dives, so its meet waits for the owner to check it before it is published.
+- The nightly also reads the Ontario results booklets that no results page links: federation and
+  Diving Canada uploads.
 - A meet the owner unpublishes in admin stays unpublished: no import and no nightly publishes it
   again, or a second copy of it under another file, until the owner publishes it.
 - Stored results of other provinces' meets, already public ones included, move off the record of an
