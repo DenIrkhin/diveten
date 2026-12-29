@@ -131,20 +131,38 @@ Anna                 Example             Female   A           FVD       NOVICE  
     ]);
   });
 
-  test("totals a row by its printed sum of events, under no one board", () => {
-    const booklet = parseResultList(`
-Sample Regional Final 2024
-                     Filles 1m et 3m
+  test("stores no total of both springboards, by its heading, its columns or its sum", () => {
+    for (const combined of [
+      `                     Filles 1m et 3m
 Nom         Prénom      1m         3m      Cumulatif Classement
-Example     Anna       224,9      246,3        471,2        1
-Sample      Bea        209,3      252,7          462        2
+Example     Anna       224,9      246,3        471,2        1`,
+      `Girls E 1m-3m
+Place Name              Club      Score
+1     Anna Example      KEL       222.0`,
+      `Girls E 1m-3m
+  1   Anna Example      KEL       222.0`,
+      `Girls E  Name              Club     1m       3m       Total    Place
+         Anna Example      KEL      101.5    120.5    222      1`,
+      `Girls E
+Name              Club     1m       3m       Total    Place
+Anna Example      KEL               222      222      1`,
+      `Girls E Combined
+  1   Anna Example      KEL       222.0`,
+      `Girls E
+  1   Anna Example      KEL       101.5     120.5     222.0`,
+    ]) {
+      const booklet = parseResultList(`
+Sample Regional Final 2024
+Girls C 3m
+Place Name              Club      Score
+1     Bea Sample        KEL       201.5
+${combined}
 `);
 
-    expect(heads(booklet.events)).toEqual([["F", null, ""]]);
-    expect(rows(booklet.events[0])).toEqual([
-      [1, "Example, Anna", "", 471.2],
-      [2, "Sample, Bea", "", 462],
-    ]);
+      expect(heads(booklet.events)).toEqual([["F", "3m", "C"]]);
+      expect(rows(booklet.events[0])).toEqual([[1, "Bea Sample", "KEL", 201.5]]);
+      expect(booklet.problems.map((p) => p.reason)).toEqual(["combined 1m and 3m result"]);
+    }
   });
 
   test("reports a row it cannot read and places that do not follow the totals", () => {
@@ -362,12 +380,11 @@ Girls C – 1 et 3m
   1   Dana Madeup       WRD     71.50
 `);
 
-    expect(booklet.problems).toEqual([]);
+    expect(booklet.problems).toEqual([{ line: 10, reason: "combined 1m and 3m result" }]);
     expect(heads(booklet.events)).toEqual([
       ["F", "3m", "A"],
       ["F", "3m", "11 and under"],
       ["F", "3m", "13 ans et moins"],
-      ["F", null, "C"],
     ]);
   });
 
@@ -554,23 +571,38 @@ ${title}
     }
   });
 
-  test("takes two name titles one space apart for one column", () => {
-    for (const [titles, row] of [
-      ["First Name Last Name   Club         Score", "Anna Example           WRD          101.5"],
-      ["Nom Prénom             Club         Résultat", "Example Anna           WRD          101.5"],
-      ["First Name Last Name                Score", "Anna Example           WRD          101.5"],
-    ]) {
-      const booklet = parseResultList(`
+  test("stores split values under titles one space apart only as a whole name and a club", () => {
+    const sheet = (titles: string, row: string) =>
+      parseResultList(`
 Sample Invitational 2019
 Girls C 3m
 Place  ${titles}
-1      ${row}
+1      Bea Sample             WRD          201.5
+2      ${row}
 `);
 
-      expect(booklet.problems).toEqual([]);
-      expect(rows(booklet.events[0]).map((r) => r[2])).toEqual(["WRD"]);
-      expect(rows(booklet.events[0])[0][1]).toBe(row.slice(0, 12));
+    for (const [titles, row] of [
+      ["First Name Last Name   Club         Score", "Van Example   Anna                   101.5"],
+      ["Last Name First Name   Club         Score", "Sample        Bea          WRD       101.5"],
+      [
+        "Nom Prénom             Club         Résultat",
+        "VAN EXAMPLE   ANNA                   101.5",
+      ],
+      ["First Name Last Name   Club         Score", "Anna Example           Kelowna Divers  101.5"],
+    ]) {
+      const booklet = sheet(titles, row);
+
+      expect(rows(booklet.events[0])).toEqual([[1, "Bea Sample", "WRD", 201.5]]);
+      expect(booklet.problems).toEqual([{ line: 6, reason: "name columns unclear" }]);
     }
+    // With no club column any second cell is a name's; a whole name alone is read.
+    const bare = sheet("Last Name First Name                Score", "Van Example   Anna   101.5");
+    expect(bare.events).toEqual([]);
+    const whole = sheet(
+      "First Name Last Name                Score",
+      "Anna Example           101.5",
+    );
+    expect(rows(whole.events[0])).toEqual([[2, "Anna Example", "", 101.5]]);
   });
 
   test("gives rows that print their sex the age group of a heading of both sexes", () => {

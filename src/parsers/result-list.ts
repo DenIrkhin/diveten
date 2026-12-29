@@ -20,8 +20,9 @@ import type {
 // (a competition rule book, a results book with dive lines, a score matrix).
 // A file whose side-by-side columns hold two lists of rows is read one column at a time.
 // A list whose rows print the diver's sex (and age group) needs no heading for them. A list that
-// totals its events printed beside them (`1m 3m Cumulatif`) is read by that total, as one event
-// with no board.
+// totals its events printed beside them (`1m 3m Cumulatif`) is not stored: a row of both
+// springboards, by its heading, its columns or its sum, is listed in `problems`, and so is a row
+// whose name cells a header of titles one space apart does not tell apart.
 
 /**
  * Longest line read; a longer one is reported. Wider than a booklet's, as a sheet's side-by-side
@@ -49,10 +50,11 @@ const BOARD =
 const BOARDS = new RegExp(BOARD, "giu");
 const PLATFORM = /(?<![\p{L}])(?:platform|tower|plate-?forme|tour)(?![\p{L}])/iu;
 const SYNCHRO = /(?<![\p{L}])synchro\p{L}*/iu;
-// Both boards of a combined event: `1 et 3m`, `3m & 1m`.
+// Both boards of a combined event: `1 et 3m`, `3m & 1m`, `1-3m`.
 const COMBINED_BOARD =
-  /(?<![\d.,])(?:1\s?m?\s*(?:et|and|&|\+|\/)\s*3|3\s?m?\s*(?:et|and|&|\+|\/)\s*1)\s?m/i;
-const COMBINED_BOARDS = new RegExp(COMBINED_BOARD, "gi");
+  /(?<![\d.,])(?:1\s?m?\s*(?:et|and|&|\+|\/)\s*3|3\s?m?\s*(?:et|and|&|\+|\/)\s*1|1-3)\s?(?:m|metres?|meters?|m[eè]tres?)(?![\p{L}])/iu;
+const COMBINED_BOARDS = new RegExp(COMBINED_BOARD, "giu");
+const COMBINED_WORDS = /(?<![\p{L}])(?:combined|combin[eé]e?s?)(?![\p{L}])/giu;
 // An age written out (`11 and under`, `13 ans et moins`): a heading's number, not a total.
 const WRITTEN_AGE =
   /(?<![\p{L}\d.,])\d{1,2}(?:\s?(?:ans|years?(?: old)?|yrs?)(?![\p{L}])|(?=\s?(?:and|&|et)\s?(?:under|over|younger|older|moins|plus)(?![\p{L}])))/giu;
@@ -112,10 +114,12 @@ const NO_CLUBS: ReadonlySet<string> = new Set();
 const NAME_TITLE = /(?<![\p{L}])(first\s?name|last\s?name|pr[eé]nom|nom)(?![\p{L}])/iu;
 const FIRST_TITLE = /(?<![\p{L}])(?:first\s?name|pr[eé]nom)(?![\p{L}])/iu;
 const LAST_TITLE = /(?<![\p{L}])(?:last\s?name|nom)(?![\p{L}])/iu;
-// Both names under one column title (`First Name Last Name`, `Nom, Prénom`, `Nom et prénom`), at
-// most one space apart, order no two columns.
+// Both names under one column title (`Nom, Prénom`, `Nom et prénom`) order no two columns.
 const ONE_NAME_COLUMN =
-  /(?<![\p{L}])(?:first\s?name|last\s?name|pr[eé]nom|nom)(?: ?[,/&+] ?| (?:(?:et|and) )?)(?:first\s?name|last\s?name|pr[eé]nom|nom)(?![\p{L}])/iu;
+  /(?<![\p{L}])(?:first\s?name|last\s?name|pr[eé]nom|nom)(?: ?[,/&+] ?| (?:et|and) )(?:first\s?name|last\s?name|pr[eé]nom|nom)(?![\p{L}])/iu;
+// Titles one space apart (`First Name Last Name`, `Nom Prénom`) head one column or two.
+const SPACED_TITLES =
+  /(?<![\p{L}])(?:first\s?name|last\s?name|pr[eé]nom|nom) (?:first\s?name|last\s?name|pr[eé]nom|nom)(?![\p{L}])/iu;
 // The columns of a header row that say where a row's place and total stand.
 const PLACE_WORD = /(?<![\p{L}])(?:place|rank|rang|position|classement)(?![\p{L}])/iu;
 // `Final Rank` names the place column, not the score's; `Final` and `Rank` set apart are two columns.
@@ -200,13 +204,16 @@ interface Line {
   text: string;
 }
 
+/** A board, `both` for the two springboards together, or null when none is named. */
+type Board = Apparatus | "both" | null;
+
 /** The context the next rows are read under. */
 interface Heading {
   sex: Sex | null;
   ageGroup: string;
-  apparatus: Apparatus | null;
+  apparatus: Board;
   /** Set by a heading that names a board and no age group: later age headings keep it. */
-  section: Apparatus | null;
+  section: Board;
   title: string;
 }
 
@@ -225,7 +232,11 @@ interface Row {
   sex: Sex | null;
   group: string;
   category: string;
-  board: Apparatus | null;
+  board: Board;
+  /** The total is the sum of two or more printed beside it. */
+  summed: boolean;
+  /** Its name cells could be two names, or a name and a club: none is stored. */
+  splitName: boolean;
   /** No club was read and the name ends in what may be one. */
   clubInName: boolean;
 }
@@ -254,7 +265,8 @@ function opensEvents(line: string): boolean {
   const heading = readHeading(line, NO_HEADING);
   return (
     heading !== null &&
-    (heading.apparatus !== null || /\d\s?\+|\d\s?-\s?\d|^\S+(?: \S+)?$|[-–]\s?[A-F]$/.test(line))
+    ((heading.apparatus !== null && heading.apparatus !== "both") ||
+      /\d\s?\+|\d\s?-\s?\d|^\S+(?: \S+)?$|[-–]\s?[A-F]$/.test(line))
   );
 }
 
@@ -283,13 +295,20 @@ function readDates(lines: readonly Line[]): Pick<BookletMeet, "startDate" | "end
   return { startDate: null, endDate: null };
 }
 
-/** The board a text names; null apparatus when it names two, as a combined event does. */
+/** Whether a text names both springboards, or a combined total: no one board's results. */
+function bothBoards(text: string): boolean {
+  COMBINED_WORDS.lastIndex = 0;
+  if (COMBINED_BOARD.test(text) || COMBINED_WORDS.test(text)) return true;
+  const heights = new Set<string>();
+  for (const [, height] of text.matchAll(BOARDS)) heights.add(height);
+  return heights.has("1") && heights.has("3");
+}
+
+/** The first board a text names. */
 const boardOf = (text: string): { apparatus: Apparatus | null; match: string } | null => {
   const synchro = SYNCHRO.test(text);
   const board = BOARD.exec(text);
   if (board !== null) {
-    const combined = COMBINED_BOARD.exec(text);
-    if (combined !== null) return { apparatus: null, match: combined[0] };
     const height = board[1].replace(",", ".");
     let apparatus: Apparatus;
     if (height === "1") apparatus = "1m";
@@ -341,7 +360,11 @@ function readHeading(text: string, before: Heading): Heading | null {
   }
   const board = boardOf(rest);
   if (sex === null && board === null) return null;
-  if (board !== null) rest = rest.replace(board.match, " ").replace(SYNCHRO, " ");
+  const both = bothBoards(rest);
+  if (both) {
+    rest = rest.replace(COMBINED_BOARDS, " ").replace(BOARDS, " ").replace(COMBINED_WORDS, " ");
+  } else if (board !== null) rest = rest.replace(board.match, " ");
+  if (board !== null) rest = rest.replace(SYNCHRO, " ");
   const ageGroup = rest
     .replace(HEADING_NOISE, " ")
     .replace(/[^\p{L}\p{N}+./ -]+/gu, " ")
@@ -350,14 +373,16 @@ function readHeading(text: string, before: Heading): Heading | null {
   if (board !== null && (ageGroup === "" || code === null)) {
     // `Mens 1 metre`, `1m`, `NOVICE 1 METRE` head a section; `Girls E 3m` heads one event.
     const section = /^(?:|novice|masters?|open|t[23]|tier (?:2|3|ii|iii))$/i.test(ageGroup)
-      ? board.apparatus
+      ? both
+        ? "both"
+        : board.apparatus
       : null;
-    return { sex, ageGroup, apparatus: board.apparatus, section, title };
+    return { sex, ageGroup, apparatus: both ? "both" : board.apparatus, section, title };
   }
   return {
     sex,
     ageGroup,
-    apparatus: board?.apparatus ?? before.section,
+    apparatus: both ? "both" : (board?.apparatus ?? before.section),
     section: before.section,
     title,
   };
@@ -410,7 +435,14 @@ function cellsOf(text: string, clubs: ReadonlySet<string> | null = null): string
  * How a file's header row orders first and last names printed in two cells; `-bare` when it has
  * no club column, so two words beside the place are always the two names.
  */
-type NameOrder = "first-last" | "last-first" | "first-last-bare" | "last-first-bare" | "unknown";
+type NameOrder =
+  | "first-last"
+  | "last-first"
+  | "first-last-bare"
+  | "last-first-bare"
+  | "spaced"
+  | "spaced-bare"
+  | "unknown";
 
 /** Whether a line names at least two columns. */
 function isHeaderRow(line: string): boolean {
@@ -422,6 +454,7 @@ function isHeaderRow(line: string): boolean {
  * header row with one name column, null when it says nothing of names.
  */
 function nameOrder(line: string): NameOrder | null {
+  if (SPACED_TITLES.test(line)) return CLUB_COLUMN.test(line) ? "spaced" : "spaced-bare";
   const first = NAME_TITLE.exec(line)?.[1];
   if (first !== undefined && !ONE_NAME_COLUMN.test(line)) {
     const firstName = /^(?:first|pr)/i.test(first);
@@ -467,7 +500,7 @@ function placeAndTotal(
   numbers: string[],
   placed: boolean,
   side: PlaceSide,
-): [number[], string] | null {
+): [number[], string, summed?: boolean] | null {
   const values = numbers.map((n) => Number(n.replace(",", ".")));
   if (numbers.length >= 3) {
     const total = Math.max(...values);
@@ -485,7 +518,7 @@ function placeAndTotal(
     }
     // A diver of one event only prints it again as the total.
     const sum = parts.reduce((all, value) => all + value, 0);
-    return Math.abs(sum - total) < 0.011 ? [places, numbers[at]] : null;
+    return Math.abs(sum - total) < 0.011 ? [places, numbers[at], parts.length > 1] : null;
   }
   if (numbers.length === 2) {
     // Meet points follow the total (`229,90   16`).
@@ -508,7 +541,9 @@ function placeAndTotal(
  * that.
  */
 function readRow(text: string, layout: Layout = NO_HEADER): Row | null {
-  const { order, side } = layout;
+  const { side } = layout;
+  const spaced = layout.order === "spaced" || layout.order === "spaced-bare";
+  const order = spaced ? "unknown" : layout.order;
   const places: number[] = [];
   const numbers: string[] = [];
   let words: string[] = [];
@@ -517,7 +552,7 @@ function readRow(text: string, layout: Layout = NO_HEADER): Row | null {
   let sex: Sex | null = null;
   let group = "";
   let category = "";
-  let board: Apparatus | null = null;
+  let board: Board = null;
   const cells = cellsOf(undated(text), layout.clubs);
   // `1 Name …`: the leading number is the place.
   if (cells.length > 1 && /^\d{1,2}$/.test(cells[0]) && /^\p{L}/u.test(cells[1])) cells[0] += ".";
@@ -550,6 +585,34 @@ function readRow(text: string, layout: Layout = NO_HEADER): Row | null {
   if (layout.clubFirst && words.length > (order === "unknown" ? 1 : 2)) {
     words = [...words.slice(1), words[0]];
   }
+  // Values in two cells under titles one space apart are stored only as a whole name and a club
+  // code, beside a club column, in a row that is not all capitals.
+  const splitName =
+    spaced &&
+    words.length > 1 &&
+    !(
+      layout.order === "spaced" &&
+      words.length === 2 &&
+      /[\s,]/.test(words[0]) &&
+      /\p{Ll}/u.test(words[0]) &&
+      (words[1] === "iDive" || layout.clubs.has(words[1]))
+    );
+  const row: Row = {
+    place: places[0],
+    divers: [],
+    club: "",
+    total: Number(scored[1].replace(",", ".")),
+    exhibition,
+    sex,
+    group,
+    category,
+    board,
+    inferred: inferred && medal === null,
+    summed: scored[2] === true,
+    splitName,
+    clubInName: false,
+  };
+  if (splitName) return row;
   let name = words[0];
   // Three words under a header that orders two name columns: first, last and club.
   const bare = order.endsWith("-bare");
@@ -592,20 +655,11 @@ function readRow(text: string, layout: Layout = NO_HEADER): Row | null {
   if (words.length > 2 || name.length > 80 || club.length > 64 || !NAME.test(name)) return null;
   if (name.split(/\s+/).every((word) => HEADER_WORD.test(word))) return null;
   const last = name.slice(name.lastIndexOf(" ") + 1);
-  return {
-    place: places[0],
-    divers: name.split(/\s*\/\s*/),
-    club,
-    total: Number(scored[1].replace(",", ".")),
-    exhibition,
-    sex,
-    group,
-    category,
-    board,
-    inferred: inferred && medal === null,
-    clubInName:
-      club === "" && (TRAILING_CODE.test(name) || (last !== name && layout.clubs.has(last))),
-  };
+  row.divers = name.split(/\s*\/\s*/);
+  row.club = club;
+  row.clubInName =
+    club === "" && (TRAILING_CODE.test(name) || (last !== name && layout.clubs.has(last)));
+  return row;
 }
 
 /**
@@ -760,16 +814,21 @@ function boardColumns(line: string): BoardColumns | null {
   return columns;
 }
 
-/** The board of the one column a matrix row marks with `X`; null when it marks none or several. */
-function markedBoard(line: string, columns: BoardColumns): Apparatus | null {
-  const marks = [...line.matchAll(new RegExp(MARK, "g"))];
-  if (marks.length !== 1) return null;
-  const at = marks[0].index;
-  let nearest = columns[0];
-  for (const column of columns) {
-    if (Math.abs(column[0] - at) < Math.abs(nearest[0] - at)) nearest = column;
+/**
+ * The board of the column a matrix row marks with `X`: `both` when it marks both springboards,
+ * null when it marks none, or several that do not.
+ */
+function markedBoard(line: string, columns: BoardColumns): Board {
+  const marked: (Apparatus | null)[] = [];
+  for (const { index } of line.matchAll(new RegExp(MARK, "g"))) {
+    let nearest = columns[0];
+    for (const column of columns) {
+      if (Math.abs(column[0] - index) < Math.abs(nearest[0] - index)) nearest = column;
+    }
+    marked.push(nearest[1]);
   }
-  return nearest[1];
+  if (marked.includes("1m") && marked.includes("3m")) return "both";
+  return marked.length === 1 ? marked[0] : null;
 }
 
 /**
@@ -898,6 +957,8 @@ export function parseResultList(text: string): ParsedBooklet {
   const headings: Heading[] = [];
   let division = "";
   let columns: BoardColumns | null = null;
+  // The last header row titled a column for each springboard, or a combined total.
+  let combinedColumns = false;
   const all = pages.flat();
   const clubs = clubsOf(all);
   // As with the place column below, the first header row that titles names stands for the rows
@@ -932,6 +993,7 @@ export function parseResultList(text: string): ParsedBooklet {
         const header = headerSide(line);
         if (header !== undefined) side = header;
         order = nameOrder(line) ?? order;
+        if (isHeaderRow(line)) combinedColumns = bothBoards(line);
         const diverAt = DIVER_COLUMN.exec(line)?.index;
         const clubAt = CLUB_COLUMN.exec(line)?.index;
         if (diverAt !== undefined && clubAt !== undefined && isHeaderRow(line)) {
@@ -992,11 +1054,23 @@ export function parseResultList(text: string): ParsedBooklet {
           continue;
         }
         const sex = row.sex ?? heading.sex;
+        // A matrix row marks its own board; its header names them all.
+        const marked = row.sex !== null && columns !== null && MARK.test(line) ? columns : null;
         const apparatus =
-          row.board ??
-          (row.sex !== null && columns !== null && MARK.test(line)
-            ? markedBoard(line, columns)
-            : heading.apparatus);
+          row.board ?? (marked !== null ? markedBoard(line, marked) : heading.apparatus);
+        // What could be another board's, or name another diver, is reported and not stored.
+        if (
+          apparatus === "both" ||
+          row.summed ||
+          (combinedColumns && marked === null && row.board === null)
+        ) {
+          problems.push({ line: no, reason: "combined 1m and 3m result" });
+          continue;
+        }
+        if (row.splitName) {
+          problems.push({ line: no, reason: "name columns unclear" });
+          continue;
+        }
         if (sex === null) {
           // A mixed fun dive or open list: its rows are read and left out, as a booklet's are.
           if (!unsexed.has(heading.title)) unsexed.set(heading.title, no);
