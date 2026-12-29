@@ -38,9 +38,8 @@ Cloudflare. It needs `pdftotext` for a load and never passes `--remote`.
 ```bash
 bun run dev:local                    # serve the local data as it is
 bun run dev:local --fresh            # delete .wrangler/state first: empty local D1 and R2
-bun run dev:local --load             # also load every booklet on the source pages and in the listed
-                                     # booklets with the real ingest; PDFs cached by SHA-256 in
-                                     # temp/dev-local/pdfs/
+bun run dev:local --load             # also load every booklet on the source pages with the real
+                                     # ingest; PDFs cached by SHA-256 in temp/dev-local/pdfs/
 bun run dev:local --pdf-dir <dir>    # load the PDFs in <dir> instead; no network
 ```
 
