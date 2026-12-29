@@ -297,6 +297,28 @@ Girls C 3m
     expect(sheet("").events[0].entries[0].club).toBe("");
   });
 
+  test("keeps no birth date, in whatever form or century it is printed", () => {
+    const booklet = parseResultList(`
+Sample Open   May 3, 2019
+Girls C 3m   born 12/04/1999
+  1   Anna Example      May 3, 1999     45.5
+  2   Bea Sample        3-May-99        WRD     44.5
+  3   Cleo Invented     WRD 1999-05-03  43.5
+  4   Dana Madeup 3 mai 1998 WRD        42.5
+  5   Elle Pretend      05/03/97        41.5
+`);
+
+    expect(rows(booklet.events[0])).toEqual([
+      [1, "Anna Example", "", 45.5],
+      [2, "Bea Sample", "WRD", 44.5],
+      [3, "Cleo Invented", "WRD", 43.5],
+      [4, "Dana Madeup", "WRD", 42.5],
+      [5, "Elle Pretend", "", 41.5],
+    ]);
+    expect(booklet.meet.startDate).toBe("2019-05-03");
+    expect(JSON.stringify(booklet)).not.toMatch(/199\d|May|mai|\d\/\d/);
+  });
+
   test("yields nothing for dive lists, entry forms and results with dive lines", () => {
     const booklet = parseResultList(`
 Sample Invitational 2020
