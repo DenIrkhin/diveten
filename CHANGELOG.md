@@ -5,7 +5,8 @@
   as well as meet booklets. A list is read only when it is plainly one. A list gives no venue and no
   dives, so its meet waits for the owner to check it before it is published. A diver's birth date
   in a list is never read. A total of 1 m and 3 m together, or a row whose names and club cannot be
-  told apart, is left out and listed as a problem of the meet.
+  told apart, is left out and listed as a problem of the meet. A list left with no row at all
+  stores no meet; its problem lines go to the nightly's log.
 - When a page or the app's data fails to load, the server log now says what kind of error it was and
   on which kind of page. That line never holds search words, ids or other details of the request.
 - The Ontario meets stored unpublished wait for a publish in admin; the nightly leaves them. The

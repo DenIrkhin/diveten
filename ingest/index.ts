@@ -1065,6 +1065,7 @@ export async function runIngest(
           await downloadStoredPdf(opts, sha256, tempPdfPath, http);
           const booklet = await readStoredOriginal(tempPdfPath, converterTimeoutMs);
           if (booklet.events.length === 0) {
+            reportProblems(sha256, booklet);
             throw new Error(`Re-read of ${sha256} produced no events`);
           }
           reportProblems(sha256, booklet);
@@ -1263,6 +1264,7 @@ export async function runIngest(
 
           // Unsupported check
           if (booklet.events.length === 0) {
+            reportProblems(sha256, booklet);
             unsupportedCount++;
             continue;
           }

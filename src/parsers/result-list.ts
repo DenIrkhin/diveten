@@ -22,7 +22,10 @@ import type {
 // A list whose rows print the diver's sex (and age group) needs no heading for them. A list that
 // totals its events printed beside them (`1m 3m Cumulatif`) is not stored: a row of both
 // springboards, by its heading, its columns or its sum, is listed in `problems`, and so is a row
-// whose name cells a header of titles one space apart does not tell apart.
+// whose name cells a header of titles one space apart does not tell apart. A heading that names
+// one board wins over the word `combined`, over a summed total (rounds added up) and over the
+// board columns of a header row above it. A file whose rows are all left out this way yields no
+// events and keeps the lines that say why.
 
 /**
  * Longest line read; a longer one is reported. Wider than a booklet's, as a sheet's side-by-side
@@ -214,11 +217,23 @@ interface Heading {
   apparatus: Board;
   /** Set by a heading that names a board and no age group: later age headings keep it. */
   section: Board;
+  /** The section's heading names that one board and no other. */
+  oneSection: boolean;
+  /** The one board of the rows was named by this line, or by the section it stands in. */
+  named: "own" | "section" | null;
   title: string;
 }
 
 /** A file, or a section, before its first heading. */
-const NO_HEADING: Heading = { sex: null, ageGroup: "", apparatus: null, section: null, title: "" };
+const NO_HEADING: Heading = {
+  sex: null,
+  ageGroup: "",
+  apparatus: null,
+  section: null,
+  oneSection: false,
+  named: null,
+  title: "",
+};
 
 interface Row {
   place: number;
@@ -295,13 +310,25 @@ function readDates(lines: readonly Line[]): Pick<BookletMeet, "startDate" | "end
   return { startDate: null, endDate: null };
 }
 
-/** Whether a text names both springboards, or a combined total: no one board's results. */
-function bothBoards(text: string): boolean {
+/** The boards a text names: each springboard by its height, any other as the platform. */
+function boardsIn(text: string): Set<string> {
+  const boards = new Set<string>();
+  for (const [, height] of text.matchAll(BOARDS)) {
+    boards.add(height === "1" || height === "3" ? height : "platform");
+  }
+  if (PLATFORM.test(text)) boards.add("platform");
+  return boards;
+}
+
+/**
+ * What says a line's totals are no one board's: both springboards it names, or only the word
+ * `combined`, which a heading of one board can mean of its rounds or age groups.
+ */
+function combinedBy(text: string): "boards" | "word" | null {
+  const boards = boardsIn(text);
+  if (COMBINED_BOARD.test(text) || (boards.has("1") && boards.has("3"))) return "boards";
   COMBINED_WORDS.lastIndex = 0;
-  if (COMBINED_BOARD.test(text) || COMBINED_WORDS.test(text)) return true;
-  const heights = new Set<string>();
-  for (const [, height] of text.matchAll(BOARDS)) heights.add(height);
-  return heights.has("1") && heights.has("3");
+  return COMBINED_WORDS.test(text) ? "word" : null;
 }
 
 /** The first board a text names. */
@@ -360,7 +387,10 @@ function readHeading(text: string, before: Heading): Heading | null {
   }
   const board = boardOf(rest);
   if (sex === null && board === null) return null;
-  const both = bothBoards(rest);
+  const boards = boardsIn(rest);
+  const combined = combinedBy(rest);
+  const both = combined === "boards" || (combined === "word" && boards.size !== 1);
+  const one = !both && boards.size === 1;
   if (both) {
     rest = rest.replace(COMBINED_BOARDS, " ").replace(BOARDS, " ").replace(COMBINED_WORDS, " ");
   } else if (board !== null) rest = rest.replace(board.match, " ");
@@ -377,13 +407,25 @@ function readHeading(text: string, before: Heading): Heading | null {
         ? "both"
         : board.apparatus
       : null;
-    return { sex, ageGroup, apparatus: both ? "both" : board.apparatus, section, title };
+    return {
+      sex,
+      ageGroup,
+      apparatus: both ? "both" : board.apparatus,
+      section,
+      oneSection: section !== null && one,
+      // A note that only mentions a board (`3m scores include …`) heads nothing.
+      named: one && (sex !== null || section !== null) ? "own" : null,
+      title,
+    };
   }
+  const inherited = before.oneSection ? "section" : null;
   return {
     sex,
     ageGroup,
     apparatus: both ? "both" : (board?.apparatus ?? before.section),
     section: before.section,
+    oneSection: before.oneSection,
+    named: board === null ? (both ? null : inherited) : one && sex !== null ? "own" : null,
     title,
   };
 }
@@ -946,6 +988,8 @@ export function parseResultList(text: string): ParsedBooklet {
   const current = new Map<string, BookletEvent>();
   const headedBy = new Map<BookletEvent, Heading>();
   let rows = 0;
+  // Rows read and not stored, each with a problem line of its own or of its heading.
+  let leftOut = 0;
   let unread = 0;
   // Headings with rows and no sex, by title: the first such row's line.
   const unsexed = new Map<string, number>();
@@ -954,7 +998,7 @@ export function parseResultList(text: string): ParsedBooklet {
   let division = "";
   let columns: BoardColumns | null = null;
   // The last header row titled a column for each springboard, or a combined total.
-  let combinedColumns = false;
+  let combinedColumns: "boards" | "word" | null = null;
   const all = pages.flat();
   const clubs = clubsOf(all);
   // As with the place column below, the first header row that titles names stands for the rows
@@ -984,7 +1028,7 @@ export function parseResultList(text: string): ParsedBooklet {
         const header = headerSide(line);
         if (header !== undefined) side = header;
         order = nameOrder(line) ?? order;
-        if (isHeaderRow(line)) combinedColumns = bothBoards(line);
+        if (isHeaderRow(line)) combinedColumns = combinedBy(line);
         const diverAt = DIVER_COLUMN.exec(line)?.index;
         const clubAt = CLUB_COLUMN.exec(line)?.index;
         if (diverAt !== undefined && clubAt !== undefined && isHeaderRow(line)) {
@@ -992,9 +1036,13 @@ export function parseResultList(text: string): ParsedBooklet {
         }
         const layout: Layout = { order, side: side ?? "unknown", clubFirst, clubs };
         let row = readRow(line, layout);
-        if (row === null) {
+        // Under name titles one space apart, a heading before a row reads as one more name cell.
+        if (row === null || row.splitName) {
           const headed = readHeadedRow(line, heading, layout);
-          if (headed === null) {
+          if (headed !== null) {
+            ({ row, heading } = headed);
+            if (heading.named === "own") combinedColumns = null;
+          } else if (row === null) {
             const trimmed = line.trim();
             // A line shaped like a row is never taken for a heading. Whole totals print no
             // decimal, and such a row must not go missing unsaid; only a decimal counts against
@@ -1020,6 +1068,8 @@ export function parseResultList(text: string): ParsedBooklet {
             const next = readHeading(line, heading);
             if (next !== null) {
               heading = next;
+              // The columns of an earlier table head nothing under a heading of one board.
+              if (next.named === "own") combinedColumns = null;
               // A heading that names its own age group too keeps the division to itself.
               // One that repeats its section's division leaves it standing.
               if (labels !== null && label?.toLowerCase() !== division.toLowerCase()) {
@@ -1037,7 +1087,6 @@ export function parseResultList(text: string): ParsedBooklet {
             }
             continue;
           }
-          ({ row, heading } = headed);
         }
         if (row.inferred && side === null) {
           unread++;
@@ -1049,21 +1098,28 @@ export function parseResultList(text: string): ParsedBooklet {
         const marked = row.sex !== null && columns !== null && MARK.test(line) ? columns : null;
         const apparatus =
           row.board ?? (marked !== null ? markedBoard(line, marked) : heading.apparatus);
+        // The row marks no board of its own, and a heading or its section names the one it is on.
+        const boardNamed = heading.named !== null && marked === null && row.board === null;
         // What could be another board's, or name another diver, is reported and not stored.
         if (
           apparatus === "both" ||
-          row.summed ||
-          (combinedColumns && marked === null && row.board === null)
+          (row.summed && !boardNamed) ||
+          (marked === null &&
+            row.board === null &&
+            (combinedColumns === "boards" || (combinedColumns === "word" && !boardNamed)))
         ) {
+          leftOut++;
           problems.push({ line: no, reason: "combined 1m and 3m result" });
           continue;
         }
         if (row.splitName) {
+          leftOut++;
           problems.push({ line: no, reason: "name columns unclear" });
           continue;
         }
         if (sex === null) {
           // A mixed fun dive or open list: its rows are read and left out, as a booklet's are.
+          leftOut++;
           if (!unsexed.has(heading.title)) unsexed.set(heading.title, no);
           continue;
         }
@@ -1117,11 +1173,13 @@ export function parseResultList(text: string): ParsedBooklet {
     }
   }
   const meet: BookletMeet = { name: readName(all), venue: "", ...readDates(all) };
-  if (meet.name === "" || rows === 0 || unread * 10 > rows * MAX_UNREAD_PER_TEN) {
-    return { meet, events: [], problems: [] };
-  }
   for (const line of unsexed.values()) {
     problems.push({ line, reason: "event heading names no sex" });
+  }
+  if (meet.name === "" || rows === 0 || unread * 10 > rows * MAX_UNREAD_PER_TEN) {
+    // Not plainly a list: nothing is said of it, unless it is one whose rows were left out.
+    const listed = leftOut > 0 && unread * 10 <= (rows + leftOut) * MAX_UNREAD_PER_TEN;
+    return { meet, events: [], problems: listed ? problems : [] };
   }
   for (const event of events) {
     if (!ordered(event.entries)) {

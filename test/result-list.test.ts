@@ -598,11 +598,86 @@ Place  ${titles}
     // With no club column any second cell is a name's; a whole name alone is read.
     const bare = sheet("Last Name First Name                Score", "Van Example   Anna   101.5");
     expect(bare.events).toEqual([]);
+    expect(bare.problems).toEqual([
+      { line: 5, reason: "name columns unclear" },
+      { line: 6, reason: "name columns unclear" },
+    ]);
     const whole = sheet(
       "First Name Last Name                Score",
       "Anna Example           101.5",
     );
     expect(rows(whole.events[0])).toEqual([[2, "Anna Example", "", 101.5]]);
+  });
+
+  test("reads a heading before its first row under name titles one space apart", () => {
+    const booklet = parseResultList(`
+Sample Invitational 2019
+Girls A 3m
+Place        First Name Last Name   Club   Score
+1            Bea Sample             WRD    201.5
+Boys C 1m   1.   Carl Invented      WRD    101.5
+            2.   Dan Madeup         WRD    95
+`);
+
+    expect(booklet.problems).toEqual([]);
+    expect(heads(booklet.events)).toEqual([
+      ["F", "3m", "A"],
+      ["M", "1m", "C"],
+    ]);
+    expect(rows(booklet.events[1])).toEqual([
+      [1, "Carl Invented", "WRD", 101.5],
+      [2, "Dan Madeup", "WRD", 95],
+    ]);
+  });
+
+  test("keeps the problem lines of a list whose rows are all left out", () => {
+    for (const [list, reason] of [
+      ["Girls E 1m et 3m\n  1   Anna Example      KEL       222.0", "combined 1m and 3m result"],
+      ["Fun Dive 3m\n  1   Anna Example      KEL       222.0", "event heading names no sex"],
+    ]) {
+      const booklet = parseBooklet(`Sample Regional Final 2024\n${list}\n`);
+
+      expect(booklet.events).toEqual([]);
+      expect(booklet.problems).toEqual([{ line: 3, reason }]);
+    }
+  });
+
+  test("lets a heading of one board win over `combined`, a sum and earlier columns", () => {
+    const booklet = parseResultList(`
+Sample Invitational 2019
+Girls E
+Name              Club     1m       3m       Total    Place
+Anna Example      KEL      101.5    120.5    222      1
+Girls A/B Combined 3m
+  1   Bea Sample        KEL       201.5
+Girls C 3m
+Name              Club     Prelim   Final    Total    Place
+Cleo Invented     KEL      101.5    100      201.5    1
+Girls D 1m
+  1   Dana Madeup       KEL       50.5     45       95.5
+`);
+
+    expect(booklet.problems).toEqual([{ line: 5, reason: "combined 1m and 3m result" }]);
+    expect(heads(booklet.events)).toEqual([
+      ["F", "3m", "A/B Combined"],
+      ["F", "3m", "C"],
+      ["F", "1m", "D"],
+    ]);
+    expect(booklet.events.map((e) => e.entries[0].total)).toEqual([201.5, 201.5, 95.5]);
+  });
+
+  test("keeps the board columns of a header row printed under a heading of one board", () => {
+    const booklet = parseResultList(`
+Sample Invitational 2019
+Girls C 1m
+  1   Bea Sample        KEL       201.5
+Girls E 3m
+Name              Club     1m       3m       Total    Place
+Anna Example      KEL      101.5    120.5    222      1
+`);
+
+    expect(heads(booklet.events)).toEqual([["F", "1m", "C"]]);
+    expect(booklet.problems).toEqual([{ line: 7, reason: "combined 1m and 3m result" }]);
   });
 
   test("gives rows that print their sex the age group of a heading of both sexes", () => {
