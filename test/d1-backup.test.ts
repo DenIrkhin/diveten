@@ -252,7 +252,7 @@ describe("D1 backup before a migration", () => {
 
   const seeded = (...days: string[]) => ({ code: pageCode("test-key", "SEEDNAME, A"), days });
   const WATCHED_LINE =
-    "watched athlete: in every Quebec meet looked at, published, with Ontario results on the same record";
+    "watched athlete: in every Quebec meet looked at, published, with Ontario results on the same record (no while they are on a record not yet merged)";
 
   test("lists a listed booklet's meet and answers once for the watched athlete, naming nobody", async () => {
     const { deps, lines } = withListedMeet("ON");
@@ -287,6 +287,30 @@ describe("D1 backup before a migration", () => {
     `);
     await report(deps, seeded("2016-02-06", "2016-04-02"));
     expect(lines.at(-1)).toBe(`${WATCHED_LINE}: no`);
+  });
+
+  test("answers yes for a split athlete only once the two records are merged", async () => {
+    const split = "0023_province_links.sql";
+    const { deps, live, lines } = setUp(undefined, split);
+    live.exec(`
+      UPDATE meet SET start_date = '2016-02-06', published = 1;
+      INSERT INTO source_file VALUES ('s2','u2','h2','2026-01-01','iss_booklet','1','ingested','k','[]');
+      INSERT INTO meet (id, slug, name, source_file_id, province) VALUES ('m2','n','N','s2','ON');
+      INSERT INTO event (id, meet_id, source_ordinal, source_line, title, age_group)
+        VALUES ('e2','m2',1,1,'T','A');
+      INSERT INTO entry (id, event_id, source_ordinal, source_line, group_name, total, status)
+        VALUES ('n2','e2',1,2,'G',10,'ranked');
+      INSERT INTO entry_diver VALUES ('n2',0,'d1','a1','SEEDNAME, A');
+    `);
+    live.exec(readFileSync(join(deps.root, "db/migrations", split), "utf8"));
+    deps.codeKey = "test-key";
+
+    await report(deps, seeded("2016-02-06"));
+    expect(lines.at(-1)).toBe(`${WATCHED_LINE}: no`);
+
+    live.exec("UPDATE entry_diver SET diver_id = 'd1' WHERE entry_id = 'n2'");
+    await report(deps, seeded("2016-02-06"));
+    expect(lines.at(-1)).toBe(`${WATCHED_LINE}: yes`);
   });
 
   test("counts a listed booklet linked to a meet first stored from another file", async () => {

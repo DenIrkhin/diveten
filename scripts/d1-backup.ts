@@ -452,7 +452,9 @@ async function reportMeets(deps: Deps): Promise<void> {
 /**
  * One answer for the watched athlete, so the public log says no more than that: is the athlete's
  * record in a published Quebec meet of every day looked at, with Ontario results on it too? A name
- * printed another way, or another key, reads as "no".
+ * printed another way, or another key, reads as "no". So do Ontario results still on a record of
+ * their own (the province split, 0023, and the ingest keep them apart): only after the owner merges
+ * the two does the answer turn "yes".
  */
 async function reportWatched(deps: Deps, watched: typeof WATCHED): Promise<void> {
   const key = deps.codeKey;
@@ -488,7 +490,7 @@ async function reportWatched(deps: Deps, watched: typeof WATCHED): Promise<void>
     yes = Number(ontario?.n) > 0;
   }
   deps.log(
-    `watched athlete: in every Quebec meet looked at, published, with Ontario results on the same record: ${yes ? "yes" : "no"}`,
+    `watched athlete: in every Quebec meet looked at, published, with Ontario results on the same record (no while they are on a record not yet merged): ${yes ? "yes" : "no"}`,
   );
 }
 
