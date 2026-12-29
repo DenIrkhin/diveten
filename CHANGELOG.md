@@ -29,10 +29,14 @@
   read; the admin pages keep their sign-in.
 - 44 mistakes in stored results, found by checking them against the booklets, are fixed: clubs
   printed two ways or after a tier mark, dive lines that were missing, meet dates, and three
-  meets listed twice. No athlete record is split or joined.
+  meets listed twice. These corrections split or join no athlete record.
 - More stored results are corrected from the booklets: clubs listed under two names are one club,
   results printed without a club get the diver's club from the same meet, two meets get their
-  venue, and five region teams no longer show as divers. No athlete record is split or joined.
+  venue, and five region teams no longer show as divers. These corrections split or join no athlete
+  record.
+- Up to 25 athletes who showed as two records, because a booklet printed the given name first or
+  spelled the family name two ways, are each one record now. A pair whose results are of more than
+  one province stays two records. Every join is listed in admin with its undo.
 - A change to the live database is now backed up first, and the backup is restored and checked
   before the change is applied.
 - A new or changed booklet is read more completely: a club printed after its tier mark ("T1")
