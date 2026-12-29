@@ -46,9 +46,10 @@ function dump(db: Database): string {
 
 /**
  * A repository with one migration more than the live database, `0099_<migration>`, and a fake
- * wrangler over that database: one meet with one result of one athlete.
+ * wrangler over that database: one meet with one result of one athlete. `unapplied` names a
+ * migration of the repository that the live database has not had.
  */
-function setUp(migration?: { name: string; sql: string }) {
+function setUp(migration?: { name: string; sql: string }, unapplied?: string) {
   const dir = mkdtempSync(join(tmpdir(), "d1-backup-"));
   made.push(dir);
   cpSync(join(REPO, "db/migrations"), join(dir, "db/migrations"), { recursive: true });
@@ -61,6 +62,7 @@ function setUp(migration?: { name: string; sql: string }) {
   const live = new Database(":memory:");
   live.exec("CREATE TABLE d1_migrations (name TEXT)");
   for (const name of [...new Bun.Glob("*.sql").scanSync(join(dir, "db/migrations"))].sort()) {
+    if (name === unapplied) continue;
     live.exec(readFileSync(join(dir, "db/migrations", name), "utf8"));
     live.query("INSERT INTO d1_migrations VALUES (?1)").run(name);
   }
@@ -162,6 +164,37 @@ describe("D1 backup before a migration", () => {
     await check(deps);
     expect(lines).toContain("pages seen today with no club in common: 1");
     expect(lines.join("\n")).not.toContain("page code");
+  });
+
+  test("prints the province split's numbers before it on the copy and after it on the live database", async () => {
+    const split = "0023_province_links.sql";
+    const { deps, live, lines, leftovers } = setUp(undefined, split);
+    // The athlete's page holds a Quebec result and an Ontario one.
+    live.exec(`
+      INSERT INTO source_file VALUES ('s2','u2','h2','2026-01-01','iss_booklet','1','ingested','k','[]');
+      INSERT INTO meet (id, slug, name, source_file_id, province) VALUES ('m2','n','N','s2','ON');
+      INSERT INTO event (id, meet_id, source_ordinal, source_line, title, age_group)
+        VALUES ('e2','m2',1,1,'T','A');
+      INSERT INTO entry (id, event_id, source_ordinal, source_line, group_name, total, status)
+        VALUES ('n2','e2',1,2,'G',10,'ranked');
+      INSERT INTO entry_diver VALUES ('n2',0,'d1','a1','SEEDNAME, A');
+      INSERT INTO dive (entry_id, round_no, code, dd, scores, points, running_total, performed, check_status)
+        VALUES ('n2',1,'101B',1.5,'[]',10,10,1,'ok');
+    `);
+    await check(deps);
+    expect(lines).toContain(
+      "province split before: divers=2 entry_diver=2 dive=1 mixed_pages=1 diver_split=0",
+    );
+    expect(lines.join("\n")).not.toContain("NAME");
+
+    live.exec(readFileSync(join(deps.root, "db/migrations", split), "utf8"));
+    lines.length = 0;
+    await report(deps);
+    expect(lines[0]).toBe(
+      "province split after, live: divers=3 entry_diver=2 dive=1 mixed_pages=0 diver_split=1",
+    );
+    expect(lines.join("\n")).not.toContain("NAME");
+    expect(leftovers()).toEqual([]);
   });
 
   test("stops a data fix that gives a result to another athlete", async () => {

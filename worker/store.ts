@@ -716,6 +716,9 @@ export async function storeBookletAtomic(
           sql`UPDATE meet_source SET meet_id = ${survivor.id} WHERE meet_id = ${loser.id}`.compile(
             db,
           ),
+          // The owner's unpublish of either meet stays with the one that is kept.
+          sql`UPDATE OR REPLACE data_fix_log SET id = ${survivor.id}
+              WHERE fix = 'owner' AND kind = 'hide' AND id = ${loser.id}`.compile(db),
           sql`DELETE FROM meet WHERE id = ${loser.id}`.compile(db),
         );
       }
