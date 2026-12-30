@@ -24,8 +24,9 @@ import type {
 // springboards, by its heading, its columns or its sum, is listed in `problems`, and so is a row
 // whose name cells a header of titles one space apart does not tell apart. A heading that itself
 // names one board wins over the word `combined`, over a summed total (rounds added up) and over
-// the board columns of a header row above it. A file whose rows are all left out yields no events
-// and keeps the lines that say why.
+// the board columns of a header row above it. A line of only `Combined` or `Cumulatif` makes the
+// rows under it both springboards', until a heading that names one board. A file whose rows are
+// all left out yields no events and keeps the lines that say why.
 
 /**
  * Longest line read; a longer one is reported. Wider than a booklet's, as a sheet's side-by-side
@@ -58,6 +59,11 @@ const COMBINED_BOARD =
   /(?<![\d.,])(?:1\s?m?\s*(?:et|and|&|\+|\/)\s*3|3\s?m?\s*(?:et|and|&|\+|\/)\s*1|1-3)\s?(?:m|metres?|meters?|m[eè]tres?)(?![\p{L}])/iu;
 const COMBINED_BOARDS = new RegExp(COMBINED_BOARD, "giu");
 const COMBINED_WORDS = /(?<![\p{L}])(?:combined|combin[eé]e?s?)(?![\p{L}])/giu;
+// A line that holds nothing else: the totals under it are of both springboards.
+const COMBINED_LINE = /^(?:combined|combin[eé]e?s?|cumulatif)$/iu;
+// The words a written age or category adds to its numbers and letters (`13 ans et moins`).
+const AGE_WORDS =
+  /(?<![\p{L}])(?:ans|years?|yrs?|old|under|over|younger|older|moins|plus|cat[eé]gorie)(?![\p{L}])/giu;
 // An age written out (`11 and under`, `13 ans et moins`): a heading's number, not a total.
 const WRITTEN_AGE =
   /(?<![\p{L}\d.,])\d{1,2}(?:\s?(?:ans|years?(?: old)?|yrs?)(?![\p{L}])|(?=\s?(?:and|&|et)\s?(?:under|over|younger|older|moins|plus)(?![\p{L}])))/giu;
@@ -221,6 +227,8 @@ interface Heading {
   section: Board;
   /** This heading's own line names the one board of its rows, not one above it. */
   ownBoard: boolean;
+  /** A line of only `Combined` or `Cumulatif` stands above, with no board heading since. */
+  combined: boolean;
   title: string;
 }
 
@@ -231,6 +239,7 @@ const NO_HEADING: Heading = {
   apparatus: null,
   section: null,
   ownBoard: false,
+  combined: false,
   title: "",
 };
 
@@ -399,6 +408,20 @@ function readHeading(text: string, before: Heading): Heading | null {
     .replace(/[^\p{L}\p{N}+./ -]+/gu, " ")
     .replace(/\s+/g, " ")
     .replace(/^[\s./-]+|[\s./-]+$/g, "");
+  // A heading of one board ends the rows of both when it names a sex, or else nothing but an age
+  // group or division (`Groupe C 3m`); a note that mentions a board does not.
+  const stillCombined =
+    before.combined &&
+    !(
+      one &&
+      (sex !== null ||
+        ageGroup
+          .replace(COMBINED_WORDS, " ")
+          .replace(AGE_WORDS, " ")
+          .replace(DIVISIONS, " ")
+          .split(" ")
+          .every((word) => word === "" || HEADING_WORD.test(word)))
+    );
   if (board !== null && (ageGroup === "" || code === null)) {
     // `Mens 1 metre`, `1m`, `NOVICE 1 METRE` head a section; `Girls E 3m` heads one event.
     // `3m Combined` is a section too.
@@ -415,6 +438,7 @@ function readHeading(text: string, before: Heading): Heading | null {
       section,
       // A note that only mentions a board (`3m scores include …`) heads nothing.
       ownBoard: one && (sex !== null || section !== null),
+      combined: stillCombined,
       title,
     };
   }
@@ -424,6 +448,7 @@ function readHeading(text: string, before: Heading): Heading | null {
     apparatus: both ? "both" : (board?.apparatus ?? before.section),
     section: before.section,
     ownBoard: board !== null && one && sex !== null,
+    combined: stillCombined,
     title,
   };
 }
@@ -1060,6 +1085,10 @@ export function parseResultList(text: string): ParsedBooklet {
             if (heading.ownBoard) combinedColumns = null;
           } else if (row === null) {
             const trimmed = line.trim();
+            if (COMBINED_LINE.test(trimmed)) {
+              heading = { ...heading, combined: true };
+              continue;
+            }
             // A line shaped like a row is never taken for a heading. Whole totals print no
             // decimal, and such a row must not go missing unsaid; only a decimal counts against
             // the file, as entry sheets are full of the rest.
@@ -1097,7 +1126,7 @@ export function parseResultList(text: string): ParsedBooklet {
               problems.push({ line: no, reason: "unrecognized line" });
             } else if (label !== null && trimmed.length <= 60) {
               division = label;
-              heading = NO_HEADING;
+              heading = { ...NO_HEADING, combined: heading.combined };
             } else if (heading.sex !== null && SUBHEADING.test(trimmed)) {
               heading = { ...heading, ageGroup: trimmed, title: `${heading.title} ${trimmed}` };
             }
@@ -1124,7 +1153,9 @@ export function parseResultList(text: string): ParsedBooklet {
           (row.summed && !boardNamed) ||
           (marked === null &&
             row.board === null &&
-            (combinedColumns === "boards" || (combinedColumns === "word" && !boardNamed)))
+            (heading.combined ||
+              combinedColumns === "boards" ||
+              (combinedColumns === "word" && !boardNamed)))
         ) {
           leftOut++;
           problems.push({ line: no, reason: "combined 1m and 3m result" });
