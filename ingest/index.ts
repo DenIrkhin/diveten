@@ -857,9 +857,9 @@ export const BOOKLET_ROW_CEILING = 19_000;
 // D1 rows the season calendar can write: up to 100 entries deleted and inserted, plus the season row.
 export const CALENDAR_ROW_CEILING = 500;
 
-// The Internet Archive takes seconds to minutes per copy, and the nightly stops a run after 90
+// The Internet Archive takes seconds to minutes per copy, and the nightly stops a run after 150
 // minutes: once a pass has spent this long on archived copies, the rest wait for the next run.
-const ARCHIVE_TIME_LIMIT_MS = 10 * 60_000;
+const ARCHIVE_TIME_LIMIT_MS = 30 * 60_000;
 
 function parseStateResponse(text: string, context: string): IngestStateResponse {
   const obj = parseJsonObject(text, context);
@@ -1500,13 +1500,14 @@ export async function runIngest(
           if (http?.signal?.aborted) {
             throw new Error("Ingest aborted");
           }
-          if (taken === DPC_MEETS_PER_RUN) break;
-          if (performance.now() >= endsAt) {
-            deferredCount += Math.min(DPC_MEETS_PER_RUN - taken, waiting.length - at);
+          // Every meet still waiting is deferred, those over the number a run reads too: the
+          // daytime run goes by that count.
+          const left = waiting.length - at;
+          if (taken === DPC_MEETS_PER_RUN || performance.now() >= endsAt) {
+            deferredCount += left;
             break;
           }
           if (workerFull || rowsUsed + BOOKLET_ROW_CEILING > opts.maxRows) {
-            const left = Math.min(DPC_MEETS_PER_RUN - taken, waiting.length - at);
             deferredCount += left;
             if (workerFull) workerDeferredBooklets += left;
             break;
@@ -1518,7 +1519,7 @@ export async function runIngest(
           } catch (err) {
             if (http?.signal?.aborted) throw err;
             if (timeUp.aborted) {
-              deferredCount += Math.min(DPC_MEETS_PER_RUN - taken, waiting.length - at);
+              deferredCount += left;
               break;
             }
             failedCount++;

@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- The nightly loads more each day: a second run starts between 14:00 and 16:00 while something is
+  left to load, the day's row budget is 1,000,000, a run reads up to 45 database meets and spends up
+  to 30 minutes on Internet Archive copies, and it may take up to 150 minutes.
 - The nightly also reads hand-made result lists and workbooks that no results page links, none of an
   Ontario meet: BC Diving's uploads and archived provincial, national and international lists. A file of BC
   Diving's that names no province counts as British Columbia's.
@@ -15,8 +18,8 @@
   in a list is never read. A total of 1 m and 3 m together, or a row whose names and club cannot be
   told apart, is left out and listed as a problem of the meet. A list left with no row at all
   stores no meet; its problem lines go to the nightly's log.
-- The nightly run may take up to 90 minutes. It stops starting listed booklets and database meets
-  early enough for new meets to be published the same night.
+- The nightly stops starting listed booklets and database meets early enough for new meets to be
+  published by the same run.
 - When a page or the app's data fails to load, the server log now says what kind of error it was and
   on which kind of page. That line never holds search words, ids or other details of the request.
 - The Ontario meets stored unpublished wait for a publish in admin; the nightly leaves them.
