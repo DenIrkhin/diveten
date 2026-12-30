@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased
+- Meet summaries with a column for each round (preliminaries, semi-finals, finals) are now read:
+  each round's totals and places, with no dives, so the meet waits for the owner to check it before
+  it is published. A row is stored only when its round scores add up to its printed totals. A table
+  that prints no totals, a row that cannot be told apart, and a name or club printed over two lines
+  are left out and listed as problems of the meet.
 - The nightly also reads hand-made result lists and workbooks that no results page links, none of an
   Ontario meet: BC Diving's uploads and archived provincial, national and international lists. A file of BC
   Diving's that names no province counts as British Columbia's.
