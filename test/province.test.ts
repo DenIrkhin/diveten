@@ -62,6 +62,12 @@ describe("province booklets", () => {
     ["Espoir Blainville 2025", "", URL_UNTOLD, "QC"],
     ["Competition Regionale 2026", "Saint-Jean, Qc", URL_UNTOLD, "QC"],
     ["World Series 3", "London, GBR", URL_UNTOLD, "QC"],
+    ["World Series 3", "London, England", URL_UNTOLD, "QC"],
+    ["Invitational", "London Aquatics Centre, London (U.K.)", URL_UNTOLD, "QC"],
+    ["Invitational", "Windsor England", URL_UNTOLD, "QC"],
+    ["Grand Prix", "Victoria, Australia", URL_UNTOLD, "QC"],
+    ["Invitational", "London, ON", URL_UNTOLD, "ON"],
+    ["Invitational", "London, Canada", URL_UNTOLD, "ON"],
     [
       "Winter Meet",
       "Aquatic Centre",
