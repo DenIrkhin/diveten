@@ -892,35 +892,55 @@ function parseStateResponse(text: string, context: string): IngestStateResponse 
 }
 
 /**
- * Reads the whole state, a page at a time. `failure` starts the error of a refused page, `context`
- * that of an unreadable one.
+ * One page of the state. `failure` starts the error of a refused page, `context` that of an
+ * unreadable one.
  */
-async function fetchState(
+function fetchStatePage(
   opts: Pick<IngestCliOptions, "local" | "accessHeaders">,
-  stateUrl: URL,
+  url: URL,
   headers: Record<string, string>,
   failure: string,
   context: string,
   http: HttpRetryOptions | undefined,
 ): Promise<IngestStateResponse> {
-  const url = new URL(stateUrl);
+  return apiRequest(
+    opts,
+    url.href,
+    { redirect: "error", headers },
+    async (res) => {
+      if (!res.ok) throw new NonRetriableError(`${failure}: HTTP ${res.status}`);
+      return parseStateResponse(await res.text(), context);
+    },
+    http,
+  );
+}
+
+/** The whole `?dedup=1` state: the first page with every later page's observations. */
+async function fetchFreshState(
+  opts: Pick<IngestCliOptions, "local" | "accessHeaders" | "apiUrl" | "token">,
+  http: HttpRetryOptions | undefined,
+): Promise<IngestStateResponse> {
+  const url = new URL("/api/ingest/state?dedup=1", opts.apiUrl);
+  const headers = {
+    authorization: `Bearer ${opts.token}`,
+    accept: "application/json",
+    [INGEST_STEP_HEADER]: "reconcile",
+  };
   let state: IngestStateResponse | undefined;
   let after = "";
   for (;;) {
-    const page = await apiRequest(
+    const page = await fetchStatePage(
       opts,
-      url.href,
-      { redirect: "error", headers },
-      async (res) => {
-        if (!res.ok) throw new NonRetriableError(`${failure}: HTTP ${res.status}`);
-        return parseStateResponse(await res.text(), context);
-      },
+      url,
+      headers,
+      "Fresh-state request failed",
+      "Fresh-state response",
       http,
     );
     if (state === undefined) state = page;
     else for (const observation of page.observations) state.observations.push(observation);
     if (page.next === undefined) return state;
-    if (page.next <= after) throw new NonRetriableError(`${context}: state pages do not advance`);
+    if (page.next <= after) throw new NonRetriableError("Fresh-state pages do not advance");
     after = page.next;
     url.searchParams.set("after", after);
   }
@@ -983,8 +1003,9 @@ export async function runIngest(
 
   try {
     // 1. Fetch current known state from API
+    // Only the stored files are used from this read, and the first page holds them all.
     const stateUrl = new URL("/api/ingest/state", opts.apiUrl);
-    const state = await fetchState(
+    const state = await fetchStatePage(
       opts,
       stateUrl,
       { authorization: `Bearer ${opts.token}`, accept: "application/json" },
@@ -1649,18 +1670,7 @@ export async function runIngest(
           JSON.stringify({ kind: "candidates", status: "deferred", inserted: 0, rowsWritten: 0 }),
         );
       } else {
-        const freshState = await fetchState(
-          opts,
-          new URL("/api/ingest/state?dedup=1", opts.apiUrl),
-          {
-            authorization: `Bearer ${opts.token}`,
-            accept: "application/json",
-            [INGEST_STEP_HEADER]: "reconcile",
-          },
-          "Fresh-state request failed",
-          "Fresh-state response",
-          http,
-        ).catch((err) => {
+        const freshState = await fetchFreshState(opts, http).catch((err) => {
           throw new Error(`Fresh-state request failed: ${formatSafeError(err, opts.token)}`);
         });
 

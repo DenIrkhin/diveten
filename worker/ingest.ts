@@ -789,7 +789,8 @@ async function routeIngest(request: Request, env: Bindings): Promise<Response> {
     }
 
     // One page of source files per request: every observation in one query is more than D1 serves.
-    // The first page also carries what does not grow with the results. `next` names the page after.
+    // The first page also carries the files and the `?dedup=1` fields, one row per file, diver or
+    // pair. `next` names the page after.
     const after = url.searchParams.get("after");
     const from = after ?? "";
     const dedup = after === null && url.searchParams.get("dedup") === "1";

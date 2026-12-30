@@ -310,8 +310,9 @@ Parser rules taken from real booklets:
   - **Nightly runs.** The Worker writes one `ingest_log` row per ingest request that passes the
     token check (test-mail reads aside), in a best-effort write that never changes the reply, and deletes rows older than
     15 days in the same batch. The page groups them by UTC day for the last 14 days. A pass counts
-    at each state read except the one the ingest CLI marks with `x-diveten-ingest-step: reconcile`:
-    its second read of a pass, before duplicate candidates, logged with outcome `reconcile`. A day
+    at the first page of its first state read. Its later pages, and every page of the second read,
+    before duplicate candidates (the ingest CLI marks that one with
+    `x-diveten-ingest-step: reconcile`), are logged with outcome `reconcile` and not counted. A day
     with no row means the run never reached the Worker; the nightly's log and Healthchecks say why.
   - **Row budget.** Today's enforcement counter (`ingest_write_budget`, the rows the Worker charged
     to today's UTC date) against the Worker's 1,000,000 daily limit (`DAILY_INGEST_ROW_BUDGET` in
@@ -433,7 +434,7 @@ Parser rules taken from real booklets:
   preserved evidence for the names in the new results and for the current owner of every alias the old
   entries used; that owner is resolved inside the batch, so an admin merge that moved the alias to
   another diver in the meantime is still refreshed. The response reports the batch's D1 `rows_written`.
-- Private handler failures log the handler, the error's name and the route pattern (`/athletes/:id`, or `unmatched`) only, never the error's message, stack or database diagnostics, the path, the query or personal data. Handled failures return generic error payloads marked `no-store` with `X-Robots-Tag: noindex`.
+- Private handler failures log the handler, the error's name and the route pattern (`/athletes/:id`, or `unmatched`) only, never the error's message, stack or database diagnostics, the path, the query or personal data; the one exception is the database's own message about a limit or reset of itself, which names no data. Handled failures return generic error payloads marked `no-store` with `X-Robots-Tag: noindex`.
 
 ## Live meets
 
