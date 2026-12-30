@@ -61,6 +61,9 @@ const COMBINED_BOARDS = new RegExp(COMBINED_BOARD, "giu");
 const COMBINED_WORDS = /(?<![\p{L}])(?:combined|combin[eé]e?s?)(?![\p{L}])/giu;
 // A line that holds nothing else: the totals under it are of both springboards.
 const COMBINED_LINE = /^(?:combined|combin[eé]e?s?|cumulatif)$/iu;
+// The words a written age or category adds to its numbers and letters (`13 ans et moins`).
+const AGE_WORDS =
+  /(?<![\p{L}])(?:ans|years?|yrs?|old|under|over|younger|older|moins|plus|cat[eé]gorie)(?![\p{L}])/giu;
 // An age written out (`11 and under`, `13 ans et moins`): a heading's number, not a total.
 const WRITTEN_AGE =
   /(?<![\p{L}\d.,])\d{1,2}(?:\s?(?:ans|years?(?: old)?|yrs?)(?![\p{L}])|(?=\s?(?:and|&|et)\s?(?:under|over|younger|older|moins|plus)(?![\p{L}])))/giu;
@@ -413,6 +416,8 @@ function readHeading(text: string, before: Heading): Heading | null {
       one &&
       (sex !== null ||
         ageGroup
+          .replace(COMBINED_WORDS, " ")
+          .replace(AGE_WORDS, " ")
           .replace(DIVISIONS, " ")
           .split(" ")
           .every((word) => word === "" || HEADING_WORD.test(word)))

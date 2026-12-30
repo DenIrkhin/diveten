@@ -740,6 +740,27 @@ Groupe C 3m
     ]);
   });
 
+  test("ends the rows of both boards at a written age, a category or `3m Combined`", () => {
+    for (const heading of [
+      "11-12 ans 3m",
+      "13 ans et moins – 3m",
+      "11 and under 3m",
+      "Catégorie C 3m",
+      "3m Combined",
+      "Novice 3m Combined",
+    ]) {
+      const booklet = parseResultList(`
+Sample Invitational 2019
+Cumulatif
+${heading}
+  1   Bea Sample        F      WRD     101.5
+`);
+
+      expect(booklet.events.map((e) => e.apparatus)).toEqual(["3m"]);
+      expect(booklet.problems).toEqual([]);
+    }
+  });
+
   test("keeps `3m Combined` a section of 3m", () => {
     const booklet = parseResultList(`
 Sample Invitational 2019
