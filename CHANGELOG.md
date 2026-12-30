@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased
+- Meet summaries with a column for each round (preliminaries, semi-finals, finals) are now read:
+  each round's totals and places, with no dives, so the meet waits for the owner to check it before
+  it is published. A row is stored only when its round scores add up to its printed totals. A table
+  that prints no totals, a row that cannot be told apart, and a name or club printed over two lines
+  are left out and listed as problems of the meet.
 - Results published as an Excel or Word file are now read the same way as a hand-made list, when a
   results page links them as results.
 - Results published as a hand-made list (places, names, clubs and totals, no dives) are now read
