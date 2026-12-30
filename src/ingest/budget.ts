@@ -6,7 +6,7 @@ import { normalizeName } from "../match/names.ts";
  * D1 rows all ingest callers may write per UTC day. The Worker enforces it with a stored counter
  * (`ingest_write_budget`); the nightly uses the same number as its own per-run allowance.
  */
-export const DAILY_INGEST_ROW_BUDGET = 500_000;
+export const DAILY_INGEST_ROW_BUDGET = 1_000_000;
 /** Planned table rows one booklet request may write (see countPlannedBookletRows). */
 export const INGEST_REQUEST_ROW_CEILING = 50_000;
 /** Submitted pairs one candidate request may carry (also the CLI's batch size). */

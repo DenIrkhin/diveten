@@ -7960,15 +7960,15 @@ describe("ingest write budget", () => {
   });
 
   test("calendar crossing the daily budget commits, the next change is refused, an unchanged resend still succeeds", async () => {
-    await setBudget(today(), 499_999);
+    await setBudget(today(), 999_999);
     const first = await putCalendar("2025-2026", "Alpha");
     expect(first.status).toBe(200);
     const firstBody = (await first.json()) as { status: string; rowsWritten: number };
     expect(firstBody.status).toBe("replaced");
     expect(firstBody.rowsWritten).toBeGreaterThan(0);
     const counter = await budgetRows(today());
-    expect(counter).toBe(499_999 + firstBody.rowsWritten);
-    expect(counter).toBeGreaterThan(500_000);
+    expect(counter).toBe(999_999 + firstBody.rowsWritten);
+    expect(counter).toBeGreaterThan(1_000_000);
 
     const dumpBefore = await dumpTables([
       "calendar_season",
@@ -7995,8 +7995,8 @@ describe("ingest write budget", () => {
     expect(againBody).toMatchObject({ status: "unchanged", rowsWritten: 0 });
 
     console.log(
-      `CHECK A1 statuses=${first.status},${refused.status},${again.status} crossed=${(counter ?? 0) > 500_000} ` +
-        `charged=${counter === 499_999 + firstBody.rowsWritten ? "reported" : "mismatch"} ` +
+      `CHECK A1 statuses=${first.status},${refused.status},${again.status} crossed=${(counter ?? 0) > 1_000_000} ` +
+        `charged=${counter === 999_999 + firstBody.rowsWritten ? "reported" : "mismatch"} ` +
         `body=${refusedBody.code === "ingest_daily_write_budget" ? "daily-budget" : String(refusedBody.code)} ` +
         `refused-writes=${logAfterRefusal - logBefore} ` +
         `calendar=${dumpAfter === dumpBefore ? "unchanged" : "changed"} zero=${againBody.rowsWritten}`,
@@ -8004,7 +8004,7 @@ describe("ingest write budget", () => {
   });
 
   test("two calendars admitted under the daily budget both charge the counter", async () => {
-    await setBudget(today(), 499_990);
+    await setBudget(today(), 999_990);
     const [one, two] = await Promise.all([
       putCalendar("2025-2026", "Alpha"),
       putCalendar("2026-2027", "Beta"),
@@ -8014,11 +8014,11 @@ describe("ingest write budget", () => {
     const rowsOne = ((await one.json()) as { rowsWritten: number }).rowsWritten;
     const rowsTwo = ((await two.json()) as { rowsWritten: number }).rowsWritten;
     expect(await count("calendar_season")).toBe(2);
-    expect(await budgetRows(today())).toBe(499_990 + rowsOne + rowsTwo);
+    expect(await budgetRows(today())).toBe(999_990 + rowsOne + rowsTwo);
 
     console.log(
       `CHECK A2 statuses=${one.status},${two.status} seasons=${await count("calendar_season")} ` +
-        `charged=${(await budgetRows(today())) === 499_990 + rowsOne + rowsTwo ? "sum-of-both" : "mismatch"}`,
+        `charged=${(await budgetRows(today())) === 999_990 + rowsOne + rowsTwo ? "sum-of-both" : "mismatch"}`,
     );
   });
 
@@ -8027,7 +8027,7 @@ describe("ingest write budget", () => {
     const older = fresh();
     older.events[0].entries[0].total += 1;
     expect((await postBooklet(SHA_B, older, { version: "1.0.0" })).status).toBe(201);
-    await setBudget(today(), 500_000);
+    await setBudget(today(), 1_000_000);
 
     const before = await dumpTables(AUDIT_DUMP_TABLES);
     const auditBefore = await count("ingest_log");
@@ -8068,7 +8068,7 @@ describe("ingest write budget", () => {
     ).results.map((row) => row.id);
     expect(aliases).toHaveLength(2);
     const [aliasA, aliasB] = aliases.sort();
-    await setBudget(today(), 500_000);
+    await setBudget(today(), 1_000_000);
 
     const before = await dumpTables(AUDIT_DUMP_TABLES);
     const auditBefore = await count("ingest_log");
@@ -8250,13 +8250,13 @@ describe("ingest write budget", () => {
   }, 120_000);
 
   test("yesterday's full budget does not block today", async () => {
-    await setBudget(yesterday(), 500_000);
+    await setBudget(yesterday(), 1_000_000);
     const res = await putCalendar("2025-2026", "Alpha");
     expect(res.status).toBe(200);
     const reported = (await res.json()) as { rowsWritten: number };
     expect(reported.rowsWritten).toBeGreaterThan(0);
     expect(await budgetRows(today())).toBe(reported.rowsWritten);
-    expect(await budgetRows(yesterday())).toBe(500_000);
+    expect(await budgetRows(yesterday())).toBe(1_000_000);
 
     console.log(
       `CHECK A7 status=${res.status} prior=${await budgetRows(yesterday())} ` +
@@ -8374,7 +8374,7 @@ describe("ingest write budget", () => {
     expect(status.budget).toEqual({
       utcDate: today(),
       rowsWritten: 500_001,
-      dailyLimit: 500_000,
+      dailyLimit: 1_000_000,
     });
     expect(status.days[0].rowsWritten).toBe(12);
     const budgetSqls = sqls.filter((query) => query.includes("ingest_write_budget"));

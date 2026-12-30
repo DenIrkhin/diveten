@@ -233,8 +233,8 @@ const OTHER_BOOKLETS: readonly string[] = [
 ];
 
 /**
- * Hand-made result lists and workbooks of BC Diving that no results page links. They print no
- * venue, so their meets wait for the owner.
+ * Hand-made result lists and workbooks of BC Diving, and one Quebec summary by rounds, that no
+ * results page links. They print no venue, so their meets wait for the owner.
  */
 const RESULT_LISTS: readonly string[] = [
   "https://www.bcdiving.ca/wp-content/uploads/2026/01/Candy-Cane-2025-Results.pdf",
@@ -272,6 +272,7 @@ const RESULT_LISTS: readonly string[] = [
   "https://www.bcdiving.ca/wp-content/uploads/2010/10/CandyCaneTiermeetresults11.pdf",
   "https://www.bcdiving.ca/wp-content/uploads/2017/05/Riptech-Fiesta-Results.xlsx",
   "https://www.bcdiving.ca/wp-content/uploads/2010/10/Riptech-Invitational-Nov-21.xlsx",
+  "https://www.plongeon.qc.ca/s/CAMO-Invitation.pdf",
 ];
 
 /**
@@ -394,9 +395,9 @@ const OLDER_BOOKLETS: readonly string[] = [
 ];
 
 /**
- * Internet Archive copies of provincial, national and international result lists, back to 1996-97,
- * none of an Ontario meet. A pass reads them after the booklets, so those get the time for archived
- * copies first.
+ * Internet Archive copies of provincial, national and international result lists and summaries by
+ * rounds, back to 1996-97, none of an Ontario meet and none of a meet `DPC_MEETS` holds with its
+ * dives. A pass reads them after the booklets, so those get the time for archived copies first.
  */
 const ARCHIVED_LISTS: readonly string[] = [
   "https://web.archive.org/web/20060108031232id_/http://www.bcdiving.ca/pdf/2005%20Kamloops%20Invitational.pdf",
@@ -443,6 +444,31 @@ const ARCHIVED_LISTS: readonly string[] = [
   "https://web.archive.org/web/20160722233331id_/http://www.diving.ca/en/images/pdf/competitions/1999-1997/volksbank-diving-grand-prix-1998.pdf",
   "https://web.archive.org/web/20160722233335id_/http://www.diving.ca/en/images/pdf/competitions/1999-1997/international-youth-diving-meet-1997.pdf",
   "https://web.archive.org/web/20160722233333id_/http://www.diving.ca/en/images/pdf/competitions/1999-1997/husky-canada-cup-1997.pdf",
+  "https://web.archive.org/web/20160722233256id_/http://www.diving.ca/en/images/pdf/competitions/2000/2000australiagp.pdf",
+  "https://web.archive.org/web/20160722233259id_/http://www.diving.ca/en/images/pdf/competitions/2000/2000russiagp.pdf",
+  "https://web.archive.org/web/20160722233305id_/http://www.diving.ca/en/images/pdf/competitions/2000/2000austriagp.pdf",
+  "https://web.archive.org/web/20160722233308id_/http://www.diving.ca/en/images/pdf/competitions/2000/2000italygp.pdf",
+  "https://web.archive.org/web/20160722233249id_/http://www.diving.ca/en/images/pdf/competitions/2001/2001usagp.pdf",
+  "https://web.archive.org/web/20160722233251id_/http://www.diving.ca/en/images/pdf/competitions/2001/2001chinagp.pdf",
+  "https://web.archive.org/web/20160723001618id_/http://www.diving.ca/fr/images/pdf/events/archives/2001camoinvitational.pdf",
+  "https://web.archive.org/web/20160722233134id_/http://www.diving.ca/en/images/pdf/competitions/2003/2003germanygp.pdf",
+  "https://web.archive.org/web/20160722233138id_/http://www.diving.ca/en/images/pdf/competitions/2003/2003spaingp.pdf",
+  "https://web.archive.org/web/20160722233056id_/http://www.diving.ca/en/images/pdf/competitions/2004/2004spaingp.pdf",
+  "https://web.archive.org/web/20160722233059id_/http://www.diving.ca/en/images/pdf/competitions/2004/2004chinagp.pdf",
+  "https://web.archive.org/web/20160722233104id_/http://www.diving.ca/en/images/pdf/competitions/2004/2004italygp.pdf",
+  "https://web.archive.org/web/20160722232912id_/http://www.diving.ca/en/images/pdf/competitions/2005/2005germanygp.pdf",
+  "https://web.archive.org/web/20160722232918id_/http://www.diving.ca/en/images/pdf/competitions/2005/2005spaingp.pdf",
+  "https://web.archive.org/web/20160722232921id_/http://www.diving.ca/en/images/pdf/competitions/2005/2005chinagp.pdf",
+  "https://web.archive.org/web/20160722232559id_/http://www.diving.ca/en/images/pdf/competitions/2006/2006australiagp.pdf",
+  "https://web.archive.org/web/20160722232600id_/http://www.diving.ca/en/images/pdf/competitions/2006/2006germanygp.pdf",
+  "https://web.archive.org/web/20160722232601id_/http://www.diving.ca/en/images/pdf/competitions/2006/2006russiagp.pdf",
+  "https://web.archive.org/web/20160722232608id_/http://www.diving.ca/en/images/pdf/competitions/2006/2006chinagp.pdf",
+  "https://web.archive.org/web/20160722232817id_/http://www.diving.ca/en/images/pdf/competitions/2006/2006italygp.pdf",
+  "https://web.archive.org/web/20160722232218id_/http://www.diving.ca/en/images/pdf/competitions/2009/2009chinagp.pdf",
+  "https://web.archive.org/web/20160722232223id_/http://www.diving.ca/en/images/pdf/competitions/2009/2009qatarworldseries.pdf",
+  "https://web.archive.org/web/20160722232224id_/http://www.diving.ca/en/images/pdf/competitions/2009/2009chinaworldseries.pdf",
+  "https://web.archive.org/web/20160722232230id_/http://www.diving.ca/en/images/pdf/competitions/2009/2009mexicows.pdf",
+  "https://web.archive.org/web/20160722232232id_/http://www.diving.ca/en/images/pdf/competitions/2009/2009usagp.pdf",
 ];
 
 /**

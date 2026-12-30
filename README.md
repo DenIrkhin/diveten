@@ -9,7 +9,7 @@ Built by [Denis Irkhin](https://ai-prod.i-den.click/diveten).
 It runs as one Cloudflare Worker (`worker/`) with a D1 database and an R2 bucket. Ingestion runs nightly
 on Formik via a pinned chat command schedule invoking `scripts/nightly.ts`: it first re-reads stored
 booklets that an older parser read, then finds new booklets, reads them with `pdftotext`, and posts the
-results to the Worker. Both passes share a budget of 500,000 D1 rows a UTC day.
+results to the Worker. Both passes share a budget of 1,000,000 D1 rows a UTC day.
 
 ## Checks
 

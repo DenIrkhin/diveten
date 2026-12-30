@@ -3021,8 +3021,8 @@ describe("ingest --reread of stored booklets", () => {
       const fullDay = () =>
         worker.db
           .prepare(
-            "INSERT INTO ingest_write_budget (utc_date, rows_written) VALUES (?1, 500000) " +
-              "ON CONFLICT(utc_date) DO UPDATE SET rows_written = 500000",
+            "INSERT INTO ingest_write_budget (utc_date, rows_written) VALUES (?1, 1000000) " +
+              "ON CONFLICT(utc_date) DO UPDATE SET rows_written = 1000000",
           )
           .bind(today())
           .run();
@@ -3184,8 +3184,8 @@ describe("ingest --reread of stored booklets", () => {
       await seedOld("B");
       await worker.db
         .prepare(
-          "INSERT INTO ingest_write_budget (utc_date, rows_written) VALUES (?1, 500000) " +
-            "ON CONFLICT(utc_date) DO UPDATE SET rows_written = 500000",
+          "INSERT INTO ingest_write_budget (utc_date, rows_written) VALUES (?1, 1000000) " +
+            "ON CONFLICT(utc_date) DO UPDATE SET rows_written = 1000000",
         )
         .bind(today)
         .run();
@@ -3410,7 +3410,7 @@ describe("ingest --reread of stored booklets", () => {
       maxRows: DAILY_INGEST_ROW_BUDGET,
       sourcePages: [],
     });
-    expect(DAILY_INGEST_ROW_BUDGET).toBe(500_000);
+    expect(DAILY_INGEST_ROW_BUDGET).toBe(1_000_000);
     expect(parseCliArgs([...local, "--reread", "--max-rows", "26000"], env).maxRows).toBe(26000);
     expect(parseCliArgs([...local, "--reread", "--max-rows", "0"], env).maxRows).toBe(0);
     const pages = ["--source-page", "http://127.0.0.1:8793/season"];

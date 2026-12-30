@@ -1,14 +1,17 @@
 # Changelog
 
 ## Unreleased
+- The nightly loads more each day: a second run starts between 14:00 and 16:00 while something is
+  left to load, the day's row budget is 1,000,000, a run reads up to 45 database meets and spends up
+  to 30 minutes on Internet Archive copies, and it may take up to 120 minutes.
 - Meet summaries with a column for each round (preliminaries, semi-finals, finals) are now read:
   each round's totals and places, with no dives, so the meet waits for the owner to check it before
   it is published. A row is stored only when its round scores add up to its printed totals. A table
   that prints no totals, a row that cannot be told apart, and a name or club printed over two lines
   are left out and listed as problems of the meet.
 - The nightly also reads hand-made result lists and workbooks that no results page links, none of an
-  Ontario meet: BC Diving's uploads and archived provincial, national and international lists. A file of BC
-  Diving's that names no province counts as British Columbia's.
+  Ontario meet: BC Diving's uploads and archived provincial, national and international lists and
+  summaries by rounds. A file of BC Diving's that names no province counts as British Columbia's.
 - The nightly also reads seasons from 1996-97 on: older results booklets outside Ontario and older
   meets of the federation's database. A meet that starts before September 2010 is never published by
   itself, in any province; the owner publishes it in admin.
@@ -20,8 +23,8 @@
   in a list is never read. A total of 1 m and 3 m together, or a row whose names and club cannot be
   told apart, is left out and listed as a problem of the meet. A list left with no row at all
   stores no meet; its problem lines go to the nightly's log.
-- The nightly run may take up to 90 minutes. It stops starting listed booklets and database meets
-  early enough for new meets to be published the same night.
+- The nightly stops starting listed booklets and database meets early enough for new meets to be
+  published by the same run.
 - When a page or the app's data fails to load, the server log now says what kind of error it was and
   on which kind of page. That line never holds search words, ids or other details of the request.
 - The Ontario meets stored unpublished wait for a publish in admin; the nightly leaves them.

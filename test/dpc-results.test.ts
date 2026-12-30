@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { DPC_MEETS_PER_RUN } from "../ingest/dpc.ts";
 import { runIngest } from "../ingest/index.ts";
 import { DPC_MEETS, type DpcMeet } from "../src/ingest/dpc-meets.ts";
 import { createTestWorker, resetWorkerBundleCache, type TestWorker } from "./helpers/worker.ts";
@@ -191,6 +192,15 @@ describe("results database ingest", () => {
   test("a meet with a gone page fails alone: the next one is still read", async () => {
     const summary = await ingest([BROKEN_MEET, MEET]);
     expect([summary.ingested, summary.failed]).toEqual([1, 1]);
+  });
+
+  test("meets over the number a run reads count as deferred: the daytime run goes by it", async () => {
+    const meets = Array.from(
+      { length: DPC_MEETS_PER_RUN + 1 },
+      (_, at): DpcMeet => [702, 9100 + at, "2024-04-01"],
+    );
+    const summary = await ingest(meets);
+    expect([summary.failed, summary.deferred]).toEqual([DPC_MEETS_PER_RUN, 1]);
   });
 
   test("starts no meet once the pass's time is up, and still ends with its summary", async () => {
