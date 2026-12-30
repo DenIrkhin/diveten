@@ -24,7 +24,7 @@ import {
   resultsFingerprint,
 } from "../src/ingest/booklet.ts";
 import { DAILY_INGEST_ROW_BUDGET } from "../src/ingest/budget.ts";
-import { parseIssBooklet } from "../src/parsers/iss-booklet.ts";
+import { parseBooklet } from "../src/parsers/parse-booklet.ts";
 
 const BASE_SHA = "03af71712324663e855be73fc7b69cc535566c12";
 const CORPUS_DIGEST = "86556fc652fe8bb0ae866021819d3e9ed7261744739198442353ae5e00c9da97";
@@ -164,7 +164,7 @@ async function pdftotext(path: string): Promise<string> {
 async function parseCorpus(entries: ManifestEntry[]): Promise<Map<string, ParsedFacts>> {
   const facts = new Map<string, ParsedFacts>();
   for (const entry of entries) {
-    const booklet = parseIssBooklet(await pdftotext(resolve(entry.pdfPath)));
+    const booklet = parseBooklet(await pdftotext(resolve(entry.pdfPath)));
     facts.set(entry.sha256, {
       events: booklet.events.length,
       entries: booklet.events.reduce((n, e) => n + e.entries.length, 0),

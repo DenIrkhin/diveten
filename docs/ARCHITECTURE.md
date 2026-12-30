@@ -66,7 +66,7 @@ with `PUT /api/ingest/calendar` and the app shows them in the Calendrier tab.
 
 | Part | Job | Tech |
 |---|---|---|
-| `src/parsers/` | Turn one source file into typed records. No network or disk access. | TypeScript |
+| `src/parsers/` | Turn one source file into typed records: ISS MMS results booklets dive by dive, and hand-made result lists (place, diver, club, total; no dives). No network or disk access. | TypeScript |
 | `src/match/` | Normalize diver and club names, score candidate duplicates | TypeScript |
 | `ingest/` | Discover results PDFs from the 2010–11 season on, newest season first, skip booklets whose meet starts before 1 September 2010, skip known SHA-256 hashes, set aside downloads that are not a PDF (counted `notPdf`, logged, never stored; more than 10% of a pass fails the nightly), upload originals via `PUT /api/ingest/raw/<sha256>`, parse, POST to `/api/ingest`, isolate failures, run matching. With `--reread` (the nightly's first pass): re-read stored originals with an older parser version from the Worker | Bun CLI via `scripts/nightly.ts` on Formik, `pdftotext -layout` (pinned poppler) |
 | `scripts/dev-local.ts` | Local check before anything reaches Cloudflare: serve the real Worker with local D1 and R2, load every booklet on the source pages with the real ingest, and open the app and `/admin` as the owner, and the app as a signed-in reader who is not the owner (port 8785: app pages work, `/admin` answers 403) (`bun run dev:local`) | `wrangler dev` (workerd, state in `.wrangler/state`), a loopback stand-in for Cloudflare Access, Bun |
@@ -132,8 +132,8 @@ Parser rules taken from real booklets:
 
 - A penalty follows the points: `17.85 -2`. The printed scores are before the penalty; 2 comes off
   each counted score: (5.5 + 5.5 + 5.5 − 3 × 2) × 1.7 = 17.85.
-- The parser skips any line over 512 characters (after leading form feeds and trailing blanks are
-  cut) with a `line too long: <n> characters` problem; its form feeds still break pages. A skipped
+- The booklet parser skips any line over 512 characters (after leading form feeds and trailing blanks
+  are cut; the hand-made list reader allows 1,024) with a `line too long: <n> characters` problem; its form feeds still break pages. A skipped
   line that starts like a ranked entry heading still ends the previous entry, so the next dives
   cannot be assigned to it. The entry patterns cap a name at 120 characters and a club at 64, and
   end each name or club on a non-space. Team and individual dive patterns take padding inside the

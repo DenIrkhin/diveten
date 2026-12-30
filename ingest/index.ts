@@ -32,7 +32,7 @@ import {
 } from "../src/ingest/types.ts";
 import { generateCandidates } from "../src/match/names.ts";
 import { DPC_CONTENT_BEGIN, parseDpcMeet } from "../src/parsers/dpc-results.ts";
-import { parseIssBooklet } from "../src/parsers/iss-booklet.ts";
+import { parseBooklet } from "../src/parsers/parse-booklet.ts";
 import { parseSeasonCalendar } from "./calendar.ts";
 import { DPC_MEET_ROWS, DPC_MEETS_PER_RUN, dpcMeetReader } from "./dpc.ts";
 import { type FrenchPassResult, runFrenchPass } from "./french-pass.ts";
@@ -794,7 +794,7 @@ export async function extractTextFromPdf(
   }
 }
 
-/** Reads a stored original: a booklet PDF, or the bundle of a database meet's pages. */
+/** Reads a stored original: a results PDF, or the bundle of a database meet's pages. */
 async function readStoredOriginal(
   path: string,
   converterTimeoutMs: number,
@@ -803,7 +803,7 @@ async function readStoredOriginal(
   if ((await file.slice(0, DPC_CONTENT_BEGIN.length).text()) === DPC_CONTENT_BEGIN) {
     return parseDpcMeet(await file.text());
   }
-  return parseIssBooklet(await extractTextFromPdf(path, undefined, converterTimeoutMs));
+  return parseBooklet(await extractTextFromPdf(path, undefined, converterTimeoutMs));
 }
 
 // Largest extracted booklet text the ingest parses (bytes of `pdftotext` standard output). A larger
@@ -1097,6 +1097,7 @@ export async function runIngest(
           await downloadStoredPdf(opts, sha256, tempPdfPath, http);
           const booklet = await readStoredOriginal(tempPdfPath, converterTimeoutMs);
           if (booklet.events.length === 0) {
+            reportProblems(sha256, booklet);
             throw new Error(`Re-read of ${sha256} produced no events`);
           }
           reportProblems(sha256, booklet);
@@ -1329,10 +1330,14 @@ export async function runIngest(
 
           // Extract layout text
           const text = await extractTextFromPdf(tempPdfPath, undefined, converterTimeoutMs);
-          const booklet = parseIssBooklet(text);
+          const booklet = parseBooklet(text);
 
           // Unsupported check
           if (booklet.events.length === 0) {
+            // Every file with no booklet page says only that: an invitation, a timetable.
+            if (booklet.problems.some((p) => p.reason !== "no results pages")) {
+              reportProblems(sha256, booklet);
+            }
             unsupportedCount++;
             continue;
           }
