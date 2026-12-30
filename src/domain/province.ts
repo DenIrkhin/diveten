@@ -151,7 +151,16 @@ const MORE_COUNTRIES = [
   "Grande-Bretagne",
 ];
 
-const plain = (s: string) => s.toLowerCase().replaceAll(".", "").replaceAll("&", "and");
+// Lower case without dots, accents or doubled spaces, so `États-Unis`, `Etats-Unis` and `U.K.`
+// read as the region list spells them.
+const plain = (s: string) =>
+  s
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .replaceAll(".", "")
+    .replaceAll("&", "and")
+    .replace(/\s+/g, " ");
 
 let countries: ReadonlySet<string> | undefined;
 
@@ -175,11 +184,14 @@ function otherCountries(): ReadonlySet<string> {
   return names;
 }
 
-/** Whether a venue ends with another country's name: `London, England`, `London (U.K.)`. */
+/** Whether a venue is or ends with another country's name: `England`, `London (U.K.)`. */
 function endsAbroad(venue: string): boolean {
-  const text = plain(venue).replace(/[\s),]+$/, "");
+  const text = plain(venue).replace(/^[\s(]+|[\s),]+$/g, "");
   const names = otherCountries();
-  return Array.from(text.matchAll(/[\s,(/]/g)).some((m) => names.has(text.slice(m.index + 1)));
+  return (
+    names.has(text) ||
+    Array.from(text.matchAll(/[\s,(/]/g)).some((m) => names.has(text.slice(m.index + 1)))
+  );
 }
 
 // A province or one of its pool cities named anywhere in the meet's name, venue or file name.
