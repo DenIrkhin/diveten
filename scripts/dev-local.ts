@@ -293,7 +293,8 @@ async function bookletsFromSourcePages(): Promise<Booklet[]> {
 }
 
 async function bookletsFromDir(dir: string): Promise<Booklet[]> {
-  const names = (await readdir(dir)).filter((n) => n.toLowerCase().endsWith(".pdf")).sort();
+  // The ingest reads a workbook or document only when its name says it holds results.
+  const names = (await readdir(dir)).filter((n) => /\.(?:pdf|xlsx|docx)$/i.test(n)).sort();
   const booklets: Booklet[] = [];
   for (const name of names) {
     const path = join(dir, name);

@@ -1,5 +1,6 @@
 import Foundation
 import Security
+import os
 
 /// What the home-screen widget takes from the app: the followed divers, newest first, the app's
 /// language choice (`system`, `fr` or `en`), the province its name search looks in and whether the
@@ -47,7 +48,13 @@ public enum Keychain {
     }
 
     public static func readWidgetSettings() -> WidgetSettings {
-        read(widgetService).flatMap { try? JSONDecoder().decode(WidgetSettings.self, from: $0) } ?? WidgetSettings()
+        guard let data = read(widgetService) else { return WidgetSettings() }
+        do {
+            return try JSONDecoder().decode(WidgetSettings.self, from: data)
+        } catch {
+            Log.decoding.error("saved widget settings: \(Log.summary(of: error), privacy: .public)")
+            return WidgetSettings()
+        }
     }
 
     public static func save(_ settings: WidgetSettings) {
@@ -64,7 +71,11 @@ public enum Keychain {
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
         var item: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess else { return nil }
+        let status = SecItemCopyMatching(query as CFDictionary, &item)
+        guard status == errSecSuccess else {
+            if status != errSecItemNotFound { failed("read", service, status) }
+            return nil
+        }
         return item as? Data
     }
 
@@ -73,10 +84,18 @@ public enum Keychain {
         var query = query(service)
         query[kSecValueData as String] = data
         query[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        SecItemAdd(query as CFDictionary, nil)
+        let status = SecItemAdd(query as CFDictionary, nil)
+        if status != errSecSuccess { failed("save", service, status) }
     }
 
     private static func delete(_ service: String) {
-        SecItemDelete(query(service) as CFDictionary)
+        let status = SecItemDelete(query(service) as CFDictionary)
+        if status != errSecSuccess && status != errSecItemNotFound { failed("delete", service, status) }
+    }
+
+    /// `service` is one of the two fixed item names above, never an item's content.
+    private static func failed(_ action: String, _ service: String, _ status: OSStatus) {
+        Log.storage.error(
+            "Keychain \(action, privacy: .public) of \(service, privacy: .public) failed: status \(status)")
     }
 }

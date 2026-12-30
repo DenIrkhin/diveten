@@ -32,7 +32,7 @@ import {
 } from "../src/ingest/types.ts";
 import { generateCandidates } from "../src/match/names.ts";
 import { DPC_CONTENT_BEGIN, parseDpcMeet } from "../src/parsers/dpc-results.ts";
-import { parseIssBooklet } from "../src/parsers/iss-booklet.ts";
+import { parseBooklet } from "../src/parsers/parse-booklet.ts";
 import { parseSeasonCalendar } from "./calendar.ts";
 import { DPC_MEET_ROWS, DPC_MEETS_PER_RUN, dpcMeetReader } from "./dpc.ts";
 import { type FrenchPassResult, runFrenchPass } from "./french-pass.ts";
@@ -51,11 +51,13 @@ import {
   readCappedBytes,
   requestWithRetry,
 } from "./http.ts";
+import { isZip, officeText } from "./office-text.ts";
 import {
   extractPdfLinksFromHtml,
   extractSeasonLinksFromHtml,
   fetchWithBoundedRedirects,
   isHostAllowed,
+  OFFICE_FILE,
   type PdfLink,
   seasonStartYearFromHtml,
   seasonStartYearFromPath,
@@ -577,14 +579,18 @@ class NotPdfError extends NonRetriableError {
   }
 }
 
-/** Downloads a booklet; a body that is not a PDF throws `NotPdfError` before any write. */
+/**
+ * Downloads a results file; a body that is not a PDF, or for a `.xlsx` or `.docx` link not a zip,
+ * throws `NotPdfError` before any write.
+ */
 export async function downloadPdf(
   url: string,
   destPath: string,
   allowLoopback = false,
   http?: HttpRetryOptions,
 ): Promise<{ sha256: string }> {
-  const host = new URL(url).hostname;
+  const { hostname: host, pathname } = new URL(url);
+  const office = OFFICE_FILE.test(pathname);
   const bytes = await fetchWithBoundedRedirects(
     url,
     async (res, finalUrl) => {
@@ -601,7 +607,7 @@ export async function downloadPdf(
             `PDF response exceeds ${MAX_PDF_BYTES} bytes from ${finalHost}`,
           ),
       );
-      if (!startsWithPdfSignature(bytes)) {
+      if (office ? !isZip(bytes) : !startsWithPdfSignature(bytes)) {
         throw new NotPdfError(res.status, res.headers.get("content-type"), bytes);
       }
       return bytes;
@@ -722,6 +728,35 @@ async function drainStderr(reader: ByteReader): Promise<string> {
 }
 
 /**
+ * The text of a downloaded or stored results file: a workbook or document is unpacked here, any
+ * other file goes to `pdftotext`. A zip that cannot be unpacked has no text: the file is counted
+ * unsupported, not failed. `source` names the file in the log.
+ */
+export async function extractResultsText(
+  path: string,
+  timeoutMs: number,
+  source: string,
+): Promise<string> {
+  const file = Bun.file(path);
+  if (!isZip(await file.slice(0, 4).bytes())) {
+    return extractTextFromPdf(path, undefined, timeoutMs);
+  }
+  let text: string;
+  try {
+    text = officeText(await file.bytes());
+  } catch (err) {
+    console.error(
+      `Office file not read (${source}): ${err instanceof Error ? err.message : String(err)}`,
+    );
+    return "";
+  }
+  if (Buffer.byteLength(text) > MAX_BOOKLET_TEXT_BYTES) {
+    throw new OversizedTextError(MAX_BOOKLET_TEXT_BYTES);
+  }
+  return text;
+}
+
+/**
  * Runs `pdftotext -layout` with only `PATH` in its environment and no standard input. One deadline
  * covers spawn through exit and both pipes draining: at `timeoutMs` the converter gets SIGKILL,
  * both pipes are cancelled, and the call throws `ConverterTimeoutError`.
@@ -794,16 +829,17 @@ export async function extractTextFromPdf(
   }
 }
 
-/** Reads a stored original: a booklet PDF, or the bundle of a database meet's pages. */
+/** Reads a stored original: a results file, or the bundle of a database meet's pages. */
 async function readStoredOriginal(
   path: string,
   converterTimeoutMs: number,
+  sha256: string,
 ): Promise<ParsedBooklet> {
   const file = Bun.file(path);
   if ((await file.slice(0, DPC_CONTENT_BEGIN.length).text()) === DPC_CONTENT_BEGIN) {
     return parseDpcMeet(await file.text());
   }
-  return parseIssBooklet(await extractTextFromPdf(path, undefined, converterTimeoutMs));
+  return parseBooklet(await extractResultsText(path, converterTimeoutMs, `sha256 ${sha256}`));
 }
 
 // Largest extracted booklet text the ingest parses (bytes of `pdftotext` standard output). A larger
@@ -1095,8 +1131,9 @@ export async function runIngest(
         let postUnanswered = false;
         try {
           await downloadStoredPdf(opts, sha256, tempPdfPath, http);
-          const booklet = await readStoredOriginal(tempPdfPath, converterTimeoutMs);
+          const booklet = await readStoredOriginal(tempPdfPath, converterTimeoutMs, sha256);
           if (booklet.events.length === 0) {
+            reportProblems(sha256, booklet);
             throw new Error(`Re-read of ${sha256} produced no events`);
           }
           reportProblems(sha256, booklet);
@@ -1328,11 +1365,19 @@ export async function runIngest(
           }
 
           // Extract layout text
-          const text = await extractTextFromPdf(tempPdfPath, undefined, converterTimeoutMs);
-          const booklet = parseIssBooklet(text);
+          const text = await extractResultsText(
+            tempPdfPath,
+            converterTimeoutMs,
+            `${pdfUrl}, sha256 ${sha256}`,
+          );
+          const booklet = parseBooklet(text);
 
           // Unsupported check
           if (booklet.events.length === 0) {
+            // Every file with no booklet page says only that: an invitation, a timetable.
+            if (booklet.problems.some((p) => p.reason !== "no results pages")) {
+              reportProblems(sha256, booklet);
+            }
             unsupportedCount++;
             continue;
           }
