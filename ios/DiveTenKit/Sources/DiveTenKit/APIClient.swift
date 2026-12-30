@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 enum Route: Equatable, Sendable {
     case info, meets, meet(String), event(String, Int), entry(String, Int, Int), calendar
@@ -29,6 +30,22 @@ enum Route: Equatable, Sendable {
         case .club(let id): "api/v1/clubs/\(id)"
         // A synchro pair's "401C/201B" is one segment; `fetch` keeps its escape.
         case .dive(let code, _): "api/v1/dives/\(code.replacingOccurrences(of: "/", with: "%2F"))"
+        }
+    }
+
+    /// The path with each value replaced by its name: what the log writes.
+    var template: String {
+        switch self {
+        case .info, .meets, .calendar, .rankings, .searchAthletes, .diverIndex, .latest, .clubs: path
+        case .meet: "api/v1/meets/{slug}"
+        case .event: "api/v1/meets/{slug}/events/{event}"
+        case .entry: "api/v1/meets/{slug}/events/{event}/entries/{entry}"
+        case .athlete: "api/v1/athletes/{id}"
+        case .personalBests: "api/v1/athletes/{id}/personal-bests"
+        case .place: "api/v1/athletes/{id}/places/{slug}/{event}/{entry}"
+        case .compare: "api/v1/athletes/{id}/compare/{other}"
+        case .club: "api/v1/clubs/{id}"
+        case .dive: "api/v1/dives/{code}"
         }
     }
 
@@ -119,7 +136,10 @@ public struct APIClient: Sendable {
         struct VersionProbe: Decodable { let apiVersion: Int }
         let data = try await fetch(.info)
         let probe = try decode(VersionProbe.self, data, route: .info)
-        if probe.apiVersion != 1 { throw APIError.incompatible(probe.apiVersion) }
+        if probe.apiVersion != 1 {
+            Log.network.error("api/v1/info failed: incompatible API version \(probe.apiVersion)")
+            throw APIError.incompatible(probe.apiVersion)
+        }
         return try decode(Info.self, data, route: .info)
     }
 
@@ -178,10 +198,17 @@ public struct APIClient: Sendable {
         guard let diverIndex, diverIndex.needsRefresh(),
             let data = try? await fetch(.diverIndex),
             let index = try? decode(DiverIndex.self, data, route: .diverIndex),
-            DiverIndex.date(index.generatedAt) != nil,
             !Task.isCancelled
         else { return }
-        try? diverIndex.save(data)
+        guard DiverIndex.date(index.generatedAt) != nil else {
+            Log.decoding.error("diver list not saved: generatedAt does not parse")
+            return
+        }
+        do {
+            try diverIndex.save(data)
+        } catch {
+            Log.storage.error("diver list not saved: \(Log.code(of: error), privacy: .public)")
+        }
     }
 
     public func latestResults(for ids: [String]) async throws -> Loaded<LatestResultsReply> {
@@ -244,13 +271,18 @@ public struct APIClient: Sendable {
         do {
             let data = try await fetch(route)
             let value = try decode(Value.self, data, route: route)
-            try? store?.save(data, for: route.key(in: province))
+            do {
+                try store?.save(data, for: route.key(in: province))
+            } catch {
+                Log.storage.error(
+                    "reply not saved for \(route.template, privacy: .public): \(Log.code(of: error), privacy: .public)")
+            }
             return Loaded(value: value, saved: nil)
         } catch let error as APIError {
             switch error {
             case .offline, .unreachable:
                 if let saved = store?.load(for: route.key(in: province)),
-                    let value = try? DiveTenJSON.decoder.decode(Value.self, from: saved.data)
+                    let value = try? decode(Value.self, saved.data, route: route, source: "saved reply")
                 {
                     return Loaded(value: value, saved: SavedCopy(savedAt: saved.savedAt, error: error))
                 }
@@ -274,7 +306,10 @@ public struct APIClient: Sendable {
         if let escaped = components?.percentEncodedPath {
             components?.percentEncodedPath = escaped.replacingOccurrences(of: "%252F", with: "%2F")
         }
-        guard let url = components?.url else { throw APIError.unreachable }
+        guard let url = components?.url else {
+            Log.network.error("\(route.template, privacy: .public) failed: no URL")
+            throw APIError.unreachable
+        }
         var request = URLRequest(url: url, timeoutInterval: route.timeout)
         request.setValue(token, forHTTPHeaderField: AccessToken.header)
         request.setValue("application/json", forHTTPHeaderField: "accept")
@@ -286,25 +321,35 @@ public struct APIClient: Sendable {
         } catch let error as URLError where error.code == .cancelled {
             throw CancellationError()
         } catch let error as URLError {
-            throw APIError(error)
+            let failure = APIError(error)
+            Log.network.error(
+                "\(route.template, privacy: .public) failed: \(failure.kind, privacy: .public), \(Log.code(of: error), privacy: .public)"
+            )
+            throw failure
         }
 
+        let failure: APIError
         if let host = response.url?.host(), host.hasSuffix("cloudflareaccess.com") {
-            throw APIError.signInNeeded
+            failure = .signInNeeded
+        } else {
+            switch response.statusCode {
+            case 200..<300:
+                return data
+            case 300..<400:
+                failure =
+                    Self.isAccessLogin(response.value(forHTTPHeaderField: "Location"))
+                    ? .signInNeeded : .server(response.statusCode)
+            case 401, 403:
+                failure = .signInNeeded
+            case 404:
+                failure = route == .info ? .server(404) : .notFound
+            default:
+                failure = .server(response.statusCode)
+            }
         }
-        switch response.statusCode {
-        case 200..<300:
-            return data
-        case 300..<400:
-            throw Self.isAccessLogin(response.value(forHTTPHeaderField: "Location"))
-                ? APIError.signInNeeded : APIError.server(response.statusCode)
-        case 401, 403:
-            throw APIError.signInNeeded
-        case 404:
-            throw route == .info ? APIError.server(404) : APIError.notFound
-        default:
-            throw APIError.server(response.statusCode)
-        }
+        Log.network.error(
+            "\(route.template, privacy: .public) failed: status \(response.statusCode), \(failure.kind, privacy: .public)")
+        throw failure
     }
 
     private static func isAccessLogin(_ location: String?) -> Bool {
@@ -313,11 +358,13 @@ public struct APIClient: Sendable {
         return url.path(percentEncoded: false).contains("/cdn-cgi/access/")
     }
 
-    private func decode<T: Decodable>(_: T.Type, _ data: Data, route: Route) throws -> T {
+    private func decode<T: Decodable>(_: T.Type, _ data: Data, route: Route, source: String = "reply") throws -> T {
         do {
             return try DiveTenJSON.decoder.decode(T.self, from: data)
         } catch {
-            throw APIError.decoding("\(route.path): \(error)")
+            let reason = "\(source) of \(route.template): \(Log.summary(of: error))"
+            Log.decoding.error("\(reason, privacy: .public)")
+            throw APIError.decoding(reason)
         }
     }
 }

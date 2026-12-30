@@ -1,6 +1,7 @@
 import DiveTenKit
 import StoreKit
 import SwiftUI
+import os
 
 /// The welcome page while there is no token (sample-data mode keeps one in memory) and the site is
 /// not open without one, else the four
@@ -30,7 +31,11 @@ struct RootView: View {
             }
         }
         .onOpenURL { url in
-            if let link = ResultLink(url) { openedResult = OpenedResult(link) }
+            if let link = ResultLink(url) {
+                openedResult = OpenedResult(link)
+            } else {
+                Log.lifecycle.error("opened with a link the app does not know")
+            }
         }
         .onChange(of: [model.token ?? "", "\(model.isOpen)", language.rawValue, model.province.rawValue] + model.follows.ids, initial: true) {
             model.updateWidget(language: language)
@@ -39,6 +44,7 @@ struct RootView: View {
             await model.refreshInfo()
         }
         .onChange(of: scenePhase, initial: true) { previous, phase in
+            Log.lifecycle.notice("phase: \(String(describing: phase), privacy: .public)")
             guard phase == .active else { return }
             model.appOpened()
             // Back on the welcome page: the site may have opened meanwhile, or the first ask was offline.

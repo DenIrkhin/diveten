@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// The diver list kept on the device for offline name search (`GET /api/v1/athletes/index`): one
 /// file, its modification date the time it was saved. The app keeps it in its caches beside the
@@ -20,11 +21,19 @@ public struct DiverIndexStore: Sendable {
     /// `generatedAt` does not parse.
     public func load() -> SavedDiverIndex? {
         guard let data = try? Data(contentsOf: file),
-            let savedAt = savedAt(),
-            let index = try? DiveTenJSON.decoder.decode(DiverIndex.self, from: data),
-            let generatedAt = DiverIndex.date(index.generatedAt)
+            let savedAt = savedAt()
         else { return nil }
-        return SavedDiverIndex(index: index, generatedAt: generatedAt, savedAt: savedAt)
+        do {
+            let index = try DiveTenJSON.decoder.decode(DiverIndex.self, from: data)
+            guard let generatedAt = DiverIndex.date(index.generatedAt) else {
+                Log.decoding.error("saved diver list: generatedAt does not parse")
+                return nil
+            }
+            return SavedDiverIndex(index: index, generatedAt: generatedAt, savedAt: savedAt)
+        } catch {
+            Log.decoding.error("saved diver list: \(Log.summary(of: error), privacy: .public)")
+            return nil
+        }
     }
 
     /// Writes the reply as it came, atomically, and dates the file `now()`.
