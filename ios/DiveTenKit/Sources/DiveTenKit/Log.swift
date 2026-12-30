@@ -21,6 +21,19 @@ public enum Log {
     /// Debug builds: how Rechercher's field opens.
     public static let search = Logger(subsystem: subsystem, category: "search")
 
+    /// A saved file's content; `nil` when there is none, or when it cannot be read, which is logged
+    /// as `name`, a fixed word.
+    static func contents(of file: URL, as name: String) -> Data? {
+        do {
+            return try Data(contentsOf: file)
+        } catch CocoaError.fileReadNoSuchFile {
+            return nil
+        } catch {
+            storage.error("\(name, privacy: .public) not read: \(code(of: error), privacy: .public)")
+            return nil
+        }
+    }
+
     /// An error's domain and code, without its text or user info.
     public static func code(of error: any Error) -> String {
         let error = error as NSError

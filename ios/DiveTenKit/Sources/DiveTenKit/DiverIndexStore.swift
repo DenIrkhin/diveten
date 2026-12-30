@@ -20,7 +20,7 @@ public struct DiverIndexStore: Sendable {
     /// The saved list and its dates; `nil` when no file is saved, or when it does not decode or its
     /// `generatedAt` does not parse.
     public func load() -> SavedDiverIndex? {
-        guard let data = try? Data(contentsOf: file),
+        guard let data = Log.contents(of: file, as: "saved diver list"),
             let savedAt = savedAt()
         else { return nil }
         do {

@@ -326,6 +326,11 @@ public struct APIClient: Sendable {
                 "\(route.template, privacy: .public) failed: \(failure.kind, privacy: .public), \(Log.code(of: error), privacy: .public)"
             )
             throw failure
+        } catch {
+            if !(error is CancellationError) {
+                Log.network.error("\(route.template, privacy: .public) failed: \(Log.code(of: error), privacy: .public)")
+            }
+            throw error
         }
 
         let failure: APIError

@@ -34,7 +34,7 @@ public struct OfflineStore: Sendable {
 
     public func load(for key: String) -> SavedReply? {
         let file = url(for: key)
-        guard let data = try? Data(contentsOf: file),
+        guard let data = Log.contents(of: file, as: "saved reply"),
             let attributes = try? FileManager.default.attributesOfItem(atPath: file.path(percentEncoded: false)),
             let savedAt = attributes[.modificationDate] as? Date
         else { return nil }

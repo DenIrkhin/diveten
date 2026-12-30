@@ -266,7 +266,6 @@ final class AppModel {
         } catch is CancellationError {
             return nil
         } catch {
-            Log.network.error("request failed: unexpected \(Log.code(of: error), privacy: .public)")
             return .failure(.unreachable)
         }
     }
@@ -542,7 +541,8 @@ final class AppModel {
             }
             signedIn(token: newToken)
         } catch let error as ASWebAuthenticationSessionError where error.code == .canceledLogin {
-            // Closed by the person: no error.
+            // Closed by the person: no error. iOS may give the same code when it could not open the sheet.
+            Log.signIn.notice("sign-in sheet closed without a callback")
         } catch {
             Log.signIn.error("sign-in failed: login sheet, \(Log.code(of: error), privacy: .public)")
             signInFailed = true
