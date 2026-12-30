@@ -681,6 +681,44 @@ Girls E
     expect(booklet.problems).toEqual([{ line: 8, reason: "combined 1m and 3m result" }]);
   });
 
+  test("takes the rows under a line of only `Combined` or `Cumulatif` for both boards", () => {
+    for (const list of [
+      // A sum under an age letter of an event's own heading.
+      `Girls 3m
+A
+  1   Anna Example      KEL       120.5
+Cumulatif
+A
+  1   Anna Example      KEL       101.5     120.5     222.0`,
+      // A total alone under a board section.
+      `3 Metre
+Girls E
+  1   Anna Example      KEL       120.5
+Combined
+Girls E
+  1   Anna Example      KEL       222.0`,
+    ]) {
+      const booklet = parseResultList(`Sample Invitational 2019\n${list}\n`);
+
+      expect(booklet.events.map((e) => e.entries.map((row) => row.total))).toEqual([[120.5]]);
+      expect(booklet.problems).toEqual([{ line: 7, reason: "combined 1m and 3m result" }]);
+    }
+  });
+
+  test("ends the rows of both boards at the next heading of one board", () => {
+    const booklet = parseResultList(`
+Sample Invitational 2019
+Cumulatif
+Girls E
+  1   Anna Example      KEL       222.0
+Boys C 1m
+  1   Carl Invented     KEL       101.5
+`);
+
+    expect(heads(booklet.events)).toEqual([["M", "1m", "C"]]);
+    expect(booklet.problems).toEqual([{ line: 5, reason: "combined 1m and 3m result" }]);
+  });
+
   test("keeps `3m Combined` a section of 3m", () => {
     const booklet = parseResultList(`
 Sample Invitational 2019
