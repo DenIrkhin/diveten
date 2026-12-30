@@ -1,0 +1,70 @@
+                                         7th Sample Divers Day
+                                                  2nd Sample Grand Prix
+                                                         Sampleton
+                                                02-26-2010 - 02-28-2010
+
+RESULT                           Print: 2-26-2010 11:15 AM
+
+COMPETITION: 1.1                SPRINGBOARD 3M MEN PRELIMINARY
+
+   RANK NAME                                                              NATION              DD            RESULT
+       1. Arvid Plumwood                                                   CCC                19.7           498.00
+       2. Bastian Quillfen                                                 BBB                19.6           431.80
+                         WinDiving 2007, © by a sample vendor
+                                     7th Sample Divers Day
+                                              2nd Sample Grand Prix
+                                                     Sampleton
+                                            02-26-2010 - 02-28-2010
+
+DETAIL REPORT
+
+COMPETITION: 1.1               SPRINGBOARD 3M MEN PRELIMINARY
+
+
+ RA NAME                 NAT       DIVE    DD         J1    J2    J3    J4    J5                PE       PKT           TDD       TOTAL
+
+  1. Plumwood, Arvid     CCC       107B    3.1        8.5   8.0   9.0   9.0   8.0                       79.05    1.     19.7     498.00
+
+                                   205B    3.0        8.0   8.0   9.0   8.0   8.0                       72.00    2.   (151.05)
+
+
+                                  5154B    3.4        8.5   9.0   9.0   8.5   8.0                       88.40    1.   (239.45)
+
+
+                                   307C    3.5        8.0   8.0   9.0   9.0   9.0                       91.00    1.   (330.45)
+
+
+                                   407C    3.4        8.0   8.5   8.0   9.0   9.0                       86.70    1.   (417.15)
+
+
+                                  5353B    3.3        8.5   8.5   8.0   8.0   8.0                       80.85    1.   (498.00)
+
+
+
+
+  2. Quillfen, Bastian   BBB      5253B    3.3        7.5   7.0   7.0   8.0   7.5                       72.60   19.     19.6     431.80
+
+                                   407C    3.4        7.0   7.0   7.5   7.5   7.0                       73.10   18.   (145.70)
+
+
+                                   107B    3.1        7.0   7.0   7.0   7.0   8.0                       65.10   14.   (210.80)
+
+
+                                   205B    3.0        7.0   7.0   7.5   7.0   8.0                       64.50   12.   (275.30)
+
+
+                                   307C    3.5        8.0   8.0   7.5   8.0   7.5                       82.25    3.   (357.55)
+
+
+                                  5353B    3.3        7.0   8.0   7.5   8.0   7.0                       74.25    2.   (431.80)
+
+
+
+
+  3. Zephrin, Olo        DDD       407C    3.4        6.5   7.0   7.0   6.0   7.0                       69.70    9.     20.4     368.90
+                                   109C    3.8        6.0   7.0   7.0   7.0   7.0                       79.80    6.   (149.50)
+
+
+                                  5253B    3.3        6.0   6.0   7.0   6.0   6.0                       59.40    9.   (208.90)
+
+                         WinDiving 2007, © by a sample vendor

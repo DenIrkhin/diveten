@@ -111,9 +111,11 @@ export function clubHome(rawClub: string): Province | null {
   return HOME_BY_CLUB.get(first) ?? null;
 }
 
-// A national or international meet, wherever it is held.
+// A national or international meet, wherever it is held. World and FINA meets are international by
+// name: many print a bare city (`London`) as their place. A bare `Grand Prix` or `World` says
+// nothing, as local meets use them.
 const NATIONAL =
-  /\b(national|nationals|nationaux|(canadian|cdn) masters|canada cup|coupe canada|canada games|jeux du canada|international|invitation internationale)\b/i;
+  /\b(national|nationals|nationaux|(canadian|cdn) masters|canada cup|coupe canada|canada games|jeux du canada|international|invitation internationale|world series|world cup|world (?:(?:junior|diving|aquatics) )*championships?|fina)\b/i;
 
 export function isNationalMeet(name: string): boolean {
   return NATIONAL.test(name);
