@@ -117,6 +117,8 @@ describe("ingest sources discovery and download", () => {
   test("a listed booklet downloads from its own host, which is not otherwise a source", async () => {
     // Exact addresses, as the request check compares them.
     for (const url of LISTED_BOOKLETS) {
+      // An archive address answers the file itself only with the `id_` form.
+      if (new URL(url).hostname === "web.archive.org") expect(url).toMatch(/\/web\/\d{14}id_\//);
       expect(new URL(url).href).toBe(url);
       expect(url.startsWith("https://")).toBe(true);
     }

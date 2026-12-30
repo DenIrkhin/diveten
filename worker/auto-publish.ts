@@ -76,7 +76,7 @@ const DATABASE_SOURCE = "integratedsports.net";
 /**
  * Why the step never touches an unpublished meet, or null when the meet is in scope.
  * `openedProvince` marks a meet of a province other than Quebec that everyone may read: every
- * season of it publishes.
+ * season of it from NEVER_AUTO_PUBLISH_BEFORE on publishes.
  */
 export function scopeReason(meet: AdminMeet, openedProvince = false): string | null {
   if (meet.source === DATABASE_SOURCE) return "results database";

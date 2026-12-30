@@ -29,7 +29,7 @@
 - A meet held abroad whose venue ends in a country code (`London, GBR`) is no longer taken for a
   Canadian city of the same name.
 - A province other than Quebec that is open to everyone now publishes its earlier seasons by itself:
-  the nightly publishes each complete meet that passes the admin's checks, whatever its date.
+  the nightly publishes each complete meet from September 2010 on that passes the admin's checks.
 - Results of a meet in a province other than Quebec no longer join an athlete known only from
   elsewhere: they start their own record, listed in admin > Duplicates for the owner to join.
 - DiveTen can be opened without sign-in, on the web and in the iOS app, behind a switch that is off:

@@ -7709,7 +7709,7 @@ describe("Worker calendar ingest route (/api/ingest/calendar)", () => {
   });
 
   test("refuses a season outside the supported start-year range before any lookup or budget charge", async () => {
-    // Expected bounds from the test's own UTC date: 2010 through the start year of the season
+    // Expected bounds from the test's own UTC date: 1998 through the start year of the season
     // that begins on 1 September of the current UTC year, or the one after once that day has passed.
     const clock = new Date();
     const maxStart = clock.getUTCMonth() >= 8 ? clock.getUTCFullYear() + 1 : clock.getUTCFullYear();
