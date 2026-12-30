@@ -10,6 +10,9 @@
   with an apostrophe or a second capital, or when a "Masters Women", "Novice Men" or similar heading
   stands beside the row. Rows under such a heading are filed under it, not under the list beside it.
 - Canadian Masters result lists count as national meets, so they are Quebec's.
+- An import that finds the site no longer saving results (3 booklets in a row) now ends there
+  instead of going through every remaining file: the rest waits for the next run, and the run is
+  reported as failed.
 - The nightly loads more each day: a second run starts between 14:00 and 16:00 while something is
   left to load, the day's row budget is 1,000,000, a run reads up to 45 database meets and spends up
   to 30 minutes on Internet Archive copies, and it may take up to 120 minutes.

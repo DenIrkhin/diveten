@@ -2407,6 +2407,154 @@ describe("ingest resilience, raw PUT upload, and failure isolation", () => {
   });
 });
 
+describe("ingest ends a pass the store does not take writes from", () => {
+  const fixture = readFileSync(resolve(__dirname, "fixtures/iss-booklet-ingest.txt"), "utf-8");
+  const meetPdf = (name: string) =>
+    buildCourierPdf(fixture.replaceAll("Rencontre Test 2026", `Rencontre Test 2026 - ${name}`));
+
+  /**
+   * Runs passes over one source page linking `files` in order (null: the source fails with HTTP
+   * 500), with a real Worker and D1. `post` may answer a booklet's POST in the Worker's place.
+   */
+  async function withSource(
+    files: Record<string, Uint8Array | string | null>,
+    run: (pass: (post?: (name: string) => Response | undefined) => Promise<Pass>) => Promise<void>,
+  ): Promise<void> {
+    resetWorkerBundleCache();
+    const worker = await createTestWorker({ ingestToken: "test-token" });
+    const downloads: string[] = [];
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      async fetch(req) {
+        const url = new URL(req.url);
+        if (url.pathname === "/source-page") {
+          const html = Object.keys(files).map((name) => `<a href="/${name}.pdf">${name}</a>`);
+          return new Response(html.join("\n"), { headers: { "content-type": "text/html" } });
+        }
+        if (url.pathname.startsWith("/api/")) {
+          return worker.fetch(url.pathname + url.search, {
+            method: req.method,
+            headers: req.headers,
+            body: req.body,
+          });
+        }
+        const name = url.pathname.slice(1, -".pdf".length);
+        downloads.push(name);
+        const body = files[name];
+        return body == null ? new Response("down", { status: 500 }) : new Response(body);
+      },
+    });
+    const origin = `http://127.0.0.1:${server.port}`;
+    const errors: string[] = [];
+    const logSpy = spyOn(console, "log").mockImplementation(() => {});
+    const errorSpy = spyOn(console, "error").mockImplementation((msg?: unknown) => {
+      errors.push(String(msg));
+    });
+    const origEnv = process.env.INGEST_TOKEN;
+    process.env.INGEST_TOKEN = "test-token";
+    try {
+      await run(async (post) => {
+        downloads.length = 0;
+        errors.length = 0;
+        const summary = await runIngest(
+          ["--local", "--api-url", origin, "--source-page", `${origin}/source-page`],
+          {
+            http: {
+              retryDelaysMs: [1, 1],
+              fetch: async (input, init) => {
+                if (init?.method === "POST" && String(input) === `${origin}/api/ingest`) {
+                  const { source } = JSON.parse(String(init.body)) as { source: { url: string } };
+                  const answer = post?.(source.url.slice(origin.length + 1, -".pdf".length));
+                  if (answer) return answer;
+                }
+                return fetch(input, init);
+              },
+            },
+          },
+        );
+        return { summary, downloads: [...downloads], errors: [...errors] };
+      });
+    } finally {
+      logSpy.mockRestore();
+      errorSpy.mockRestore();
+      if (origEnv !== undefined) process.env.INGEST_TOKEN = origEnv;
+      else delete process.env.INGEST_TOKEN;
+      server.stop(true);
+      await worker.dispose();
+    }
+  }
+
+  interface Pass {
+    summary: IngestRunSummary;
+    downloads: string[];
+    errors: string[];
+  }
+
+  test("three booklets in a row not saved end the pass, and the next pass stores all of them", async () => {
+    const names = ["a", "b", "c", "d", "e"];
+    await withSource(
+      Object.fromEntries(names.map((name) => [name, meetPdf(name)])),
+      async (pass) => {
+        // Each upload is taken; the POST after it gets a 5xx or no connection.
+        const stopped = await pass((name) => {
+          if (name === "b") throw new TypeError("Unable to connect");
+          return new Response("down", { status: name === "a" ? 500 : 503 });
+        });
+
+        expect(stopped.downloads).toEqual(["a", "b", "c"]);
+        expect(stopped.summary).toMatchObject({
+          ingested: 0,
+          skipped: 0,
+          unsupported: 0,
+          failed: 3,
+          deferred: 2,
+          candidatesInserted: 0,
+          rowsWritten: 3 * BOOKLET_ROW_CEILING,
+          workerBudgetRefused: false,
+        });
+        expect(stopped.errors.filter((line) => line.includes("not accepting writes"))).toHaveLength(
+          1,
+        );
+
+        const next = await pass();
+        expect(next.summary).toMatchObject({ ingested: 5, skipped: 0, failed: 0, deferred: 0 });
+      },
+    );
+  }, 120_000);
+
+  test("unreadable files, refusals and failures between saved booklets do not end the pass", async () => {
+    const files = {
+      down1: meetPdf("down1"),
+      down2: meetPdf("down2"),
+      saved1: meetPdf("saved1"),
+      down3: meetPdf("down3"),
+      "source-500": null,
+      "web-page": "<html>Checking your browser</html>",
+      invitation: buildCourierPdf("Invitation to a meet"),
+      refused: meetPdf("refused"),
+      down4: meetPdf("down4"),
+      saved2: meetPdf("saved2"),
+    };
+    await withSource(files, async (pass) => {
+      const { summary, errors } = await pass((name) => {
+        if (name === "refused") return new Response("bad input", { status: 400 });
+        if (name.startsWith("down")) return new Response("down", { status: 500 });
+        return undefined;
+      });
+
+      expect(summary).toMatchObject({
+        ingested: 2,
+        unsupported: 1,
+        notPdf: 1,
+        failed: 6,
+        deferred: 0,
+      });
+      expect(errors.filter((line) => line.includes("not accepting writes"))).toEqual([]);
+    });
+  }, 120_000);
+});
+
 describe("ingest bounds on extracted booklet text", () => {
   let server: ReturnType<typeof Bun.serve> | undefined;
   let tempDir: string;
