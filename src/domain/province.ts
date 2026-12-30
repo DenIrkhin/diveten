@@ -133,6 +133,55 @@ const VENUE_SUFFIX: readonly (readonly [Province, RegExp])[] = [
 // A venue ending in another country's three-letter code (`London, GBR`).
 const ABROAD = /,\s*(?!CAN\b)[A-Z]{3}\s*$/;
 
+// Country names the runtime's region list spells otherwise or lacks.
+const MORE_COUNTRIES = [
+  "England",
+  "Scotland",
+  "Wales",
+  "Northern Ireland",
+  "Great Britain",
+  "USA",
+  "United States of America",
+  "Czech Republic",
+  "Hong Kong",
+  "Turkey",
+  "Angleterre",
+  "Écosse",
+  "Pays de Galles",
+  "Grande-Bretagne",
+];
+
+const plain = (s: string) => s.toLowerCase().replaceAll(".", "").replaceAll("&", "and");
+
+let countries: ReadonlySet<string> | undefined;
+
+/** Every country but Canada, in English and French. */
+function otherCountries(): ReadonlySet<string> {
+  if (countries) return countries;
+  const names = new Set(MORE_COUNTRIES.map(plain));
+  const letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+  for (const language of ["en", "fr"]) {
+    for (const style of ["long", "short"] as const) {
+      const regions = new Intl.DisplayNames(language, { type: "region", style, fallback: "none" });
+      for (const a of letters) {
+        for (const b of letters) {
+          const name = a + b === "CA" ? undefined : regions.of(a + b);
+          if (name) names.add(plain(name));
+        }
+      }
+    }
+  }
+  countries = names;
+  return names;
+}
+
+/** Whether a venue ends with another country's name: `London, England`, `London (U.K.)`. */
+function endsAbroad(venue: string): boolean {
+  const text = plain(venue).replace(/[\s),]+$/, "");
+  const names = otherCountries();
+  return Array.from(text.matchAll(/[\s,(/]/g)).some((m) => names.has(text.slice(m.index + 1)));
+}
+
 // A province or one of its pool cities named anywhere in the meet's name, venue or file name.
 const NAMED: readonly (readonly [Province, RegExp])[] = [
   [
@@ -151,8 +200,9 @@ const NAMED: readonly (readonly [Province, RegExp])[] = [
 
 /**
  * Where a booklet's meet belongs. Plongeon Québec's own files and national or international meets
- * are Quebec's (the default view). Otherwise the venue line's province, Quebec for a venue abroad,
- * then a province or pool city named in the meet's name, venue or file name. When none is named:
+ * are Quebec's (the default view). Otherwise the venue line's province, Quebec for a venue abroad
+ * (ending in another country's code or name), then a province or pool city named in the meet's name,
+ * venue or file name. When none is named:
  * British Columbia for a file of BC Diving's site, live or archived, else Quebec.
  */
 export function meetProvince(
@@ -167,7 +217,7 @@ export function meetProvince(
   const venue = meet.venue ?? "";
   const suffix = VENUE_SUFFIX.find(([, re]) => re.test(venue));
   if (suffix) return suffix[0];
-  if (ABROAD.test(venue)) return "QC";
+  if (ABROAD.test(venue) || endsAbroad(venue)) return "QC";
   const file = url.pathname.slice(url.pathname.lastIndexOf("/") + 1).replace(/[-_.]|%20/g, " ");
   const text = `${meet.name} ${venue} ${file}`;
   const named = NAMED.find(([, re]) => re.test(text));
