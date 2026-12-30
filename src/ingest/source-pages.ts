@@ -3,8 +3,11 @@
 // diving.ca pages list every year; links naming FIRST_SEASON_START_YEAR or later are kept
 // (`extractPdfLinksFromHtml`).
 export const SEASON_INDEX_PAGE = "https://www.plongeon.qc.ca/competitions-resultats";
-/** Oldest season read, by start year: 2010 reads 2010-2011 and every later season. */
-export const FIRST_SEASON_START_YEAR = 2010;
+/**
+ * Oldest season read, by start year: 1998 reads 1998-1999 and every later season. Which meets
+ * publish by themselves is the Worker's own rule (`NEVER_AUTO_PUBLISH_BEFORE`).
+ */
+export const FIRST_SEASON_START_YEAR = 1998;
 
 /**
  * Inclusive start-year range of calendar seasons: `FIRST_SEASON_START_YEAR` through the current
@@ -230,8 +233,131 @@ const OTHER_BOOKLETS: readonly string[] = [
 ];
 
 /**
+ * Booklets of seasons before 2010-11, of national meets and meets outside Ontario: Internet Archive
+ * copies and club uploads. Their meets never publish by themselves. A pass reads them after the newer listed ones.
+ */
+const OLDER_BOOKLETS: readonly string[] = [
+  "https://web.archive.org/web/20160722232426id_/http://www.diving.ca/en/images/pdf/competitions/2008/prov.loc/quebec%20provincials%20camo%20february%202008.pdf",
+  "https://web.archive.org/web/20160722232525id_/http://www.diving.ca/en/images/pdf/competitions/2007/prov.loc/quebec%20provincials%20dec%202006%20camo%20detailed.pdf",
+  "https://web.archive.org/web/20060602071129id_/http://www.bcdiving.ca/pdf/Tier2Provincials202006Results.pdf",
+  "https://web.archive.org/web/20160722232316id_/http://www.diving.ca/en/images/pdf/competitions/2009/prov.loc/2009%20nl%20provincial%20diving%20championships%20st.johns%20feb%2020-22%202009.pdf",
+  "https://web.archive.org/web/20160722232135id_/http://www.diving.ca/en/images/pdf/competitions/2010/2010_summer_senior_nationals_saskatoon_sk.pdf",
+  "https://web.archive.org/web/20160722232115id_/http://www.diving.ca/en/images/pdf/competitions/2010/coupe%20canada%20cup%202010%20montreal%20quebec%20canada.pdf",
+  "https://web.archive.org/web/20100508184025id_/http://www.diving.ca:80/pdf/competition/2010/Championnat%20Provincial%20Espoir%20Blainville%20-%20l%27Envol%2010-11%20avril%202010.pdf",
+  "https://web.archive.org/web/20100508181359id_/http://www.diving.ca:80/pdf/competition/2010/2010%20NL%20Provincials,%20St.%20John%27s,%20NL%20Competition,%20Location.pdf",
+  "https://web.archive.org/web/20100508184040id_/http://www.diving.ca:80/pdf/competition/2010/QC%20Sr%20Jr%20Provincials%20February%20Group%201.pdf",
+  "https://web.archive.org/web/20160722232039id_/http://www.diving.ca/en/images/pdf/competitions/2010/2010%20winter%20senior%20national%20championships%20toronto%20ontario.pdf",
+  "https://www.espdive.com/Documents/2010PBC.pdf",
+  "https://www.espdive.com/Documents/2010SS.pdf",
+  "https://www.espdive.com/Documents/2010ASP.pdf",
+  "https://www.espdive.com/Documents/2010AWP.pdf",
+  "https://www.espdive.com/Documents/2010WCC.pdf",
+  "https://web.archive.org/web/20160722232205id_/http://www.diving.ca/en/images/pdf/competitions/2010/prov.loc/2009%20quebec%20sr%20qualifer%20dec.pdf",
+  "https://web.archive.org/web/20160722232035id_/http://www.diving.ca/en/images/pdf/competitions/2010/2009%20camo%20invitation%20montreal%20quebec.pdf",
+  "https://web.archive.org/web/20160722232256id_/http://www.diving.ca/en/images/pdf/competitions/2009/intl.nat/2009%20canada%20games%20results.pdf",
+  "https://web.archive.org/web/20160722232250id_/http://www.diving.ca/en/images/pdf/competitions/2009/intl.nat/2009%20speedo%20jr%20national%20diving%20championships%20victoria%20jul%209-122009.pdf",
+  "https://web.archive.org/web/20160722232241id_/http://www.diving.ca/en/images/pdf/competitions/2009/intl.nat/2009_summer_senior_nationals_result.pdf",
+  "https://web.archive.org/web/20160722232233id_/http://www.diving.ca/en/images/pdf/competitions/2009/intl.nat/2009_world_championship_trials_results_book.pdf",
+  "https://web.archive.org/web/20160722232231id_/http://www.diving.ca/en/images/pdf/competitions/2009/intl.nat/2009_coupe_canada_cup_results.pdf",
+  "https://web.archive.org/web/20160722232319id_/http://www.diving.ca/en/images/pdf/competitions/2009/prov.loc/2009%20qc%20provincial%20diving%20championships%20quebec%20mar6-82009.pdf",
+  "https://web.archive.org/web/20160722232259id_/http://www.diving.ca/en/images/pdf/competitions/2009/intl.nat/2009%20uana%20pan%20american%20junior%20championships%20results%20booklet.pdf",
+  "https://web.archive.org/web/20160722232216id_/http://www.diving.ca/en/images/pdf/competitions/2009/intl.nat/2009_winter_senior_nationals_result.pdf",
+  "https://web.archive.org/web/20160825034057id_/http://www.diving.ca/en/images/pdf/competitions/2009/prov.loc/2009%20bc%20winter%20provincial%20diving%20results%20booklet.pdf",
+  "https://web.archive.org/web/20160825034101id_/http://www.diving.ca/en/images/pdf/competitions/2009/prov.loc/2009%20marc%20le%20poole%20speedo%20sting%20victoria%20feb%205-82009.pdf",
+  "https://web.archive.org/web/20160825034105id_/http://www.diving.ca/en/images/pdf/competitions/2009/prov.loc/2009%20ab%20provincial%20diving%20championships%20edmonton%20feb27-mar012009.pdf",
+  "https://web.archive.org/web/20160825034059id_/http://www.diving.ca/en/images/pdf/competitions/2009/prov.loc/polar_bear_invitational_winnipeg_jan16-182009.pdf",
+  "https://web.archive.org/web/20120905221300id_/http://www.plongeon.qc.ca/files/content/resultats/2010/Espoir_Terrebonne_Novembre_2009.pdf",
+  "https://web.archive.org/web/20091024180605id_/http://www.bcdiving.ca/pdf/2009BCProvincialDivingChampionshipsandCanadaGamesTrialsVictoriaJun5-7,2009.pdf",
+  "https://web.archive.org/web/20160722232238id_/http://www.diving.ca/en/images/pdf/competitions/2009/intl.nat/2009%20tier%20ii%20championships.pdf",
+  "https://web.archive.org/web/20080812231924id_/http://www.diving.ca/pdf/competition/2008/2008%20Quebec%20Provincials%20June%20Group%201%20detailed.pdf",
+  "https://web.archive.org/web/20080812231940id_/http://www.diving.ca/pdf/competition/2008/Quebec%20Provincials%20Pointe%20Claire%20May%202008.pdf",
+  "https://web.archive.org/web/20160722232340id_/http://www.diving.ca/en/images/pdf/competitions/2008/intl.nat/2008_coupe_canada_cup_results.pdf",
+  "https://web.archive.org/web/20160825034218id_/http://www.diving.ca/en/images/pdf/competitions/2008/prov.loc/2008_sting.pdf",
+  "https://web.archive.org/web/20160722232403id_/http://www.diving.ca/en/images/pdf/competitions/2008/intl.nat/2008_jr_nationals_results_book.pdf",
+  "https://web.archive.org/web/20160825034216id_/http://www.diving.ca/en/images/pdf/competitions/2008/prov.loc/2008%20polar%20bear%20detailed.pdf",
+  "https://web.archive.org/web/20160825034052id_/http://www.diving.ca/en/images/pdf/competitions/2009/prov.loc/2008_dive_calgary_electric_results_book.pdf",
+  "https://web.archive.org/web/20160722232333id_/http://www.diving.ca/en/images/pdf/competitions/2008/intl.nat/2008_winter_senior_nationals_result.pdf",
+  "https://web.archive.org/web/20080812231908id_/http://www.diving.ca/pdf/competition/2008/2008_BC_Winter_Provincials.pdf",
+  "https://web.archive.org/web/20160722232359id_/http://www.diving.ca/en/images/pdf/competitions/2008/intl.nat/2008_olympic_trials_result.pdf",
+  "https://web.archive.org/web/20160722232438id_/http://www.diving.ca/en/images/pdf/competitions/2008/prov.loc/2008%20nl%20provincials%20detailed.pdf",
+  "https://web.archive.org/web/20160722232308id_/http://www.diving.ca/en/images/pdf/competitions/2009/prov.loc/championnat%20provincial%20jr-sr%20montreal%20dec.2008.pdf",
+  "https://web.archive.org/web/20160825034228id_/http://www.diving.ca/en/images/pdf/competitions/2008/prov.loc/alberta%20winter%20prov.pdf",
+  "https://web.archive.org/web/20140912111128id_/http://www.plongeon.qc.ca:80/files/content/resultats/2008/Jeux_Montreal_2008.pdf",
+  "https://web.archive.org/web/20160722232415id_/http://www.diving.ca/en/images/pdf/competitions/2008/prov.loc/quebec%20provincials%20dec%202007%20detailed.pdf",
+  "https://web.archive.org/web/20160722232325id_/http://www.diving.ca/en/images/pdf/competitions/2008/intl.nat/2007_camo_invitational_results_book.pdf",
+  "https://web.archive.org/web/20071026015311id_/http://www.diving.ca/pdf/competition/2007/Quebec%20Provincials%20May%202007%20detailed.pdf",
+  "https://web.archive.org/web/20160825034411id_/http://www.diving.ca/en/images/pdf/competitions/2007/prov.loc/2007_sting%20detailed.pdf",
+  "https://web.archive.org/web/20160722232536id_/http://www.diving.ca/en/images/pdf/competitions/2007/prov.loc/2007%20pointe%20claire%20provincials%20detailed.pdf",
+  "https://web.archive.org/web/20160722232442id_/http://www.diving.ca/en/images/pdf/competitions/2007/intl.nat/2007_winter_senior_nationals_results.pdf",
+  "https://web.archive.org/web/20160722232503id_/http://www.diving.ca/en/images/pdf/competitions/2007/intl.nat/2007_jr_nationals_results_book.pdf",
+  "https://web.archive.org/web/20160825034441id_/http://www.diving.ca/en/images/pdf/competitions/2007/prov.loc/2007%20alberta%20summer%20provincials.pdf",
+  "https://web.archive.org/web/20160722232542id_/http://www.diving.ca/en/images/pdf/competitions/2007/prov.loc/2007%20quebec%20provincials%20camo%20june%20detailed.pdf",
+  "https://web.archive.org/web/20160825034423id_/http://www.diving.ca/en/images/pdf/competitions/2007/prov.loc/alberta%20winter%20provincials%20detailed.pdf",
+  "https://web.archive.org/web/20160825034430id_/http://www.diving.ca/en/images/pdf/competitions/2007/prov.loc/2007%20toon%20town%20classic%20detailed.pdf",
+  "https://web.archive.org/web/20160825034408id_/http://www.diving.ca/en/images/pdf/competitions/2007/prov.loc/2007%20polar%20bear%20results%20detailed.pdf",
+  "https://web.archive.org/web/20160825034448id_/http://www.diving.ca/en/images/pdf/competitions/2007/prov.loc/2007%20bc%20summer%20provincials%20detailed.pdf",
+  "https://web.archive.org/web/20160722232452id_/http://www.diving.ca/en/images/pdf/competitions/2007/intl.nat/2007_coupe_canada_cup_results_booklet.pdf",
+  "https://web.archive.org/web/20160825034500id_/http://www.diving.ca/en/images/pdf/competitions/2007/prov.loc/western%20canadians%20detailed.pdf",
+  "https://web.archive.org/web/20160722232506id_/http://www.diving.ca/en/images/pdf/competitions/2007/intl.nat/2007_summer_senior_nationals_results.pdf",
+  "https://web.archive.org/web/20160722232450id_/http://www.diving.ca/en/images/pdf/competitions/2007/intl.nat/2007_pan_american_trials_results_booklet.pdf",
+  "https://web.archive.org/web/20160825034400id_/http://www.diving.ca/en/images/pdf/competitions/2007/prov.loc/alberta%20wcsg%20trials%20%20sr%20qualifier%20detailed.pdf",
+  "https://web.archive.org/web/20160825034417id_/http://www.diving.ca/en/images/pdf/competitions/2007/prov.loc/2007%20bc%20provincials%20march%20vancouver.pdf",
+  "https://web.archive.org/web/20160722232535id_/http://www.diving.ca/en/images/pdf/competitions/2007/prov.loc/nl%20provincials.pdf",
+  "https://web.archive.org/web/20160722232853id_/http://www.diving.ca/en/images/pdf/competitions/2006/prov.loc/2006%20qc%20prov%20mai%20detailed.pdf",
+  "https://web.archive.org/web/20160722232556id_/http://www.diving.ca/en/images/pdf/competitions/2006/intl.nat/2006_winter_senior_nationals_results.pdf",
+  "https://web.archive.org/web/20160722232522id_/http://www.diving.ca/en/images/pdf/competitions/2007/prov.loc/2006_camo_invitational_results_book.pdf",
+  "https://web.archive.org/web/20160722232823id_/http://www.diving.ca/en/images/pdf/competitions/2006/intl.nat/2006_jr_nationals_results_book.pdf",
+  "https://web.archive.org/web/20160825034617id_/http://www.diving.ca/en/images/pdf/competitions/2006/prov.loc/2006_alberta_summer_prov_results_bookw2.pdf",
+  "https://web.archive.org/web/20160722232844id_/http://www.diving.ca/en/images/pdf/competitions/2006/prov.loc/2006%20quebec%20march%20provincials.pdf",
+  "https://web.archive.org/web/20160825034558id_/http://www.diving.ca/en/images/pdf/competitions/2006/prov.loc/2006%20sting%20results%20book.pdf",
+  "https://web.archive.org/web/20071024065104id_/http://www.diving.ca/pdf/competition/2006/2006%20CAMO%20Provincials.pdf",
+  "https://web.archive.org/web/20160825034612id_/http://www.diving.ca/en/images/pdf/competitions/2006/prov.loc/2006%20western%20canadian.pdf",
+  "https://web.archive.org/web/20160825034602id_/http://www.diving.ca/en/images/pdf/competitions/2006/prov.loc/2006%20alberta%20winter%20provincials.pdf",
+  "https://web.archive.org/web/20160722232821id_/http://www.diving.ca/en/images/pdf/competitions/2006/intl.nat/2006_summer_senior_nationals_results1.pdf",
+  "https://web.archive.org/web/20160722232609id_/http://www.diving.ca/en/images/pdf/competitions/2006/intl.nat/2006_coupe_canada_cup_results_book1.pdf",
+  "https://web.archive.org/web/20160825034623id_/http://www.diving.ca/en/images/pdf/competitions/2006/prov.loc/2006%20bc%20summer%20provincials.pdf",
+  "https://web.archive.org/web/20160825034629id_/http://www.diving.ca/en/images/pdf/competitions/2006/prov.loc/2006%20prairie%20diving%20championships.pdf",
+  "https://web.archive.org/web/20160825034600id_/http://www.diving.ca/en/images/pdf/competitions/2006/prov.loc/2006%20bc%20winter%20junior%20provincials%20results.pdf",
+  "https://web.archive.org/web/20160825034546id_/http://www.diving.ca/en/images/pdf/competitions/2006/prov.loc/2006%20alberta%20winter%20senior%20resultsw.pdf",
+  "https://web.archive.org/web/20160722232838id_/http://www.diving.ca/en/images/pdf/competitions/2006/prov.loc/2006%20nf%20provincials.pdf",
+  "https://web.archive.org/web/20160722232832id_/http://www.diving.ca/en/images/pdf/competitions/2006/prov.loc/championnat_philippe_comtois_dec_2005.pdf",
+  "https://web.archive.org/web/20160722233044id_/http://www.diving.ca/en/images/pdf/competitions/2005/prov.loc/2005_camo_invitational_results_book.pdf",
+  "https://web.archive.org/web/20160722232950id_/http://www.diving.ca/en/images/pdf/competitions/2005/intl.nat/2005worldmasters.pdf",
+  "https://web.archive.org/web/20160722232937id_/http://www.diving.ca/en/images/pdf/competitions/2005/intl.nat/2005_jr_nationals_results_book.pdf",
+  "https://web.archive.org/web/20160722232959id_/http://www.diving.ca/en/images/pdf/competitions/2005/prov.loc/2005philcomtois.pdf",
+  "https://web.archive.org/web/20160722233011id_/http://www.diving.ca/en/images/pdf/competitions/2005/prov.loc/quebec%20prov%20april.pdf",
+  "https://web.archive.org/web/20160825034720id_/http://www.diving.ca/en/images/pdf/competitions/2005/prov.loc/2005polarbear.pdf",
+  "https://web.archive.org/web/20160722232928id_/http://www.diving.ca/en/images/pdf/competitions/2005/intl.nat/2005_canada_us_challenge.pdf",
+  "https://web.archive.org/web/20160825034835id_/http://www.diving.ca/en/images/pdf/competitions/2005/prov.loc/2005%20alberta%20summer%20provincials.pdf",
+  "https://web.archive.org/web/20160722233036id_/http://www.diving.ca/en/images/pdf/competitions/2005/prov.loc/quebec%20prov%20june.pdf",
+  "https://web.archive.org/web/20160825034734id_/http://www.diving.ca/en/images/pdf/competitions/2005/prov.loc/2005_western_canadian_championships_regina_sk.pdf",
+  "https://web.archive.org/web/20160825034727id_/http://www.diving.ca/en/images/pdf/competitions/2005/prov.loc/2005%20alberta%20winter%20provincials.pdf",
+  "https://web.archive.org/web/20160722232930id_/http://www.diving.ca/en/images/pdf/competitions/2005/intl.nat/2005_summer_senior_nationals_results.pdf",
+  "https://web.archive.org/web/20160722232919id_/http://www.diving.ca/en/images/pdf/competitions/2005/intl.nat/2005%20winter%20senior%20nationals%20results%20book.pdf",
+  "https://web.archive.org/web/20160722232952id_/http://www.diving.ca/en/images/pdf/competitions/2005/intl.nat/2005_jeux_canada_games.pdf",
+  "https://web.archive.org/web/20060602070940id_/http://www.bcdiving.ca/pdf/2005%20BC%20Summer%20Provincials%20Results%20Book.pdf",
+  "https://web.archive.org/web/20160722232924id_/http://www.diving.ca/en/images/pdf/competitions/2005/intl.nat/2005_coupe_canada_cup.pdf",
+  "https://web.archive.org/web/20160825034849id_/http://www.diving.ca/en/images/pdf/competitions/2005/prov.loc/2005%20sask%20provincials.pdf",
+  "https://web.archive.org/web/20160825034847id_/http://www.diving.ca/en/images/pdf/competitions/2005/prov.loc/2005%20manitoba%20provincials.pdf",
+  "https://web.archive.org/web/20160825034856id_/http://www.diving.ca/en/images/pdf/competitions/2005/prov.loc/2005manitobaprovincialsdec.pdf",
+  "https://web.archive.org/web/20160722233107id_/http://www.diving.ca/en/images/pdf/competitions/2004/intl.nat/2004jrnationals.pdf",
+  "https://web.archive.org/web/20160722233118id_/http://www.diving.ca/en/images/pdf/competitions/2004/prov.loc/2004camoinvitational.pdf",
+  "https://web.archive.org/web/20160722233057id_/http://www.diving.ca/en/images/pdf/competitions/2004/intl.nat/2004wsnresults.pdf",
+  "https://web.archive.org/web/20040712225556id_/http://www.diving.ca:80/pdf/2004BCSummerResults.pdf",
+  "https://web.archive.org/web/20160722233100id_/http://www.diving.ca/en/images/pdf/competitions/2004/intl.nat/2004coupecanadacup.pdf",
+  "https://web.archive.org/web/20160722233105id_/http://www.diving.ca/en/images/pdf/competitions/2004/intl.nat/2004%20olympic%20trials%20results%20booklet.pdf",
+  "https://web.archive.org/web/20160722233208id_/http://www.diving.ca/en/images/pdf/competitions/2003/intl.nat/2003jrnationalsdetailed.pdf",
+  "https://web.archive.org/web/20160722233219id_/http://www.diving.ca/en/images/pdf/competitions/2003/prov.loc/2003camodetailedresults.pdf",
+  "https://web.archive.org/web/20160722233201id_/http://www.diving.ca/en/images/pdf/competitions/2003/intl.nat/2003summerdetail.pdf",
+];
+
+/**
  * Every booklet listed by its address. A run over the default source pages reads them after those
  * pages' links, in this order. A listed address may be downloaded whatever its host; its host is
  * not a source host.
  */
-export const LISTED_BOOKLETS: readonly string[] = [...ONTARIO_BOOKLETS, ...OTHER_BOOKLETS];
+export const LISTED_BOOKLETS: readonly string[] = [
+  ...ONTARIO_BOOKLETS,
+  ...OTHER_BOOKLETS,
+  ...OLDER_BOOKLETS,
+];
