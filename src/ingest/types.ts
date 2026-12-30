@@ -93,9 +93,18 @@ export interface AliasPair {
   aliasB: string;
 }
 
+/** How many source files' observations one `GET /api/ingest/state` carries. */
+export const STATE_PAGE_FILES = 40;
+
+/**
+ * One page of the state. `files` and the `?dedup=1` fields come with the first page (no `after`);
+ * the observations of the following source files come from `?after=<next>`.
+ */
 export interface IngestStateResponse {
   files: Array<{ sha256: string; url: string; parser_version: string }>;
   observations: DiverObservation[];
+  /** Present while source files remain: the `after` of the next page. */
+  next?: string;
   /** Each diver's first and last meet date. Present only on `?dedup=1`. */
   divers?: DiverDates[];
   /**

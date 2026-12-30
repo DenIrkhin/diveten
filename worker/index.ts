@@ -76,10 +76,15 @@ const PRIVATE_ERROR_HEADERS: Record<string, string> = {
 };
 
 // The log gets the error's name and the route pattern only: a message or a path can carry search
-// words, ids or other data of the request.
+// words, ids or other data of the request. D1's messages about its own limits are the exception.
 function handlerError(handler: string, error: unknown, pathname: string): Response {
   const name = error instanceof Error ? error.name : typeof error;
-  console.error(`Private ${handler} handler error: ${name} on ${routePattern(pathname)}`);
+  // Those (limits and resets) name no data, and tell which limit was hit.
+  const limit =
+    error instanceof Error && error.message.startsWith("D1_ERROR: D1 DB")
+      ? ` (${error.message})`
+      : "";
+  console.error(`Private ${handler} handler error: ${name} on ${routePattern(pathname)}${limit}`);
   return Response.json(
     { error: "Internal Server Error" },
     { status: 500, headers: PRIVATE_ERROR_HEADERS },

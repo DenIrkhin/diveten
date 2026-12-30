@@ -16,6 +16,28 @@ const failingEnv = new Proxy(
 
 describe("handler error log", () => {
   test.each([
+    "D1_ERROR: D1 DB's isolate exceeded its memory limit and was reset.",
+    "D1_ERROR: D1 DB exceeded its CPU time limit and was reset.",
+  ])("a database limit is named: %s", async (message) => {
+    const log = spyOn(console, "error").mockImplementation(() => {});
+    const env = new Proxy(
+      {},
+      {
+        get() {
+          throw new Error(message);
+        },
+      },
+    ) as Bindings;
+    try {
+      await worker.fetch(new Request(`https://diveten.com/api/ingest/raw/${ID}`), env);
+      expect(log.mock.calls).toEqual([
+        [`Private ingest handler error: Error on /api/ingest/raw/:sha (${message})`],
+      ]);
+    } finally {
+      log.mockRestore();
+    }
+  });
+  test.each([
     [`/admin/api/divers/${ID}/rename`, "admin", "/admin/api/divers/:id/rename"],
     [`/api/ingest/raw/${ID}`, "ingest", "/api/ingest/raw/:sha"],
     [`/api/v1/athletes/${ID}`, "API", "/api/v1/athletes/:id"],

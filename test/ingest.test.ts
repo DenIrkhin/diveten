@@ -1166,7 +1166,7 @@ describe("ingest sources discovery and download", () => {
     }
   });
 
-  test("runIngest marks its fresh-state read, and rejects when candidate POST returns non-2xx", async () => {
+  test("runIngest pairs names across the pages of its fresh-state read, and rejects when candidate POST returns non-2xx", async () => {
     const pdfBytes = Buffer.from("%PDF-1.4\n%synthetic\n%%EOF");
     const hasher = new Bun.CryptoHasher("sha256");
     hasher.update(pdfBytes);
@@ -1174,10 +1174,12 @@ describe("ingest sources discovery and download", () => {
 
     let stateCallCount = 0;
     const stateSteps: Array<string | null> = [];
+    const stateAfter: Array<string | null> = [];
+    let posted = "";
     server = Bun.serve({
       hostname: "127.0.0.1",
       port: 0,
-      fetch(req) {
+      async fetch(req) {
         const url = new URL(req.url);
         if (url.pathname === "/source-page") {
           return new Response(`<a href="/test.pdf">PDF</a>`, {
@@ -1192,6 +1194,7 @@ describe("ingest sources discovery and download", () => {
         if (url.pathname === "/api/ingest/state") {
           stateCallCount++;
           stateSteps.push(req.headers.get("x-diveten-ingest-step"));
+          stateAfter.push(url.searchParams.get("after"));
           if (stateCallCount === 1) {
             return Response.json({
               files: [
@@ -1204,35 +1207,29 @@ describe("ingest sources discovery and download", () => {
               observations: [],
             });
           }
+          const observation = { normalized: "ZOE, CALQUE", sex: "F", clubId: "c1" };
+          if (!url.searchParams.has("after")) {
+            return Response.json({
+              files: [],
+              observations: [{ ...observation, sourceFileId: "s1", aliasId: "a1", diverId: "d1" }],
+              next: "s1",
+            });
+          }
           return Response.json({
-            files: [
-              {
-                sha256: pdfSha,
-                url: `http://127.0.0.1:${server.port}/test.pdf`,
-                parser_version: "1.0.0",
-              },
-            ],
+            files: [],
             observations: [
               {
-                sourceFileId: "s1",
-                aliasId: "a1",
-                normalized: "ZOE, CALQUE",
-                diverId: "d1",
-                sex: "F",
-                clubId: "c1",
-              },
-              {
+                ...observation,
                 sourceFileId: "s1",
                 aliasId: "a2",
                 normalized: "ZO, CALQUE",
                 diverId: "d2",
-                sex: "F",
-                clubId: "c1",
               },
             ],
           });
         }
         if (url.pathname === "/api/ingest/candidates") {
+          posted = await req.text();
           return new Response("Internal Server Error", { status: 500 });
         }
         return new Response("Not Found", { status: 404 });
@@ -1254,7 +1251,9 @@ describe("ingest sources discovery and download", () => {
           { http: { retryDelaysMs: [1, 1] } },
         ),
       ).rejects.toThrow("Candidate POST failed: HTTP 500");
-      expect(stateSteps).toEqual([null, "reconcile"]);
+      expect(stateSteps).toEqual([null, "reconcile", "reconcile"]);
+      expect(stateAfter).toEqual([null, null, "s1"]);
+      expect(JSON.parse(posted).candidates).toMatchObject([{ aliasA: "a1", aliasB: "a2" }]);
     } finally {
       if (origEnv !== undefined) process.env.INGEST_TOKEN = origEnv;
       else delete process.env.INGEST_TOKEN;
