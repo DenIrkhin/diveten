@@ -313,7 +313,7 @@ Parser rules taken from real booklets:
     its second read of a pass, before duplicate candidates, logged with outcome `reconcile`. A day
     with no row means the run never reached the Worker; the nightly's log and Healthchecks say why.
   - **Row budget.** Today's enforcement counter (`ingest_write_budget`, the rows the Worker charged
-    to today's UTC date) against the Worker's 500,000 daily limit (`DAILY_INGEST_ROW_BUDGET` in
+    to today's UTC date) against the Worker's 1,000,000 daily limit (`DAILY_INGEST_ROW_BUDGET` in
     `src/ingest/budget.ts`). The day rows above stay the audit history, so the counter and a day's
     `rows_written` total can differ. The nightly also charges a ceiling for an unanswered request, so
     its own count can be higher. The log's own writes, about 4 D1 rows per request with the index and
@@ -385,19 +385,19 @@ Parser rules taken from real booklets:
 - The nightly run re-reads stored booklets first, then stores new booklets with the rows left, so after
   a reload migration the published meets come back before new, unpublished booklets use the day's
   writes. `scripts/nightly.ts` runs `bun run ingest --reread --max-rows <left>`, where `<left>` is what
-  the UTC day's 500,000-row budget still holds (it resets at 00:00 UTC); the new-booklet
+  the UTC day's 1,000,000-row budget still holds (it resets at 00:00 UTC); the new-booklet
   pass follows whenever the re-read printed its summary. The re-read fetches each stored file whose
   `parser_version` is older than the current one from the authenticated
   `GET /api/ingest/raw/<sha256>` route, checks its SHA-256, parses it and POSTs it with `reread: true`.
   It never visits a source site and never uploads a stored file again. An equal or newer stored version
   is a skip that writes nothing. Both passes attempt a booklet only while 19,000 rows
   (`BOOKLET_ROW_CEILING`) still fit in `--max-rows`.
-- The Worker enforces that same 500,000 rows per UTC day for every ingest caller, not only the
+- The Worker enforces that same 1,000,000 rows per UTC day for every ingest caller, not only the
   nightly. Before each mutation (`POST /api/ingest`, `PUT /api/ingest/calendar`,
-  `POST /api/ingest/candidates`, `POST /api/ingest/merges`) it reads today's `ingest_write_budget` row. At 500,000 or more it
+  `POST /api/ingest/candidates`, `POST /api/ingest/merges`) it reads today's `ingest_write_budget` row. At 1,000,000 or more it
   answers 429 `ingest_daily_write_budget` and writes nothing; otherwise it runs the batch and adds the
   `rowsWritten` the route returns with one additive upsert. A batch that throws charges nothing.
-  The read and the add are separate, so concurrent calls can both read a total below 500,000; the
+  The read and the add are separate, so concurrent calls can both read a total below 1,000,000; the
   serial nightly normally has one admitted batch at the threshold, assuming its charge succeeds. A
   full-size booklet is about 250,000 metered rows, estimated at one written row per index entry (the
   Cloudflare pricing FAQ says "at least one"), not a proven provider maximum. Concurrent requests

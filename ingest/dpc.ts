@@ -11,7 +11,7 @@ import {
   requestWithRetry,
 } from "./http.ts";
 
-/** Meets with events one run reads at most: about 40 minutes of requests inside the nightly's 150. */
+/** Meets with events one run reads at most: about 40 minutes of requests inside the nightly's 120. */
 export const DPC_MEETS_PER_RUN = 45;
 /** D1 rows the booklets listed outside Ontario leave free for each of those meets. */
 export const DPC_MEET_ROWS = 6_000;

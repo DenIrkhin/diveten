@@ -2293,7 +2293,7 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
         },
       });
       expect(run1.code).toBe(0);
-      // The re-read gets the old day's 450,000; the new-booklet pass the new day's rest.
+      // The re-read gets the old day's 950,000; the new-booklet pass the new day's rest.
       expect(run1.ingestCalls.map((c) => maxRowsOf(c.args))).toEqual(["950000", "970000"]);
       // The re-read's run deadline falls after 00:00 UTC, so its crash marker spends the new day.
       expect(inFlight).toEqual([

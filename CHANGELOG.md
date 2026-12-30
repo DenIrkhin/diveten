@@ -3,7 +3,7 @@
 ## Unreleased
 - The nightly loads more each day: a second run starts between 14:00 and 16:00 while something is
   left to load, the day's row budget is 1,000,000, a run reads up to 45 database meets and spends up
-  to 30 minutes on Internet Archive copies, and it may take up to 150 minutes.
+  to 30 minutes on Internet Archive copies, and it may take up to 120 minutes.
 - Meet summaries with a column for each round (preliminaries, semi-finals, finals) are now read:
   each round's totals and places, with no dives, so the meet waits for the owner to check it before
   it is published. A row is stored only when its round scores add up to its printed totals. A table

@@ -857,7 +857,7 @@ export const BOOKLET_ROW_CEILING = 19_000;
 // D1 rows the season calendar can write: up to 100 entries deleted and inserted, plus the season row.
 export const CALENDAR_ROW_CEILING = 500;
 
-// The Internet Archive takes seconds to minutes per copy, and the nightly stops a run after 150
+// The Internet Archive takes seconds to minutes per copy, and the nightly stops a run after 120
 // minutes: once a pass has spent this long on archived copies, the rest wait for the next run.
 const ARCHIVE_TIME_LIMIT_MS = 30 * 60_000;
 
