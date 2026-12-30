@@ -76,6 +76,7 @@ interface Snapshot {
 }
 
 const SHARED_CLUB = "club-shared";
+const NO_STORED_ROWS = { ownerHidden: 0, hiddenPublic: 0, splitRecords: 0, splitSexMismatch: 0 };
 const sqlText = (value: string | null) => (value === null ? "NULL" : `'${value}'`);
 
 /** A made-up complete booklet of one event: each diver and total, one dive each, all for one club. */
@@ -346,11 +347,40 @@ describe("Publishing the ready fall 2026 meets", () => {
       outOfScopeReasons: {},
       reasons: {},
       heldMeets: [],
+      storedRows: NO_STORED_ROWS,
     });
     const after = await snapshot();
     check("a1 ready meet.published", (await published()).includes(slugOf(2)), true);
     check("a1 ready data_version.version", after.versions.version, before.versions.version + 1);
     expectOnlyPublishedChanged(before, after, [slugOf(2)], "a1 ready");
+  });
+
+  test("the reply counts hidden meets that are public and split records with another sex", async () => {
+    await seed([
+      { n: 2, startDate: "2026-09-12", published: 1 },
+      { n: 3, startDate: "2026-09-13" },
+    ]);
+    await worker.db.batch([
+      // Meets 2 and 3 are hidden by the owner; meet 2 is public all the same.
+      worker.db.prepare(
+        "INSERT INTO data_fix_log (fix, kind, id, old, new) VALUES ('owner', 'hide', 'm-2', 1, 0), ('owner', 'hide', 'm-3', 1, 0)",
+      ),
+      // dv-3 was split from dv-2, whose results are women's while its record says a man.
+      worker.db.prepare(
+        "INSERT INTO diver_split (alias_id, from_alias_id, diver_id, undo_through) VALUES ('al-3', 'al-2', 'dv-3', 0)",
+      ),
+      worker.db.prepare("UPDATE diver SET sex = 'M' WHERE id = 'dv-2'"),
+    ]);
+
+    const body = (await (await publish()).json()) as PublishReply;
+
+    expect(body.published).toBe(0);
+    expect(body.storedRows).toEqual({
+      ownerHidden: 2,
+      hiddenPublic: 1,
+      splitRecords: 2,
+      splitSexMismatch: 1,
+    });
   });
 
   test("a meet read from the results database waits for the owner", async () => {
@@ -388,6 +418,7 @@ describe("Publishing the ready fall 2026 meets", () => {
         outOfScopeReasons: { [why]: 1 },
         reasons: {},
         heldMeets: [],
+        storedRows: NO_STORED_ROWS,
       });
       const meet = (await adminMeets()).find((m) => m.slug === slugOf(2)) as AdminMeet;
       check(`a1 reason=${name} scopeReason`, scopeReason(meet), why);
@@ -421,6 +452,7 @@ describe("Publishing the ready fall 2026 meets", () => {
         outOfScopeReasons: {},
         reasons: Object.fromEntries(reasons.map((reason) => [reason, 1])),
         heldMeets: [{ slug: slugOf(2), name: "Coupe Fictive 2", reasons }],
+        storedRows: NO_STORED_ROWS,
       });
       const after = await snapshot();
       check(`a1 reason=${name} published`, (await published()).includes(slugOf(2)), false);
@@ -448,6 +480,7 @@ describe("Publishing the ready fall 2026 meets", () => {
       outOfScopeReasons: { [`starts before ${AUTO_PUBLISH_FROM}`]: 1, "no start date": 1 },
       reasons: {},
       heldMeets: [],
+      storedRows: NO_STORED_ROWS,
     });
     check(
       "a1 mixed reasons add up to outOfScope",
@@ -470,6 +503,7 @@ describe("Publishing the ready fall 2026 meets", () => {
       outOfScopeReasons: {},
       reasons: {},
       heldMeets: [],
+      storedRows: NO_STORED_ROWS,
     });
     const after = await snapshot();
     check("a1 published meet still published", (await published()).includes(slugOf(2)), true);
@@ -498,6 +532,7 @@ describe("Publishing the ready fall 2026 meets", () => {
       outOfScopeReasons: {},
       reasons: {},
       heldMeets: [],
+      storedRows: NO_STORED_ROWS,
     });
     check(
       "a1 already published meets still published",

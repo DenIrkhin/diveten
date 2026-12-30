@@ -846,6 +846,24 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
     console.log(`CHECK A2 report summary="${run.summary}"`);
   });
 
+  test("the log gives the stored-row counts, and calls them unverified without them", async () => {
+    const counted = await runWithPublishReply("publish-stored-rows", () =>
+      Response.json({
+        ...EMPTY_PUBLISH_REPLY,
+        storedRows: { ownerHidden: 12, hiddenPublic: 1, splitRecords: 30, splitSexMismatch: 2 },
+      }),
+    );
+    expect(counted.logText).toContain(
+      "Stored rows: 1 public of 12 meets with an owner hide record; 2 with a stored sex unlike their results of 30 province-split records",
+    );
+
+    const unread = await runWithPublishReply("publish-stored-rows-unread", () =>
+      Response.json({ ...EMPTY_PUBLISH_REPLY, storedRows: null }),
+    );
+    expect(unread.code).toBe(0);
+    expect(unread.logText).toContain("Stored rows: unverified");
+  });
+
   test("held meets do not fail the run", async () => {
     const run = await runWithPublishReply("publish-held-only", () =>
       Response.json({

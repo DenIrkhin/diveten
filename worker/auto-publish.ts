@@ -1,4 +1,5 @@
 import { DEFAULT_PROVINCE, type Province } from "../src/domain/province.ts";
+import { STORED_ROW_CHECKS_SQL, type StoredRowChecks } from "../src/domain/stored-rows.ts";
 import { type AdminMeet, listAdminMeets } from "./admin/meets.ts";
 import { createDb, executeBatch, publishManyStatements } from "./db.ts";
 import type { Bindings } from "./index.ts";
@@ -65,6 +66,8 @@ export interface PublishReply {
   reasons: Record<string, number>;
   /** The first 50 held meets, newest start date first. */
   heldMeets: { slug: string; name: string; reasons: string[] }[];
+  /** Counts over stored rows, read after publishing; null when they could not be read. */
+  storedRows: StoredRowChecks | null;
 }
 
 /**
@@ -188,5 +191,22 @@ export async function publishReadyMeets(
     published += results[1]?.meta.changes ?? 0;
   }
 
-  return { published, held, outOfScope, alreadyPublished, outOfScopeReasons, reasons, heldMeets };
+  // A count that cannot be read is reported as unread, never as a failed publish.
+  const storedRows = await env.DB.prepare(STORED_ROW_CHECKS_SQL)
+    .first<StoredRowChecks>()
+    .catch((error: unknown) => {
+      console.error("Stored-row checks could not be read", error);
+      return null;
+    });
+
+  return {
+    published,
+    held,
+    outOfScope,
+    alreadyPublished,
+    outOfScopeReasons,
+    reasons,
+    heldMeets,
+    storedRows,
+  };
 }
