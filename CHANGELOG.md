@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- The nightly also reads seasons from 1998-99 on: older results booklets outside Ontario and older
+  meets of the federation's database. A meet that starts before September 2010 is never published by
+  itself, in any province; the owner publishes it in admin.
 - The nightly run may take up to 90 minutes. It stops starting listed booklets and database meets
   early enough for new meets to be published the same night.
 - When a page or the app's data fails to load, the server log now says what kind of error it was and

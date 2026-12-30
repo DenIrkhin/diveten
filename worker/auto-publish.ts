@@ -7,6 +7,12 @@ import { openProvinces } from "./province.ts";
 /** Unpublished meets that start on or after this day (ISO date) publish by themselves once complete. */
 export const AUTO_PUBLISH_FROM = "2026-08-15";
 
+/**
+ * A meet that starts before this day (ISO date) never publishes by itself, in any province: the
+ * older seasons are stored for the owner, who publishes them in /admin.
+ */
+export const NEVER_AUTO_PUBLISH_BEFORE = "2010-09-01";
+
 /** The most meets one publish batch changes (the same ceiling as the bulk route in /admin). */
 export const PUBLISH_BATCH = 100;
 
@@ -75,6 +81,9 @@ const DATABASE_SOURCE = "integratedsports.net";
 export function scopeReason(meet: AdminMeet, openedProvince = false): string | null {
   if (meet.source === DATABASE_SOURCE) return "results database";
   if (meet.startDate === null) return "no start date";
+  if (meet.startDate < NEVER_AUTO_PUBLISH_BEFORE) {
+    return `starts before ${NEVER_AUTO_PUBLISH_BEFORE}`;
+  }
   if (meet.startDate < AUTO_PUBLISH_FROM && !openedProvince) {
     return `starts before ${AUTO_PUBLISH_FROM}`;
   }
@@ -98,7 +107,8 @@ export function heldReasons(meet: AdminMeet, hasFingerprint: boolean): string[] 
 
 /**
  * Publishes every unpublished meet that is parsed, has an event, passes the admin Meets list's own
- * checks and starts on or after AUTO_PUBLISH_FROM, or on any date in a province that
+ * checks and starts on or after AUTO_PUBLISH_FROM, or on any date from
+ * NEVER_AUTO_PUBLISH_BEFORE on in a province that
  * `PROVINCES_PUBLIC` opens, except a meet from the results database, a meet the owner or a data
  * fix unpublished and a second copy of a meet the owner unpublished. Never unpublishes and never
  * touches a meet outside the scope. It also
