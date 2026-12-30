@@ -857,6 +857,9 @@ export const BOOKLET_ROW_CEILING = 19_000;
 // D1 rows the season calendar can write: up to 100 entries deleted and inserted, plus the season row.
 export const CALENDAR_ROW_CEILING = 500;
 
+// Booklet writes in a row the store may fail to take before the pass ends.
+const STORE_FAILURE_LIMIT = 3;
+
 // The Internet Archive takes seconds to minutes per copy, and the nightly stops a run after 120
 // minutes: once a pass has spent this long on archived copies, the rest wait for the next run.
 const ARCHIVE_TIME_LIMIT_MS = 30 * 60_000;
@@ -902,6 +905,15 @@ export function problemsLogLine(sha256: string, problems: readonly BookletProble
     reasons[kind] = (reasons[kind] ?? 0) + 1;
   }
   return JSON.stringify({ sha256, problems: problems.length, lines, reasons });
+}
+
+/**
+ * A write the store did not take, after the request's own retries: HTTP 5xx, a timeout or no
+ * connection. A refusal or an unreadable answer is not one.
+ */
+function isStoreFailure(err: unknown): boolean {
+  if (err instanceof HttpStatusError) return err.status >= 500;
+  return !(err instanceof NonRetriableError);
 }
 
 function elapsedSince(startedAt: number): number {
@@ -973,6 +985,22 @@ export async function runIngest(
     // deferred for that reason alone.
     let workerFull = false;
     let workerDeferredBooklets = 0;
+    // Uploads and booklet POSTs the store failed to take since the last booklet it stored. At
+    // `STORE_FAILURE_LIMIT` the pass ends: nothing more is downloaded or written, and what is left
+    // is deferred. An upload alone does not reset the count: the POST after it may still fail.
+    let storeFailures = 0;
+    const storeStopped = () => storeFailures >= STORE_FAILURE_LIMIT;
+    const countStoreFailure = (err: unknown): never => {
+      if (!http?.signal?.aborted && isStoreFailure(err)) {
+        storeFailures++;
+        if (storeFailures === STORE_FAILURE_LIMIT) {
+          console.error(
+            `The store is not accepting writes: ${STORE_FAILURE_LIMIT} failed in a row. The pass ends here and the rest waits for the next run.`,
+          );
+        }
+      }
+      throw err;
+    };
 
     const emitSummary = (candidatesInserted: number): IngestRunSummary => {
       const summary: IngestRunSummary = {
@@ -1047,7 +1075,10 @@ export async function runIngest(
           return parsed as unknown as IngestResponse;
         },
         mutationHttp,
-      );
+      ).then((result) => {
+        storeFailures = 0;
+        return result;
+      }, countStoreFailure);
     };
 
     const logBooklet = (
@@ -1100,7 +1131,7 @@ export async function runIngest(
           }
         },
         http,
-      );
+      ).catch(countStoreFailure);
 
     // Set once a stored booklet's POST is attempted: even a lost answer may have committed rows.
     let rereadPostAttempted = false;
@@ -1119,7 +1150,7 @@ export async function runIngest(
         if (http?.signal?.aborted) {
           throw new Error("Ingest aborted");
         }
-        if (workerFull || rowsUsed + BOOKLET_ROW_CEILING > opts.maxRows) {
+        if (storeStopped() || workerFull || rowsUsed + BOOKLET_ROW_CEILING > opts.maxRows) {
           deferredCount++;
           if (workerFull) workerDeferredBooklets++;
           continue;
@@ -1339,6 +1370,7 @@ export async function runIngest(
           // A listed booklet is asked for only until stored, so with no rows or time left, or the
           // time for archived copies used up, it waits for the next run without a download.
           if (
+            storeStopped() ||
             (isListed && outOfRows) ||
             (isBacklog && performance.now() >= endsAt) ||
             (isArchived && archiveMs >= archiveTimeLimitMs)
@@ -1507,7 +1539,7 @@ export async function runIngest(
             deferredCount += left;
             break;
           }
-          if (workerFull || rowsUsed + BOOKLET_ROW_CEILING > opts.maxRows) {
+          if (storeStopped() || workerFull || rowsUsed + BOOKLET_ROW_CEILING > opts.maxRows) {
             deferredCount += left;
             if (workerFull) workerDeferredBooklets += left;
             break;
@@ -1585,7 +1617,7 @@ export async function runIngest(
     let frenchCandidates = 0;
     let candidateRowsWritten = 0;
     if (!opts.reread || rereadPostAttempted) {
-      if (workerFull) {
+      if (workerFull || storeStopped()) {
         console.log(
           JSON.stringify({ kind: "candidates", status: "deferred", inserted: 0, rowsWritten: 0 }),
         );
