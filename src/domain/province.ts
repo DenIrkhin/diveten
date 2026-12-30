@@ -152,8 +152,8 @@ const NAMED: readonly (readonly [Province, RegExp])[] = [
 /**
  * Where a booklet's meet belongs. Plongeon Québec's own files and national or international meets
  * are Quebec's (the default view). Otherwise the venue line's province, Quebec for a venue abroad,
- * then a province or pool city named in the meet's name, venue or file name; Quebec when none is
- * named.
+ * then a province or pool city named in the meet's name, venue or file name. When none is named:
+ * British Columbia for a file of BC Diving's site, live or archived, else Quebec.
  */
 export function meetProvince(
   meet: { name: string; venue: string | null },
@@ -170,5 +170,8 @@ export function meetProvince(
   if (ABROAD.test(venue)) return "QC";
   const file = url.pathname.slice(url.pathname.lastIndexOf("/") + 1).replace(/[-_.]|%20/g, " ");
   const text = `${meet.name} ${venue} ${file}`;
-  return NAMED.find(([, re]) => re.test(text))?.[0] ?? "QC";
+  const named = NAMED.find(([, re]) => re.test(text));
+  if (named) return named[0];
+  // An archived copy's address holds the original one.
+  return /\/\/(www\.)?bcdiving\.ca[:/]/i.test(sourceUrl) ? "BC" : "QC";
 }

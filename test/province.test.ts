@@ -68,6 +68,14 @@ describe("province booklets", () => {
       "https://diving.ca/x/Winter-Meet-Winnipeg-Manitoba.pdf",
       "MB",
     ],
+    ["Candy Cane 2025", "", "https://www.bcdiving.ca/x/Candy-Cane-2025-Results.pdf", "BC"],
+    [
+      "Candy Cane 2005",
+      "",
+      "https://web.archive.org/web/20060101000000id_/http://www.bcdiving.ca:80/pdf/a.pdf",
+      "BC",
+    ],
+    ["Canadian Novice Nationals", "", "https://www.bcdiving.ca/x/a.pdf", "QC"],
   ] as const)("%s at %s is %s", (name, venue, url, province) => {
     expect(meetProvince({ name, venue }, url)).toBe(province);
   });
