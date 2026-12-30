@@ -53,7 +53,10 @@ const SEXES: ReadonlyArray<readonly [RegExp, Sex]> = [
 const BOARDS: ReadonlyArray<readonly [RegExp, "1m" | "3m" | "platform"]> = [
   [/(?<![\p{L}\d])1 ?m(?![\p{L}])(?: springboard(?![\p{L}]))?/iu, "1m"],
   [/(?<![\p{L}\d])3 ?m(?![\p{L}])(?: springboard(?![\p{L}]))?/iu, "3m"],
-  [/(?<![\p{L}\d])10 ?m(?![\p{L}])(?: platform(?![\p{L}]))?|(?<![\p{L}])platform(?![\p{L}])/iu, "platform"],
+  [
+    /(?<![\p{L}\d])10 ?m(?![\p{L}])(?: platform(?![\p{L}]))?|(?<![\p{L}])platform(?![\p{L}])/iu,
+    "platform",
+  ],
 ];
 const SYNCHRO = /(?<![\p{L}])synchro(?![\p{L}])/iu;
 const AGE = /(?<![\p{L}])(?:([A-F]) group|group ([A-F])|(open|senior))(?![\p{L}])/iu;
@@ -117,7 +120,9 @@ function readColumns(
     .map((match) => ({ word: match[0], at: match.index }));
   if (above !== undefined && WRAPPED.test(above)) {
     const at = above.indexOf("Semi-");
-    const wrapped = words.find(({ word, at: start }) => word === "Finals" && Math.abs(start - at) <= 6);
+    const wrapped = words.find(
+      ({ word, at: start }) => word === "Finals" && Math.abs(start - at) <= 6,
+    );
     if (wrapped === undefined) return "column titles not understood";
     wrapped.word = "Semi-Finals";
   }
@@ -208,7 +213,10 @@ function readRow(
   const body = exhibition ? text.replace(EXHIBITION, "") : text;
   const scored = SCORE.exec(body);
   if (scored === null) return "row prints no score";
-  const cells = body.slice(0, scored.index).trim().split(/\s{2,}/);
+  const cells = body
+    .slice(0, scored.index)
+    .trim()
+    .split(/\s{2,}/);
   const [name, club = ""] = cells;
   // One cell with a space after the comma can hold the club behind the first name.
   if (cells.length > 2 || (cells.length === 1 && (country || /,.*\s/.test(name)))) {
@@ -353,7 +361,10 @@ export function parseRoundTotals(text: string): ParsedBooklet | null {
         problems.push({ line: no, reason: "event heading gives no board and sex" });
       } else if (typeof columns === "string") {
         problems.push({ line: no, reason: columns });
-      } else if (heading.ageGroup === "" && (/boys|girls/i.test(heading.title) || AGE_MEET.test(meet.name))) {
+      } else if (
+        heading.ageGroup === "" &&
+        (/boys|girls/i.test(heading.title) || AGE_MEET.test(meet.name))
+      ) {
         problems.push({ line: no, reason: "event heading names no age group" });
       } else if (columns.synchro && !heading.synchro) {
         problems.push({ line: no, reason: "synchro columns under another event" });
@@ -380,14 +391,7 @@ export function parseRoundTotals(text: string): ParsedBooklet | null {
       }
       table.seen++;
       table.last = place;
-      const read = readRow(
-        no,
-        place,
-        row[2],
-        table.country,
-        table.synchro,
-        table.heading.synchro,
-      );
+      const read = readRow(no, place, row[2], table.country, table.synchro, table.heading.synchro);
       if (typeof read === "string") problems.push({ line: no, reason: read });
       else table.rows.push(read);
       continue;
