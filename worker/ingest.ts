@@ -1,4 +1,5 @@
 import { sql } from "kysely";
+import { RESULTS_SEX_BY_DIVER_SQL } from "../src/domain/results-sex.ts";
 import { compareParserVersions, parseParserVersion } from "../src/ingest/booklet.ts";
 import {
   CANDIDATE_PAIR_CEILING,
@@ -815,10 +816,19 @@ async function routeIngest(request: Request, env: Bindings): Promise<Response> {
       .orderBy("aliasId")
       .execute();
 
-    const body: IngestStateResponse = {
-      files,
-      observations: obsRes as DiverObservation[],
-    };
+    // The pairing passes skip a diver whose sex is X, so each gets their results' sex, not the
+    // stored one.
+    const sexes = await env.DB.prepare(RESULTS_SEX_BY_DIVER_SQL).all<{
+      diverId: string;
+      sex: DiverObservation["sex"];
+    }>();
+    const sexOf = new Map(sexes.results.map((row) => [row.diverId, row.sex]));
+    const observations = obsRes as DiverObservation[];
+    for (const observation of observations) {
+      observation.sex = sexOf.get(observation.diverId) ?? observation.sex;
+    }
+
+    const body: IngestStateResponse = { files, observations };
     if (url.searchParams.get("dedup") === "1") {
       const dates = await env.DB.prepare(
         `SELECT ed.diver_id AS diverId, MIN(COALESCE(m.start_date, m.end_date)) AS firstDate,

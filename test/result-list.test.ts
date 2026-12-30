@@ -860,6 +860,47 @@ Entry Fees: $50.00 per diver
     expect(booklet.problems).toEqual([]);
   });
 
+  test("splits a club code glued to a surname with an apostrophe or a second capital", () => {
+    const booklet = parseResultList(`
+Sample Invitational 2019
+Girls C 3m
+  1   Anna Example         BWX      101.5
+  2   Bea d'InventedBWX      91.5
+  3   Cleo McMadeupBWX      81.5
+`);
+
+    expect(rows(booklet.events[0]).map((r) => [r[1], r[2]])).toEqual([
+      ["Anna Example", "BWX"],
+      ["Bea d'Invented", "BWX"],
+      ["Cleo McMadeup", "BWX"],
+    ]);
+    expect(booklet.problems).toEqual([]);
+  });
+
+  test("divides two lists at a Masters heading that ends in an age", () => {
+    const booklet = parseResultList(`
+Sample Memorial 2019
+Masters Men                                  Masters Elite Men
+   1 Carl Invented      BWX    202.25           1 Dan Madeup          WRD     243.8
+   2 Evan Pretend       NSD    198.00           2 Finn Notreal        NSD     221.0
+   3 Gus Fictive        BWX    150.25           3 Hal Fabled          WRD     120.5
+
+Masters Womens Under 50
+   1 Jacquie Sample WRD      147.6      Masters Women Over 50
+                                                1 Margie Unreal       WRD     223.1
+`);
+
+    expect(
+      booklet.events.flatMap((e) => e.entries.map((n) => [e.sex, n.divers[0], n.club])),
+    ).toEqual(
+      expect.arrayContaining([
+        ["F", "Jacquie Sample", "WRD"],
+        ["F", "Margie Unreal", "WRD"],
+      ]),
+    );
+    expect(booklet.problems).toEqual([]);
+  });
+
   test("takes no bare number for a place in a file that names no place column", () => {
     const booklet = parseResultList(`
 Sample Registration Sheet

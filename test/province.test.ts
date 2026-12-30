@@ -86,6 +86,12 @@ describe("province booklets", () => {
       "BC",
     ],
     ["Canadian Novice Nationals", "", "https://www.bcdiving.ca/x/a.pdf", "QC"],
+    [
+      "Canadian Masters/Irene MacDonald Invitational",
+      "",
+      "https://www.bcdiving.ca/x/Cdn-Masters2011-results.pdf",
+      "QC",
+    ],
   ] as const)("%s at %s is %s", (name, venue, url, province) => {
     expect(meetProvince({ name, venue }, url)).toBe(province);
   });
@@ -591,6 +597,51 @@ describe("children who share a name", () => {
     expect(await athletes("ana")).toEqual(["Ana R."]);
     // An A-group diver is 14 or older.
     expect(await athletes("cote")).toHaveLength(2);
+  });
+});
+
+describe("a record whose stored sex is not its results'", () => {
+  // The province split (migration 0023) gave both records of a split the old record's sex.
+  test.each([
+    ["F", "M", "its own next result"],
+    ["X", "F", "a namesake of the other sex"],
+  ] as const)("stored %s over %s results decides %s by the results", async (stored, next) => {
+    resetWorkerBundleCache();
+    const jwtIssuer = await createTestJwtIssuer("sex-aud");
+    const worker = await createTestWorker({
+      accessIssuer: jwtIssuer.issuer,
+      accessAud: jwtIssuer.audience,
+      ownerEmail: "owner@example.com",
+    });
+    const read = (hash: string, sex: "F" | "M") => {
+      const booklet = meetOf("Coupe Agami", "Brossard, Qc", [["ROY, Kim", "CAMO"]]);
+      booklet.events[0].sex = sex;
+      // Two meets, not one file's results printed twice.
+      booklet.events[0].entries[0].total = hash === "a" ? 100 : 101;
+      return storeBookletAtomic(
+        worker.db,
+        { url: URL_UNTOLD, sha256: hash.repeat(64), fetchedAt: "", parserVersion: "1.12.0" },
+        booklet,
+      );
+    };
+    const divers = async () =>
+      (await worker.db.prepare("SELECT DISTINCT diver_id FROM entry_diver").all()).results.length;
+    try {
+      // The first result is a man's when the record was copied as a woman's, and a woman's when
+      // the record was copied as both.
+      const first = stored === "F" ? "M" : "F";
+      await read("a", first);
+      await worker.db.prepare("UPDATE diver SET sex = ?1").bind(stored).run();
+      const shown = await worker.fetch("/admin/api/divers?q=ROY", {
+        headers: { "cf-access-jwt-assertion": await jwtIssuer.signToken() },
+      });
+      expect(await shown.json()).toMatchObject({ divers: [{ sex: first }] });
+      await read("b", next);
+      expect(await divers()).toBe(next === first ? 1 : 2);
+    } finally {
+      jwtIssuer.close();
+      await worker.dispose();
+    }
   });
 });
 

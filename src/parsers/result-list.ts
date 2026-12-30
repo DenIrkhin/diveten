@@ -117,7 +117,8 @@ const CLUB_LEGEND = /(?<![\p{L}])(\p{Lu}{2,6})\s?=/gu;
 const TRAILING_CODE = new RegExp(String.raw`^(?=.*\p{Ll})(?:.+\s.+\s|.*\p{Ll})${CODE}$`, "u");
 // A code after two words of a name, one space apart, and one that touches the second word.
 const SPACED_CODE = new RegExp(String.raw`^(.+\s.+)\s(${CODE})$`, "u");
-const GLUED_CODE = new RegExp(String.raw`^(.*\s\p{Lu}\p{Ll}+)(${CODE})$`, "u");
+// The surname it touches ends in a small letter, whatever its shape (`d'ExampleKSDC`, `McExampleWRD`).
+const GLUED_CODE = new RegExp(String.raw`^(.*\s[\p{L}\p{M}'’".-]*\p{Ll})(${CODE})$`, "u");
 const NO_CLUBS: ReadonlySet<string> = new Set();
 // The titles of name columns; the first one a header row prints says how two are ordered.
 const NAME_TITLE = /(?<![\p{L}])(first\s?name|last\s?name|pr[eé]nom|nom)(?![\p{L}])/iu;
@@ -761,7 +762,7 @@ function readHeadedRow(
 
 // What a second list on the same line starts with: a placed name, a heading or a header.
 const SECOND =
-  /(?<=\S)\s{3,}(?=\d{1,2}[.)]?\s+\p{Lu}\p{L}|(?:girls|boys|women|men|filles|gar[cç]ons)(?![\p{L}])|(?:nom|name)\s{2,})/giu;
+  /(?<=\S)\s{3,}(?=\d{1,2}[.)]?\s+\p{Lu}\p{L}|(?:(?:masters?|novice)\s)?(?:girls|boys|women|men|filles|gar[cç]ons)(?![\p{L}])|(?:nom|name)\s{2,})/giu;
 
 /** Where a page printed in columns starts its second list; `headed` when a header row says so. */
 interface Gutter {

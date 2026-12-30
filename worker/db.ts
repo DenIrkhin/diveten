@@ -264,7 +264,8 @@ export function publishManyStatements(
  * Records (`published` false) or lifts (true) the owner's unpublish of the meets with the given
  * slugs: one `data_fix_log` row per meet, `fix` 'owner' and `kind` 'hide'. The nightly's publish
  * step leaves a marked meet, and a second copy of it, unpublished. The /admin publish routes send
- * it; the publish step never does.
+ * it; the publish step never does. `old` 1 says a person unpublished the meet, so it also replaces
+ * the Ontario hold of migration 0031 (`old` 0), which alone never hides a public meet in a merge.
  */
 export function ownerHideStatement(
   db: Kysely<Database>,
@@ -275,7 +276,7 @@ export function ownerHideStatement(
   return (
     published
       ? sql`DELETE FROM data_fix_log WHERE fix = 'owner' AND kind = 'hide' AND id IN (${meets})`
-      : sql`INSERT OR IGNORE INTO data_fix_log (fix, kind, id, old, new)
+      : sql`INSERT OR REPLACE INTO data_fix_log (fix, kind, id, old, new)
             SELECT 'owner', 'hide', id, 1, 0 FROM (${meets})`
   ).compile(db);
 }

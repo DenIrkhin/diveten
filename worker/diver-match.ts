@@ -7,6 +7,7 @@ import {
   isNationalMeet,
   type Province,
 } from "../src/domain/province.ts";
+import { resultsSexSql } from "../src/domain/results-sex.ts";
 import type { BookletEntry, ParsedBooklet } from "../src/domain/types.ts";
 import { normalizeClub, withoutTierMark } from "../src/match/clubs.ts";
 import {
@@ -111,7 +112,7 @@ async function storedNamesakes(d1: D1Database, names: string[], replacedMeets: s
   const aliases = (
     await d1
       .prepare(
-        `SELECT a.id, a.diver_id, a.normalized, a.province, d.sex
+        `SELECT a.id, a.diver_id, a.normalized, a.province, ${resultsSexSql("d")} AS sex
          FROM diver_alias a JOIN diver d ON d.id = a.diver_id
          WHERE a.normalized IN (SELECT value FROM json_each(?1)) ORDER BY a.id`,
       )

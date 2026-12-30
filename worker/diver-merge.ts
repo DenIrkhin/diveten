@@ -1,4 +1,5 @@
 import { type CompiledQuery, type Kysely, type RawBuilder, sql } from "kysely";
+import { resultsSexSql } from "../src/domain/results-sex.ts";
 import type { Sex } from "../src/domain/types.ts";
 import type { AliasPair, MergePairResult } from "../src/ingest/types.ts";
 import { pickKeptDiver, sameFrenchName } from "../src/match/french.ts";
@@ -180,7 +181,7 @@ export async function mergeSameNamePair(
   const { aliasA, aliasB } = pair;
   const rows = await d1
     .prepare(
-      `SELECT da.id AS alias_id, da.raw_name, da.normalized, da.province, d.id AS diver_id, d.sex, d.display_name,
+      `SELECT da.id AS alias_id, da.raw_name, da.normalized, da.province, d.id AS diver_id, ${resultsSexSql("d")} AS sex, d.display_name,
          (SELECT MAX(COALESCE(m.end_date, m.start_date)) FROM entry_diver ed
             JOIN entry e ON e.id = ed.entry_id JOIN event ev ON ev.id = e.event_id
             JOIN meet m ON m.id = ev.meet_id WHERE ed.diver_id = d.id) AS last_date

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { runInNewContext } from "node:vm";
@@ -9611,6 +9611,79 @@ describe("Worker re-read of stored booklets and one meet per set of results", ()
       await worker.fetch("/api/ingest/state", { headers: ingestHeaders })
     ).json()) as { observations: Array<{ sourceFileId: string }> };
     expect(new Set(state.observations.map((o) => o.sourceFileId))).toEqual(new Set([SHA_B]));
+  });
+
+  /** The mark migration 0031 gave an Ontario meet stored unpublished, or a data fix a second copy. */
+  const mark = async (sha: string, fix: "owner" | "0024") => {
+    await worker.db
+      .prepare("INSERT INTO data_fix_log (fix, kind, id, old, new) VALUES (?1, 'hide', ?2, ?3, 0)")
+      .bind(fix, `${sha}:meet`, fix === "owner" ? 0 : 1)
+      .run();
+  };
+  /** The re-read that makes the two seeded meets one; returns what it warned. */
+  const mergePair = async () => {
+    await post(SHA_A, fresh(), { version: "1.1.0", reread: true });
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      await storeBookletAtomic(
+        worker.db,
+        {
+          url: "https://www.plongeon.qc.ca/s/b.pdf",
+          sha256: SHA_B,
+          fetchedAt: "2026-03-05T00:00:00Z",
+          parserVersion: "1.1.0",
+        },
+        shifted(fresh()),
+        { reread: true },
+      );
+      return warn.mock.calls.map(([line]) => String(line));
+    } finally {
+      warn.mockRestore();
+    }
+  };
+  const meetStates = async () =>
+    (await worker.db.prepare("SELECT id, published FROM meet").all()).results;
+
+  test.each([
+    ["the kept meet", [SHA_A, SHA_B], null, SHA_A],
+    ["the dropped meet", [SHA_A, SHA_B], null, SHA_B],
+    ["a meet held for Ontario, then unpublished by hand", [SHA_A], SHA_B, SHA_B],
+    ["the kept meet over a hold on the other, neither public", [], SHA_B, SHA_A],
+  ])("a merge keeps the owner's unpublish of %s", async (_, shown, held, hidden) => {
+    await seedLegacyPair();
+    for (const sha of shown) await publish(sha);
+    if (held !== null) await mark(held, "owner");
+    expect(
+      (await adminPost(`/admin/api/meets/${hidden}/publish`, { published: false })).status,
+    ).toBe(200);
+    const warned = await mergePair();
+    expect(await meetStates()).toEqual([{ id: `${SHA_A}:meet`, published: 0 }]);
+    // The person's mark stays with the kept meet, over a hold on the other one.
+    expect(
+      (await worker.db.prepare("SELECT id, old FROM data_fix_log WHERE fix = 'owner'").all())
+        .results,
+    ).toContainEqual({ id: `${SHA_A}:meet`, old: "1" });
+    expect(warned).toEqual(
+      shown.some((sha) => sha !== hidden) ? [expect.stringContaining(SHA_A)] : [],
+    );
+    const page = await worker.fetch(`/meets/${SHA_A}`, {
+      headers: await viewer(),
+      redirect: "manual",
+    });
+    expect(page.status).toBe(404);
+  });
+
+  test.each([
+    ["the Ontario hold", "owner", SHA_A],
+    ["the Ontario hold", "owner", SHA_B],
+    ["a second copy's mark", "0024", SHA_A],
+    ["a second copy's mark", "0024", SHA_B],
+  ] as const)("a public meet stays public when merged with %s (%s) on %s", async (_, fix, marked) => {
+    await seedLegacyPair();
+    await publish(marked === SHA_A ? SHA_B : SHA_A);
+    await mark(marked, fix);
+    expect(await mergePair()).toEqual([]);
+    expect(await meetStates()).toEqual([{ id: `${SHA_A}:meet`, published: 1 }]);
   });
 
   test("merged meets that were never published stay inaccessible under every URL", async () => {

@@ -509,6 +509,10 @@ export async function storeBookletAtomic(
   let oldAliasIds: string[] = [];
   // The meets whose result rows this batch replaces: none for a linked file or a re-read whose results did not change.
   let touchedMeets: string[] = [];
+  // Set by a re-read that merges two meets: the public ones of the two, and the batch statement
+  // that says whether the kept meet still is.
+  let publicBefore: string[] = [];
+  let keptPublishedAt = -1;
 
   if (stored === undefined && matching !== undefined) {
     // 2. New file, results already stored: record the file against that meet and stop.
@@ -689,13 +693,22 @@ export async function storeBookletAtomic(
         sql`DELETE FROM event WHERE meet_id IN (${sql.join(affected)})`.compile(db),
       );
       if (loser !== undefined) {
+        publicBefore = [survivor, loser].filter((m) => m.published === 1).map((m) => m.slug);
+        keptPublishedAt = queries.length;
         queries.push(
           // Publication and an /admin edit are read here, inside the batch, so a concurrent admin
           // change is not lost. The edited meet's name, venue, dates and print-date flag win; when both or neither
           // were edited, the survivor keeps its own. City and level are set only in /admin (ingest
           // writes neither), so a value on either meet survives, the edited meet's first.
+          // Published if either was, unless a person unpublished either (`old` 1): that mark moves
+          // to the kept meet below. A migration's hold or a second copy's mark hides no public meet.
           sql`UPDATE meet
-              SET published = (SELECT MAX(published) FROM meet WHERE id IN (${survivor.id}, ${loser.id})),
+              SET published = (
+                    SELECT MAX(published) FROM meet WHERE id IN (${survivor.id}, ${loser.id})
+                  ) AND NOT EXISTS (
+                    SELECT 1 FROM data_fix_log
+                    WHERE fix = 'owner' AND kind = 'hide' AND old = 1
+                      AND id IN (${survivor.id}, ${loser.id})),
                   kept_public = (SELECT MAX(kept_public) FROM meet WHERE id IN (${survivor.id}, ${loser.id})),
                   (name, venue, start_date, end_date, edited, dates_from_print) = (
                     SELECT name, venue, start_date, end_date, edited, dates_from_print FROM meet
@@ -712,12 +725,17 @@ export async function storeBookletAtomic(
                     WHERE id IN (${survivor.id}, ${loser.id}) AND level IS NOT NULL
                     ORDER BY edited DESC, id = ${survivor.id} DESC
                     LIMIT 1)
-              WHERE id = ${survivor.id}`.compile(db),
+              WHERE id = ${survivor.id}
+              RETURNING published`.compile(db),
           sql`UPDATE meet_source SET meet_id = ${survivor.id} WHERE meet_id = ${loser.id}`.compile(
             db,
           ),
-          // The owner's unpublish of either meet stays with the one that is kept.
-          sql`UPDATE OR REPLACE data_fix_log SET id = ${survivor.id}
+          // The mark of either meet stays with the one that is kept, a person's over a hold.
+          sql`UPDATE OR REPLACE data_fix_log
+              SET id = ${survivor.id},
+                  old = MAX(old, COALESCE((
+                    SELECT old FROM data_fix_log
+                    WHERE fix = 'owner' AND kind = 'hide' AND id = ${survivor.id}), old))
               WHERE fix = 'owner' AND kind = 'hide' AND id = ${loser.id}`.compile(db),
           sql`DELETE FROM meet WHERE id = ${loser.id}`.compile(db),
         );
@@ -798,6 +816,13 @@ export async function storeBookletAtomic(
       throw new StoreConflictError("Stored state changed while the booklet was being written");
     }
     throw error;
+  }
+
+  const [kept] = (batch[keptPublishedAt]?.results ?? []) as Array<{ published: number }>;
+  if (publicBefore.length > 0 && kept?.published === 0) {
+    console.warn(
+      `Meet merge unpublished a public meet: ${publicBefore.join(", ")} is now part of ${slug}, which the owner unpublished`,
+    );
   }
 
   return {

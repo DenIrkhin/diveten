@@ -1,6 +1,15 @@
 # Changelog
 
 ## Unreleased
+- A meet the owner unpublished stays unpublished when a re-read finds it is the same meet as a public
+  one and makes the two into one, and the server log says so. A meet only held for Ontario or marked
+  as a second copy never hides a public one.
+- An athlete's sex is read from their own results when results are matched or paired with them and in
+  admin. Records split by province had kept the sex of the record they left.
+- In hand-made result lists, a club code no longer stays in a diver's name when it touches a surname
+  with an apostrophe or a second capital, or when a "Masters Women", "Novice Men" or similar heading
+  stands beside the row. Rows under such a heading are filed under it, not under the list beside it.
+- Canadian Masters result lists count as national meets, so they are Quebec's.
 - An import that finds the site no longer saving results (3 booklets in a row) now ends there
   instead of going through every remaining file: the rest waits for the next run, and the run is
   reported as failed.
