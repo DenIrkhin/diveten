@@ -692,6 +692,23 @@ Girls E
     expect(heads(booklet.events)).toEqual([["F", "3m", "E"]]);
   });
 
+  test("reads a marked board when the heading gives the sex", () => {
+    const booklet = parseResultList(`
+Sample Invitational 2019
+Girls A
+Name              Club      1M     3M     Score    Place
+Anna Example      KEL        X            101.5    1
+Bea Sample        KEL               X     91.5     1
+Cleo Invented     KEL        X      X     201.5    1
+`);
+
+    expect(heads(booklet.events)).toEqual([
+      ["F", "1m", "A"],
+      ["F", "3m", "A"],
+    ]);
+    expect(booklet.problems).toEqual([{ line: 7, reason: "combined 1m and 3m result" }]);
+  });
+
   test("keeps the board columns of a header row printed under a heading of one board", () => {
     const booklet = parseResultList(`
 Sample Invitational 2019

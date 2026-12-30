@@ -31,7 +31,13 @@ const REDIRECT_ONLY_FILE_HOSTS: Record<string, true> = {
 // host answers 404 to a file asked under another site's id, so such a path holds a file Plongeon
 // Québec uploaded.
 const PLONGEON_QUEBEC_FILE_PATH =
-  /^\/static\/533f0549e4b0a3ebd0e568a2\/t\/[0-9a-f]{24}\/\d+\/[^/]+\.pdf$/i;
+  /^\/static\/533f0549e4b0a3ebd0e568a2\/t\/[0-9a-f]{24}\/\d+\/[^/]+\.(?:pdf|xlsx|docx)$/i;
+
+/** A link to an Excel workbook or a Word document. */
+export const OFFICE_FILE = /\.(?:xlsx|docx)$/i;
+// Sites link registration workbooks too: a workbook or document is read only when its link names
+// results (`Results`, `Résultats`, however the accent is encoded).
+const NAMES_RESULTS = /res[uy]lt/i;
 const SQUARESPACE_FILE_HOSTS: Record<string, true> = {
   "static.squarespace.com": true,
   "static1.squarespace.com": true,
@@ -39,7 +45,7 @@ const SQUARESPACE_FILE_HOSTS: Record<string, true> = {
 
 const LISTED_BOOKLET_URLS: ReadonlySet<string> = new Set(LISTED_BOOKLETS);
 
-/** A PDF Plongeon Québec stored on Squarespace's file host. */
+/** A file Plongeon Québec stored on Squarespace's file host. */
 function isPlongeonQuebecFile(url: URL): boolean {
   return (
     url.protocol === "https:" &&
@@ -135,7 +141,16 @@ export async function extractPdfLinksFromHtml(
       }
 
       if (!resolved.pathname.toLowerCase().endsWith(".pdf")) {
-        continue;
+        if (!OFFICE_FILE.test(resolved.pathname)) continue;
+        let name = resolved.pathname;
+        try {
+          name = decodeURIComponent(name);
+        } catch {
+          // A Latin-1 escape (`R%E9sultats`) is not UTF-8: match the path as it is written.
+        }
+        if (!NAMES_RESULTS.test(`${name} ${item.text}`.normalize("NFD").replace(/\p{M}/gu, ""))) {
+          continue;
+        }
       }
 
       const year = newestYearNamed(`${resolved.pathname} ${item.text}`);
