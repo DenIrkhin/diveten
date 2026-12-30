@@ -3,7 +3,7 @@
 import { RESULTS_SEX_BY_DIVER_SQL } from "./results-sex.ts";
 
 export interface StoredRowChecks {
-  /** Meets with an owner hide record. */
+  /** Meets with a record that a person unpublished them; a province's hold is none. */
   ownerHidden: number;
   /** Those of them that are public. */
   hiddenPublic: number;
@@ -16,7 +16,7 @@ export interface StoredRowChecks {
 /** SQL for one row holding the four counts. */
 export const STORED_ROW_CHECKS_SQL = `WITH hidden AS (
     SELECT published FROM meet
-    WHERE id IN (SELECT id FROM data_fix_log WHERE kind = 'hide' AND fix = 'owner')
+    WHERE id IN (SELECT id FROM data_fix_log WHERE kind = 'hide' AND fix = 'owner' AND old = 1)
   ), split AS (
     SELECT diver_id AS id FROM diver_split
     UNION

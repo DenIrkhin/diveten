@@ -833,7 +833,7 @@ function isStoredRowChecks(value: unknown): value is StoredRowChecks {
 /** The log line for the stored-row counts, saying what each one covers. */
 export function formatStoredRows(checks: StoredRowChecks | null): string {
   if (checks === null) return "Stored rows: unverified, the publish reply carried no counts";
-  return `Stored rows: ${checks.hiddenPublic} public of ${checks.ownerHidden} meets with an owner hide record; ${checks.splitSexMismatch} with a stored sex unlike their results of ${checks.splitRecords} province-split records`;
+  return `Stored rows: ${checks.hiddenPublic} public of ${checks.ownerHidden} meets a person unpublished; ${checks.splitSexMismatch} with a stored sex unlike their results of ${checks.splitRecords} province-split records`;
 }
 
 /** Reasons a report names before it says `+<k> more`. */

@@ -359,11 +359,13 @@ describe("Publishing the ready fall 2026 meets", () => {
     await seed([
       { n: 2, startDate: "2026-09-12", published: 1 },
       { n: 3, startDate: "2026-09-13" },
+      { n: 4, startDate: "2026-09-14", published: 1 },
     ]);
     await worker.db.batch([
-      // Meets 2 and 3 are hidden by the owner; meet 2 is public all the same.
+      // A person unpublished meets 2 and 3, and meet 2 is public all the same. Meet 4 only carries
+      // a province's hold (old 0), which may stay on a public meet.
       worker.db.prepare(
-        "INSERT INTO data_fix_log (fix, kind, id, old, new) VALUES ('owner', 'hide', 'm-2', 1, 0), ('owner', 'hide', 'm-3', 1, 0)",
+        "INSERT INTO data_fix_log (fix, kind, id, old, new) VALUES ('owner', 'hide', 'm-2', 1, 0), ('owner', 'hide', 'm-3', 1, 0), ('owner', 'hide', 'm-4', 0, 0)",
       ),
       // dv-3 was split from dv-2, whose results are women's while its record says a man.
       worker.db.prepare(

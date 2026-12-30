@@ -854,7 +854,7 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
       }),
     );
     expect(counted.logText).toContain(
-      "Stored rows: 1 public of 12 meets with an owner hide record; 2 with a stored sex unlike their results of 30 province-split records",
+      "Stored rows: 1 public of 12 meets a person unpublished; 2 with a stored sex unlike their results of 30 province-split records",
     );
 
     const unread = await runWithPublishReply("publish-stored-rows-unread", () =>
