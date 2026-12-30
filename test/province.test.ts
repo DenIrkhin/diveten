@@ -66,6 +66,10 @@ describe("province booklets", () => {
     ["Invitational", "London Aquatics Centre, London (U.K.)", URL_UNTOLD, "QC"],
     ["Invitational", "Windsor England", URL_UNTOLD, "QC"],
     ["Grand Prix", "Victoria, Australia", URL_UNTOLD, "QC"],
+    ["London Invitational", "England", URL_UNTOLD, "QC"],
+    ["Windsor Open", "Etats-Unis", URL_UNTOLD, "QC"],
+    ["Windsor Open", "Windsor, États-Unis", URL_UNTOLD, "QC"],
+    ["London Invitational", "United  Kingdom", URL_UNTOLD, "QC"],
     ["Invitational", "London, ON", URL_UNTOLD, "ON"],
     ["Invitational", "London, Canada", URL_UNTOLD, "ON"],
     [

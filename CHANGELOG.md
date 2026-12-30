@@ -45,8 +45,8 @@
   (Diving Plongeon Canada on Integrated Sports): meets from 2010-11 on, up to thirty a night. Its pages give
   each dive's code, difficulty and points but no judge scores or ranks, so places follow the totals
   and these meets are published only by the owner, in /admin. The privacy page names the database.
-- A meet held abroad whose venue ends in a country code or name (`London, GBR`, `London, England`)
-  is no longer taken for a Canadian city of the same name.
+- A meet held abroad whose venue is or ends in a country code or name (`London, GBR`, `England`,
+  with or without accents) is no longer taken for a Canadian city of the same name.
 - A province other than Quebec that is open to everyone now publishes its earlier seasons by itself:
   the nightly publishes each complete meet from September 2010 on that passes the admin's checks.
 - Results of a meet in a province other than Quebec no longer join an athlete known only from
