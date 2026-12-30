@@ -1,4 +1,5 @@
 import { type CompiledQuery, type Kysely, type RawBuilder, sql } from "kysely";
+import { resultsSexSql } from "../src/domain/results-sex.ts";
 import type { Sex } from "../src/domain/types.ts";
 import type { AliasPair, MergePairResult } from "../src/ingest/types.ts";
 import { pickKeptDiver, sameFrenchName } from "../src/match/french.ts";
@@ -15,7 +16,6 @@ import {
   type Database,
   executeBatch,
   resultsChanged,
-  resultsSexSql,
   sumRowsWritten,
   toD1PreparedStatement,
 } from "./db.ts";

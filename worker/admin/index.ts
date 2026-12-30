@@ -1,4 +1,5 @@
 import { type CompiledQuery, type Kysely, sql } from "kysely";
+import { resultsSexSql } from "../../src/domain/results-sex.ts";
 import { normalizeClub, withoutTierMark } from "../../src/match/clubs.ts";
 import { normalizeName } from "../../src/match/names.ts";
 import { isMeetLevel } from "../app/level.ts";
@@ -10,7 +11,6 @@ import {
   ownerHideStatement,
   publishManyStatements,
   resultsChanged,
-  resultsSexSql,
 } from "../db.ts";
 import { buildDiverMergeStatements } from "../diver-merge.ts";
 import { resolveLang } from "../i18n.ts";

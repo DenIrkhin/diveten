@@ -207,7 +207,7 @@ Parser rules taken from real booklets:
   trimmed, collapsed spaces) find the divers a result can be, across booklets of one province: the
   province is the home of the entry's club (`src/domain/province.ts`). A name alone never joins two
   results (see Children who share a name below).
-- Effective individual sex is derived from preserved event evidence across all ingested booklets (F only => F, M only => M, both => X, neither => X). Mixed and null event sexes contribute neither, preserving a known sex when later events are ungendered. Value X represents either no known gender evidence or conflicting evidence, distinguished by preserved event history. Matching, the same-name merge pass and `/admin` read it from the results and fall back to `diver.sex` only when no result names one: the province split (migration 0023) copied the old record's value to both records.
+- Effective individual sex is derived from preserved event evidence across all ingested booklets (F only => F, M only => M, both => X, neither => X). Mixed and null event sexes contribute neither, preserving a known sex when later events are ungendered. Value X represents either no known gender evidence or conflicting evidence, distinguished by preserved event history. Matching, both halves of the same-name merge pass (the pairing and the merge) and `/admin` read it from the results and fall back to `diver.sex` only when no result names one: the province split (migration 0023) copied the old record's value to both records.
 - Category/count tokens in the club column (`FB 5`, `ME 3`, `MOpen 5`, `GOpen 5`, also with a second
   tier, `FC2 5`, `FC2T2 5`, or `Mixe`) are detected by group letter, Open or Mixed and dive count (an
   entry read from a standings page has no dives and is matched on the group alone), preserved as
@@ -380,7 +380,9 @@ Parser rules taken from real booklets:
   `src/ingest/booklet.ts`; the CLI stamps it on every parse. Unknown lines stay in `problems`.
   The tier mark, the tiered and mixed group codes, and the dive lines with no position letter, a dot
   for the DD or a glued first score were added without a version rise, so stored booklets are not
-  re-read: they apply to new and changed booklets. A new file that reprints a stored meet holding
+  re-read: they apply to new and changed booklets. So were, in hand-made lists, a club code glued to a
+  surname with an apostrophe or a second capital, the Masters and Novice headings that divide two
+  lists, and Canadian Masters as a national meet. A new file that reprints a stored meet holding
   one of those lines has another results fingerprint and becomes a second meet, and `parser_version`
   `1.12.0` does not show which of the two readings a file had.
 - The nightly run re-reads stored booklets first, then stores new booklets with the rows left, so after
@@ -418,8 +420,10 @@ Parser rules taken from real booklets:
   `meet_source` and writes no results. `meet_source` lists every file that printed a meet.
   `meet.source_file_id` is the one file whose result rows are shown (with its line numbers).
   When a re-read makes two meets equal, the one whose files were fetched first keeps its id and slug, the
-  publication flags are combined (a meet is published if either was, unless the owner unpublished either:
-  then it stays unpublished and keeps that mark), and the other slug redirects to it
+  publication flags are combined (a meet is published if either was, unless a person unpublished either
+  in `/admin`, a `data_fix_log` mark with `old` 1: then it stays unpublished, keeps that mark, and the
+  Worker logs a warning when one of the two was public; the Ontario hold of migration `0031` and a data
+  fix's second-copy mark never hide a public meet), and the other slug redirects to it
   with a `301`; an unpublished meet stays inaccessible under every slug.
 - One changed booklet is one atomic D1 batch of at most 40 statements. It replaces the result rows and the
   `source_file` parse record together, or not at all; a guard in the first statement aborts the whole

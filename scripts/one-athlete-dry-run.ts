@@ -3,6 +3,7 @@
 //   bun scripts/one-athlete-dry-run.ts <d1.sqlite> <report.md>
 
 import { Database } from "bun:sqlite";
+import { resultsSexSql } from "../src/domain/results-sex.ts";
 import type { DiverObservation } from "../src/ingest/types.ts";
 import { pickKeptDiver } from "../src/match/french.ts";
 import { normalizeName } from "../src/match/names.ts";
@@ -29,7 +30,8 @@ const db = new Database(dbPath, { readonly: true });
 const observations = db
   .query<DiverObservation, []>(
     `SELECT DISTINCT m.source_file_id AS sourceFileId, ed.alias_id AS aliasId,
-       da.normalized, da.province, ed.diver_id AS diverId, d.sex, e.club_id AS clubId,
+       da.normalized, da.province, ed.diver_id AS diverId, ${resultsSexSql("d")} AS sex,
+       e.club_id AS clubId,
        da.raw_name AS rawName
      FROM entry_diver ed JOIN entry e ON e.id = ed.entry_id JOIN event ev ON ev.id = e.event_id
        JOIN meet m ON m.id = ev.meet_id JOIN diver_alias da ON da.id = ed.alias_id
@@ -65,7 +67,8 @@ for (const row of db
     },
     []
   >(
-    `SELECT ed.diver_id AS diverId, d.display_name AS displayName, d.sex, d.hidden,
+    `SELECT ed.diver_id AS diverId, d.display_name AS displayName, ${resultsSexSql("d")} AS sex,
+       d.hidden,
        ev.id AS eventId, m.id AS meetId, COALESCE(m.end_date, m.start_date) AS date, m.province,
        CAST(substr(COALESCE(m.start_date, m.end_date), 1, 4) AS INTEGER) AS year,
        e.group_name AS "group", ed.raw_name AS rawName, c.id AS clubId, c.name AS clubName

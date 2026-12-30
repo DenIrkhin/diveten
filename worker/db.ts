@@ -210,19 +210,6 @@ export function sumRowsWritten(results: D1Result[]): number {
   return total;
 }
 
-/**
- * SQL for the sex of diver row `alias` as their results say it: F, M, or X for both; the stored
- * value when no result names one. The stored value can lag behind the results: the province split
- * (migration 0023) gave both records of a split the old record's.
- */
-export function resultsSexSql(alias: string): string {
-  return `COALESCE((
-    SELECT CASE count(DISTINCT ev.sex) WHEN 1 THEN max(ev.sex) WHEN 2 THEN 'X' END
-    FROM entry_diver ed JOIN entry e ON e.id = ed.entry_id JOIN event ev ON ev.id = e.event_id
-    WHERE ed.diver_id = ${alias}.id AND ev.sex IN ('F', 'M')
-  ), ${alias}.sex)`;
-}
-
 export function buildSexRefreshQuery(
   db: Kysely<Database>,
   targetDiverSelect: RawBuilder<unknown>,
@@ -277,7 +264,8 @@ export function publishManyStatements(
  * Records (`published` false) or lifts (true) the owner's unpublish of the meets with the given
  * slugs: one `data_fix_log` row per meet, `fix` 'owner' and `kind` 'hide'. The nightly's publish
  * step leaves a marked meet, and a second copy of it, unpublished. The /admin publish routes send
- * it; the publish step never does.
+ * it; the publish step never does. `old` 1 says a person unpublished the meet, so it also replaces
+ * the Ontario hold of migration 0031 (`old` 0), which alone never hides a public meet in a merge.
  */
 export function ownerHideStatement(
   db: Kysely<Database>,
@@ -288,7 +276,7 @@ export function ownerHideStatement(
   return (
     published
       ? sql`DELETE FROM data_fix_log WHERE fix = 'owner' AND kind = 'hide' AND id IN (${meets})`
-      : sql`INSERT OR IGNORE INTO data_fix_log (fix, kind, id, old, new)
+      : sql`INSERT OR REPLACE INTO data_fix_log (fix, kind, id, old, new)
             SELECT 'owner', 'hide', id, 1, 0 FROM (${meets})`
   ).compile(db);
 }

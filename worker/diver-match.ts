@@ -7,6 +7,7 @@ import {
   isNationalMeet,
   type Province,
 } from "../src/domain/province.ts";
+import { resultsSexSql } from "../src/domain/results-sex.ts";
 import type { BookletEntry, ParsedBooklet } from "../src/domain/types.ts";
 import { normalizeClub, withoutTierMark } from "../src/match/clubs.ts";
 import {
@@ -17,7 +18,6 @@ import {
 } from "../src/match/identity.ts";
 import { normalizeName } from "../src/match/names.ts";
 import { birthYearConflict, clubsApart } from "../src/match/same-athlete.ts";
-import { resultsSexSql } from "./db.ts";
 
 /** Who held each name in the meets a re-read replaces, one row per result. */
 export interface HeldResult {

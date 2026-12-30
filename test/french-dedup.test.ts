@@ -169,6 +169,9 @@ describe("French-name pass", () => {
       ...plantedCase("E2").divers,
     ];
     await seed(seedStatements(divers));
+    // A stored value that would hide the near pair, as the province split could leave.
+    const n2a = plantedCase("N2").divers[0]?.n ?? 0;
+    await seed([`UPDATE diver SET sex = 'X' WHERE id = '${diverIdOf(n2a)}'`]);
     const result = await runPass();
     expect(result).toMatchObject({ merged: 0, candidates: 1, skipped: 0 });
 
