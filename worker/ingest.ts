@@ -1,5 +1,5 @@
 import { sql } from "kysely";
-import { RESULTS_SEX_BY_DIVER_SQL } from "../src/domain/results-sex.ts";
+import { resultsSexOfDiversSql } from "../src/domain/results-sex.ts";
 import { compareParserVersions, parseParserVersion } from "../src/ingest/booklet.ts";
 import {
   CANDIDATE_PAIR_CEILING,
@@ -25,6 +25,7 @@ import {
   type MatchedResponse,
   type MergePairResult,
   type MergesResponse,
+  STATE_PAGE_FILES,
 } from "../src/ingest/types.ts";
 import { normalizeName } from "../src/match/names.ts";
 import { publishReadyMeets } from "./auto-publish.ts";
@@ -787,12 +788,30 @@ async function routeIngest(request: Request, env: Bindings): Promise<Response> {
       );
     }
 
+    // One page of source files per request: every observation in one query is more than D1 serves.
+    // The first page also carries what does not grow with the results. `next` names the page after.
+    const after = url.searchParams.get("after");
+    const from = after ?? "";
+    const dedup = after === null && url.searchParams.get("dedup") === "1";
+    const sources = await env.DB.prepare(
+      "SELECT source_file_id AS id FROM meet WHERE source_file_id > ?1 ORDER BY source_file_id LIMIT ?2",
+    )
+      .bind(from, STATE_PAGE_FILES + 1)
+      .all<{ id: string }>();
+    const next =
+      sources.results.length > STATE_PAGE_FILES
+        ? sources.results[STATE_PAGE_FILES - 1].id
+        : undefined;
+
     const db = createDb(env.DB);
-    const files = await db
-      .selectFrom("source_file")
-      .select(["sha256", "url", "parser_version"])
-      .orderBy("sha256")
-      .execute();
+    const files =
+      after === null
+        ? await db
+            .selectFrom("source_file")
+            .select(["sha256", "url", "parser_version"])
+            .orderBy("sha256")
+            .execute()
+        : [];
 
     const obsRes = await db
       .selectFrom("entry_diver as ed")
@@ -801,6 +820,8 @@ async function routeIngest(request: Request, env: Bindings): Promise<Response> {
       .innerJoin("meet as m", "m.id", "ev.meet_id")
       .innerJoin("diver_alias as da", "da.id", "ed.alias_id")
       .innerJoin("diver as d", "d.id", "ed.diver_id")
+      .where("m.source_file_id", ">", from)
+      .$if(next !== undefined, (qb) => qb.where("m.source_file_id", "<=", next as string))
       .select([
         "m.source_file_id as sourceFileId",
         "ed.alias_id as aliasId",
@@ -818,18 +839,21 @@ async function routeIngest(request: Request, env: Bindings): Promise<Response> {
 
     // The pairing passes skip a diver whose sex is X, so each gets their results' sex, not the
     // stored one.
-    const sexes = await env.DB.prepare(RESULTS_SEX_BY_DIVER_SQL).all<{
-      diverId: string;
-      sex: DiverObservation["sex"];
-    }>();
+    const sexes = await env.DB.prepare(
+      resultsSexOfDiversSql(`SELECT ed.diver_id FROM meet m JOIN event ev ON ev.meet_id = m.id
+        JOIN entry e ON e.event_id = ev.id JOIN entry_diver ed ON ed.entry_id = e.id
+        WHERE m.source_file_id > ?1 AND (?2 IS NULL OR m.source_file_id <= ?2)`),
+    )
+      .bind(from, next ?? null)
+      .all<{ diverId: string; sex: DiverObservation["sex"] }>();
     const sexOf = new Map(sexes.results.map((row) => [row.diverId, row.sex]));
     const observations = obsRes as DiverObservation[];
     for (const observation of observations) {
       observation.sex = sexOf.get(observation.diverId) ?? observation.sex;
     }
 
-    const body: IngestStateResponse = { files, observations };
-    if (url.searchParams.get("dedup") === "1") {
+    const body: IngestStateResponse = { files, observations, next };
+    if (dedup) {
       const dates = await env.DB.prepare(
         `SELECT ed.diver_id AS diverId, MIN(COALESCE(m.start_date, m.end_date)) AS firstDate,
            MAX(COALESCE(m.end_date, m.start_date)) AS lastDate
@@ -1423,9 +1447,12 @@ export async function handleIngest(request: Request, env: Bindings): Promise<Res
   // Not ingestion: reading test mail stays out of ingest_log and the admin status page.
   if (pathname === "/api/ingest/test-mail") return readTestMail(request, env.DB);
   const kind = ingestLogKind(pathname, request.method);
-  // The CLI marks its second state read of a pass, so the status page counts each pass once.
+  // The CLI marks its second state read of a pass, and a later page of either read is no new pass:
+  // the status page counts each pass once.
   const stateStep =
-    kind === "state" && request.headers.get(INGEST_STEP_HEADER) === "reconcile"
+    kind === "state" &&
+    (request.headers.get(INGEST_STEP_HEADER) === "reconcile" ||
+      new URL(request.url).searchParams.has("after"))
       ? "reconcile"
       : null;
   let response: Response;

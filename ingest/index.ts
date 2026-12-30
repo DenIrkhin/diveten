@@ -885,7 +885,45 @@ function parseStateResponse(text: string, context: string): IngestStateResponse 
       throw new NonRetriableError(`${context}: malformed state payload`);
     }
   }
+  if (obj.next !== undefined && typeof obj.next !== "string") {
+    throw new NonRetriableError(`${context}: malformed state payload`);
+  }
   return obj as unknown as IngestStateResponse;
+}
+
+/**
+ * Reads the whole state, a page at a time. `failure` starts the error of a refused page, `context`
+ * that of an unreadable one.
+ */
+async function fetchState(
+  opts: Pick<IngestCliOptions, "local" | "accessHeaders">,
+  stateUrl: URL,
+  headers: Record<string, string>,
+  failure: string,
+  context: string,
+  http: HttpRetryOptions | undefined,
+): Promise<IngestStateResponse> {
+  const url = new URL(stateUrl);
+  let state: IngestStateResponse | undefined;
+  let after = "";
+  for (;;) {
+    const page = await apiRequest(
+      opts,
+      url.href,
+      { redirect: "error", headers },
+      async (res) => {
+        if (!res.ok) throw new NonRetriableError(`${failure}: HTTP ${res.status}`);
+        return parseStateResponse(await res.text(), context);
+      },
+      http,
+    );
+    if (state === undefined) state = page;
+    else for (const observation of page.observations) state.observations.push(observation);
+    if (page.next === undefined) return state;
+    if (page.next <= after) throw new NonRetriableError(`${context}: state pages do not advance`);
+    after = page.next;
+    url.searchParams.set("after", after);
+  }
 }
 
 function formatSafeError(err: unknown, token: string): string {
@@ -945,24 +983,13 @@ export async function runIngest(
 
   try {
     // 1. Fetch current known state from API
-    const stateUrl = new URL("/api/ingest/state", opts.apiUrl).href;
-    const state = await apiRequest(
+    const stateUrl = new URL("/api/ingest/state", opts.apiUrl);
+    const state = await fetchState(
       opts,
       stateUrl,
-      {
-        redirect: "error",
-        headers: {
-          authorization: `Bearer ${opts.token}`,
-          accept: "application/json",
-        },
-      },
-      async (res) => {
-        if (!res.ok) {
-          throw new NonRetriableError(`Failed to fetch state from ${stateUrl}: HTTP ${res.status}`);
-        }
-        const text = await res.text();
-        return parseStateResponse(text, "Initial state response");
-      },
+      { authorization: `Bearer ${opts.token}`, accept: "application/json" },
+      `Failed to fetch state from ${stateUrl}`,
+      "Initial state response",
       http,
     ).catch((err) => {
       throw new Error(
@@ -1622,24 +1649,16 @@ export async function runIngest(
           JSON.stringify({ kind: "candidates", status: "deferred", inserted: 0, rowsWritten: 0 }),
         );
       } else {
-        const freshState = await apiRequest(
+        const freshState = await fetchState(
           opts,
-          new URL("/api/ingest/state?dedup=1", opts.apiUrl).href,
+          new URL("/api/ingest/state?dedup=1", opts.apiUrl),
           {
-            redirect: "error",
-            headers: {
-              authorization: `Bearer ${opts.token}`,
-              accept: "application/json",
-              [INGEST_STEP_HEADER]: "reconcile",
-            },
+            authorization: `Bearer ${opts.token}`,
+            accept: "application/json",
+            [INGEST_STEP_HEADER]: "reconcile",
           },
-          async (res) => {
-            if (!res.ok) {
-              throw new NonRetriableError(`Fresh-state request failed: HTTP ${res.status}`);
-            }
-            const text = await res.text();
-            return parseStateResponse(text, "Fresh-state response");
-          },
+          "Fresh-state request failed",
+          "Fresh-state response",
           http,
         ).catch((err) => {
           throw new Error(`Fresh-state request failed: ${formatSafeError(err, opts.token)}`);

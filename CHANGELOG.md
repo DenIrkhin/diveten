@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- An import no longer fails once the site holds many results: it reads what is stored in small
+  parts instead of all at once.
 - Each import's log now counts, without naming anyone, public meets the owner had hidden and
   province-split records stored with another sex than their results show.
 - A meet the owner unpublished stays unpublished when a re-read finds it is the same meet as a public

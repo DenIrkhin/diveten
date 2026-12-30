@@ -12,10 +12,16 @@ export function resultsSexSql(alias: string): string {
   ), ${alias}.sex)`;
 }
 
+const sexByDiver = (where: string) => `SELECT ed.diver_id AS diverId,
+    CASE count(DISTINCT ev.sex) WHEN 1 THEN max(ev.sex) ELSE 'X' END AS sex
+    ${NAMED_SEX}${where} GROUP BY ed.diver_id`;
+
 /**
  * The same for every diver at once, reading each result once: one row (`diverId`, `sex`) per diver
  * with a result that names a sex.
  */
-export const RESULTS_SEX_BY_DIVER_SQL = `SELECT ed.diver_id AS diverId,
-    CASE count(DISTINCT ev.sex) WHEN 1 THEN max(ev.sex) ELSE 'X' END AS sex
-    ${NAMED_SEX} GROUP BY ed.diver_id`;
+export const RESULTS_SEX_BY_DIVER_SQL = sexByDiver("");
+
+/** `RESULTS_SEX_BY_DIVER_SQL` for the divers whose ids `divers` selects. */
+export const resultsSexOfDiversSql = (divers: string) =>
+  sexByDiver(` AND ed.diver_id IN (${divers})`);
