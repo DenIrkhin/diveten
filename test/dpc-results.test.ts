@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { runIngest } from "../ingest/index.ts";
-import type { DpcMeet } from "../src/ingest/dpc-meets.ts";
+import { DPC_MEETS, type DpcMeet } from "../src/ingest/dpc-meets.ts";
 import { createTestWorker, resetWorkerBundleCache, type TestWorker } from "./helpers/worker.ts";
 
 /** Made-up pages shaped like the federation's results database. */
@@ -15,10 +15,15 @@ const served = (html: string) =>
 const EMPTY_LIST = page("meet").replace(/<tr bgcolor='#9CC5E0'>[\s\S]*<\/tr>/, "");
 const MEET: DpcMeet = [700, 9001, "2024-03-01"];
 const EMPTY_MEET: DpcMeet = [701, 9002, "2024-02-01"];
-const OLD_MEET: DpcMeet = [12, 40, "2009-05-01"];
+const OLD_MEET: DpcMeet = [12, 40, "1997-05-01"];
 /** A meet whose one event page is gone. */
 const BROKEN_MEET: DpcMeet = [702, 9003, "2024-04-01"];
 const BROKEN_LIST = page("meet").replace("id=11", "id=13");
+
+test("no database meet is listed twice: one event list under two numbers would be read every night", () => {
+  const ids = DPC_MEETS.map(([, id]) => id);
+  expect(ids.filter((id, at) => ids.indexOf(id) !== at)).toEqual([]);
+});
 
 describe("results database ingest", () => {
   let worker: TestWorker;

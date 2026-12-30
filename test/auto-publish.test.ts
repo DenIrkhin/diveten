@@ -7,6 +7,7 @@ import type { AdminMeet } from "../worker/admin/meets.ts";
 import {
   AUTO_PUBLISH_FROM,
   heldReasons,
+  NEVER_AUTO_PUBLISH_BEFORE,
   PUBLISH_BATCH,
   type PublishReply,
   publishReadyMeets,
@@ -642,6 +643,26 @@ describe("Publishing the ready fall 2026 meets", () => {
       "second copy": 1,
     });
     check("opened province meets", await published(), [slugOf(1), slugOf(2)]);
+  });
+
+  test("no meet from before September 2010 publishes by itself, in an opened province either", async () => {
+    await seed([
+      { n: 2, startDate: "2010-08-31" },
+      { n: 3, startDate: "1999-03-05" },
+      { n: 4, startDate: "2010-09-01" },
+    ]);
+    await worker.db.prepare("UPDATE meet SET province = 'ON' WHERE id <> 'm-1'").run();
+    for (const PROVINCES_PUBLIC of ["ON", "all"]) {
+      const reply = await publishReadyMeets({
+        DB: worker.db,
+        RAW: worker.raw,
+        PROVINCES_PUBLIC,
+      } as unknown as Pick<Bindings, "DB" | "RAW" | "PROVINCES_PUBLIC">);
+      check(`${PROVINCES_PUBLIC} left alone`, reply.outOfScopeReasons, {
+        [`starts before ${NEVER_AUTO_PUBLISH_BEFORE}`]: 2,
+      });
+    }
+    check("meets published", await published(), [slugOf(1), slugOf(4)]);
   });
 
   /** An /admin publish or unpublish, as the owner's page sends it. */

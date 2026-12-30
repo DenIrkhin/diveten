@@ -7709,7 +7709,7 @@ describe("Worker calendar ingest route (/api/ingest/calendar)", () => {
   });
 
   test("refuses a season outside the supported start-year range before any lookup or budget charge", async () => {
-    // Expected bounds from the test's own UTC date: 2010 through the start year of the season
+    // Expected bounds from the test's own UTC date: 1998 through the start year of the season
     // that begins on 1 September of the current UTC year, or the one after once that day has passed.
     const clock = new Date();
     const maxStart = clock.getUTCMonth() >= 8 ? clock.getUTCFullYear() + 1 : clock.getUTCFullYear();
@@ -7725,13 +7725,13 @@ describe("Worker calendar ingest route (/api/ingest/calendar)", () => {
     };
     const refusal = '{"error":"Invalid season: start year outside supported range"}';
 
-    const low = await put(body([entry("Lowest")], { season: seasonFrom(2010) }));
+    const low = await put(body([entry("Lowest")], { season: seasonFrom(1998) }));
     const high = await put(body([entry("Highest")], { season: seasonFrom(maxStart) }));
     expect([low.status, high.status]).toEqual([200, 200]);
     const before = await tables();
     expect(before.seasons).toBe(2);
 
-    const below = await put(body([entry("Too early")], { season: seasonFrom(2009) }));
+    const below = await put(body([entry("Too early")], { season: seasonFrom(1997) }));
     expect(below.status).toBe(400);
     expect(await below.text()).toBe(refusal);
     expect(await tables()).toEqual(before);

@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- The nightly also reads seasons from 1998-99 on: older results booklets outside Ontario and older
+  meets of the federation's database. A meet that starts before September 2010 is never published by
+  itself, in any province; the owner publishes it in admin.
 - Results published as an Excel or Word file are now read the same way as a hand-made list, when a
   results page links them as results.
 - Results published as a hand-made list (places, names, clubs and totals, no dives) are now read
@@ -34,7 +37,7 @@
 - A meet held abroad whose venue ends in a country code (`London, GBR`) is no longer taken for a
   Canadian city of the same name.
 - A province other than Quebec that is open to everyone now publishes its earlier seasons by itself:
-  the nightly publishes each complete meet that passes the admin's checks, whatever its date.
+  the nightly publishes each complete meet from September 2010 on that passes the admin's checks.
 - Results of a meet in a province other than Quebec no longer join an athlete known only from
   elsewhere: they start their own record, listed in admin > Duplicates for the owner to join.
 - DiveTen can be opened without sign-in, on the web and in the iOS app, behind a switch that is off:

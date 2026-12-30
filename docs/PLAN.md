@@ -203,9 +203,10 @@ Healthchecks flag it.
 
 The nightly reads the season pages the Plongeon Québec results index links, the older season pages it no
 longer links (`ARCHIVE_SEASON_PAGES`, 2010-11 to 2021-22) and the diving.ca links from
-2010-11 on (`FIRST_SEASON_START_YEAR = 2010`). A season runs 1 September to 31 August: a new booklet whose
-meet starts before 2010-09-01 is read but never stored, and counts as `outOfSeason` in the ingest
-summary; a booklet with no date is kept. New booklets are tried newest season first, so the current
+1998-99 on (`FIRST_SEASON_START_YEAR = 1998`). A season runs 1 September to 31 August: a new booklet whose
+meet starts before 1998-09-01 is read but never stored, and counts as `outOfSeason` in the ingest
+summary; a booklet with no date is kept. No meet that starts before 2010-09-01 publishes by itself,
+in any province (`NEVER_AUTO_PUBLISH_BEFORE`): the owner publishes those in /admin. New booklets are tried newest season first, so the current
 season gets each night's rows and the backfill uses what is left.
 
 Census of what the 2023 floor adds (2026-11-14, parser 1.3.0): 119 PDFs (33 on the 2024-25 page, 43
