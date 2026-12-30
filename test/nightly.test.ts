@@ -2377,6 +2377,100 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
       else delete process.env.TZ;
     });
 
+    const morningDone = {
+      date: "2026-12-08",
+      attempts: 1,
+      lastAttemptHour: 5,
+      succeeded: true,
+      budgetUtcDate: "2026-12-08",
+      rowsWrittenToday: 425_000,
+    };
+
+    test("the daytime run loads on what the morning left of the day, pings nothing and keeps the morning's state", async () => {
+      // The state a runner without the daytime run saves: no backlog.
+      await writeJsonAtomic(statePath, morningDone, 0o600);
+      const atTwo = new Date(2026, 11, 8, 14, 20, 0);
+
+      const day = await runWithFakeIngest({
+        homeDir,
+        now: atTwo,
+        newPass: {
+          exitCode: 1,
+          stdout: ingestSummaryLine({ ingested: 2, deferred: 7, failed: 1, rowsWritten: 50_000 }),
+        },
+      });
+      expect(day.outcome).toBe("failed");
+      expect(maxRowsOf(day.ingestCalls[0].args)).toBe("575000");
+      expect(pings).toEqual([]);
+      expect(day.state).toMatchObject({
+        date: "2026-12-08",
+        attempts: 1,
+        lastAttemptHour: 5,
+        succeeded: true,
+        rowsWrittenToday: 475_000,
+        dayRunDate: "2026-12-08",
+        backlog: 7,
+      });
+      // One daytime run a day, and its failure leaves the next morning's run due.
+      expect(evaluateEligibility(day.state, new Date(2026, 11, 8, 15, 20, 0), "clock")).toEqual({
+        eligible: false,
+        reason: "already succeeded today",
+      });
+      expect(evaluateEligibility(day.state, new Date(2026, 11, 9, 5, 0, 0), "clock")).toMatchObject(
+        { eligible: true, daytime: false },
+      );
+    });
+
+    test("the daytime run starts only from 14:00 to 16:00, after the morning, while something is left", () => {
+      const at = (hour: number, state: NightlyState) =>
+        evaluateEligibility(state, new Date(2026, 11, 8, hour, 0, 0), "clock");
+      const left: NightlyState = { ...morningDone, backlog: 3 };
+      expect(at(13, left)).toMatchObject({ eligible: false });
+      expect(at(14, left)).toMatchObject({ eligible: true, daytime: true });
+      expect(at(15, left)).toMatchObject({ eligible: true, daytime: true });
+      expect(at(16, left)).toMatchObject({ eligible: false });
+      expect(at(14, { ...left, backlog: 0 })).toEqual({
+        eligible: false,
+        reason: "nothing left to load",
+      });
+      // A morning still to retry comes first; one out of attempts does not hold the daytime run.
+      expect(at(14, { ...left, succeeded: false })).toMatchObject({
+        eligible: true,
+        daytime: false,
+      });
+      expect(at(14, { ...left, succeeded: false, attempts: 3 })).toMatchObject({
+        eligible: true,
+        daytime: true,
+      });
+    });
+
+    test("a crashed daytime run's lock is removed the next morning; a morning run's lock stays", async () => {
+      const lockPath = join(homeDir, ".config", "diveten-nightly", "run.lock");
+      const lock = {
+        runId: "crashed",
+        pid: 999_999,
+        owner: "child",
+        startedAt: new Date(2026, 11, 8, 14, 20, 0).toISOString(),
+        trigger: "clock",
+      };
+      const atFive = new Date(2026, 11, 9, 5, 0, 0);
+      await writeJsonAtomic(lockPath, lock, 0o600);
+      const lines: string[] = [];
+      await runNightly(["--local"], {
+        homeDir,
+        repoDir: REPO_ROOT,
+        now: () => atFive,
+        env: { ...process.env, CHAT_SCHEDULE_TRIGGER: undefined },
+        stdout: (line) => lines.push(line),
+      });
+      expect(lines).toEqual(["skipped run in progress"]);
+
+      await writeJsonAtomic(lockPath, { ...lock, daytime: true }, 0o600);
+      const morning = await runWithFakeIngest({ homeDir, now: atFive, newPass: nothingNew });
+      expect(morning.code).toBe(0);
+      expect(existsSync(lockPath)).toBe(false);
+    });
+
     test("a manual run before 05:00 leaves the day's attempts, hour and 05:00 run in place", async () => {
       // Yesterday's scheduled run succeeded.
       await writeJsonAtomic(

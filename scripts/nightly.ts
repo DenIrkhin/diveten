@@ -1493,7 +1493,9 @@ async function executeOwnedRun(params: {
       return 0;
     }
 
-    countsAsDayRun = trigger === "clock" || check.localHour >= MIN_START_LOCAL_HOUR;
+    // The daytime run leaves the morning's attempts and success as they are.
+    const { daytime } = check;
+    countsAsDayRun = !daytime && (trigger === "clock" || check.localHour >= MIN_START_LOCAL_HOUR);
     startedState = {
       ...check.normalizedState,
       date: check.localDate,
