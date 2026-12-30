@@ -1,5 +1,5 @@
 import DiveTenKit
-import OSLog
+import os
 import SwiftUI
 import UIKit
 
@@ -491,7 +491,7 @@ private enum SearchFieldOpener {
 
     private static func log(_ message: String) {
         #if DEBUG
-        Logger(subsystem: "diveten.search", category: "opener").notice("\(message, privacy: .public)")
+        Log.search.notice("\(message, privacy: .public)")
         #endif
     }
 }

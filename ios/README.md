@@ -151,6 +151,20 @@ Open `ios/DiveTen.xcodeproj` in Xcode 27 or later and run the `DiveTen` scheme o
 device, copy `Config/Local.example.xcconfig` to `Config/Local.xcconfig`, which git ignores, and set
 `DEVELOPMENT_TEAM`.
 
+## Logs
+
+The app and the widget write what fails to the device's system log, under the subsystem
+`com.diveten`, one category for each area: `network`, `decoding`, `sign-in`, `storage`,
+`lifecycle` (launch with its version, phases) and `search` (Debug builds). Nothing is sent
+anywhere. In Console, pick the device and search `subsystem:com.diveten`; for a simulator:
+
+```bash
+xcrun simctl spawn booted log show --last 10m --predicate 'subsystem == "com.diveten"'
+```
+
+An entry holds route templates, statuses, error codes and field names, never a value, id, name or
+URL; keep it so (`DiveTenKit/Sources/DiveTenKit/Log.swift`).
+
 ## Sign-in
 
 With no token (at first launch, after Sign out, and after leaving the sample data) the app shows a

@@ -5,6 +5,7 @@ import Foundation
 import Observation
 import SwiftUI
 import WidgetKit
+import os
 
 /// One reply's state on a screen: loading, the reply (with when it was saved, when it came from
 /// the device), or the error.
@@ -486,8 +487,19 @@ final class AppModel {
     /// on the model's transport (it never follows a redirect). nil for any refusal or failure.
     private func exchangeSignInCode(_ code: String, codeVerifier: String) async -> String? {
         let request = AccessToken.exchangeRequest(site: Site.url, code: code, codeVerifier: codeVerifier)
-        guard let (data, response) = try? await transport.send(request) else { return nil }
-        return AccessToken.token(fromExchangeReply: data, response: response)
+        do {
+            let (data, response) = try await transport.send(request)
+            let token = AccessToken.token(fromExchangeReply: data, response: response)
+            if token == nil {
+                Log.signIn.error(
+                    "sign-in failed: api/v1/app-sign-in/exchange gave no token, status \(response.statusCode)")
+            }
+            return token
+        } catch {
+            Log.signIn.error(
+                "sign-in failed: api/v1/app-sign-in/exchange got no reply, \(Log.code(of: error), privacy: .public)")
+            return nil
+        }
     }
 
     /// The one sign-in action of every "Sign in" button (the welcome page, a list's error). Opens
@@ -518,16 +530,21 @@ final class AppModel {
             #else
             let callback = try await authenticate(session, state: state, challenge: challenge)
             #endif
-            guard let code = AccessToken.code(from: callback, state: state),
-                let newToken = await exchangeSignInCode(code, codeVerifier: verifier)
-            else {
+            guard let code = AccessToken.code(from: callback, state: state) else {
+                Log.signIn.error("sign-in failed: the callback has no code for this attempt")
+                signInFailed = true
+                return
+            }
+            guard let newToken = await exchangeSignInCode(code, codeVerifier: verifier) else {
                 signInFailed = true
                 return
             }
             signedIn(token: newToken)
         } catch let error as ASWebAuthenticationSessionError where error.code == .canceledLogin {
-            // Closed by the person: no error.
+            // Closed by the person: no error. iOS may give the same code when it could not open the sheet.
+            Log.signIn.notice("sign-in sheet closed without a callback")
         } catch {
+            Log.signIn.error("sign-in failed: login sheet, \(Log.code(of: error), privacy: .public)")
             signInFailed = true
         }
     }
@@ -586,6 +603,8 @@ final class AppModel {
     /// the signed-in reply, so the welcome page shows. The kept replies, the diver list and the
     /// follows stay: the same person signs in again.
     private func forgetToken() {
+        // With no token there is no session to end: the refusal is already in the network log.
+        if token != nil { Log.signIn.notice("session refused: back to the welcome page") }
         if !isUITesting { Keychain.deleteToken() }
         setOpen(false)
         token = nil
@@ -606,10 +625,18 @@ final class AppModel {
     }
 
     private static func savedFollows(_ key: String) -> FollowList {
-        guard let data = UserDefaults.standard.data(forKey: key),
-            let saved = try? JSONDecoder().decode(FollowList.self, from: data)
-        else { return FollowList() }
-        return saved
+        saved(FollowList.self, key) ?? FollowList()
+    }
+
+    /// The device's value of `key`; `nil` when none is saved or it cannot be read.
+    private static func saved<Value: Decodable>(_: Value.Type, _ key: String) -> Value? {
+        guard let data = UserDefaults.standard.data(forKey: key) else { return nil }
+        do {
+            return try JSONDecoder().decode(Value.self, from: data)
+        } catch {
+            Log.decoding.error("saved \(key, privacy: .public): \(Log.summary(of: error), privacy: .public)")
+            return nil
+        }
     }
 
     /// Saves when to ask for a rating on the device, beside the follows.
@@ -619,9 +646,6 @@ final class AppModel {
     }
 
     private static func savedReviewPrompt() -> ReviewPrompt {
-        guard let data = UserDefaults.standard.data(forKey: reviewPromptKey),
-            let saved = try? JSONDecoder().decode(ReviewPrompt.self, from: data)
-        else { return ReviewPrompt() }
-        return saved
+        saved(ReviewPrompt.self, reviewPromptKey) ?? ReviewPrompt()
     }
 }
