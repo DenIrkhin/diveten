@@ -13,6 +13,19 @@ public enum Lang: String, Sendable, CaseIterable {
 public enum APIError: Error, Equatable, Sendable {
     case offline, signInNeeded, unreachable, notFound, incompatible(Int), server(Int), decoding(String)
 
+    /// The case's name, without its value, for the log.
+    var kind: String {
+        switch self {
+        case .offline: "offline"
+        case .signInNeeded: "signInNeeded"
+        case .unreachable: "unreachable"
+        case .notFound: "notFound"
+        case .incompatible: "incompatible"
+        case .server: "server"
+        case .decoding: "decoding"
+        }
+    }
+
     /// A plain sentence for the screen. The `decoding` reason is for logs and is not shown.
     public func message(_ lang: Lang) -> String {
         switch (self, lang) {
