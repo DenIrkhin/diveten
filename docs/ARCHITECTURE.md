@@ -66,7 +66,7 @@ with `PUT /api/ingest/calendar` and the app shows them in the Calendrier tab.
 
 | Part | Job | Tech |
 |---|---|---|
-| `src/parsers/` | Turn one source file into typed records: ISS MMS results booklets dive by dive, meet summaries with a column for each round (each row's sums checked; no dives), and hand-made result lists (place, diver, club, total; no dives), whose text also comes from `.xlsx` and `.docx` files (unpacked in `ingest/`). No network or disk access. | TypeScript |
+| `src/parsers/` | Turn one source file into typed records: ISS MMS results booklets dive by dive, dive-by-dive pages of championship timing books (FINA and Omega detailed results) and of DiveMeets, WinDive and DiveRecorder reports (each row's dive points checked against its totals; every such meet waits for the owner, as a parse problem of its own says), meet summaries with a column for each round (each row's sums checked; no dives), and hand-made result lists (place, diver, club, total; no dives), whose text also comes from `.xlsx` and `.docx` files (unpacked in `ingest/`). No network or disk access. | TypeScript |
 | `src/match/` | Normalize diver and club names, score candidate duplicates | TypeScript |
 | `ingest/` | Discover results PDFs (and `.xlsx` or `.docx` files whose link names results) from the 1996–97 season on, newest season first, skip booklets whose meet starts before 1 September 1996, skip known SHA-256 hashes, set aside downloads that are not the format their link names (counted `notPdf`, logged, never stored; more than 10% of a pass fails the nightly), upload originals via `PUT /api/ingest/raw/<sha256>`, parse, POST to `/api/ingest`, isolate failures, run matching. With `--reread` (the nightly's first pass): re-read stored originals with an older parser version from the Worker | Bun CLI via `scripts/nightly.ts` on Formik, `pdftotext -layout` (pinned poppler) |
 | `scripts/dev-local.ts` | Local check before anything reaches Cloudflare: serve the real Worker with local D1 and R2, load every booklet on the source pages with the real ingest, and open the app and `/admin` as the owner, and the app as a signed-in reader who is not the owner (port 8785: app pages work, `/admin` answers 403) (`bun run dev:local`) | `wrangler dev` (workerd, state in `.wrangler/state`), a loopback stand-in for Cloudflare Access, Bun |
@@ -134,7 +134,7 @@ Parser rules taken from real booklets:
 - A penalty follows the points: `17.85 -2`. The printed scores are before the penalty; 2 comes off
   each counted score: (5.5 + 5.5 + 5.5 − 3 × 2) × 1.7 = 17.85.
 - The booklet parser skips any line over 512 characters (after leading form feeds and trailing blanks
-  are cut; the hand-made list reader allows 1,024) with a `line too long: <n> characters` problem; its form feeds still break pages. A skipped
+  are cut; the readers of dive-by-dive pages, summaries by rounds and hand-made lists allow 1,024) with a `line too long: <n> characters` problem; its form feeds still break pages. A skipped
   line that starts like a ranked entry heading still ends the previous entry, so the next dives
   cannot be assigned to it. The entry patterns cap a name at 120 characters and a club at 64, and
   end each name or club on a non-space. Team and individual dive patterns take padding inside the
@@ -382,7 +382,8 @@ Parser rules taken from real booklets:
   for the DD or a glued first score were added without a version rise, so stored booklets are not
   re-read: they apply to new and changed booklets. So were, in hand-made lists, a club code glued to a
   surname with an apostrophe or a second capital, the Masters and Novice headings that divide two
-  lists, and Canadian Masters as a national meet. A new file that reprints a stored meet holding
+  lists, and Canadian Masters, World Series, World Cup, world championship and FINA meets as national or
+  international ones. A new file that reprints a stored meet holding
   one of those lines has another results fingerprint and becomes a second meet, and `parser_version`
   `1.12.0` does not show which of the two readings a file had.
 - The nightly run re-reads stored booklets first, then stores new booklets with the rows left, so after
@@ -485,7 +486,8 @@ sequenceDiagram
   - **Follow cookie.** `diveten-follow`: dot-separated UUIDs, newest first, at most 30, `Path=/; Max-Age=31536000; SameSite=Lax; HttpOnly` (+ `Secure` on https). A follow while 30 divers are followed is refused: the 302 adds `notice=follow-limit` and sets no cookie, and the diver page then says « Vous suivez déjà 30 plongeurs. Cessez d'en suivre un pour en ajouter un autre. » with a link to the Suivis list. Nobody is dropped to make room; a successful follow or unfollow drops `notice`. It is set only by `?follow=` / `?unfollow=` (both answer 302), and only on a request from DiveTen itself: when `Sec-Fetch-Site` is a value other than `same-origin` or `none`, the Worker answers 302 to the same URL without `follow`, `unfollow`, `lang`, `rail` and `province` and sets no cookie. It writes nothing to D1. A diver merged away in `/admin` is recorded in `diver_merge`: the app maps an id in the cookie to the diver that was kept, and `/athletes/<discarded id>` answers 301 to the kept diver. `/athletes` lists each followed diver with the first result of their newest published meet, the same row the diver page lists first; events carry no date or time, so within a meet the booklet's order stands. Pages send `follow` and `unfollow` from one toggle button: a GET form to the page's own path that carries the page's other query parameters (such as `view=board`) and ends in `#follow-<id>`, so the reader lands back on the button. It sits at the top right of the diver page's header card, on each Suivis row of `/athletes` (whose heading counts them, "Suivis (2)") and on each followed row of `/settings`. Its name stays "Suivre <name>" / "Follow <name>" in both states; `aria-pressed` and a filled amber star show that the diver is followed. Search results mark a followed diver with a filled star and the screen-reader text "Suivi" / "Following"; the offline search `/app.js` builds has no mark, since the cookie is HttpOnly.
 - Original files and parsed data live in R2 and D1, never in git. Tests and docs use made-up names.
 - Link to the original PDF; do not re-host it.
-- No World Aquatics data (its terms forbid collection).
+- Nothing is fetched from World Aquatics' site or API (its terms forbid collection). A result book of a
+  FINA meet is read only where an approved publisher links it.
 
 ## Costs and limits
 

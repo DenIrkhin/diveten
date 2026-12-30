@@ -1,4 +1,5 @@
 import type { ParsedBooklet } from "../domain/types.ts";
+import { parseDiveSheets } from "./dive-sheets.ts";
 import { parseIssBooklet } from "./iss-booklet.ts";
 import { parseResultList } from "./result-list.ts";
 import { parseRoundTotals } from "./round-totals.ts";
@@ -15,6 +16,10 @@ export function parseBooklet(text: string): ParsedBooklet {
   const rounds = parseRoundTotals(text);
   if (rounds !== null) return rounds;
   const list = parseResultList(text);
+  if (list.events.length > 0) return list;
+  // Dive-by-dive pages of other software, tried only on a file no reader above takes a result from.
+  const sheets = parseDiveSheets(text);
+  if (sheets !== null && (sheets.events.length > 0 || list.problems.length === 0)) return sheets;
   // A list whose rows were all left out has no event and still says why.
-  return list.events.length > 0 || list.problems.length > 0 ? list : booklet;
+  return list.problems.length > 0 ? list : booklet;
 }

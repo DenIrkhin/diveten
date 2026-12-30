@@ -13,6 +13,15 @@
 - An import that finds the site no longer saving results (3 booklets in a row) now ends there
   instead of going through every remaining file: the rest waits for the next run, and the run is
   reported as failed.
+- Championship result books and dive-by-dive reports of other scoring software are now read
+  (FINA and Omega detailed results, DiveMeets, WinDive and DiveRecorder), mostly World Series,
+  world championship and international youth meets: each dive's code, difficulty, marks and points,
+  with the totals and places. A row is stored only when its dive points add up to the totals the file
+  prints and the page says the event. A row that does not, or whose surname cannot be told from the
+  first name, is left out and listed as a problem of the meet. Each such meet waits for the owner to
+  check it before it is published.
+- A World Series, World Cup, world championship or FINA meet is filed like a national or
+  international meet, never under the province whose city shares its host's name (`London`).
 - The nightly loads more each day: a second run starts between 14:00 and 16:00 while something is
   left to load, the day's row budget is 1,000,000, a run reads up to 45 database meets and spends up
   to 30 minutes on Internet Archive copies, and it may take up to 120 minutes.
@@ -57,8 +66,9 @@
   (Diving Plongeon Canada on Integrated Sports): meets from 2010-11 on, up to thirty a night. Its pages give
   each dive's code, difficulty and points but no judge scores or ranks, so places follow the totals
   and these meets are published only by the owner, in /admin. The privacy page names the database.
-- A meet held abroad whose venue is or ends in a country code or name (`London, GBR`, `England`,
-  with or without accents) is no longer taken for a Canadian city of the same name.
+- A meet held abroad whose venue is a country name, or ends in a country code or name
+  (`London, GBR`, `England`, with or without accents) is no longer taken for a Canadian city of the
+  same name.
 - A province other than Quebec that is open to everyone now publishes its earlier seasons by itself:
   the nightly publishes each complete meet from September 2010 on that passes the admin's checks.
 - Results of a meet in a province other than Quebec no longer join an athlete known only from

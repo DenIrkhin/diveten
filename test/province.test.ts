@@ -73,6 +73,16 @@ describe("province booklets", () => {
     ["Invitational", "London, ON", URL_UNTOLD, "ON"],
     ["Invitational", "London, Canada", URL_UNTOLD, "ON"],
     [
+      "FINA/CNSG Diving World Series 2019",
+      "London",
+      "https://diving.ca/wp-content/uploads/2019/02/FINA-DWS-5-LONDON.pdf",
+      "QC",
+    ],
+    ["Diving World Cup 2018", "London", URL_UNTOLD, "QC"],
+    ["World Junior Diving Championships", "London", URL_UNTOLD, "QC"],
+    ["London Grand Prix", "", URL_UNTOLD, "ON"],
+    ["London World of Diving Open", "", URL_UNTOLD, "ON"],
+    [
       "Winter Meet",
       "Aquatic Centre",
       "https://diving.ca/x/Winter-Meet-Winnipeg-Manitoba.pdf",
