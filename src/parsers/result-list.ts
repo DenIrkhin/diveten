@@ -224,7 +224,7 @@ interface Heading {
   section: Board;
   /** This heading's own line names the one board of its rows, not one above it. */
   ownBoard: boolean;
-  /** A line of only `Combined` or `Cumulatif` stands above, with no heading of one board since. */
+  /** A line of only `Combined` or `Cumulatif` stands above, with no board heading since. */
   combined: boolean;
   title: string;
 }
@@ -405,6 +405,18 @@ function readHeading(text: string, before: Heading): Heading | null {
     .replace(/[^\p{L}\p{N}+./ -]+/gu, " ")
     .replace(/\s+/g, " ")
     .replace(/^[\s./-]+|[\s./-]+$/g, "");
+  // A heading of one board ends the rows of both when it names a sex, or else nothing but an age
+  // group or division (`Groupe C 3m`); a note that mentions a board does not.
+  const stillCombined =
+    before.combined &&
+    !(
+      one &&
+      (sex !== null ||
+        ageGroup
+          .replace(DIVISIONS, " ")
+          .split(" ")
+          .every((word) => word === "" || HEADING_WORD.test(word)))
+    );
   if (board !== null && (ageGroup === "" || code === null)) {
     // `Mens 1 metre`, `1m`, `NOVICE 1 METRE` head a section; `Girls E 3m` heads one event.
     // `3m Combined` is a section too.
@@ -414,26 +426,24 @@ function readHeading(text: string, before: Heading): Heading | null {
         ? "both"
         : board.apparatus
       : null;
-    // A note that only mentions a board (`3m scores include …`) heads nothing.
-    const ownBoard = one && (sex !== null || section !== null);
     return {
       sex,
       ageGroup,
       apparatus: both ? "both" : board.apparatus,
       section,
-      ownBoard,
-      combined: before.combined && !ownBoard,
+      // A note that only mentions a board (`3m scores include …`) heads nothing.
+      ownBoard: one && (sex !== null || section !== null),
+      combined: stillCombined,
       title,
     };
   }
-  const ownBoard = board !== null && one && sex !== null;
   return {
     sex,
     ageGroup,
     apparatus: both ? "both" : (board?.apparatus ?? before.section),
     section: before.section,
-    ownBoard,
-    combined: before.combined && !ownBoard,
+    ownBoard: board !== null && one && sex !== null,
+    combined: stillCombined,
     title,
   };
 }

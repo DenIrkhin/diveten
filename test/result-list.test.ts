@@ -719,6 +719,27 @@ Boys C 1m
     expect(booklet.problems).toEqual([{ line: 5, reason: "combined 1m and 3m result" }]);
   });
 
+  test("ends the rows of both boards at an age group's board, not at a note or a division", () => {
+    const booklet = parseResultList(`
+Sample Invitational 2019
+Cumulatif
+3m scores include a penalty
+Girls E
+  1   Anna Example      KEL       222.0
+Novice
+Girls E
+  1   Cleo Invented     KEL       212.0
+Groupe C 3m
+  1   Bea Sample        F      WRD     101.5
+`);
+
+    expect(heads(booklet.events)).toEqual([["F", "3m", "Groupe C Novice"]]);
+    expect(booklet.problems).toEqual([
+      { line: 6, reason: "combined 1m and 3m result" },
+      { line: 9, reason: "combined 1m and 3m result" },
+    ]);
+  });
+
   test("keeps `3m Combined` a section of 3m", () => {
     const booklet = parseResultList(`
 Sample Invitational 2019
