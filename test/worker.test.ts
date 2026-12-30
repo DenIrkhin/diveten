@@ -9613,6 +9613,32 @@ describe("Worker re-read of stored booklets and one meet per set of results", ()
     expect(new Set(state.observations.map((o) => o.sourceFileId))).toEqual(new Set([SHA_B]));
   });
 
+  test.each([
+    ["the kept meet", SHA_A],
+    ["the dropped meet", SHA_B],
+  ])("a merge with a public meet keeps %s's unpublish by the owner", async (_, hidden) => {
+    await seedLegacyPair();
+    await publish(SHA_A);
+    await publish(SHA_B);
+    expect(
+      (await adminPost(`/admin/api/meets/${hidden}/publish`, { published: false })).status,
+    ).toBe(200);
+    await post(SHA_A, fresh(), { version: "1.1.0", reread: true });
+    expect((await post(SHA_B, shifted(fresh()), { version: "1.1.0", reread: true })).status).toBe(
+      201,
+    );
+    expect((await worker.db.prepare("SELECT id, published FROM meet").all()).results).toEqual([
+      { id: `${SHA_A}:meet`, published: 0 },
+    ]);
+    // The mark stays with the kept meet, so the nightly's publish step leaves it too.
+    expect(await count("data_fix_log", `fix = 'owner' AND id = '${SHA_A}:meet'`)).toBe(1);
+    const page = await worker.fetch(`/meets/${SHA_A}`, {
+      headers: await viewer(),
+      redirect: "manual",
+    });
+    expect(page.status).toBe(404);
+  });
+
   test("merged meets that were never published stay inaccessible under every URL", async () => {
     await seedLegacyPair();
     await post(SHA_A, fresh(), { version: "1.1.0", reread: true });

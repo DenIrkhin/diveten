@@ -17,6 +17,7 @@ import {
 } from "../src/match/identity.ts";
 import { normalizeName } from "../src/match/names.ts";
 import { birthYearConflict, clubsApart } from "../src/match/same-athlete.ts";
+import { resultsSexSql } from "./db.ts";
 
 /** Who held each name in the meets a re-read replaces, one row per result. */
 export interface HeldResult {
@@ -111,7 +112,7 @@ async function storedNamesakes(d1: D1Database, names: string[], replacedMeets: s
   const aliases = (
     await d1
       .prepare(
-        `SELECT a.id, a.diver_id, a.normalized, a.province, d.sex
+        `SELECT a.id, a.diver_id, a.normalized, a.province, ${resultsSexSql("d")} AS sex
          FROM diver_alias a JOIN diver d ON d.id = a.diver_id
          WHERE a.normalized IN (SELECT value FROM json_each(?1)) ORDER BY a.id`,
       )

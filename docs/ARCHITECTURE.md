@@ -100,6 +100,7 @@ dive             entry_id, round_no, code, height, diver_positions (JSON positio
 merge_candidate  id, alias_a, alias_b, score, status (open | merged | rejected), resolution_key
 diver_merge      discarded_id, kept_id (a diver merged away in /admin: follows and old links reach the kept diver)
 diver_merge_undo id, candidate_id (NULL for a merge picked by hand on the Divers page, migration 0010, or a join by migration 0028), resolution_key, merged_at, kept_id, discarded_id, discarded_name, discarded_sex, discarded_hidden, kept_sex, kept_hidden, alias_ids (JSON), redirected_ids (JSON): what an /admin diver merge removed, so it can be undone
+diver_split      alias_id, from_alias_id, diver_id (the new record), undo_through (the newest diver merge the split is later than): what the one-time province split (migration 0023) copied from which alias; undoing an older merge reads it, so the results the split moved come back too. A row goes with its alias
 club_merge_undo  id, merged_at, merged_by (the Access email), from_club_id, from_code, from_name, to_club_id, to_code, to_name, alias_keys (JSON club_alias.normalized), entry_ids (JSON): what an /admin club merge re-pointed, so it can be undone (migration 0017)
 test_mail        id, sender, subject, text, received_at: the newest five Access mails to the test address, each readable for one hour (migration 0018)
 ingest_log       id, at, kind (start | state | raw_get | raw_put | booklet | candidates | calendar | other), status, outcome, rows_written, ref: one row per ingest request that passed the token check (test-mail reads aside), kept 15 days; the start row marks when logging began; outcome reconcile marks the ingest CLI's second state read of a pass
@@ -206,7 +207,7 @@ Parser rules taken from real booklets:
   trimmed, collapsed spaces) find the divers a result can be, across booklets of one province: the
   province is the home of the entry's club (`src/domain/province.ts`). A name alone never joins two
   results (see Children who share a name below).
-- Effective individual sex is derived from preserved event evidence across all ingested booklets (F only => F, M only => M, both => X, neither => X). Mixed and null event sexes contribute neither, preserving a known sex when later events are ungendered. Value X represents either no known gender evidence or conflicting evidence, distinguished by preserved event history.
+- Effective individual sex is derived from preserved event evidence across all ingested booklets (F only => F, M only => M, both => X, neither => X). Mixed and null event sexes contribute neither, preserving a known sex when later events are ungendered. Value X represents either no known gender evidence or conflicting evidence, distinguished by preserved event history. Matching, the same-name merge pass and `/admin` read it from the results and fall back to `diver.sex` only when no result names one: the province split (migration 0023) copied the old record's value to both records.
 - Category/count tokens in the club column (`FB 5`, `ME 3`, `MOpen 5`, `GOpen 5`, also with a second
   tier, `FC2 5`, `FC2T2 5`, or `Mixe`) are detected by group letter, Open or Mixed and dive count (an
   entry read from a standings page has no dives and is matched on the group alone), preserved as
@@ -417,7 +418,8 @@ Parser rules taken from real booklets:
   `meet_source` and writes no results. `meet_source` lists every file that printed a meet.
   `meet.source_file_id` is the one file whose result rows are shown (with its line numbers).
   When a re-read makes two meets equal, the one whose files were fetched first keeps its id and slug, the
-  publication flags are combined (a meet is published if either was), and the other slug redirects to it
+  publication flags are combined (a meet is published if either was, unless the owner unpublished either:
+  then it stays unpublished and keeps that mark), and the other slug redirects to it
   with a `301`; an unpublished meet stays inaccessible under every slug.
 - One changed booklet is one atomic D1 batch of at most 40 statements. It replaces the result rows and the
   `source_file` parse record together, or not at all; a guard in the first statement aborts the whole

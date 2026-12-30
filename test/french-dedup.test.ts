@@ -123,6 +123,8 @@ describe("French-name pass", () => {
     const k3 = plantedCase("K3").divers;
     const divers: SeedDiver[] = [...k1, ...k2, ...k3];
     await seed(seedStatements(divers, [rejectedK3Statement()]));
+    // A stored value that hides the clash, as the province split could leave: the results decide.
+    await seed([`UPDATE diver SET sex = 'X' WHERE id = '${diverIdOf(k2[0]?.n ?? 0)}'`]);
     const [k1a, k1b] = k1 as [SeedDiver, SeedDiver];
     const [k2a, k2b] = k2 as [SeedDiver, SeedDiver];
     const [k3a, k3b] = k3 as [SeedDiver, SeedDiver];

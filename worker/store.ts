@@ -694,8 +694,14 @@ export async function storeBookletAtomic(
           // change is not lost. The edited meet's name, venue, dates and print-date flag win; when both or neither
           // were edited, the survivor keeps its own. City and level are set only in /admin (ingest
           // writes neither), so a value on either meet survives, the edited meet's first.
+          // Published if either was, unless the owner unpublished either: that mark moves to the
+          // kept meet below.
           sql`UPDATE meet
-              SET published = (SELECT MAX(published) FROM meet WHERE id IN (${survivor.id}, ${loser.id})),
+              SET published = (
+                    SELECT MAX(published) FROM meet WHERE id IN (${survivor.id}, ${loser.id})
+                  ) AND NOT EXISTS (
+                    SELECT 1 FROM data_fix_log
+                    WHERE fix = 'owner' AND kind = 'hide' AND id IN (${survivor.id}, ${loser.id})),
                   kept_public = (SELECT MAX(kept_public) FROM meet WHERE id IN (${survivor.id}, ${loser.id})),
                   (name, venue, start_date, end_date, edited, dates_from_print) = (
                     SELECT name, venue, start_date, end_date, edited, dates_from_print FROM meet

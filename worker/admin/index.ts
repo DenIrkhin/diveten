@@ -10,6 +10,7 @@ import {
   ownerHideStatement,
   publishManyStatements,
   resultsChanged,
+  resultsSexSql,
 } from "../db.ts";
 import { buildDiverMergeStatements } from "../diver-merge.ts";
 import { resolveLang } from "../i18n.ts";
@@ -215,12 +216,12 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
         "da.raw_name as aliasA_name",
         "da.diver_id as aliasA_diverId",
         "da.normalized as aliasA_normalized",
-        "d_a.sex as diverA_sex",
+        sql<string>`${sql.raw(resultsSexSql("d_a"))}`.as("diverA_sex"),
         "db_alias.id as aliasB_id",
         "db_alias.raw_name as aliasB_name",
         "db_alias.diver_id as aliasB_diverId",
         "db_alias.normalized as aliasB_normalized",
-        "d_b.sex as diverB_sex",
+        sql<string>`${sql.raw(resultsSexSql("d_b"))}`.as("diverB_sex"),
       ])
       .orderBy("c.score", "desc")
       .orderBy("c.id", "asc")
@@ -405,7 +406,13 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
           eb("d.display_name", "like", `%${q}%`),
         ]),
       )
-      .select(["d.id", "d.display_name", "d.sex", "d.hidden", "d.province"])
+      .select([
+        "d.id",
+        "d.display_name",
+        sql<string>`${sql.raw(resultsSexSql("d"))}`.as("sex"),
+        "d.hidden",
+        "d.province",
+      ])
       .distinct()
       .orderBy("d.display_name", "asc")
       .limit(51)

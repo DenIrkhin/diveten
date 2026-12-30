@@ -113,7 +113,7 @@ export function clubHome(rawClub: string): Province | null {
 
 // A national or international meet, wherever it is held.
 const NATIONAL =
-  /\b(national|nationals|nationaux|canada cup|coupe canada|canada games|jeux du canada|international|invitation internationale)\b/i;
+  /\b(national|nationals|nationaux|(canadian|cdn) masters|canada cup|coupe canada|canada games|jeux du canada|international|invitation internationale)\b/i;
 
 export function isNationalMeet(name: string): boolean {
   return NATIONAL.test(name);

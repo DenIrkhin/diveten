@@ -210,6 +210,19 @@ export function sumRowsWritten(results: D1Result[]): number {
   return total;
 }
 
+/**
+ * SQL for the sex of diver row `alias` as their results say it: F, M, or X for both; the stored
+ * value when no result names one. The stored value can lag behind the results: the province split
+ * (migration 0023) gave both records of a split the old record's.
+ */
+export function resultsSexSql(alias: string): string {
+  return `COALESCE((
+    SELECT CASE count(DISTINCT ev.sex) WHEN 1 THEN max(ev.sex) WHEN 2 THEN 'X' END
+    FROM entry_diver ed JOIN entry e ON e.id = ed.entry_id JOIN event ev ON ev.id = e.event_id
+    WHERE ed.diver_id = ${alias}.id AND ev.sex IN ('F', 'M')
+  ), ${alias}.sex)`;
+}
+
 export function buildSexRefreshQuery(
   db: Kysely<Database>,
   targetDiverSelect: RawBuilder<unknown>,

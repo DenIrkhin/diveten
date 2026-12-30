@@ -15,6 +15,7 @@ import {
   type Database,
   executeBatch,
   resultsChanged,
+  resultsSexSql,
   sumRowsWritten,
   toD1PreparedStatement,
 } from "./db.ts";
@@ -180,7 +181,7 @@ export async function mergeSameNamePair(
   const { aliasA, aliasB } = pair;
   const rows = await d1
     .prepare(
-      `SELECT da.id AS alias_id, da.raw_name, da.normalized, da.province, d.id AS diver_id, d.sex, d.display_name,
+      `SELECT da.id AS alias_id, da.raw_name, da.normalized, da.province, d.id AS diver_id, ${resultsSexSql("d")} AS sex, d.display_name,
          (SELECT MAX(COALESCE(m.end_date, m.start_date)) FROM entry_diver ed
             JOIN entry e ON e.id = ed.entry_id JOIN event ev ON ev.id = e.event_id
             JOIN meet m ON m.id = ev.meet_id WHERE ed.diver_id = d.id) AS last_date
