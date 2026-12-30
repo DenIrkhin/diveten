@@ -143,6 +143,25 @@ describe("WinDive reports", () => {
     // The third entry is cut off after three of its six dives.
     expect(refusals(booklet)).toEqual(["row has fewer dives than others of its event"]);
   });
+
+  test("leaves out a row whose points do not follow from five marks", async () => {
+    const text = (await fixture("windive")).replace(
+      "8.5   8.0   9.0   9.0   8.0",
+      "5.5   8.0   9.0   9.0   8.0",
+    );
+    const booklet = read(text);
+
+    expect(rows(booklet.events[0]).map((row) => row[1])).toEqual(["QUILLFEN, Bastian"]);
+    expect(refusals(booklet)).toContain("dive points do not follow from its marks and difficulty");
+  });
+
+  test("takes the marks of a dive flagged `x` as they stand", async () => {
+    const text = (await fixture("windive")).replace("       72.00", " x     72.00");
+    const booklet = read(text);
+
+    expect(booklet.events[0].entries[0].dives[1]).toMatchObject({ points: 72, penalty: 0 });
+    expect(booklet.events[0].entries).toHaveLength(2);
+  });
 });
 
 describe("DiveRecorder reports", () => {
@@ -231,10 +250,11 @@ Mens 3m Synchro Final
 1          SAMPLE Adam -- AAA
            SAMPLE Bert -- BBB
 101301B                                            3   2.0    8.0   8.0   8.0   8.0   8.0   8.0   8.0    40.0   48.00   48.00
- 201B                                              3   2.0    8.0   8.0   8.0   8.0   8.0   8.0   8.0    40.0   48.00   96.00
+ 201B                                              3   2.0    9.0   8.0   7.0   6.0   7.0   8.0   5.0   6.0   7.0   8.0   9.0    36.0   43.20   91.20
 `);
 
-    expect(rows(booklet.events[0])).toEqual([[1, "SAMPLE, Adam / SAMPLE, Bert", "", 96, 2]]);
+    // The second dive is by 11 judges: the middle mark of each diver's three, three of the last five.
+    expect(rows(booklet.events[0])).toEqual([[1, "SAMPLE, Adam / SAMPLE, Bert", "", 91.2, 2]]);
     expect(booklet.events[0].entries[0].dives.map((dive) => dive.code)).toEqual([
       "101B/301B",
       "201B",

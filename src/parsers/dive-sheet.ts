@@ -327,6 +327,26 @@ export function readHeading(lines: readonly string[]): Heading | string {
   };
 }
 
+/** The marks from `from` to `to` without the highest and lowest of them. */
+function middle(scores: readonly number[], from: number, to: number): number[] {
+  return scores
+    .slice(from, to)
+    .sort((a, b) => a - b)
+    .slice(1, -1);
+}
+
+/**
+ * A synchro dive scored by 11 judges (three for each diver's execution, then five for the pair, the
+ * ends of each group dropped) or by 5, who all count; other panels as in the booklets. The five
+ * marks that count are brought to three marks' worth.
+ */
+const sheetSynchroPoints: typeof expectedPoints = (scores, dd, penalty) => {
+  if (scores.length === 5) return expectedRipPoints(scores, dd, penalty);
+  if (scores.length !== 11) return expectedSynchroPoints(scores, dd, penalty);
+  const counted = [...middle(scores, 0, 3), ...middle(scores, 3, 6), ...middle(scores, 6, 11)];
+  return expectedRipPoints(counted, dd, penalty);
+};
+
 /**
  * The rules an individual dive can be scored by: three of the marks, or, as the 2005 world
  * championships did with seven judges, all but the highest and lowest, brought to three marks'
@@ -335,9 +355,7 @@ export function readHeading(lines: readonly string[]): Heading | string {
 const INDIVIDUAL_RULES: ReadonlyArray<typeof expectedPoints> = [
   expectedPoints,
   (scores, dd, penalty) =>
-    scores.length === 7
-      ? expectedRipPoints([...scores].sort((a, b) => a - b).slice(1, -1), dd, penalty)
-      : null,
+    scores.length === 7 ? expectedRipPoints(middle(scores, 0, 7), dd, penalty) : null,
 ];
 
 /**
@@ -365,13 +383,10 @@ function readEntry(
   if (divers === null) return "surname and first name not told apart";
   if (row.dives.length !== dives) return "row has fewer dives than others of its event";
   // Every dive of the entry follows the same rule.
-  const rule = (synchro ? [expectedSynchroPoints] : INDIVIDUAL_RULES).find((expect) =>
-    row.dives.every((dive) => {
-      const expected = expect(dive.scores, dive.dd, dive.penalty);
-      return expected === null || expected === dive.points;
-    }),
+  const follows = (synchro ? [sheetSynchroPoints] : INDIVIDUAL_RULES).some((expect) =>
+    row.dives.every((dive) => expect(dive.scores, dive.dd, dive.penalty) === dive.points),
   );
-  if (rule === undefined) return "dive points do not follow from its marks and difficulty";
+  if (!follows) return "dive points do not follow from its marks and difficulty";
   const before = table.round === "prelim" ? [] : (earlier.get(eventKey(table, divers)) ?? []);
   // Points carried in from an earlier round, where the running totals count them.
   const opening = row.dives[0].running - row.dives[0].points;
@@ -400,7 +415,7 @@ function readEntry(
       runningTotal: sum / 100,
       rankAfter: dive.rankAfter,
       performed: dive.points > 0 || dive.scores.some((score) => score > 0),
-      check: rule(dive.scores, dive.dd, dive.penalty) === null ? "skipped" : "ok",
+      check: "ok",
     });
   }
   let total = sum;

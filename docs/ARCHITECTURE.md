@@ -382,7 +382,8 @@ Parser rules taken from real booklets:
   for the DD or a glued first score were added without a version rise, so stored booklets are not
   re-read: they apply to new and changed booklets. So were, in hand-made lists, a club code glued to a
   surname with an apostrophe or a second capital, the Masters and Novice headings that divide two
-  lists, and Canadian Masters as a national meet. A new file that reprints a stored meet holding
+  lists, and Canadian Masters, World Series, World Cup, world championship and FINA meets as national or
+  international ones. A new file that reprints a stored meet holding
   one of those lines has another results fingerprint and becomes a second meet, and `parser_version`
   `1.12.0` does not show which of the two readings a file had.
 - The nightly run re-reads stored booklets first, then stores new booklets with the rows left, so after

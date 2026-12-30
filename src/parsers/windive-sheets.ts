@@ -99,13 +99,10 @@ export function readWinDive(pages: readonly Page[], sheet: Sheet): void {
       const tokens = rest.split(/\s+/);
       const scores = tokens.slice(0, judges);
       let next = judges;
-      // Platform reports print the level (`10m`), and an `x` marks two points off each mark.
+      // Platform reports print the level (`10m`). An `x` marks a deduction the printed marks
+      // already carry.
       if (/^\d{1,2}(?:\.\d)?m$/.test(tokens[next] ?? "")) next++;
-      let penalty = 0;
-      if (tokens[next] === "x") {
-        penalty = 2;
-        next++;
-      }
+      if (tokens[next] === "x") next++;
       const [points, place, ...after] = tokens.slice(next);
       if (rank !== undefined) {
         row = {
@@ -145,7 +142,7 @@ export function readWinDive(pages: readonly Page[], sheet: Sheet): void {
         code,
         dd: Number(dd),
         scores: scores.map(Number),
-        penalty,
+        penalty: 0,
         points: hundredths(Number(points)),
         running: hundredths(Number(running)),
         cut: false,
