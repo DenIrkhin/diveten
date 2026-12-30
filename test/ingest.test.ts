@@ -198,7 +198,7 @@ describe("ingest sources discovery and download", () => {
     expect(links).toContain("http://127.0.0.1:8791/explicit.pdf");
   });
 
-  test("archive year selection on diving.ca keeps links from 1998 on", async () => {
+  test("archive year selection on diving.ca keeps links from 1996 on", async () => {
     const html = `
       <html>
         <body>
@@ -208,14 +208,14 @@ describe("ingest sources discovery and download", () => {
           <a href="/files/championship.pdf">Championnat 2025</a>
           <!-- 2024: kept from the 2023-24 season on -->
           <a href="/wp-content/uploads/2024/03/old.pdf">Old 2024 Meet</a>
-          <!-- 2022: kept from the 1998-99 season on -->
+          <!-- 2022: kept from the 1996-97 season on -->
           <a href="/wp-content/uploads/2022/05/older.pdf">Old 2022 Meet</a>
           <!-- 2010: kept -->
           <a href="/wp-content/uploads/2010/11/first.pdf">First 2010 Meet</a>
-          <!-- 1998: kept -->
-          <a href="/wp-content/uploads/1998/10/oldest.pdf">First 1998 Meet</a>
-          <!-- 1997: skipped -->
-          <a href="/wp-content/uploads/1997/06/before.pdf">Old 1997 Meet</a>
+          <!-- 1996: kept -->
+          <a href="/wp-content/uploads/1996/10/oldest.pdf">First 1996 Meet</a>
+          <!-- 1995: skipped -->
+          <a href="/wp-content/uploads/1995/06/before.pdf">Old 1995 Meet</a>
           <!-- No year: skipped -->
           <a href="/files/rules.pdf">Rules</a>
         </body>
@@ -229,11 +229,11 @@ describe("ingest sources discovery and download", () => {
       { url: "https://diving.ca/wp-content/uploads/2024/03/old.pdf", newestYear: 2024 },
       { url: "https://diving.ca/wp-content/uploads/2022/05/older.pdf", newestYear: 2022 },
       { url: "https://diving.ca/wp-content/uploads/2010/11/first.pdf", newestYear: 2010 },
-      { url: "https://diving.ca/wp-content/uploads/1998/10/oldest.pdf", newestYear: 1998 },
+      { url: "https://diving.ca/wp-content/uploads/1996/10/oldest.pdf", newestYear: 1996 },
     ]);
 
     const later = await extractPdfLinksFromHtml(
-      `<a href="/files/worlds.pdf">Mondiaux 2027</a><a href="/uploads/1997/old.pdf">Old</a>`,
+      `<a href="/files/worlds.pdf">Mondiaux 2027</a><a href="/uploads/1995/old.pdf">Old</a>`,
       "https://diving.ca/archive",
       false,
     );
@@ -877,7 +877,7 @@ describe("ingest sources discovery and download", () => {
       { path: "/saison-20212022", startYear: 2021 },
       { path: "/saison-2025-ancienne", startYear: 2025 },
       { path: "/saison-20102011", startYear: 2010 },
-      { path: "/saison-19971998", startYear: 1997 },
+      { path: "/saison-19951996", startYear: 1995 },
       { path: "/saison-20282029", startYear: 2028 },
     ];
     const { pages, seasons } = await expandSeasonIndex(
@@ -925,7 +925,7 @@ describe("ingest sources discovery and download", () => {
         if (url.pathname === "/index") {
           if (mode === "error") return new Response("Boom", { status: 500 });
           return new Response(
-            `<a href="/saison-19961997">1996-1997</a><a href="/saison-20282029">2028-2029</a>`,
+            `<a href="/saison-19941995">1994-1995</a><a href="/saison-20282029">2028-2029</a>`,
             { headers: { "content-type": "text/html" } },
           );
         }
@@ -941,7 +941,7 @@ describe("ingest sources discovery and download", () => {
     await expect(
       expandSeasonIndex([index], index, true, undefined, new Date("2026-11-25T12:00:00Z")),
     ).rejects.toThrow(
-      "No season page in supported range 1998-1999 to 2027-2028 found on 127.0.0.1",
+      "No season page in supported range 1996-1997 to 2027-2028 found on 127.0.0.1",
     );
   });
 
@@ -3364,12 +3364,12 @@ describe("ingest --reread of stored booklets", () => {
       expect(results).toEqual([{ province: "ON", published: 0 }]);
     });
 
-    test("booklets dated before 1 September 1998 are read but never stored", async () => {
-      const printemps = booklet("Printemps", "1998-08-15", "1998-08-16");
-      const rentree = booklet("Rentree", "1998-09-01", "1998-09-02");
-      const automne = booklet("Automne", "1998-09-02", "1998-09-03");
+    test("booklets dated before 1 September 1996 are read but never stored", async () => {
+      const printemps = booklet("Printemps", "1996-08-15", "1996-08-16");
+      const rentree = booklet("Rentree", "1996-09-01", "1996-09-02");
+      const automne = booklet("Automne", "1996-09-02", "1996-09-03");
       const sansDate = booklet("Sans date", "", "");
-      expect(parseIssBooklet(printemps.text).meet.startDate).toBe("1998-08-15");
+      expect(parseIssBooklet(printemps.text).meet.startDate).toBe("1996-08-15");
       expect(parseIssBooklet(sansDate.text).meet.startDate).toBeNull();
       sitePages.set("/s/hors-saison.pdf", printemps.bytes);
       sitePages.set("/s/premier-jour.pdf", rentree.bytes);
@@ -4958,7 +4958,7 @@ describe("calendar season range at index expansion (A5)", () => {
     };
   }
 
-  test("1 September 2026 keeps 1998-1999 and 2027-2028 and skips 1997-1998 and 2028-2029, by slug and by heading", async () => {
+  test("1 September 2026 keeps 1996-1997 and 2027-2028 and skips 1995-1996 and 2028-2029, by slug and by heading", async () => {
     const requested: string[] = [];
     const bySlug = await expandSeasonIndex(
       [`${FAKE_BASE}/index`],
@@ -4967,7 +4967,7 @@ describe("calendar season range at index expansion (A5)", () => {
       injectedHttp(
         indexRouter(
           {
-            "/index": ["19971998", "19981999", "20272028", "20282029"]
+            "/index": ["19951996", "19961997", "20272028", "20282029"]
               .map((slug) => `<a href="/saison-${slug}">S</a>`)
               .join(""),
           },
@@ -4977,17 +4977,17 @@ describe("calendar season range at index expansion (A5)", () => {
       SEP_1,
       [],
     );
-    expect(bySlug.seasons.map((s) => s.season)).toEqual(["2027-2028", "1998-1999"]);
+    expect(bySlug.seasons.map((s) => s.season)).toEqual(["2027-2028", "1996-1997"]);
     // Out-of-range slugs got no request at all; the slugs needed none.
     expect(requested).toEqual(["/index"]);
     const slugOutOfRangeRequests = requested.filter(
-      (p) => p.includes("1997") || p.includes("2028-2029") || p.includes("20282029"),
+      (p) => p.includes("1995") || p.includes("2028-2029") || p.includes("20282029"),
     ).length;
 
     const headingRequested: string[] = [];
     const headings: Record<string, string> = {
-      "/saison-p-a": "<h1>SAISON 1997-1998</h1>",
-      "/saison-p-b": "<h1>SAISON 1998-1999</h1>",
+      "/saison-p-a": "<h1>SAISON 1995-1996</h1>",
+      "/saison-p-b": "<h1>SAISON 1996-1997</h1>",
       "/saison-p-c": "<h1>SAISON 2027-2028</h1>",
       "/saison-p-d": "<h1>SAISON 2028-2029</h1>",
     };
@@ -5009,11 +5009,11 @@ describe("calendar season range at index expansion (A5)", () => {
       SEP_1,
       [],
     );
-    expect(byHeading.seasons.map((s) => s.season)).toEqual(["2027-2028", "1998-1999"]);
+    expect(byHeading.seasons.map((s) => s.season)).toEqual(["2027-2028", "1996-1997"]);
     // Heading pages are read to learn their year; rejected ones are not kept.
     expect(headingRequested.sort()).toEqual(["/index", ...Object.keys(headings)].sort());
     const headingsOutOfRangeKept = byHeading.seasons.filter(
-      (s) => s.startYear < 1998 || s.startYear > 2027,
+      (s) => s.startYear < 1996 || s.startYear > 2027,
     ).length;
     expect(headingsOutOfRangeKept).toBe(0);
 
@@ -5027,13 +5027,13 @@ describe("calendar season range at index expansion (A5)", () => {
       [
         { path: "/a-2028", startYear: 2028 },
         { path: "/a-2027", startYear: 2027 },
-        { path: "/a-1998", startYear: 1998 },
-        { path: "/a-1997", startYear: 1997 },
+        { path: "/a-1996", startYear: 1996 },
+        { path: "/a-1995", startYear: 1995 },
       ],
     );
-    expect(archive.seasons.map((s) => s.startYear)).toEqual([2027, 2026, 1998]);
+    expect(archive.seasons.map((s) => s.startYear)).toEqual([2027, 2026, 1996]);
 
-    a5.min = 1998;
+    a5.min = 1996;
     a5.maxAtSep2026 = Math.max(...bySlug.seasons.map((s) => s.startYear));
     a5.slugOutOfRangeRequests = slugOutOfRangeRequests;
     a5.headingsOutOfRangeKept = headingsOutOfRangeKept;
@@ -5068,7 +5068,7 @@ describe("calendar season range at index expansion (A5)", () => {
       const apiRes = await apiResponse(api, req);
       if (apiRes) return apiRes;
       return indexRouter(
-        { "/index": `<a href="/saison-19961997">S</a><a href="/saison-20282029">S</a>` },
+        { "/index": `<a href="/saison-19941995">S</a><a href="/saison-20282029">S</a>` },
         requested,
       )(req);
     };
@@ -5076,7 +5076,7 @@ describe("calendar season range at index expansion (A5)", () => {
       ["--local", "--api-url", FAKE_BASE, "--season-index", `${FAKE_BASE}/index`],
       { http: injectedHttp(router) },
     );
-    await expect(failure).rejects.toThrow("No season page in supported range 1998-1999 to");
+    await expect(failure).rejects.toThrow("No season page in supported range 1996-1997 to");
     expect(api.calls).not.toContain("PUT /api/ingest/calendar");
     expect(requested).toEqual(["/index"]);
     a5.noValidSeason = "failed";

@@ -15,7 +15,7 @@ const served = (html: string) =>
 const EMPTY_LIST = page("meet").replace(/<tr bgcolor='#9CC5E0'>[\s\S]*<\/tr>/, "");
 const MEET: DpcMeet = [700, 9001, "2024-03-01"];
 const EMPTY_MEET: DpcMeet = [701, 9002, "2024-02-01"];
-const OLD_MEET: DpcMeet = [12, 40, "1997-05-01"];
+const OLD_MEET: DpcMeet = [12, 40, "1995-05-01"];
 /** A meet whose one event page is gone. */
 const BROKEN_MEET: DpcMeet = [702, 9003, "2024-04-01"];
 const BROKEN_LIST = page("meet").replace("id=11", "id=13");
