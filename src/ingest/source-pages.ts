@@ -4,10 +4,10 @@
 // (`extractPdfLinksFromHtml`).
 export const SEASON_INDEX_PAGE = "https://www.plongeon.qc.ca/competitions-resultats";
 /**
- * Oldest season read, by start year: 1998 reads 1998-1999 and every later season. Which meets
+ * Oldest season read, by start year: 1996 reads 1996-1997 and every later season. Which meets
  * publish by themselves is the Worker's own rule (`NEVER_AUTO_PUBLISH_BEFORE`).
  */
-export const FIRST_SEASON_START_YEAR = 1998;
+export const FIRST_SEASON_START_YEAR = 1996;
 
 /**
  * Inclusive start-year range of calendar seasons: `FIRST_SEASON_START_YEAR` through the current
@@ -233,6 +233,48 @@ const OTHER_BOOKLETS: readonly string[] = [
 ];
 
 /**
+ * Hand-made result lists and workbooks of BC Diving that no results page links. They print no
+ * venue, so their meets wait for the owner.
+ */
+const RESULT_LISTS: readonly string[] = [
+  "https://www.bcdiving.ca/wp-content/uploads/2026/01/Candy-Cane-2025-Results.pdf",
+  "https://www.bcdiving.ca/wp-content/uploads/2024/04/2024BEVBOYSFINALRESULTS.xlsx",
+  "https://www.bcdiving.ca/wp-content/uploads/2025/02/2024-Candy-Cane-Registration-and-Schedule-Results.pdf",
+  "https://www.bcdiving.ca/wp-content/uploads/2024/07/Irene-MacDonald-LTDMasters-results-2024.pdf",
+  "https://www.bcdiving.ca/wp-content/uploads/2024/01/Copy-of-BEVBOYSFINALRESULTS-1.xlsx",
+  "https://www.bcdiving.ca/wp-content/uploads/2024/01/Candy-Cane-2023-Results.pdf",
+  "https://www.bcdiving.ca/wp-content/uploads/2021/08/Irene-Novice-results.pdf",
+  "https://www.bcdiving.ca/wp-content/uploads/2021/04/SPRING-KICKOFF-FINAL-RESULTS.xlsx",
+  "https://www.bcdiving.ca/wp-content/uploads/2021/03/Virtual-Candy-Cane-2020-Results.xlsx",
+  "https://www.bcdiving.ca/wp-content/uploads/2020/02/2020-Novice-Masters.pdf",
+  "https://www.bcdiving.ca/wp-content/uploads/2019/07/2019-Irene-MacDonald-Results-LTD.pdf",
+  "https://www.bcdiving.ca/wp-content/uploads/2018/04/Copy-of-RIPTECH_FIESTA_MAY_12_2018_RESULTS.xlsx",
+  "https://www.bcdiving.ca/wp-content/uploads/2018/06/Irene-MacDonald-Masters-2018-Masters.pdf",
+  "https://www.bcdiving.ca/wp-content/uploads/2018/01/Copy-of-Riptech_Results_Dec_2.xlsx",
+  "https://www.bcdiving.ca/wp-content/uploads/2010/10/Irene-MacDonald-Memorial-2017.pdf",
+  "https://www.bcdiving.ca/wp-content/uploads/2018/01/2017-BC-Games-trials-Results.xlsx",
+  "https://www.bcdiving.ca/wp-content/uploads/2010/10/2016-Irene-MacDonald-Memorial-Results.pdf",
+  "https://www.bcdiving.ca/wp-content/uploads/2015/02/2015-BCWP-Tier-2-results.pdf",
+  "https://www.bcdiving.ca/wp-content/uploads/2010/10/Results-2015iDiveSpringInvReg.xlsx",
+  "https://www.bcdiving.ca/wp-content/uploads/2015/05/Riptech-results-2015.xlsx",
+  "https://www.bcdiving.ca/wp-content/uploads/2010/10/2015-IMac-Results-Tier-2.pdf",
+  "https://www.bcdiving.ca/wp-content/uploads/2010/10/Candy-Cane-Meet-Registration-with-fees.xlsx",
+  "https://www.bcdiving.ca/wp-content/uploads/2014/07/Kamloops-2014-results.xlsx",
+  "https://www.bcdiving.ca/wp-content/uploads/2014/06/2014-BC-Winter-Provincials-Tier-2-results.pdf",
+  "https://www.bcdiving.ca/wp-content/uploads/2014/07/Irene-Mac-Tier-2-Masters-2014.pdf",
+  "https://www.bcdiving.ca/wp-content/uploads/2014/07/Irene-Mac-T3-results-2014.pdf",
+  "https://www.bcdiving.ca/wp-content/uploads/2010/10/Riptech-Dive-Club-meet-results.pdf",
+  "https://www.bcdiving.ca/wp-content/uploads/2010/10/Irene-Mac-Results-2012-Masters.pdf",
+  "https://www.bcdiving.ca/wp-content/uploads/2010/10/WRTiermeetresults2012T2.pdf",
+  "https://www.bcdiving.ca/wp-content/uploads/2010/10/Copyof2012BCWinterProvincialsTier-2-results.pdf",
+  "https://www.bcdiving.ca/wp-content/uploads/2010/10/Cdn-Masters2011-results.pdf",
+  "https://www.bcdiving.ca/wp-content/uploads/2010/10/CANDY-CANE-RESULTS.xlsx",
+  "https://www.bcdiving.ca/wp-content/uploads/2010/10/CandyCaneTiermeetresults11.pdf",
+  "https://www.bcdiving.ca/wp-content/uploads/2017/05/Riptech-Fiesta-Results.xlsx",
+  "https://www.bcdiving.ca/wp-content/uploads/2010/10/Riptech-Invitational-Nov-21.xlsx",
+];
+
+/**
  * Booklets of seasons before 2010-11, of national meets and meets outside Ontario: Internet Archive
  * copies and club uploads. Their meets never publish by themselves. A pass reads them after the newer listed ones.
  */
@@ -352,6 +394,58 @@ const OLDER_BOOKLETS: readonly string[] = [
 ];
 
 /**
+ * Internet Archive copies of provincial, national and international result lists, back to 1996-97,
+ * none of an Ontario meet. A pass reads them after the booklets, so those get the time for archived
+ * copies first.
+ */
+const ARCHIVED_LISTS: readonly string[] = [
+  "https://web.archive.org/web/20060108031232id_/http://www.bcdiving.ca/pdf/2005%20Kamloops%20Invitational.pdf",
+  "https://web.archive.org/web/20160722232956id_/http://www.diving.ca/en/images/pdf/competitions/2005/intl.nat/2005_jr_panams.pdf",
+  "https://web.archive.org/web/20160722233204id_/http://www.diving.ca/en/images/pdf/competitions/2003/intl.nat/gpsuperfinal2003.pdf",
+  "https://web.archive.org/web/20160722233148id_/http://www.diving.ca/en/images/pdf/competitions/2003/intl.nat/gpitaly2003.pdf",
+  "https://web.archive.org/web/20160825035121id_/http://www.diving.ca/en/images/pdf/competitions/2003/prov.loc/2003bcsummerchamp.pdf",
+  "https://web.archive.org/web/20160722233145id_/http://www.diving.ca/en/images/pdf/competitions/2003/intl.nat/canada-us-challenge2003.pdf",
+  "https://web.archive.org/web/20030803094537id_/http://diving.ca:80/new_layout/competitions/2003/national/2003winter.pdf",
+  "https://web.archive.org/web/20160722233217id_/http://www.diving.ca/en/images/pdf/competitions/2003/intl.nat/junior%20pan%20am%20games%202003.pdf",
+  "https://web.archive.org/web/20160722233231id_/http://www.diving.ca/en/images/pdf/competitions/2002/intl.nat/xian%20city2002.pdf",
+  "https://web.archive.org/web/20160722233228id_/http://www.diving.ca/en/images/pdf/competitions/2002/intl.nat/montreal2002.pdf",
+  "https://web.archive.org/web/20160722233222id_/http://www.diving.ca/en/images/pdf/competitions/2002/intl.nat/rostock2002.pdf",
+  "https://web.archive.org/web/20160722233221id_/http://www.diving.ca/en/images/pdf/competitions/2002/intl.nat/southport2002.pdf",
+  "https://web.archive.org/web/20160722233235id_/http://www.diving.ca/en/images/pdf/competitions/2002/intl.nat/2002%20speedo%20junior%20nationals.pdf",
+  "https://web.archive.org/web/20160825035151id_/http://www.diving.ca/en/images/pdf/competitions/2002/prov.loc/2002stingresults.pdf",
+  "https://web.archive.org/web/20160722233233id_/http://www.diving.ca/en/images/pdf/competitions/2002/intl.nat/2002%20summer%20senior%20national%20championships.pdf",
+  "https://web.archive.org/web/20160722233225id_/http://www.diving.ca/en/images/pdf/competitions/2002/intl.nat/2002%20winter%20senior%20national%20championships.pdf",
+  "https://web.archive.org/web/20160722233242id_/http://www.diving.ca/en/images/pdf/competitions/2002/prov.loc/championnatprovincialjuniorexocetwomen.pdf",
+  "https://web.archive.org/web/20030829033048id_/http://www.diving.ca:80/francais/new_layout/competitions/2002/international/Can-US.pdf",
+  "https://web.archive.org/web/20160722233241id_/http://www.diving.ca/en/images/pdf/competitions/2002/prov.loc/championnatprovincialjuniorexocetmen.pdf",
+  "https://web.archive.org/web/20160722233326id_/http://www.diving.ca/en/images/pdf/competitions/1999-1997/xii-junior-diving-championships-1999.pdf",
+  "https://web.archive.org/web/20160722233321id_/http://www.diving.ca/en/images/pdf/competitions/1999-1997/comunidad-de-madrid-1999.pdf",
+  "https://web.archive.org/web/20160722233318id_/http://www.diving.ca/en/images/pdf/competitions/1999-1997/torneo-internacional-de-clavados-1999.pdf",
+  "https://web.archive.org/web/20160722233317id_/http://www.diving.ca/en/images/pdf/competitions/1999-1997/finausa-diving-grand-prix-1999.pdf",
+  "https://web.archive.org/web/20160722233319id_/http://www.diving.ca/en/images/pdf/competitions/1999-1997/hong-kong-international-1999.pdf",
+  "https://web.archive.org/web/20160722233310id_/http://www.diving.ca/en/images/pdf/competitions/1999-1997/canon-xi-fina-diving-world-cup-1999.pdf",
+  "https://web.archive.org/web/20160722233311id_/http://www.diving.ca/en/images/pdf/competitions/1999-1997/fina-southern-cross-diving-grand-prix-1999.pdf",
+  "https://web.archive.org/web/20160722233320id_/http://www.diving.ca/en/images/pdf/competitions/1999-1997/international-youth-diving-meet-germany-1999.pdf",
+  "https://web.archive.org/web/20160722233315id_/http://www.diving.ca/en/images/pdf/competitions/1999-1997/spring-swallows-russia-1999.pdf",
+  "https://web.archive.org/web/20160722233325id_/http://www.diving.ca/en/images/pdf/competitions/1999-1997/international-de-roma-italy-1999.pdf",
+  "https://web.archive.org/web/20160722233314id_/http://www.diving.ca/en/images/pdf/competitions/1999-1997/international-springertag-1999.pdf",
+  "https://web.archive.org/web/20160722233316id_/http://www.diving.ca/en/images/pdf/competitions/1999-1997/canada-cupfina-diving-1999.pdf",
+  "https://web.archive.org/web/20160722233319id_/http://www.diving.ca/en/images/pdf/competitions/1999-1997/great-britain-international-1999.pdf",
+  "https://web.archive.org/web/20160722233326id_/http://www.diving.ca/en/images/pdf/competitions/1999-1997/xiii-pan-american-games-1999.pdf",
+  "https://web.archive.org/web/20160722233327id_/http://www.diving.ca/en/images/pdf/competitions/1999-1997/2nd-fina-diving-grand-prix-super-final-1999.pdf",
+  "https://web.archive.org/web/20160722233323id_/http://www.diving.ca/en/images/pdf/competitions/1999-1997/fina-diving-grand-prix-swedish-cup-1999.pdf",
+  "https://web.archive.org/web/20160722233324id_/http://www.diving.ca/en/images/pdf/competitions/1999-1997/1999-volksbank-diving-grand-prix-results-austria.pdf",
+  "https://web.archive.org/web/20160722233329id_/http://www.diving.ca/en/images/pdf/competitions/1999-1997/international-springertag-1998.pdf",
+  "https://web.archive.org/web/20160722233332id_/http://www.diving.ca/en/images/pdf/competitions/1999-1997/xii-can-am-mex-age-group-championships-1998.pdf",
+  "https://web.archive.org/web/20160722233328id_/http://www.diving.ca/en/images/pdf/competitions/1999-1997/viiith-fina-world-aquatic-championship-1998.pdf",
+  "https://web.archive.org/web/20160722233330id_/http://www.diving.ca/en/images/pdf/competitions/1999-1997/international-youth-diving-meet-germany-1998.pdf",
+  "https://web.archive.org/web/20160722233330id_/http://www.diving.ca/en/images/pdf/competitions/1999-1997/hungarian-diving-grand-prix-1998.pdf",
+  "https://web.archive.org/web/20160722233331id_/http://www.diving.ca/en/images/pdf/competitions/1999-1997/volksbank-diving-grand-prix-1998.pdf",
+  "https://web.archive.org/web/20160722233335id_/http://www.diving.ca/en/images/pdf/competitions/1999-1997/international-youth-diving-meet-1997.pdf",
+  "https://web.archive.org/web/20160722233333id_/http://www.diving.ca/en/images/pdf/competitions/1999-1997/husky-canada-cup-1997.pdf",
+];
+
+/**
  * Every booklet listed by its address. A run over the default source pages reads them after those
  * pages' links, in this order. A listed address may be downloaded whatever its host; its host is
  * not a source host.
@@ -359,5 +453,7 @@ const OLDER_BOOKLETS: readonly string[] = [
 export const LISTED_BOOKLETS: readonly string[] = [
   ...ONTARIO_BOOKLETS,
   ...OTHER_BOOKLETS,
+  ...RESULT_LISTS,
   ...OLDER_BOOKLETS,
+  ...ARCHIVED_LISTS,
 ];

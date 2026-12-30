@@ -6,7 +6,10 @@
   it is published. A row is stored only when its round scores add up to its printed totals. A table
   that prints no totals, a row that cannot be told apart, and a name or club printed over two lines
   are left out and listed as problems of the meet.
-- The nightly also reads seasons from 1998-99 on: older results booklets outside Ontario and older
+- The nightly also reads hand-made result lists and workbooks that no results page links, none of an
+  Ontario meet: BC Diving's uploads and archived provincial, national and international lists. A file of BC
+  Diving's that names no province counts as British Columbia's.
+- The nightly also reads seasons from 1996-97 on: older results booklets outside Ontario and older
   meets of the federation's database. A meet that starts before September 2010 is never published by
   itself, in any province; the owner publishes it in admin.
 - Results published as an Excel or Word file are now read the same way as a hand-made list, when a
