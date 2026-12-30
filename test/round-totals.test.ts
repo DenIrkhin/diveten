@@ -60,8 +60,8 @@ ${THREE}
    2.     SAMPLE,BEN        BBB             190.00    190.00[2]   140.00[2]  1330.00[2]`);
 
     expect(booklet.events.map((e) => [e.ageGroup, e.entries.length])).toEqual([
-      ["C Group", 1],
-      ["C Group", 1],
+      ["C", 1],
+      ["C", 1],
     ]);
     expect(booklet.problems).toEqual([
       { line: 7, reason: "round scores do not add up to the total" },
@@ -83,6 +83,24 @@ ${THREE}
       "SAMPLE, BEA",
     ]);
     expect(reasons(booklet)).toEqual(["row under no table that can be read"]);
+  });
+
+  test("goes on with a table whose header is printed again, and drops one printed twice", () => {
+    const table = (rows: string) => `Women 10m
+   Rank   Name              Country     Finals       Total
+${rows}`;
+    const first = `   1.     EXAMPLE,ANNA      AAA         300.00    300.00[1]`;
+    const second = `   2.     SAMPLE,BEA        BBB         280.00    280.00[2]`;
+
+    const continued = read(`${table(first)}\n\f${TITLE}\n${table(second)}`);
+    expect(continued.problems).toEqual([]);
+    expect(continued.events.map((e) => e.entries.map((entry) => entry.rank))).toEqual([[1, 2]]);
+
+    const twice = read(
+      `${table(`${first}\n${second}`)}\n\f${TITLE}\n${table(`${first}\n${second}`)}`,
+    );
+    expect(twice.events).toHaveLength(1);
+    expect(reasons(twice)).toEqual(["event printed twice"]);
   });
 
   test("reads a synchro pair only under a heading that says synchro", () => {

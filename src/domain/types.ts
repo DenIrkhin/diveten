@@ -92,7 +92,8 @@ export interface BookletEntry {
   /**
    * Points a final starts from: its first running total minus the first dive's points, or, on
    * points-only lines, the printed total minus the dives when that matches the diver's prelim (all
-   * of it, half of it, or its first dives).
+   * of it, half of it, or its first dives). In a summary by rounds, which prints no dives, what a
+   * semi-final's or final's total holds from earlier rounds.
    */
   carriedTotal: number;
   dives: BookletDive[];

@@ -32,7 +32,7 @@ import type {
  * Longest line read; a longer one is reported. Wider than a booklet's, as a sheet's side-by-side
  * tables are padded to their columns.
  */
-const MAX_LINE_LENGTH = 1024;
+export const MAX_LINE_LENGTH = 1024;
 /** Unread scored lines allowed per 10 rows read. */
 const MAX_UNREAD_PER_TEN = 1;
 
@@ -906,7 +906,7 @@ function markedBoard(line: string, columns: BoardColumns): Board {
  * Whether every event's places follow its totals: a better place never has a lower total, and one
  * place is shared only by equal totals. Two events read as one fail this.
  */
-function ordered(entries: readonly BookletEntry[]): boolean {
+export function ordered(entries: readonly BookletEntry[]): boolean {
   const ranked = entries
     .filter((entry) => entry.status === "ranked")
     .sort((a, b) => a.rank - b.rank || b.total - a.total);

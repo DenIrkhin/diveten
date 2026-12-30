@@ -8,13 +8,14 @@ import type {
   Round,
   Sex,
 } from "../domain/types.ts";
+import { MAX_LINE_LENGTH, ordered } from "./result-list.ts";
 
 // Reads a meet summary that prints one table per event with a column for each round, as printed by
 // `pdftotext -layout`:
 //
 //   MEN 3M
-//   Rank  Name            Country  Preliminaries  Total         Finals     Total
-//   1.    NEWBERY,ROBERT  AUS             395.40  395.40[2]     396.24[1]  791.64[1]
+//   Rank  Name          Country  Preliminaries  Total         Finals     Total
+//   1.    EXAMPLE,ADAM  AAA             300.10  300.10[2]     310.20[1]  610.30[1]
 //
 // A row prints the round's score and the total after it, round by round from the left. Each round
 // becomes an event of its own, holding the total and the place in brackets printed for it; such
@@ -88,7 +89,7 @@ function readHeading(text: string): Heading | null {
   const word = age?.[3];
   const ageGroup =
     letter !== undefined
-      ? `${letter.toUpperCase()} Group`
+      ? letter.toUpperCase()
       : word !== undefined
         ? word[0].toUpperCase() + word.slice(1).toLowerCase()
         : "";
@@ -275,19 +276,6 @@ function unclearRounds({ rounds, rows }: Table): string | null {
   return null;
 }
 
-/** A better place never has a lower total, and one place is shared only by equal totals. */
-function ordered(entries: readonly BookletEntry[]): boolean {
-  const ranked = entries
-    .filter((entry) => entry.status === "ranked")
-    .sort((a, b) => a.rank - b.rank || b.total - a.total);
-  return ranked.every(
-    (entry, i) =>
-      i === 0 ||
-      (entry.total <= ranked[i - 1].total &&
-        (entry.rank !== ranked[i - 1].rank || entry.total === ranked[i - 1].total)),
-  );
-}
-
 function readMeet(lines: readonly string[], dated: number, above: readonly string[]): BookletMeet {
   const [, y1, m1, d1, y2, m2, d2] = DATES.exec(lines[dated]) ?? [];
   const start = `${y1}-${m1.padStart(2, "0")}-${d1.padStart(2, "0")}`;
@@ -305,7 +293,13 @@ function readMeet(lines: readonly string[], dated: number, above: readonly strin
  * is not one: it lacks the dated title or the `Rank Name Club|Country` header such a file prints.
  */
 export function parseRoundTotals(text: string): ParsedBooklet | null {
-  const lines = text.split("\n").map((line) => line.replace(/\f/g, "").trimEnd());
+  const tooLong: BookletProblem[] = [];
+  const lines = text.split("\n").map((raw, index) => {
+    const line = raw.replace(/\f/g, "").trimEnd();
+    if (line.length <= MAX_LINE_LENGTH) return line;
+    tooLong.push({ line: index + 1, reason: `line too long: ${line.length} characters` });
+    return "";
+  });
   const dated = lines.findIndex((line) => DATES.test(line));
   if (dated < 0 || !lines.some((line) => HEADER.test(line))) return null;
   // The title lines every page prints over its dates.
@@ -314,7 +308,7 @@ export function parseRoundTotals(text: string): ParsedBooklet | null {
     .map((line) => line.replace(/\s+/g, " ").trim())
     .filter((line) => line !== "");
   const meet = readMeet(lines, dated, titles);
-  const problems: BookletProblem[] = [];
+  const problems: BookletProblem[] = [...tooLong];
   const events: BookletEvent[] = [];
   if (meet.name === "") {
     return { meet, events, problems: [{ line: dated + 1, reason: "no meet name" }] };
@@ -383,6 +377,20 @@ export function parseRoundTotals(text: string): ParsedBooklet | null {
         continue;
       }
       const place = Number(row[1]);
+      // A page that prints the header again goes on with the table before it: the same heading and
+      // columns, and the next place.
+      if (table.seen === 0 && place > 1) {
+        const before: Table | undefined = tables[tables.length - 2];
+        if (
+          before?.heading.title === table.heading.title &&
+          before.rounds.join() === table.rounds.join() &&
+          place >= before.last &&
+          place <= before.seen + 1
+        ) {
+          tables.pop();
+          table = before;
+        }
+      }
       // Places run on down a table, over a page break too. Another event's rows start over.
       if (place < table.last || place > table.seen + 1) {
         problems.push({ line: no, reason: "row under no table that can be read" });
@@ -440,14 +448,10 @@ export function parseRoundTotals(text: string): ParsedBooklet | null {
         });
       }
       if (entries.length === 0) continue;
+      // A table that starts over is another event of the same kind, unless it prints the same rows.
       const key = `${heading.sex} ${heading.apparatus} ${heading.ageGroup} ${round}`;
       const before = current.get(key);
-      const restarts =
-        before?.entries.some((entry) => entry.rank === 1) === true &&
-        entries.some((entry) => entry.rank === 1);
-      if (before !== undefined && !restarts) {
-        before.entries.push(...entries);
-      } else if (
+      if (
         before?.entries.length === entries.length &&
         entries.every(
           (entry, at) =>
