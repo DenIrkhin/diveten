@@ -14,6 +14,7 @@ import {
   sleepWithSignal,
 } from "../ingest/http.ts";
 import { type IngestSummary, notPdfOverBound } from "../ingest/index.ts";
+import type { StoredRowChecks } from "../src/domain/stored-rows.ts";
 import { DAILY_INGEST_ROW_BUDGET } from "../src/ingest/budget.ts";
 
 export const PRODUCTION_API_URL = "https://diveten.com";
@@ -816,6 +817,23 @@ export interface PublishSummary {
   outOfScopeReasons: Record<string, number>;
   reasons: Record<string, number>;
   heldMeets: { slug: string; name: string; reasons: string[] }[];
+  /** Counts over stored rows; null when the reply carries none, so they stay unverified. */
+  storedRows: StoredRowChecks | null;
+}
+
+function isStoredRowChecks(value: unknown): value is StoredRowChecks {
+  if (typeof value !== "object" || value === null) return false;
+  const { ownerHidden, hiddenPublic, splitRecords, splitSexMismatch } = value as Record<
+    string,
+    unknown
+  >;
+  return [ownerHidden, hiddenPublic, splitRecords, splitSexMismatch].every(isCount);
+}
+
+/** The log line for the stored-row counts, saying what each one covers. */
+export function formatStoredRows(checks: StoredRowChecks | null): string {
+  if (checks === null) return "Stored rows: unverified, the publish reply carried no counts";
+  return `Stored rows: ${checks.hiddenPublic} public of ${checks.ownerHidden} meets a person unpublished; ${checks.splitSexMismatch} with a stored sex unlike their results of ${checks.splitRecords} province-split records`;
 }
 
 /** Reasons a report names before it says `+<k> more`. */
@@ -1351,6 +1369,7 @@ export async function publishReadyMeets(
         outOfScopeReasons,
         reasons,
         heldMeets,
+        storedRows: isStoredRowChecks(body.storedRows) ? body.storedRows : null,
       } as PublishSummary;
     },
     { ...httpOpts, signal, timeoutMs: Math.min(httpOpts.timeoutMs ?? 120_000, 120_000) },
@@ -1866,6 +1885,7 @@ async function executeOwnedRun(params: {
       await logLine(`Publish: ${formatPublishCounts(publishSummary)}`);
       const leftAlone = formatLeftAlone(publishSummary);
       if (leftAlone !== null) await logLine(`Left alone: ${leftAlone}`);
+      await logLine(formatStoredRows(publishSummary.storedRows));
       for (const held of publishSummary.heldMeets) {
         await logLine(`Held ${held.slug} (${held.name}): ${held.reasons.join(", ")}`);
       }

@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- Each import's log now counts, without naming anyone, public meets the owner had hidden and
+  province-split records stored with another sex than their results show.
 - A meet the owner unpublished stays unpublished when a re-read finds it is the same meet as a public
   one and makes the two into one, and the server log says so. A meet only held for Ontario or marked
   as a second copy never hides a public one.
