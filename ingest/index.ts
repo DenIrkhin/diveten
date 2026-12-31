@@ -1091,6 +1091,11 @@ export async function runIngest(
       ...http,
       dailyBudgetCode: INGEST_DAILY_WRITE_BUDGET_CODE,
     };
+    // The pairing writes follow the long fresh read, when D1 is likeliest to refuse.
+    const pairingHttp: HttpRetryOptions = {
+      retryDelaysMs: D1_RETRY_DELAYS_MS,
+      ...mutationHttp,
+    };
 
     // Parser diagnostics go to stderr: line numbers and reason counts, never names.
     const reportProblems = (sha256: string, booklet: ParsedBooklet) => {
@@ -1694,7 +1699,7 @@ export async function runIngest(
             token: opts.token,
             accessHeaders: opts.accessHeaders,
             accessProtected: !opts.local,
-            http: mutationHttp,
+            http: pairingHttp,
           });
         } catch (err) {
           throw new Error(`French-name pass failed: ${formatSafeError(err, opts.token)}`);
@@ -1744,7 +1749,7 @@ export async function runIngest(
                   }
                   return parsed as unknown as CandidatesResponse;
                 },
-                mutationHttp,
+                pairingHttp,
               );
               candidatesInserted += candJson.inserted;
               candidateRowsWritten += candJson.rowsWritten;

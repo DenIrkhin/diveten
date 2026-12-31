@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readFileSync, statSync, unlinkSync, watch } from
 import { chmod, copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
+import type { HttpRetryOptions } from "../ingest/http.ts";
 import type { IngestSummary } from "../ingest/index.ts";
 import {
   DEFAULT_HARD_LIMIT_MS,
@@ -764,7 +765,11 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
   }
 
   /** A production run whose fake Worker answers the publish step with `reply`. */
-  async function runWithPublishReply(name: string, reply: () => Response) {
+  async function runWithPublishReply(
+    name: string,
+    reply: () => Response,
+    retries: Pick<HttpRetryOptions, "retryDelaysMs" | "sleep"> = { retryDelaysMs: [] },
+  ) {
     const hcPaths: string[] = [];
     const run = await runProductionAccess({
       home: join(tempRoot, name),
@@ -774,7 +779,7 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
       },
       deps: {
         http: {
-          retryDelaysMs: [],
+          ...retries,
           fetch: async (resource, init) => {
             const url = new URL(new Request(resource, init).url);
             if (url.pathname === PUBLISH_PATH) return reply();
@@ -882,6 +887,21 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
     console.log(
       `CHECK A5 held only outcome=${run.outcome} exit=${run.code} healthchecks=${run.hcPaths.join(",")}`,
     );
+  });
+
+  test("a refused publish call is retried no sooner than after 10, 20 and 40 seconds", async () => {
+    const waits: number[] = [];
+    const run = await runWithPublishReply(
+      "publish-retries",
+      () => new Response("overloaded", { status: 500 }),
+      {
+        sleep: async (ms) => {
+          waits.push(ms);
+        },
+      },
+    );
+    expect(run.code).toBe(1);
+    expect(waits).toEqual([10_000, 20_000, 40_000]);
   });
 
   test("a failed publish call fails the run", async () => {
