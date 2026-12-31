@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { runInNewContext } from "node:vm";
 import type { ParsedBooklet } from "../src/domain/types.ts";
+import { ONTARIO_BOOKLETS } from "../src/ingest/source-pages.ts";
 import type { AdminMeet } from "../worker/admin/meets.ts";
 import {
   AUTO_PUBLISH_FROM,
@@ -12,6 +13,7 @@ import {
   type PublishReply,
   publishReadyMeets,
   scopeReason,
+  UNLISTED_ONTARIO_REASON,
 } from "../worker/auto-publish.ts";
 import { ADMIN_TEXT } from "../worker/i18n.ts";
 import type { Bindings } from "../worker/index.ts";
@@ -686,7 +688,7 @@ describe("Publishing the ready fall 2026 meets", () => {
     await seed([
       { n: 2, startDate: "2010-08-31" },
       { n: 3, startDate: "1999-03-05" },
-      { n: 4, startDate: "2010-09-01" },
+      { n: 4, startDate: "2010-09-01", url: ONTARIO_BOOKLETS[0] },
     ]);
     await worker.db.prepare("UPDATE meet SET province = 'ON' WHERE id <> 'm-1'").run();
     for (const PROVINCES_PUBLIC of ["ON", "all"]) {
@@ -778,6 +780,34 @@ describe("Publishing the ready fall 2026 meets", () => {
       slugOf(3),
       slugOf(4),
     ]);
+  });
+
+  test("an Ontario meet publishes by itself only from a listed booklet", async () => {
+    await seed([
+      { n: 2, startDate: "2026-09-12" },
+      { n: 3, startDate: "2019-02-10" },
+      { n: 4, startDate: "2019-02-11", url: ONTARIO_BOOKLETS[0] },
+      { n: 5, startDate: "2019-02-12" },
+    ]);
+    // 5 was read from an unlisted file first and holds a listed booklet as a second source.
+    await worker.db.batch([
+      worker.db.prepare("UPDATE meet SET province = 'ON' WHERE id <> 'm-1'"),
+      worker.db
+        .prepare(
+          "INSERT INTO source_file (id, url, sha256, fetched_at, kind, parser_version, status, raw_key, problems) VALUES ('sf-extra', ?1, ?2, '2026-09-01T00:00:00Z', 'iss_booklet', '1.0.0', 'ingested', 'iss_booklet/extra.pdf', '[]')",
+        )
+        .bind(ONTARIO_BOOKLETS[1], slugOf(99)),
+      worker.db.prepare(
+        "INSERT INTO meet_source (meet_id, source_file_id) VALUES ('m-5', 'sf-extra')",
+      ),
+    ]);
+    const reply = await publishReadyMeets({
+      DB: worker.db,
+      RAW: worker.raw,
+      PROVINCES_PUBLIC: "ON",
+    } as unknown as Pick<Bindings, "DB" | "RAW" | "PROVINCES_PUBLIC">);
+    check("left alone", reply.outOfScopeReasons, { [UNLISTED_ONTARIO_REASON]: 2 });
+    check("meets published", await published(), [slugOf(1), slugOf(4), slugOf(5)]);
   });
 
   test("0031 holds the Ontario meets stored unpublished, and no other", async () => {
