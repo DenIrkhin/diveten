@@ -202,10 +202,11 @@ Healthchecks flag it.
 ## Past seasons
 
 The nightly reads the season pages the Plongeon Québec results index links, the older season pages it no
-longer links (`ARCHIVE_SEASON_PAGES`, 2010-11 to 2021-22; 2011-12 has no page) and the diving.ca links from
-2010-11 on (`FIRST_SEASON_START_YEAR = 2010`). A season runs 1 September to 31 August: a new booklet whose
-meet starts before 2010-09-01 is read but never stored, and counts as `outOfSeason` in the ingest
-summary; a booklet with no date is kept. New booklets are tried newest season first, so the current
+longer links (`ARCHIVE_SEASON_PAGES`, 2010-11 to 2021-22) and the diving.ca links from
+1996-97 on (`FIRST_SEASON_START_YEAR = 1996`). A season runs 1 September to 31 August: a new booklet whose
+meet starts before 1996-09-01 is read but never stored, and counts as `outOfSeason` in the ingest
+summary; a booklet with no date is kept. No meet that starts before 2010-09-01 publishes by itself,
+in any province (`NEVER_AUTO_PUBLISH_BEFORE`): the owner publishes those in /admin. New booklets are tried newest season first, so the current
 season gets each night's rows and the backfill uses what is left.
 
 Census of what the 2023 floor adds (2026-11-14, parser 1.3.0): 119 PDFs (33 on the 2024-25 page, 43
@@ -296,7 +297,8 @@ parser 1.6.0.
 
 A booklet takes the start year of the season page that links it; a diving.ca link takes the newest year
 its path or text names, so the rows are sort keys, not the meets' own seasons. The 2023-24 row holds the
-22 spring and summer 2023 meets that the 2023 floor skipped. 2011-12 has no page, so it has no row. The
+22 spring and summer 2023 meets that the 2023 floor skipped. The 2011-12 page was listed after this count,
+so it has no row. The
 2014-15 page links 14 of its booklets straight at Squarespace's file host; they are read under the
 Plongeon Québec file rule (`docs/SETUP.md`, acquisition modes).
 
@@ -309,8 +311,9 @@ Stay unread:
 - `page of another meet` (5 booklets, 277 problems): compiled PDFs or a stale meet line, by design.
 - A synchro event scored with the individual rule (3 booklets, 7 problems) and entries without names
   (2 booklets, 3 problems): by design.
-- Zero events: 14 booklets with dive-by-dive results from other software (FINA/Omega, DiveRecorder, Dive
-  Live, the 2023 CANAMEX high diving), 15 with totals only (from 1.9.0 the ISS booklets among them that
+- Zero events: 14 booklets with dive-by-dive results from other software (FINA/Omega and DiveRecorder
+  ones are read since, where their rows add up; Dive Live and the 2023 CANAMEX high diving stay
+  unread), 15 with totals only (from 1.9.0 the ISS booklets among them that
   print standings pages are read; see the edge case below), 10 scanned with no text layer.
 - The rest, each a misprint or a one-booklet word: `unrecognized line` (15 booklets, 45 problems), `entry
   total` (7, 39; 33 of them are the high-diving carry above) and `dive line without an entry` (1, 8).
@@ -361,8 +364,11 @@ Edge cases learned (parsers 1.5.0 to 1.12.0):
   2 events, 6 entries; no diver twice in one event).
 - High-diving totals over several days, semifinal-to-final carries and the Western Canada Summer Games
   export: left as problems or unsupported (a dialect each).
-- Other pdftotext collisions (a DD glued to a judge's score), void dives, cut codes and one-booklet
-  group words: left as problems.
+- A first score glued to the DD, a code with no position letter, and a scoreless dive with a dot for
+  the DD (its code sometimes cut): read in new and changed booklets; stored booklets are not re-read
+  (no version rise).
+- Other pdftotext collisions, void dives, other cut codes and one-booklet group words: left as
+  problems.
 
 Backfilled meets stay unpublished until Den publishes them in `/admin`.
 
@@ -458,7 +464,8 @@ Replaces the earlier "App Store and Google Play through Capacitor" line (Den, 20
 - **Name.** The public name is DiveTen. On 2026-11-08 `diveten.app`, `diveten.ca` and `diveten.com`
   were unregistered, and no app or brand used the name. On 2026-11-22 the team registered
   `diveten.com` (Cloudflare Registrar, zone on the same account); it is the public site name since
-  then. The old name `diveten.i-den.click` is retired; app versions 1.0.0 to 1.0.2 must be updated.
+  then. The old name `diveten.i-den.click` was retired on 2026-12-29; app versions 1.0.0 to 1.0.2
+  must be updated.
   "Perfect 10" was dropped: Perfect 10, Inc. was an adult magazine known for copyright and
   trademark suits, and the name says nothing about diving. "Dive" also means scuba, so the app shows
   the subtitle "Springboard & platform results" next to the name. The folder was `725perfect10`

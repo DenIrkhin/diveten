@@ -14,6 +14,8 @@ struct RemoteContent<Value: Sendable, Content: View>: View {
     private let onLoad: (Value) -> Void
     private let content: (Value) -> Content
     @State private var phase: Fetch<Value> = .loading
+    /// The province `phase` was loaded in.
+    @State private var loadedProvince: Province?
     @State private var attempt = 0
     #if DEBUG
     /// The loads this screen finished, for the UI tests (`remote.loads`).
@@ -72,7 +74,10 @@ struct RemoteContent<Value: Sendable, Content: View>: View {
             }
         }
         #endif
-        .task(id: "\(key)|\(model.token ?? "")|\(attempt)") {
+        .task(id: "\(key)|\(model.token ?? "")|\(model.province.rawValue)|\(attempt)") {
+            // Another province: the last one's rows never stay while its own load.
+            if let loadedProvince, loadedProvince != model.province { phase = .loading }
+            loadedProvince = model.province
             guard let next = await model.fetch(load) else { return }
             show(next, keepingRows: false)
         }

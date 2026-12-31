@@ -3,14 +3,17 @@
 // app site association file and the two public app sign-in paths (/api/v1/app-sign-in/callback and
 // /exchange) are public too; /admin* requires the owner's Access token, /api/v1/* is the iOS app's
 // read-only JSON API behind Access, and every other path checks Access and serves published
-// results or static assets through handleApp.
+// results or static assets through handleApp. In open mode (open-mode.ts) the app pages and the
+// read API also answer without Access.
 // email() takes the mail Email Routing sends for the test address (test-mail.ts).
 
 import { handleAdmin } from "./admin/index.ts";
 import { handleApiV1 } from "./api/v1.ts";
 import { handleApp } from "./app/index.ts";
 import { handleIngest } from "./ingest.ts";
+import { isOpen } from "./open-mode.ts";
 import { handlePublicPage } from "./public-pages.ts";
+import { routePattern } from "./route-pattern.ts";
 import { receiveTestMail } from "./test-mail.ts";
 export interface Bindings extends Env {
   INGEST_TOKEN?: string;
@@ -21,6 +24,10 @@ export interface Bindings extends Env {
   ACCESS_ADMIN_AUD?: string;
   ACCESS_MLDSA_ALG?: string;
   LEGACY_APP_SIGNIN?: string;
+  /** "on" opens every province to everyone; otherwise only the owner reads them (province.ts). */
+  PROVINCES_PUBLIC?: string;
+  /** "on" lets the site and the read API answer without a sign-in (open-mode.ts). */
+  OPEN_ACCESS?: string;
 }
 
 type Part = "d1" | "r2";
@@ -66,6 +73,22 @@ const PRIVATE_ERROR_HEADERS: Record<string, string> = {
   "x-robots-tag": "noindex",
 };
 
+// The log gets the error's name and the route pattern only: a message or a path can carry search
+// words, ids or other data of the request. D1's messages about its own limits are the exception.
+function handlerError(handler: string, error: unknown, pathname: string): Response {
+  const name = error instanceof Error ? error.name : typeof error;
+  // Those (limits and resets) name no data, and tell which limit was hit.
+  const limit =
+    error instanceof Error && error.message.startsWith("D1_ERROR: D1 DB")
+      ? ` (${error.message})`
+      : "";
+  console.error(`Private ${handler} handler error: ${name} on ${routePattern(pathname)}${limit}`);
+  return Response.json(
+    { error: "Internal Server Error" },
+    { status: 500, headers: PRIVATE_ERROR_HEADERS },
+  );
+}
+
 // Apple fetches this file without a login. The file has no extension, so the asset service's
 // content type is not trusted: the Worker sets application/json itself.
 async function appleAppSiteAssociation(request: Request, env: Bindings): Promise<Response> {
@@ -106,42 +129,30 @@ export default {
     }
 
     if (pathname === "/privacy" || pathname === "/support") {
-      return handlePublicPage(request, pathname);
+      return handlePublicPage(request, pathname, isOpen(env));
     }
 
     if (pathname.startsWith("/admin")) {
       try {
         return await handleAdmin(request, env);
-      } catch {
-        console.error("Private admin handler error");
-        return Response.json(
-          { error: "Internal Server Error" },
-          { status: 500, headers: PRIVATE_ERROR_HEADERS },
-        );
+      } catch (error) {
+        return handlerError("admin", error, pathname);
       }
     }
 
     if (pathname === "/api/ingest" || pathname.startsWith("/api/ingest/")) {
       try {
         return await handleIngest(request, env);
-      } catch {
-        console.error("Private ingest handler error");
-        return Response.json(
-          { error: "Internal Server Error" },
-          { status: 500, headers: PRIVATE_ERROR_HEADERS },
-        );
+      } catch (error) {
+        return handlerError("ingest", error, pathname);
       }
     }
 
     if (pathname === "/api/v1" || pathname.startsWith("/api/v1/")) {
       try {
         return await handleApiV1(request, env);
-      } catch {
-        console.error("Private API handler error");
-        return Response.json(
-          { error: "Internal Server Error" },
-          { status: 500, headers: PRIVATE_ERROR_HEADERS },
-        );
+      } catch (error) {
+        return handlerError("API", error, pathname);
       }
     }
 
@@ -161,12 +172,8 @@ export default {
 
     try {
       return await handleApp(request, env);
-    } catch {
-      console.error("Private app handler error");
-      return Response.json(
-        { error: "Internal Server Error" },
-        { status: 500, headers: PRIVATE_ERROR_HEADERS },
-      );
+    } catch (error) {
+      return handlerError("app", error, pathname);
     }
   },
 

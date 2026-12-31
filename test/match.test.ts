@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { DiverObservation } from "../src/ingest/types.ts";
-import { isCategoryCountClub, normalizeClub } from "../src/match/clubs.ts";
+import { isCategoryCountClub, normalizeClub, withoutTierMark } from "../src/match/clubs.ts";
 import {
   codePointLength,
   generateCandidates,
@@ -234,6 +234,24 @@ describe("match clubs", () => {
     expect(normalizeClub("  Club   X  ")).toBe("CLUB X");
     expect(normalizeClub("Équipe  D")).toBe("EQUIPE D");
     expect(normalizeClub("ESPCLUBX")).toBe("ESPCLUBX");
+    // The key keeps a tier mark: merges recorded with it must still undo.
+    expect(normalizeClub("T1 CLUBX")).toBe("T1 CLUBX");
+  });
+
+  test("withoutTierMark drops the tier printed before a club", () => {
+    expect(withoutTierMark("T1 CLUBX")).toBe("CLUBX");
+    expect(withoutTierMark(" t2  Club North ")).toBe("Club North");
+    for (const club of ["T1", "T1CLUBX", "CLUBX T1"]) expect(withoutTierMark(club)).toBe(club);
+  });
+
+  test("isCategoryCountClub recognizes tiered and mixed group codes", () => {
+    expect(isCategoryCountClub("FC2 5", "C - Groupe", 5)).toBe(true);
+    expect(isCategoryCountClub("FC2 5", "C2 - Groupe", 5)).toBe(true);
+    expect(isCategoryCountClub("FC2T2 5", "C2 - Groupe", 5)).toBe(true);
+    expect(isCategoryCountClub("OMixe 5", "Mixed", 5)).toBe(true);
+    // Group A with 10 dives, not tier A1 with none.
+    expect(isCategoryCountClub("MA10", "A - Groupe", 10)).toBe(true);
+    expect(isCategoryCountClub("FC2 5", "B - Groupe", 5)).toBe(false);
   });
 
   test("isCategoryCountClub recognizes count tokens with group context", () => {

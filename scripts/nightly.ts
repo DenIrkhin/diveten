@@ -6,6 +6,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   accessServiceTokenHeaders,
+  D1_RETRY_DELAYS_MS,
   type HttpRetryOptions,
   HttpStatusError,
   NonRetriableError,
@@ -14,6 +15,7 @@ import {
   sleepWithSignal,
 } from "../ingest/http.ts";
 import { type IngestSummary, notPdfOverBound } from "../ingest/index.ts";
+import type { StoredRowChecks } from "../src/domain/stored-rows.ts";
 import { DAILY_INGEST_ROW_BUDGET } from "../src/ingest/budget.ts";
 
 export const PRODUCTION_API_URL = "https://diveten.com";
@@ -24,13 +26,23 @@ export const KEYCHAIN_HC_URL = "diveten-hc-ingest-url";
 export const KEYCHAIN_ACCESS_CLIENT_ID = "diveten-access-client-id";
 export const KEYCHAIN_ACCESS_CLIENT_SECRET = "diveten-access-client-secret";
 
-export const DEFAULT_HARD_LIMIT_MS = 45 * 60_000;
+export const DEFAULT_HARD_LIMIT_MS = 120 * 60_000;
+/** Time of the work budget the new-booklet pass leaves for reconciliation and the publish step. */
+export const PUBLISH_RESERVE_MS = 15 * 60_000;
 export const DEFAULT_CLEANUP_RESERVE_MS = 30_000;
 export const DEFAULT_HEALTH_TIMEOUT_MS = 120_000;
 export const DEFAULT_HEALTH_POLL_INTERVAL_MS = 5_000;
 export const DEFAULT_HANDOFF_TIMEOUT_MS = 5_000;
 export const MIN_START_LOCAL_HOUR = 5;
 export const MAX_CLOCK_ATTEMPTS_PER_DAY = 3;
+/**
+ * The second run of a local day starts in these hours. It ends within `DEFAULT_HARD_LIMIT_MS`, so
+ * before 00:00 UTC in Eastern time, and its crash marker never spends the next morning's rows.
+ */
+export const DAY_RUN_START_HOUR = 14;
+export const DAY_RUN_END_HOUR = 16;
+/** A daytime run's lock this old is a crashed run's: it never blocks the next morning. */
+export const DAY_LOCK_STALE_MS = 6 * 60 * 60_000;
 
 export type TriggerMode = "clock" | "manual";
 export type ReportOutcome = "ok" | "update" | "failed";
@@ -66,9 +78,17 @@ export interface NightlyState {
    * or ended without a summary counts the whole budget.
    */
   rowsWrittenToday?: number;
+  /** Local date the daytime run was last started. */
+  dayRunDate?: string;
+  /**
+   * What the last run's new-booklet pass left `deferred`; absent when it printed no summary. The
+   * daytime run is skipped at 0.
+   */
+  backlog?: number;
 }
 
 export interface LockRecord {
+  daytime?: boolean;
   runId: string;
   pid: number;
   owner: "parent" | "child" | "foreground";
@@ -387,6 +407,8 @@ export async function loadNightlyState(
       typeof parsed.lastCompletedAt === "string" ? parsed.lastCompletedAt : undefined,
     budgetUtcDate,
     rowsWrittenToday: legacyRereadToday ? DAILY_INGEST_ROW_BUDGET : rowsWrittenToday,
+    dayRunDate: typeof parsed.dayRunDate === "string" ? parsed.dayRunDate : undefined,
+    backlog: typeof parsed.backlog === "number" ? parsed.backlog : undefined,
   };
 }
 
@@ -395,7 +417,13 @@ export function evaluateEligibility(
   now: Date,
   trigger: TriggerMode,
 ):
-  | { eligible: true; normalizedState: NightlyState; localDate: string; localHour: number }
+  | {
+      eligible: true;
+      daytime: boolean;
+      normalizedState: NightlyState;
+      localDate: string;
+      localHour: number;
+    }
   | { eligible: false; reason: string } {
   const { date: localDate, hour: localHour } = getLocalCalendarInfo(now);
   const normalizedState: NightlyState =
@@ -412,12 +440,29 @@ export function evaluateEligibility(
             : {}),
         };
 
-  if (trigger === "manual") {
-    return { eligible: true, normalizedState, localDate, localHour };
-  }
+  const eligible = {
+    eligible: true,
+    daytime: false,
+    normalizedState,
+    localDate,
+    localHour,
+  } as const;
+  if (trigger === "manual") return eligible;
 
   if (localHour < MIN_START_LOCAL_HOUR) {
     return { eligible: false, reason: "before 05:00 local time" };
+  }
+  // Once the morning is over, one more run of the day loads what the row budget still holds.
+  const morningOver =
+    normalizedState.succeeded || normalizedState.attempts >= MAX_CLOCK_ATTEMPTS_PER_DAY;
+  if (
+    morningOver &&
+    localHour >= DAY_RUN_START_HOUR &&
+    localHour < DAY_RUN_END_HOUR &&
+    normalizedState.dayRunDate !== localDate
+  ) {
+    if (normalizedState.backlog === 0) return { eligible: false, reason: "nothing left to load" };
+    return { ...eligible, daytime: true };
   }
   if (normalizedState.succeeded) {
     return { eligible: false, reason: "already succeeded today" };
@@ -429,7 +474,7 @@ export function evaluateEligibility(
     return { eligible: false, reason: "already attempted this hour" };
   }
 
-  return { eligible: true, normalizedState, localDate, localHour };
+  return eligible;
 }
 
 export async function writeJsonAtomic(
@@ -472,6 +517,7 @@ function parseLockRecord(rawText: string): LockRecord | null {
     owner: parsed.owner,
     startedAt: parsed.startedAt,
     trigger: parsed.trigger,
+    daytime: parsed.daytime === true,
   };
 }
 
@@ -504,6 +550,16 @@ async function claimLockExclusive(lockPath: string, record: LockRecord): Promise
     }
     throw err;
   }
+}
+
+/** Removes the lock a crashed daytime run left; any other lock stays. */
+async function removeStaleDayLock(lockPath: string, now: Date): Promise<boolean> {
+  const current = await readLockRecord(lockPath);
+  if (!current?.daytime || now.getTime() - Date.parse(current.startedAt) < DAY_LOCK_STALE_MS) {
+    return false;
+  }
+  await unlink(lockPath);
+  return true;
 }
 
 async function handoffLockRecord(
@@ -762,6 +818,23 @@ export interface PublishSummary {
   outOfScopeReasons: Record<string, number>;
   reasons: Record<string, number>;
   heldMeets: { slug: string; name: string; reasons: string[] }[];
+  /** Counts over stored rows; null when the reply carries none, so they stay unverified. */
+  storedRows: StoredRowChecks | null;
+}
+
+function isStoredRowChecks(value: unknown): value is StoredRowChecks {
+  if (typeof value !== "object" || value === null) return false;
+  const { ownerHidden, hiddenPublic, splitRecords, splitSexMismatch } = value as Record<
+    string,
+    unknown
+  >;
+  return [ownerHidden, hiddenPublic, splitRecords, splitSexMismatch].every(isCount);
+}
+
+/** The log line for the stored-row counts, saying what each one covers. */
+export function formatStoredRows(checks: StoredRowChecks | null): string {
+  if (checks === null) return "Stored rows: unverified, the publish reply carried no counts";
+  return `Stored rows: ${checks.hiddenPublic} public of ${checks.ownerHidden} meets a person unpublished; ${checks.splitSexMismatch} with a stored sex unlike their results of ${checks.splitRecords} province-split records`;
 }
 
 /** Reasons a report names before it says `+<k> more`. */
@@ -795,8 +868,9 @@ export function formatPublishCounts(publish: PublishSummary): string {
 }
 
 /**
- * `<n> left alone (<reasons>)` for the meets the step never touches (before the start date or with
- * none), ranked like the held reasons; null when no meet is left alone.
+ * `<n> left alone (<reasons>)` for the meets the step never touches (before the start date, with
+ * none, read from the results database or a second copy), ranked like the held reasons; null when
+ * no meet is left alone.
  */
 export function formatLeftAlone(publish: PublishSummary): string | null {
   if (publish.outOfScope === 0) return null;
@@ -1219,8 +1293,8 @@ async function waitForWorkerHealth(
 
 /**
  * Asks the Worker to publish every ready meet (`POST /api/ingest/publish`) and returns its reply.
- * The step is idempotent, so a failed call is retried with the client's default delays. A reply
- * that is not a JSON object with the expected counts is rejected without a retry.
+ * The step is idempotent, so a failed call is retried. A reply that is not a JSON object with the
+ * expected counts is rejected without a retry.
  */
 export async function publishReadyMeets(
   apiUrl: string,
@@ -1296,9 +1370,15 @@ export async function publishReadyMeets(
         outOfScopeReasons,
         reasons,
         heldMeets,
+        storedRows: isStoredRowChecks(body.storedRows) ? body.storedRows : null,
       } as PublishSummary;
     },
-    { ...httpOpts, signal, timeoutMs: Math.min(httpOpts.timeoutMs ?? 120_000, 120_000) },
+    {
+      retryDelaysMs: D1_RETRY_DELAYS_MS,
+      ...httpOpts,
+      signal,
+      timeoutMs: Math.min(httpOpts.timeoutMs ?? 120_000, 120_000),
+    },
   );
 }
 
@@ -1438,31 +1518,37 @@ async function executeOwnedRun(params: {
       return 0;
     }
 
-    countsAsDayRun = trigger === "clock" || check.localHour >= MIN_START_LOCAL_HOUR;
+    // The daytime run leaves the morning's attempts and success as they are.
+    const { daytime } = check;
+    countsAsDayRun = !daytime && (trigger === "clock" || check.localHour >= MIN_START_LOCAL_HOUR);
     startedState = {
       ...check.normalizedState,
       date: check.localDate,
       ...(countsAsDayRun
         ? { attempts: check.normalizedState.attempts + 1, lastAttemptHour: check.localHour }
         : {}),
+      ...(daytime ? { dayRunDate: check.localDate } : {}),
       lastRunId: runId,
     };
     await writeJsonAtomic(statePath, startedState, 0o600);
     await logLine(
-      `Started run=${runId} trigger=${trigger} local=${localMode} attempt=${startedState.attempts} date=${startedState.date} hour=${check.localHour}`,
+      `Started ${daytime ? "daytime " : ""}run=${runId} trigger=${trigger} local=${localMode} attempt=${startedState.attempts} date=${startedState.date} hour=${check.localHour}`,
     );
 
     // 1. Load credentials before checkout preparation so preflight errors can ping/report
     if (localMode && config.local) {
       ingestToken = config.local.ingestToken;
-      hcUrl = config.local.healthchecksUrl;
-      secrets.push(ingestToken, hcUrl);
+      // Healthchecks watches the morning run: a daytime ping would move its next expected time.
+      hcUrl = daytime ? undefined : config.local.healthchecksUrl;
+      secrets.push(ingestToken, config.local.healthchecksUrl);
     } else {
       try {
         ingestToken = await readKeychainFn(KEYCHAIN_INGEST_TOKEN, workController.signal);
         secrets.push(ingestToken);
-        hcUrl = await readKeychainFn(KEYCHAIN_HC_URL, workController.signal);
-        secrets.push(hcUrl);
+        if (!daytime) {
+          hcUrl = await readKeychainFn(KEYCHAIN_HC_URL, workController.signal);
+          secrets.push(hcUrl);
+        }
         accessService = await readAccessServiceToken(readKeychainFn, workController.signal);
         if (accessService !== null) {
           secrets.push(accessService.clientId, accessService.clientSecret);
@@ -1611,14 +1697,16 @@ async function executeOwnedRun(params: {
     );
 
     // 6. Healthchecks /start
-    try {
-      await pingHealthchecks(hcUrl, "/start", httpOpts, workController.signal);
-      await logLine("Healthchecks /start pinged");
-    } catch (err) {
-      throw new StageError(
-        "healthchecks-start",
-        redactSecrets(err instanceof Error ? err.message : String(err), secrets),
-      );
+    if (hcUrl !== undefined) {
+      try {
+        await pingHealthchecks(hcUrl, "/start", httpOpts, workController.signal);
+        await logLine("Healthchecks /start pinged");
+      } catch (err) {
+        throw new StageError(
+          "healthchecks-start",
+          redactSecrets(err instanceof Error ? err.message : String(err), secrets),
+        );
+      }
     }
 
     // 7. Run ingest CLI: the re-read pass, then the new-booklet pass, both inside the UTC day's
@@ -1644,6 +1732,11 @@ async function executeOwnedRun(params: {
         }
       }
       passArgs.push(...extraArgs);
+      // Listed booklets and database meets stop being started early enough for the publish step.
+      if (stage === "ingest") {
+        const left = hardDeadlineMs - cleanupReserveMs - PUBLISH_RESERVE_MS - Date.now();
+        passArgs.push("--max-seconds", String(Math.max(0, Math.floor(left / 1000))));
+      }
 
       const res = await runCommandFn(process.execPath, passArgs, {
         cwd: repoDir,
@@ -1798,6 +1891,7 @@ async function executeOwnedRun(params: {
       await logLine(`Publish: ${formatPublishCounts(publishSummary)}`);
       const leftAlone = formatLeftAlone(publishSummary);
       if (leftAlone !== null) await logLine(`Left alone: ${leftAlone}`);
+      await logLine(formatStoredRows(publishSummary.storedRows));
       for (const held of publishSummary.heldMeets) {
         await logLine(`Held ${held.slug} (${held.name}): ${held.reasons.join(", ")}`);
       }
@@ -1828,7 +1922,7 @@ async function executeOwnedRun(params: {
         const cleanupController = new AbortController();
         activeCleanupController = cleanupController;
         cleanupTimer = setTimeout(() => {
-          cleanupController.abort(new Error("Hard 45-minute deadline reached during cleanup"));
+          cleanupController.abort(new Error("Hard run deadline reached during cleanup"));
         }, remainingMs);
 
         const runFailurePass = async (reason: string) => {
@@ -2078,6 +2172,7 @@ async function executeOwnedRun(params: {
             (countsAsDayRun && finalOutcome !== "failed" && reportDelivered),
           lastOutcome: finalOutcome,
           lastCompletedAt: completedAt,
+          backlog: ingestSummary?.deferred,
         };
         try {
           await writeJsonAtomic(statePath, finalState, 0o600);
@@ -2230,13 +2325,18 @@ export async function runNightly(argv: string[], deps: NightlyDeps = {}): Promis
 
   const runId = crypto.randomUUID();
   const startedAt = nowFn().toISOString();
-  const claimed = await claimLockExclusive(lockPath, {
+  const { daytime } = initialCheck;
+  const lock: LockRecord = {
     runId,
     pid: process.pid,
     owner: parsedArgs.mode === "schedule" ? "parent" : "foreground",
     startedAt,
     trigger: parsedArgs.trigger,
-  });
+    daytime,
+  };
+  const claimed =
+    (await claimLockExclusive(lockPath, lock)) ||
+    ((await removeStaleDayLock(lockPath, nowFn())) && (await claimLockExclusive(lockPath, lock)));
   if (!claimed) {
     stdoutFn("skipped run in progress");
     return 0;
@@ -2306,6 +2406,7 @@ export async function runNightly(argv: string[], deps: NightlyDeps = {}): Promis
       owner: "child",
       startedAt,
       trigger: parsedArgs.trigger,
+      daytime,
     });
     handedOff = true;
 

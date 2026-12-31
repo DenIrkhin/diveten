@@ -1,4 +1,4 @@
-import { FIRST_SEASON_START_YEAR } from "../src/ingest/source-pages.ts";
+import { FIRST_SEASON_START_YEAR, LISTED_BOOKLETS } from "../src/ingest/source-pages.ts";
 import {
   cancelResponseBody,
   type FetchLike,
@@ -31,13 +31,21 @@ const REDIRECT_ONLY_FILE_HOSTS: Record<string, true> = {
 // host answers 404 to a file asked under another site's id, so such a path holds a file Plongeon
 // Québec uploaded.
 const PLONGEON_QUEBEC_FILE_PATH =
-  /^\/static\/533f0549e4b0a3ebd0e568a2\/t\/[0-9a-f]{24}\/\d+\/[^/]+\.pdf$/i;
+  /^\/static\/533f0549e4b0a3ebd0e568a2\/t\/[0-9a-f]{24}\/\d+\/[^/]+\.(?:pdf|xlsx|docx)$/i;
+
+/** A link to an Excel workbook or a Word document. */
+export const OFFICE_FILE = /\.(?:xlsx|docx)$/i;
+// Sites link registration workbooks too: a workbook or document is read only when its link names
+// results (`Results`, `Résultats`, however the accent is encoded).
+const NAMES_RESULTS = /res[uy]lt/i;
 const SQUARESPACE_FILE_HOSTS: Record<string, true> = {
   "static.squarespace.com": true,
   "static1.squarespace.com": true,
 };
 
-/** A PDF Plongeon Québec stored on Squarespace's file host. */
+const LISTED_BOOKLET_URLS: ReadonlySet<string> = new Set(LISTED_BOOKLETS);
+
+/** A file Plongeon Québec stored on Squarespace's file host. */
 function isPlongeonQuebecFile(url: URL): boolean {
   return (
     url.protocol === "https:" &&
@@ -133,7 +141,16 @@ export async function extractPdfLinksFromHtml(
       }
 
       if (!resolved.pathname.toLowerCase().endsWith(".pdf")) {
-        continue;
+        if (!OFFICE_FILE.test(resolved.pathname)) continue;
+        let name = resolved.pathname;
+        try {
+          name = decodeURIComponent(name);
+        } catch {
+          // A Latin-1 escape (`R%E9sultats`) is not UTF-8: match the path as it is written.
+        }
+        if (!NAMES_RESULTS.test(`${name} ${item.text}`.normalize("NFD").replace(/\p{M}/gu, ""))) {
+          continue;
+        }
       }
 
       const year = newestYearNamed(`${resolved.pathname} ${item.text}`);
@@ -300,12 +317,13 @@ function validateRequestUrl(
         `Refusing non-HTTPS source request in production mode: ${url.hostname}`,
       );
     }
-    // A booklet download may follow a redirect to the file host, or start at a Plongeon Québec file.
+    // A booklet download may follow a redirect to the file host, start at a Plongeon Québec file,
+    // or start at a listed booklet.
     const bookletFileHost =
       allowFileHostRedirects &&
       (isRedirect
         ? Object.hasOwn(REDIRECT_ONLY_FILE_HOSTS, url.hostname.toLowerCase())
-        : isPlongeonQuebecFile(url));
+        : isPlongeonQuebecFile(url) || LISTED_BOOKLET_URLS.has(url.href));
     if (!isHostAllowed(url.hostname, false) && !bookletFileHost) {
       throw new NonRetriableError(
         isRedirect
@@ -320,7 +338,7 @@ const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 
 export interface RedirectFetchOptions {
   maxRedirects?: number;
-  /** A booklet download: may follow a redirect to Squarespace's file host, or start at a Plongeon Québec file there. */
+  /** A booklet download: may follow a redirect to Squarespace's file host, or start at a Plongeon Québec file there or at a listed booklet. */
   allowFileHostRedirects?: boolean;
   http?: HttpRetryOptions;
 }

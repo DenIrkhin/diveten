@@ -1,5 +1,10 @@
 export const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
 export const DEFAULT_RETRY_DELAYS_MS: readonly number[] = [5_000, 15_000];
+/**
+ * Retries for the Worker calls that read much of D1. It refuses them as overloaded by what it
+ * served over the last 10 seconds, so no retry comes sooner than that.
+ */
+export const D1_RETRY_DELAYS_MS: readonly number[] = [10_000, 20_000, 40_000];
 
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 

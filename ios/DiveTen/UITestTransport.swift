@@ -11,6 +11,8 @@ nonisolated final class UITestRequestLog: Sendable {
     func record(_ request: URLRequest) {
         let path = request.url?.path(percentEncoded: false) ?? ""
         let authenticated = request.value(forHTTPHeaderField: AccessToken.header) != nil
+        // Asking with no token whether the site is open is not a use of the API: not counted.
+        if path == "/api/v1/info", !authenticated { return }
         requests.withLock { $0.append((path, authenticated)) }
     }
 
@@ -27,13 +29,14 @@ nonisolated final class UITestRequestLog: Sendable {
 /// the folder in `DIVETEN_FIXTURES` (the repo's `api/v1/fixtures/`), whatever the slug, ordinal or id
 /// asked. With `-ui-testing-signed-out`, every request gets a 401, which `APIClient` turns into
 /// `signInNeeded`. With `-ui-testing-offline`, every request fails as with no network, so the
-/// client answers from the offline store. With a `-ui-testing-signin-*` argument (`signIn`), the
+/// client answers from the offline store. With `-ui-testing-open` (`open`), `/api/v1/info` names
+/// nobody, as the open site does. With a `-ui-testing-signin-*` argument (`signIn`), the
 /// app-sign-in exchange answers a fake token for the fixed test code and `invalid_grant` for any
 /// other; every other request gets a 401 unless it carries that fake token, and `/api/v1/info`
 /// then names `viewer@example.test`.
 nonisolated enum UITestTransport {
     static func make(
-        fixtures: String, signedOut: Bool, offline: Bool, signIn: Bool, requestLog: UITestRequestLog
+        fixtures: String, signedOut: Bool, offline: Bool, signIn: Bool, open: Bool, requestLog: UITestRequestLog
     ) -> StubTransport {
         let files = SampleData.transport { name in
             try Data(contentsOf: URL(filePath: fixtures).appending(path: name))
@@ -61,6 +64,10 @@ nonisolated enum UITestTransport {
             }
             if signedOut {
                 return try SampleData.reply(url, status: 401, body: Data(#"{"error":"unauthorized"}"#.utf8))
+            }
+            if open, url.path(percentEncoded: false) == "/api/v1/info" {
+                let body = Data(#"{"apiVersion":1,"signedInAs":null,"provinces":["QC"]}"#.utf8)
+                return try SampleData.reply(url, status: 200, body: body)
             }
             return try await files.send(request)
         }

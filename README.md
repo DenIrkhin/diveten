@@ -1,14 +1,15 @@
 # DiveTen
 
-Results for springboard and platform diving, Quebec first. DiveTen reads the results booklets that
-meets publish, stores them as structured data, and shows them on a phone at `diveten.com`.
+Results for springboard and platform diving, Quebec first. DiveTen reads the results booklets and
+result lists that meets publish, stores them as structured data, and shows them on a phone at
+`diveten.com`.
 
 Built by [Denis Irkhin](https://ai-prod.i-den.click/diveten).
 
 It runs as one Cloudflare Worker (`worker/`) with a D1 database and an R2 bucket. Ingestion runs nightly
 on Formik via a pinned chat command schedule invoking `scripts/nightly.ts`: it first re-reads stored
 booklets that an older parser read, then finds new booklets, reads them with `pdftotext`, and posts the
-results to the Worker. Both passes share a budget of 500,000 D1 rows a UTC day.
+results to the Worker. Both passes share a budget of 1,000,000 D1 rows a UTC day.
 
 ## Checks
 
@@ -37,8 +38,9 @@ Cloudflare. It needs `pdftotext` for a load and never passes `--remote`.
 ```bash
 bun run dev:local                    # serve the local data as it is
 bun run dev:local --fresh            # delete .wrangler/state first: empty local D1 and R2
-bun run dev:local --load             # also load every booklet on the source pages with the real
-                                     # ingest; PDFs cached by SHA-256 in temp/dev-local/pdfs/
+bun run dev:local --load             # also load every booklet on the source pages and in the listed
+                                     # booklets with the real ingest; PDFs cached by SHA-256 in
+                                     # temp/dev-local/pdfs/
 bun run dev:local --pdf-dir <dir>    # load the PDFs in <dir> instead; no network
 ```
 
@@ -51,7 +53,10 @@ the published meets. The Worker itself listens on 8787 and the booklet page for 
 on 8789, all on 127.0.0.1. A load publishes nothing: new meets wait in `/admin`. In production the
 nightly then publishes by default every complete meet that starts on or after 2026-08-15 and passes
 the admin's checks (`POST /api/ingest/publish`), and its report says why each other meet is left
-alone (`<k> left alone (<reasons>)`); earlier meets wait for the owner. Set
+alone (`<k> left alone (<reasons>)`); earlier meets wait for the owner, except those of a province
+other than Quebec that `PROVINCES_PUBLIC` opens that start on or after 2010-09-01, which publish the
+same way. A meet that starts before 2010-09-01 never publishes by itself. A meet read from the
+federation's results database always waits for the owner. Set
 `DEV_LOCAL_INGEST_TOKEN` to choose the Worker's ingest token and call that step on the local
 Worker. A load prints a table
 per booklet and writes it, with the problem lines, to `temp/dev-local/load-report.md`. Booklets from

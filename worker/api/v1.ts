@@ -3,6 +3,7 @@
 // with a hidden diver left out, and a former meet file or a merged diver id answered with the
 // record that was kept (the web redirects instead).
 
+import { DEFAULT_PROVINCE, parseProvince } from "../../src/domain/province.ts";
 import { normalizeName } from "../../src/match/names.ts";
 import { ADMIN_HEADERS, verifyAccessAssertion } from "../admin/auth.ts";
 import { type Comparison, compareDivers, type TotalsPair } from "../app/compare.ts";
@@ -54,6 +55,8 @@ import { type RankingList, sortRankingLists } from "../app/rankings.ts";
 import { seasonsOf } from "../app/season.ts";
 import { decodeDiveCode, diveCodeFromPath } from "../dive-code.ts";
 import type { Bindings } from "../index.ts";
+import { verifyReader } from "../open-mode.ts";
+import { openProvinces } from "../province.ts";
 import {
   handleAppSignInCallback,
   handleAppSignInExchange,
@@ -319,6 +322,37 @@ function calendarLinks(text: string): Array<{ label: string; url: string }> {
   }
 }
 
+async function handleSignInPage(request: Request, env: Bindings, url: URL): Promise<Response> {
+  const auth = await verifyAccessAssertion(request, env);
+  if (!auth.ok) return auth.response;
+
+  const start = url.pathname === "/api/v1/app-sign-in/start";
+  if (request.method !== "GET" && request.method !== "HEAD") {
+    return reply(request, { error: "method_not_allowed" }, 405, { allow: "GET, HEAD" });
+  }
+
+  if (start) return handleAppSignInStart(request, env, auth);
+
+  // Legacy route, kept while LEGACY_APP_SIGNIN is `on` for build 1.0.3 and never a fallback for an
+  // error on the new route. Safari's login sheet in that build opens this page once Access
+  // has let the person in: it hands the verified Access token back on the app's URL scheme, with
+  // the state the app sent and checks. Only the app checks the state: see api/v1/README.md, App
+  // sign-in, for the known risk.
+  if (env.LEGACY_APP_SIGNIN !== "on") return legacyAppSignInGone(request);
+  const state = url.searchParams.get("state");
+  if (state === null || !APP_SIGN_IN_STATE.test(state)) {
+    return reply(request, { error: "bad_state" }, 400);
+  }
+  return new Response(null, {
+    status: 302,
+    headers: {
+      location: `${APP_CALLBACK}?state=${state}&token=${encodeURIComponent(auth.token)}`,
+      "cache-control": "no-store",
+      "x-robots-tag": "noindex",
+    },
+  });
+}
+
 export async function handleApiV1(request: Request, env: Bindings): Promise<Response> {
   const url = new URL(request.url);
   const { pathname } = url;
@@ -337,7 +371,12 @@ export async function handleApiV1(request: Request, env: Bindings): Promise<Resp
     return handleAppSignInCallback(request);
   }
 
-  const auth = await verifyAccessAssertion(request, env);
+  // The app's two sign-in pages hand out the Access token, so they need one even in open mode.
+  if (pathname === "/api/v1/app-sign-in" || pathname === "/api/v1/app-sign-in/start") {
+    return handleSignInPage(request, env, url);
+  }
+
+  const auth = await verifyReader(request, env);
   if (!auth.ok) return auth.response;
 
   if (request.method !== "GET" && request.method !== "HEAD") {
@@ -346,40 +385,30 @@ export async function handleApiV1(request: Request, env: Bindings): Promise<Resp
 
   const db = env.DB;
 
-  if (pathname === "/api/v1/app-sign-in/start") return handleAppSignInStart(request, env, auth);
-
-  // Legacy route, kept while LEGACY_APP_SIGNIN is `on` for build 1.0.3 and never a fallback for an
-  // error on the new route. Safari's login sheet in that build opens this page once Access
-  // has let the person in: it hands the verified Access token back on the app's URL scheme, with
-  // the state the app sent and checks. Only the app checks the state: see api/v1/README.md, App
-  // sign-in, for the known risk.
-  if (pathname === "/api/v1/app-sign-in") {
-    if (env.LEGACY_APP_SIGNIN !== "on") return legacyAppSignInGone(request);
-    const state = url.searchParams.get("state");
-    if (state === null || !APP_SIGN_IN_STATE.test(state)) {
-      return reply(request, { error: "bad_state" }, 400);
-    }
-    return new Response(null, {
-      status: 302,
-      headers: {
-        location: `${APP_CALLBACK}?state=${state}&token=${encodeURIComponent(auth.token)}`,
-        "cache-control": "no-store",
-        "x-robots-tag": "noindex",
-      },
+  // Lists show one province (`?province=`, Quebec by default); a record asked for by id is found
+  // in any province this account may read (worker/province.ts).
+  const open = openProvinces(env, auth.email);
+  if (pathname === "/api/v1/info") {
+    return reply(request, {
+      apiVersion: API_VERSION,
+      signedInAs: auth.email ?? null,
+      provinces: open,
     });
   }
 
-  if (pathname === "/api/v1/info") {
-    return reply(request, { apiVersion: API_VERSION, signedInAs: auth.email ?? null });
-  }
+  const asked = url.searchParams.get("province");
+  const province = asked === null ? DEFAULT_PROVINCE : parseProvince(asked);
+  if (province === null || !open.includes(province)) return notFound(request);
+  const view = [province];
 
   if (pathname === "/api/v1/meets") {
-    return reply(request, { meets: (await listPublishedMeets(db, env.RAW)).map(meetListItem) });
+    const meets = await listPublishedMeets(db, env.RAW, view);
+    return reply(request, { meets: meets.map(meetListItem) });
   }
 
   const meetMatch = pathname.match(MEET_PATH);
   if (meetMatch) {
-    const meet = await getPublishedMeet(db, meetMatch[1]);
+    const meet = await getPublishedMeet(db, meetMatch[1], open);
     if (!meet) return notFound(request);
     const events = await listEvents(db, meet.id);
     return reply(request, { meet: meetDetail(meet), events: events.map(eventItem) });
@@ -388,7 +417,9 @@ export async function handleApiV1(request: Request, env: Bindings): Promise<Resp
   const eventMatch = pathname.match(EVENT_PATH);
   if (eventMatch) {
     const ordinal = Number(eventMatch[2]);
-    const meet = Number.isSafeInteger(ordinal) ? await getPublishedMeet(db, eventMatch[1]) : null;
+    const meet = Number.isSafeInteger(ordinal)
+      ? await getPublishedMeet(db, eventMatch[1], open)
+      : null;
     const event = meet ? await getEvent(db, meet.id, ordinal) : null;
     if (!event) return notFound(request);
     const [entries, divers] = await Promise.all([
@@ -407,7 +438,7 @@ export async function handleApiV1(request: Request, env: Bindings): Promise<Resp
     const entryOrdinal = Number(entryMatch[3]);
     const meet =
       Number.isSafeInteger(eventOrdinal) && Number.isSafeInteger(entryOrdinal)
-        ? await getPublishedMeet(db, entryMatch[1])
+        ? await getPublishedMeet(db, entryMatch[1], open)
         : null;
     const event = meet ? await getEvent(db, meet.id, eventOrdinal) : null;
     const entry = event ? await getVisibleEntry(db, event.id, entryOrdinal) : null;
@@ -417,7 +448,7 @@ export async function handleApiV1(request: Request, env: Bindings): Promise<Resp
       listEntryDivers(db, event.id),
     ]);
     const divers = eventDivers.filter((d) => d.entry_id === entry.id);
-    const bests = await entryPersonalBests(db, meet.slug, event, entry, divers);
+    const bests = await entryPersonalBests(db, meet.slug, event, entry, divers, open);
     return reply(request, {
       event: eventDetail(event),
       entry: entryItem(entry, divers),
@@ -427,12 +458,12 @@ export async function handleApiV1(request: Request, env: Bindings): Promise<Resp
   }
 
   if (pathname === "/api/v1/rankings") {
-    const seasons = seasonsOf(await listPublishedMeets(db, env.RAW));
+    const seasons = seasonsOf(await listPublishedMeets(db, env.RAW, view));
     // No `season`: the newest one. An unknown one is not found.
     const asked = url.searchParams.get("season");
     const season = asked ?? seasons[0] ?? null;
     if (asked !== null && !seasons.includes(asked)) return notFound(request);
-    const lists = season === null ? [] : await getSeasonRanking(db, env.RAW, season);
+    const lists = season === null ? [] : await getSeasonRanking(db, env.RAW, season, view);
     return reply(request, {
       season,
       seasons,
@@ -441,7 +472,8 @@ export async function handleApiV1(request: Request, env: Bindings): Promise<Resp
   }
 
   if (pathname === "/api/v1/calendar") {
-    const calendar = await getLatestCalendar(db);
+    // The calendar is Plongeon Québec's.
+    const calendar = province === DEFAULT_PROVINCE ? await getLatestCalendar(db) : null;
     if (!calendar) return reply(request, { season: null, entries: [] });
     const { season, entries } = calendar;
     return reply(request, {
@@ -463,7 +495,7 @@ export async function handleApiV1(request: Request, env: Bindings): Promise<Resp
   if (pathname === "/api/v1/athletes") {
     const normalized = normalizeName(url.searchParams.get("q") ?? "");
     if (normalized.length < 2) return reply(request, { athletes: [], hasMore: false });
-    const rows = await searchVisibleDivers(db, env.RAW, normalized);
+    const rows = await searchVisibleDivers(db, env.RAW, normalized, view);
     return reply(request, {
       athletes: rows
         .slice(0, SEARCH_LIMIT)
@@ -480,7 +512,7 @@ export async function handleApiV1(request: Request, env: Bindings): Promise<Resp
       if (asked.length === FOLLOW_LIMIT) break;
     }
     const merges = await listDiverMerges(db, asked);
-    const rows = await listFollowedResults(db, applyMerges(asked, merges));
+    const rows = await listFollowedResults(db, applyMerges(asked, merges), open);
     return reply(request, {
       results: rows.map((r) => ({
         athlete: { id: r.diver_id, name: r.display_name },
@@ -494,7 +526,7 @@ export async function handleApiV1(request: Request, env: Bindings): Promise<Resp
   // the app's offline name search (api/v1/README.md). Not `reply`, which would stringify the
   // stored JSON again.
   if (pathname === "/api/v1/athletes/index") {
-    const body = await diverIndexJson(db, env.RAW);
+    const body = await diverIndexJson(db, env.RAW, view);
     return new Response(request.method === "HEAD" ? null : body, {
       status: 200,
       headers: ADMIN_HEADERS,
@@ -514,7 +546,7 @@ export async function handleApiV1(request: Request, env: Bindings): Promise<Resp
       ids.map(async (id) => {
         const [athlete, results] = await Promise.all([
           getVisibleDiver(db, id),
-          listDiverResults(db, id),
+          listDiverResults(db, id, open),
         ]);
         return athlete && results.length > 0 ? { athlete, results } : null;
       }),
@@ -540,7 +572,7 @@ export async function handleApiV1(request: Request, env: Bindings): Promise<Resp
       if (keptId !== undefined) athlete = await getVisibleDiver(db, keptId);
     }
     if (!athlete) return notFound(request);
-    const results = await listDiverResults(db, athlete.id);
+    const results = await listDiverResults(db, athlete.id, open);
     if (results.length === 0) return notFound(request);
     if (bestsMatch) {
       return reply(request, {
@@ -584,22 +616,22 @@ export async function handleApiV1(request: Request, env: Bindings): Promise<Resp
     return reply(request, {
       code,
       parts: decodeDiveCode(code),
-      ...(await getDiveDetail(db, env.RAW, code, athleteIds)),
+      ...(await getDiveDetail(db, env.RAW, code, athleteIds, open)),
     });
   }
 
   if (pathname === "/api/v1/clubs") {
-    return reply(request, { clubs: (await listVisibleClubs(db, env.RAW)).map(clubItem) });
+    return reply(request, { clubs: (await listVisibleClubs(db, env.RAW, view)).map(clubItem) });
   }
 
   const clubMatch = pathname.match(CLUB_PATH);
   if (clubMatch) {
     const clubId = parseDiverId(clubMatch[1]);
-    const club = clubId === null ? null : await getVisibleClub(db, env.RAW, clubId);
+    const club = clubId === null ? null : await getVisibleClub(db, env.RAW, clubId, open);
     if (!club) return notFound(request);
     const [{ athletes, meets, stats }, bests] = await Promise.all([
-      getClubPage(db, env.RAW, club.id),
-      getClubBests(db, env.RAW, club.id),
+      getClubPage(db, env.RAW, club.id, open),
+      getClubBests(db, env.RAW, club.id, open),
     ]);
     return reply(request, {
       club: clubItem(club),

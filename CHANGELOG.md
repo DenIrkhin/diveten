@@ -1,10 +1,124 @@
 # Changelog
 
 ## Unreleased
-- DiveTen answers at `diveten.com` only: the old name `diveten.i-den.click` is removed. App
+- DiveTen answers at `diveten.com` only: its former address under `i-den.click` is removed. App
   versions 1.0.0 to 1.0.2 no longer work; update from the App Store.
+- A 2025 Ontario meet no longer waits on one athlete shown as two records (a family name spelled two
+  ways in its booklet): the two become one record. Admin can undo the join.
+- Four of the first Ontario meets that waited can publish: one gets the venue its title prints, one
+  stops counting another meet's pages appended to its booklet (that meet's own booklet holds every
+  result on them), and two athletes shown as two records each, one by a misspelled family name and
+  one by swapped names, become one record each. Admin can undo both joins.
+- A Thunder Bay club that stood under a second name again is one club, so a 2019 meet no longer
+  waits on it.
+- An import no longer fails once the site holds many results: it reads what is stored in small
+  parts instead of all at once, and each part reads only its own meets. It pauses between the parts
+  and waits longer before trying a refused step again.
+- Each import's log now counts, without naming anyone, public meets the owner had hidden and
+  province-split records stored with another sex than their results show.
+- A meet the owner unpublished stays unpublished when a re-read finds it is the same meet as a public
+  one and makes the two into one, and the server log says so. A meet only held for Ontario or marked
+  as a second copy never hides a public one.
+- An athlete's sex is read from their own results when results are matched or paired with them and in
+  admin. Records split by province had kept the sex of the record they left.
+- In hand-made result lists, a club code no longer stays in a diver's name when it touches a surname
+  with an apostrophe or a second capital, or when a "Masters Women", "Novice Men" or similar heading
+  stands beside the row. Rows under such a heading are filed under it, not under the list beside it.
+- Canadian Masters result lists count as national meets, so they are Quebec's.
+- An import that finds the site no longer saving results (3 booklets in a row) now ends there
+  instead of going through every remaining file: the rest waits for the next run, and the run is
+  reported as failed.
+- Championship result books and dive-by-dive reports of other scoring software are now read
+  (FINA and Omega detailed results, DiveMeets, WinDive and DiveRecorder), mostly World Series,
+  world championship and international youth meets: each dive's code, difficulty, marks and points,
+  with the totals and places. A row is stored only when its dive points add up to the totals the file
+  prints and the page says the event. A row that does not, or whose surname cannot be told from the
+  first name, is left out and listed as a problem of the meet. Each such meet waits for the owner to
+  check it before it is published.
+- A World Series, World Cup, world championship or FINA meet is filed like a national or
+  international meet, never under the province whose city shares its host's name (`London`).
+- The nightly loads more each day: a second run starts between 14:00 and 16:00 while something is
+  left to load, the day's row budget is 1,000,000, a run reads up to 45 database meets and spends up
+  to 30 minutes on Internet Archive copies, and it may take up to 120 minutes.
+- Meet summaries with a column for each round (preliminaries, semi-finals, finals) are now read:
+  each round's totals and places, with no dives, so the meet waits for the owner to check it before
+  it is published. A row is stored only when its round scores add up to its printed totals. A table
+  that prints no totals, a row that cannot be told apart, and a name or club printed over two lines
+  are left out and listed as problems of the meet.
+- The nightly also reads hand-made result lists and workbooks that no results page links, none of an
+  Ontario meet: BC Diving's uploads and archived provincial, national and international lists and
+  summaries by rounds. A file of BC Diving's that names no province counts as British Columbia's.
+- The nightly also reads seasons from 1996-97 on: older results booklets outside Ontario and older
+  meets of the federation's database. A meet that starts before September 2010 is never published by
+  itself, in any province; the owner publishes it in admin.
+- Results published as an Excel or Word file are now read the same way as a hand-made list, when a
+  results page links them as results.
+- Results published as a hand-made list (places, names, clubs and totals, no dives) are now read
+  as well as meet booklets. A list is read only when it is plainly one. A list gives no venue and no
+  dives, so its meet waits for the owner to check it before it is published. A diver's birth date
+  in a list is never read. A total of 1 m and 3 m together, or a row whose names and club cannot be
+  told apart, is left out and listed as a problem of the meet. A list left with no row at all
+  stores no meet; its problem lines go to the nightly's log.
+- The nightly stops starting listed booklets and database meets early enough for new meets to be
+  published by the same run.
+- When a page or the app's data fails to load, the server log now says what kind of error it was and
+  on which kind of page. That line never holds search words, ids or other details of the request.
+- The Ontario meets stored unpublished wait for a publish in admin; the nightly leaves them.
+- The nightly also reads the Ontario results booklets that no results page links: federation and
+  Diving Canada uploads.
+- The nightly also reads the results booklets outside Ontario that no results page links, from
+  2010-11 on: federation, club and Diving Canada uploads, archived copies of removed booklets, and
+  Plongeon Québec's 2011-2012 season. They cover Quebec, British Columbia, Alberta, Saskatchewan,
+  Manitoba, Newfoundland and Labrador, and national meets.
+- A meet the owner unpublishes in admin stays unpublished: no import and no nightly publishes it
+  again, or a second copy of it under another file, until the owner publishes it. Meets unpublished
+  earlier stay so too if they were public when provinces came; one unpublished before that, or first
+  published since, has no record until the owner unpublishes it again with the bulk button.
+- Stored results of other provinces' meets, already public ones included, move off the record of an
+  athlete known elsewhere, onto one of their own listed in admin > Duplicates; merging the pair joins
+  them again.
+- The nightly also reads meets that have no results booklet from the federation's results database
+  (Diving Plongeon Canada on Integrated Sports): meets from 2010-11 on, up to thirty a night. Its pages give
+  each dive's code, difficulty and points but no judge scores or ranks, so places follow the totals
+  and these meets are published only by the owner, in /admin. The privacy page names the database.
+- A meet held abroad whose venue is a country name, or ends in a country code or name
+  (`London, GBR`, `England`, with or without accents) is no longer taken for a Canadian city of the
+  same name.
+- A province other than Quebec that is open to everyone now publishes its earlier seasons by itself:
+  the nightly publishes each complete meet from September 2010 on that passes the admin's checks.
+- Results of a meet in a province other than Quebec no longer join an athlete known only from
+  elsewhere: they start their own record, listed in admin > Duplicates for the owner to join.
+- DiveTen can be opened without sign-in, on the web and in the iOS app, behind a switch that is off:
+  nothing is open today. Open, it stays out of search engines and limits how fast one address can
+  read; the admin pages keep their sign-in.
+- 44 mistakes in stored results, found by checking them against the booklets, are fixed: clubs
+  printed two ways or after a tier mark, dive lines that were missing, meet dates, and three
+  meets listed twice. These corrections split or join no athlete record.
+- More stored results are corrected from the booklets: clubs listed under two names are one club,
+  results printed without a club get the diver's club from the same meet, two meets get their
+  venue, and five region teams no longer show as divers. These corrections split or join no athlete
+  record.
+- Up to 25 athletes who showed as two records, because a booklet printed the given name first or
+  spelled the family name two ways, are each one record now. A pair whose results are of more than
+  one province stays two records. Every join is listed in admin with its undo.
+- A change to the live database is now backed up first, and the backup is restored and checked
+  before the change is applied.
+- A new or changed booklet is read more completely: a club printed after its tier mark ("T1")
+  is the club itself, a group code with a tier is no longer taken for a club, and dive lines with
+  no position letter, a dot for the difficulty or a score run into it are read. Booklets already
+  stored are not read again.
+- Ontario, British Columbia, Alberta, Saskatchewan, Manitoba and Newfoundland and Labrador: each
+  meet, club and diver now has a province, and same-named divers or clubs of two provinces stay
+  apart. Only the owner's account sees a new province until it is opened, one by one; everyone else
+  sees Quebec and the meets already published.
+- That account picks the province in Settings, on the web and in the iOS app: Quebec first, and the
+  last choice is kept.
+- Two children with the same name stay two divers: a new result joins a diver only through a club
+  they have dived for and an age that fits. A diver who changes club appears twice until the owner
+  merges the two records in admin > Duplicates. Stored records are not split by club.
 - The support page no longer says the iPhone app is on the App Store in Canada only.
-- The iOS app is version 1.1.0: the next App Store update after 1.0.4.
+- The iOS app is version 1.1.1: version 1.1.0 is approved, so App Store Connect takes no more builds
+  of it.
 - In the iOS app, the share sheet of a result's picture offers "Save Image", which keeps it in
   Photos.
 - In the iOS app, the note on hiding a profile points to diveten.com/support instead of "the person

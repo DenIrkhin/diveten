@@ -1,4 +1,5 @@
 {
   "apiVersion": 1,
-  "signedInAs": "parent@example.com"
+  "signedInAs": "parent@example.com",
+  "provinces": ["QC"]
 }

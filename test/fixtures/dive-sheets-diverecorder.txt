@@ -1,0 +1,50 @@
+Sample Diving World Series 2011
+Sample Aquatic Centre
+Sampletown, AAA
+15 April 2011 ~ 16 April 2011
+
+Rankings                                                                           5.3.0.1
+
+
+Rank         Score     Name
+
+Mens 3m Final
+
+   1        522.00     PLUMWOOD, Arvid -- CCC
+   2        471.10     QUILLFEN, Bastian -- CCC
+   3        382.90     ZEPHRIN, Olo -- BBB
+   4        361.80     BRACKWELL, Teun -- EEE
+   5        342.55     VANTREE, Ilo -- DDD
+   6        317.70     MOSSGATE, Ruben -- FFF
+Sample Diving World Series 2011
+Sample Aquatic Centre
+Sampletown, AAA
+15 April 2011 ~ 16 April 2011
+Detailed Results                                                                                                                                               5.3.0.1
+
+
+
+Mens 3m Final
+    Dive                                                        Height DD          J1     J2    J3     J4    J5     J6    J7     Total    Points      Score Pen
+
+1          PLUMWOOD, Arvid -- CCC
+ 205B      Back 2½ Somersaults                                     3      3.0      8.5   8.0    9.0   9.0    8.0    9.0   8.5    26.0     78.00        78.00
+5154B      Forward 2½ Somersaults 2 Twist                          3      3.4      9.0   8.0    8.5   8.5    8.0    9.0   8.0    25.0     85.00       163.00
+ 307C      Reverse 3½ Somersaults                                  3      3.5      8.0   8.5    9.0   9.0    8.0    8.0   8.0    24.5     85.75       248.75
+ 407C      Inward 3½ Somersaults                                   3      3.4      8.5   9.0    8.5   8.5    9.0    8.0   9.0    26.0     88.40       337.15
+ 109C      Forward 4½ Somersaults                                  3      3.8      8.0   9.0    9.0   9.0    8.0    9.0   8.5    26.5    100.70       437.85
+5353B      Reverse 2½ Som 1½ Twists                                3      3.3      9.0   8.0    9.0   8.5    8.5    8.5   8.0    25.5     84.15       522.00
+2          QUILLFEN, Bastian -- CCC
+ 205B      Back 2½ Somersaults                                     3      3.0      8.0   8.0    7.0   8.0    7.0    7.5   7.5    23.0     69.00        69.00
+ 307C      Reverse 3½ Somersaults                                  3      3.5      7.0   8.0    7.5   7.5    7.0    8.0   7.5    22.5     78.75       147.75
+ 109C      Forward 4½ Somersaults                                  3      3.8      7.5   8.0    7.5   7.0    7.5    7.5   7.5    22.5     85.50       233.25
+5154B      Forward 2½ Somersaults 2 Twist                          3      3.4      7.0   7.5    8.0   7.5    7.0    7.5   7.0    22.0     74.80       308.05
+ 407C      Inward 3½ Somersaults                                   3      3.4      7.0   7.0    7.0   7.0    7.0    7.5   8.0    21.0     71.40       379.45
+5156B      Forward 2½ Somersaults Triple Twist                     3      3.9      8.0   7.0    8.0   7.5    8.0    8.0   7.5    23.5     91.65       471.10
+3          ZEPHRIN, Olo -- BBB
+ 107B      Forward 3½ Somersaults                                  3      3.1      6.0   6.0    7.0   6.5    6.0    6.0   6.0    18.0     55.80        55.80
+5154B      Forward 2½ Somersaults 2 Twist                          3      3.4      7.0   6.5    6.0   6.0    6.0    6.5   7.0    19.0     64.60       120.40
+ 205B      Back 2½ Somersaults                                     3      3.0      6.5   6.0    6.0   6.5    6.5    6.5   7.0    19.5     58.50       178.90
+ 407C      Inward 3½ Somersaults                                   3      3.4      7.0   7.0    6.0   7.0    7.0    7.0   6.5    21.0     71.40       250.30
+ 307C      Reverse 3½ Somersaults                                  3      3.5      6.5   6.5    6.0   7.0    6.0    6.5   6.5    19.5     68.25       318.55
+5353B      Reverse 2½ Som 1½ Twists                                3      3.3      7.0   6.0    6.0   7.0    6.5    6.5   6.5    19.5     64.35       382.90

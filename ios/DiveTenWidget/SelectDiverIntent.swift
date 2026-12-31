@@ -43,7 +43,8 @@ struct DiverQuery: EntityStringQuery {
     }
 
     func entities(matching string: String) async throws -> [DiverEntity] {
-        try await WidgetAPI.client().searchAthletes(string).value.reply.athletes.map {
+        let province = Keychain.readWidgetSettings().province.flatMap(Province.init(rawValue:)) ?? .qc
+        return try await WidgetAPI.client(province: province).searchAthletes(string).value.reply.athletes.map {
             DiverEntity(diverID: $0.id, name: $0.name, club: $0.club)
         }
     }

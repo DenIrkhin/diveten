@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { runInNewContext } from "node:vm";
@@ -2390,12 +2390,16 @@ describe("Worker admin API and security", () => {
       }),
     });
 
-    const diverJaneConflict1 = await worker.db
-      .prepare(
-        "SELECT d.id, d.sex FROM diver d JOIN diver_alias da ON da.diver_id = d.id WHERE da.normalized = 'DOE, JANE'",
-      )
-      .first<{ id: string; sex: string }>();
-    expect(diverJaneConflict1?.sex).toBe("X");
+    // A men's event under a girl's name is another diver.
+    const janeSexes = async () =>
+      (
+        await worker.db
+          .prepare(
+            "SELECT d.sex FROM diver d JOIN diver_alias da ON da.diver_id = d.id WHERE da.normalized = 'DOE, JANE' ORDER BY d.sex",
+          )
+          .all<{ sex: string }>()
+      ).results.map((row) => row.sex);
+    expect(await janeSexes()).toEqual(["F", "M"]);
 
     // Another F event
     const shaF2 = "17".repeat(32);
@@ -2413,12 +2417,7 @@ describe("Worker admin API and security", () => {
         booklet: bookletF,
       }),
     });
-    const diverJaneConflict2 = await worker.db
-      .prepare(
-        "SELECT d.id, d.sex FROM diver d JOIN diver_alias da ON da.diver_id = d.id WHERE da.normalized = 'DOE, JANE'",
-      )
-      .first<{ id: string; sex: string }>();
-    expect(diverJaneConflict2?.sex).toBe("X");
+    expect(await janeSexes()).toEqual(["F", "M"]);
 
     // 5. Merging unknown-only with F yields F
     const validToken = await jwtIssuer.signToken();
@@ -4874,6 +4873,44 @@ describe("Worker admin API and security", () => {
         ?.n,
     ).toBe(1);
     expect(await count()).toBe(diversBefore - 1);
+  });
+
+  test("a merge of a club holding one label in two provinces can be undone", async () => {
+    await ingestFixture("c4".repeat(32));
+    const headers = await ownerHeaders();
+    const post = (path: string, body: unknown) =>
+      worker.fetch(path, { method: "POST", headers, body: JSON.stringify(body) });
+    await worker.db.batch([
+      worker.db.prepare(
+        "INSERT INTO club (id, code, name) VALUES ('club-fictif-z', 'CLUBZ', 'Club Fictif Z')",
+      ),
+      worker.db.prepare(
+        "INSERT INTO club_alias (club_id, raw_code, normalized, province) VALUES ('club-fictif-z', 'CLUBZ', 'CLUBZ', 'QC'), ('club-fictif-z', 'CLUBZ (ON)', 'CLUBZ', 'ON')",
+      ),
+    ]);
+    const aliases = async () =>
+      (
+        await worker.db
+          .prepare(
+            "SELECT club_id, raw_code, province FROM club_alias WHERE normalized = 'CLUBZ' ORDER BY province",
+          )
+          .all()
+      ).results;
+    const before = await aliases();
+    const clubX = await worker.db
+      .prepare("SELECT id FROM club WHERE code = 'CLUBX'")
+      .first<{ id: string }>();
+    const merged = await post("/admin/api/clubs/merge", {
+      fromClubId: "club-fictif-z",
+      toClubId: clubX?.id,
+    });
+    expect(merged.status).toBe(200);
+    const record = await worker.db
+      .prepare("SELECT id FROM club_merge_undo")
+      .first<{ id: number }>();
+    const undone = await post(`/admin/api/club-merges/${record?.id}/undo`, {});
+    expect(undone.status).toBe(200);
+    expect(await aliases()).toEqual(before);
   });
 
   test("a club merge is recorded and undone: every club, code and result row is as before", async () => {
@@ -7424,7 +7461,8 @@ describe("Worker results pages behind Cloudflare Access", () => {
       endDate: "2026-04-12",
     };
     april.events = [april.events[0]];
-    april.events[0].entries = [{ ...april.events[0].entries[2], club: "CLUBN" }];
+    // The same club under another label, so it is still her.
+    april.events[0].entries = [{ ...april.events[0].entries[2], club: "CLUBY(CAN)" }];
     await ingestBooklet(april, shaD);
     const pair = parseIssBooklet(fixtureText);
     pair.meet = {
@@ -7468,8 +7506,8 @@ describe("Worker results pages behind Cloudflare Access", () => {
     // The July team result is skipped: a team's name is not a club.
     expect(byId.get(alice)?.[2]).toBe("CLUBX");
     expect(byId.get(alice)?.[3]).toContain("EXEMPLE, ALICE");
-    // April's club, newer than February's CLUBY.
-    expect(byId.get(chloe)?.[2]).toBe("CLUBN");
+    // April's label, newer than February's CLUBY.
+    expect(byId.get(chloe)?.[2]).toBe("CLUBY(CAN)");
     // Only a team result: no club.
     expect(byId.get(ana)?.[2]).toBeNull();
     // Hidden; only an entry with a hidden partner; only in an unpublished meet.
@@ -7489,7 +7527,7 @@ describe("Worker results pages behind Cloudflare Access", () => {
     }
     const modele = await (await worker.fetch("/athletes?q=modele", { headers })).text();
     expect(modele).toContain(`/athletes/${chloe}"`);
-    expect(modele).toContain(' <span class="athlete-club">· CLUBN</span></li>');
+    expect(modele).toContain(' <span class="athlete-club">· CLUBY(CAN)</span></li>');
     const alpha = await (await worker.fetch("/athletes?q=alpha", { headers })).text();
     expect(alpha).toMatch(new RegExp(`/athletes/${ana}">[^<]+</a></li>`));
   });
@@ -7709,7 +7747,7 @@ describe("Worker calendar ingest route (/api/ingest/calendar)", () => {
   });
 
   test("refuses a season outside the supported start-year range before any lookup or budget charge", async () => {
-    // Expected bounds from the test's own UTC date: 2010 through the start year of the season
+    // Expected bounds from the test's own UTC date: 1996 through the start year of the season
     // that begins on 1 September of the current UTC year, or the one after once that day has passed.
     const clock = new Date();
     const maxStart = clock.getUTCMonth() >= 8 ? clock.getUTCFullYear() + 1 : clock.getUTCFullYear();
@@ -7725,13 +7763,13 @@ describe("Worker calendar ingest route (/api/ingest/calendar)", () => {
     };
     const refusal = '{"error":"Invalid season: start year outside supported range"}';
 
-    const low = await put(body([entry("Lowest")], { season: seasonFrom(2010) }));
+    const low = await put(body([entry("Lowest")], { season: seasonFrom(1996) }));
     const high = await put(body([entry("Highest")], { season: seasonFrom(maxStart) }));
     expect([low.status, high.status]).toEqual([200, 200]);
     const before = await tables();
     expect(before.seasons).toBe(2);
 
-    const below = await put(body([entry("Too early")], { season: seasonFrom(2009) }));
+    const below = await put(body([entry("Too early")], { season: seasonFrom(1995) }));
     expect(below.status).toBe(400);
     expect(await below.text()).toBe(refusal);
     expect(await tables()).toEqual(before);
@@ -7960,15 +7998,15 @@ describe("ingest write budget", () => {
   });
 
   test("calendar crossing the daily budget commits, the next change is refused, an unchanged resend still succeeds", async () => {
-    await setBudget(today(), 499_999);
+    await setBudget(today(), 999_999);
     const first = await putCalendar("2025-2026", "Alpha");
     expect(first.status).toBe(200);
     const firstBody = (await first.json()) as { status: string; rowsWritten: number };
     expect(firstBody.status).toBe("replaced");
     expect(firstBody.rowsWritten).toBeGreaterThan(0);
     const counter = await budgetRows(today());
-    expect(counter).toBe(499_999 + firstBody.rowsWritten);
-    expect(counter).toBeGreaterThan(500_000);
+    expect(counter).toBe(999_999 + firstBody.rowsWritten);
+    expect(counter).toBeGreaterThan(1_000_000);
 
     const dumpBefore = await dumpTables([
       "calendar_season",
@@ -7995,8 +8033,8 @@ describe("ingest write budget", () => {
     expect(againBody).toMatchObject({ status: "unchanged", rowsWritten: 0 });
 
     console.log(
-      `CHECK A1 statuses=${first.status},${refused.status},${again.status} crossed=${(counter ?? 0) > 500_000} ` +
-        `charged=${counter === 499_999 + firstBody.rowsWritten ? "reported" : "mismatch"} ` +
+      `CHECK A1 statuses=${first.status},${refused.status},${again.status} crossed=${(counter ?? 0) > 1_000_000} ` +
+        `charged=${counter === 999_999 + firstBody.rowsWritten ? "reported" : "mismatch"} ` +
         `body=${refusedBody.code === "ingest_daily_write_budget" ? "daily-budget" : String(refusedBody.code)} ` +
         `refused-writes=${logAfterRefusal - logBefore} ` +
         `calendar=${dumpAfter === dumpBefore ? "unchanged" : "changed"} zero=${againBody.rowsWritten}`,
@@ -8004,7 +8042,7 @@ describe("ingest write budget", () => {
   });
 
   test("two calendars admitted under the daily budget both charge the counter", async () => {
-    await setBudget(today(), 499_990);
+    await setBudget(today(), 999_990);
     const [one, two] = await Promise.all([
       putCalendar("2025-2026", "Alpha"),
       putCalendar("2026-2027", "Beta"),
@@ -8014,11 +8052,11 @@ describe("ingest write budget", () => {
     const rowsOne = ((await one.json()) as { rowsWritten: number }).rowsWritten;
     const rowsTwo = ((await two.json()) as { rowsWritten: number }).rowsWritten;
     expect(await count("calendar_season")).toBe(2);
-    expect(await budgetRows(today())).toBe(499_990 + rowsOne + rowsTwo);
+    expect(await budgetRows(today())).toBe(999_990 + rowsOne + rowsTwo);
 
     console.log(
       `CHECK A2 statuses=${one.status},${two.status} seasons=${await count("calendar_season")} ` +
-        `charged=${(await budgetRows(today())) === 499_990 + rowsOne + rowsTwo ? "sum-of-both" : "mismatch"}`,
+        `charged=${(await budgetRows(today())) === 999_990 + rowsOne + rowsTwo ? "sum-of-both" : "mismatch"}`,
     );
   });
 
@@ -8027,7 +8065,7 @@ describe("ingest write budget", () => {
     const older = fresh();
     older.events[0].entries[0].total += 1;
     expect((await postBooklet(SHA_B, older, { version: "1.0.0" })).status).toBe(201);
-    await setBudget(today(), 500_000);
+    await setBudget(today(), 1_000_000);
 
     const before = await dumpTables(AUDIT_DUMP_TABLES);
     const auditBefore = await count("ingest_log");
@@ -8068,7 +8106,7 @@ describe("ingest write budget", () => {
     ).results.map((row) => row.id);
     expect(aliases).toHaveLength(2);
     const [aliasA, aliasB] = aliases.sort();
-    await setBudget(today(), 500_000);
+    await setBudget(today(), 1_000_000);
 
     const before = await dumpTables(AUDIT_DUMP_TABLES);
     const auditBefore = await count("ingest_log");
@@ -8250,13 +8288,13 @@ describe("ingest write budget", () => {
   }, 120_000);
 
   test("yesterday's full budget does not block today", async () => {
-    await setBudget(yesterday(), 500_000);
+    await setBudget(yesterday(), 1_000_000);
     const res = await putCalendar("2025-2026", "Alpha");
     expect(res.status).toBe(200);
     const reported = (await res.json()) as { rowsWritten: number };
     expect(reported.rowsWritten).toBeGreaterThan(0);
     expect(await budgetRows(today())).toBe(reported.rowsWritten);
-    expect(await budgetRows(yesterday())).toBe(500_000);
+    expect(await budgetRows(yesterday())).toBe(1_000_000);
 
     console.log(
       `CHECK A7 status=${res.status} prior=${await budgetRows(yesterday())} ` +
@@ -8374,7 +8412,7 @@ describe("ingest write budget", () => {
     expect(status.budget).toEqual({
       utcDate: today(),
       rowsWritten: 500_001,
-      dailyLimit: 500_000,
+      dailyLimit: 1_000_000,
     });
     expect(status.days[0].rowsWritten).toBe(12);
     const budgetSqls = sqls.filter((query) => query.includes("ingest_write_budget"));
@@ -9039,6 +9077,79 @@ describe("Worker re-read of stored booklets and one meet per set of results", ()
     expect(await rereadStatus()).toEqual([]);
   });
 
+  test("a tier-marked club is stored without its tier and a merge of it can still be undone", async () => {
+    // The booklet that prints the tier comes first: the club must not be named after it.
+    const tiered = fresh();
+    for (const event of tiered.events) {
+      for (const entry of event.entries) {
+        if (entry.club === "ESPCLUBX") entry.club = "T1 ESPCLUBX";
+      }
+    }
+    expect((await post(SHA_A, tiered, { version: "1.0.0" })).status).toBe(201);
+    const clubs = await worker.db
+      .prepare("SELECT id, code, name FROM club WHERE code IN ('CLUBX', 'ESPCLUBX', 'T1 ESPCLUBX')")
+      .all<{ id: string; code: string; name: string }>();
+    expect(clubs.results.map((club) => club.name).sort()).toEqual(["CLUBX", "ESPCLUBX"]);
+    const id = (code: string) => clubs.results.find((club) => club.code === code)?.id;
+    const printed = () =>
+      count("entry", `raw_club = 'T1 ESPCLUBX' AND club_id = '${id("ESPCLUBX")}'`);
+    const joined = await printed();
+    expect(joined).toBeGreaterThan(0);
+
+    expect(
+      (
+        await adminPost("/admin/api/clubs/merge", {
+          fromClubId: id("ESPCLUBX"),
+          toClubId: id("CLUBX"),
+        })
+      ).status,
+    ).toBe(200);
+    const record = await worker.db
+      .prepare("SELECT id FROM club_merge_undo WHERE from_club_id = ?")
+      .bind(id("ESPCLUBX") ?? "")
+      .first<{ id: number }>();
+    expect((await adminPost(`/admin/api/club-merges/${record?.id}/undo`, {})).status).toBe(200);
+    expect(await printed()).toBe(joined);
+  });
+
+  test("a merge of a club left with its tier in the name can be undone", async () => {
+    // The older reading left a club named `T1 ESPCLUBX` holding one result; the newer one stores
+    // the same print under `ESPCLUBX`.
+    const tiered = fresh();
+    for (const event of tiered.events) {
+      for (const entry of event.entries) {
+        if (entry.club === "ESPCLUBX") entry.club = "T1 ESPCLUBX";
+      }
+    }
+    expect((await post(SHA_A, tiered, { version: "1.0.0" })).status).toBe(201);
+    const bare = await worker.db
+      .prepare("SELECT id FROM club WHERE code = 'ESPCLUBX'")
+      .first<{ id: string }>();
+    await worker.db
+      .prepare("INSERT INTO club (id, code, name) VALUES ('old-tier', 'T1 ESPCLUBX', 'Old')")
+      .run();
+    await worker.db
+      .prepare(
+        "INSERT INTO club_alias (club_id, raw_code, normalized) VALUES ('old-tier', 'T1 ESPCLUBX', 'T1 ESPCLUBX')",
+      )
+      .run();
+    await worker.db
+      .prepare(
+        "UPDATE entry SET club_id = 'old-tier', raw_club = 'T1 ESPCLUBX' WHERE id = (SELECT id FROM entry WHERE raw_club = 'CLUBX' LIMIT 1)",
+      )
+      .run();
+
+    expect(
+      (await adminPost("/admin/api/clubs/merge", { fromClubId: "old-tier", toClubId: bare?.id }))
+        .status,
+    ).toBe(200);
+    const record = await worker.db
+      .prepare("SELECT id FROM club_merge_undo WHERE from_club_id = 'old-tier'")
+      .first<{ id: number }>();
+    expect((await adminPost(`/admin/api/club-merges/${record?.id}/undo`, {})).status).toBe(200);
+    expect(await count("entry", "club_id = 'old-tier'")).toBe(1);
+  });
+
   test("a club merge undo survives a re-read of the same booklet and is refused once a re-read adds a result under the source club's code", async () => {
     expect((await post(SHA_A, fresh(), { version: "1.0.0" })).status).toBe(201);
     const clubIdOf = async (code: string) =>
@@ -9125,7 +9236,9 @@ describe("Worker re-read of stored booklets and one meet per set of results", ()
     // `meet.dates_from_print`, which every ingest and merge writes. 0013 only adds the
     // `results_change` table, which every ingest and merge fills. 0017 only adds
     // `club_merge_undo`, which the club merge below writes. 0018 only adds
-    // `diver_alias.unmatched`, which every ingest writes.
+    // `diver_alias.unmatched`, which every ingest writes. 0020 adds the province columns every
+    // ingest writes. 0024 adds `data_fix_log`, which every /admin publish writes; with no row
+    // stored yet its fixes change nothing.
     await applyMigration(worker.db, "0018_diver_alias_unmatched.sql");
     await applyMigration(worker.db, "0006_calendar_diver_merge.sql");
     await applyMigration(worker.db, "0007_admin_edits.sql");
@@ -9137,6 +9250,8 @@ describe("Worker re-read of stored booklets and one meet per set of results", ()
     await applyMigration(worker.db, "0014_hidden_by_reread.sql");
     await applyMigration(worker.db, "0016_ingest_write_budget.sql");
     await applyMigration(worker.db, "0017_club_merge_undo.sql");
+    await applyMigration(worker.db, "0020_province.sql");
+    await applyMigration(worker.db, "0024_booklet_data_fixes.sql");
     const eventSql = async () =>
       (
         await worker.db
@@ -9231,6 +9346,8 @@ describe("Worker re-read of stored booklets and one meet per set of results", ()
     expect(countsBefore.every((n) => n > 0)).toBe(true);
 
     await applyMigration(worker.db, "0005_reload_results.sql");
+    // The pages read below are today's, which read the short-name switch.
+    await applyMigration(worker.db, "0022_short_names.sql");
 
     // The four results tables are empty and have no value list on apparatus or round.
     expect(await resultCounts()).toEqual([0, 0, 0, 0]);
@@ -9294,6 +9411,7 @@ describe("Worker re-read of stored booklets and one meet per set of results", ()
     await applyMigration(worker.db, "0014_hidden_by_reread.sql");
     await applyMigration(worker.db, "0016_ingest_write_budget.sql");
     await applyMigration(worker.db, "0017_club_merge_undo.sql");
+    await applyMigration(worker.db, "0020_province.sql");
     expect((await post(SHA_A, fresh(), { version: "1.2.0" })).status).toBe(201);
     const zoe = await aliasOf("CALQUE, ZOE");
     const zo = await aliasOf("CALQUE, ZO");
@@ -9321,6 +9439,8 @@ describe("Worker re-read of stored booklets and one meet per set of results", ()
     expect(before).toHaveLength(1);
 
     await applyMigration(worker.db, "0010_hand_merge_undo.sql");
+    // 0023 adds `diver_split`, which an undo reads.
+    await applyMigration(worker.db, "0023_province_links.sql");
 
     expect(await undoRows()).toEqual(before);
     expect(
@@ -9529,6 +9649,79 @@ describe("Worker re-read of stored booklets and one meet per set of results", ()
       await worker.fetch("/api/ingest/state", { headers: ingestHeaders })
     ).json()) as { observations: Array<{ sourceFileId: string }> };
     expect(new Set(state.observations.map((o) => o.sourceFileId))).toEqual(new Set([SHA_B]));
+  });
+
+  /** The mark migration 0031 gave an Ontario meet stored unpublished, or a data fix a second copy. */
+  const mark = async (sha: string, fix: "owner" | "0024") => {
+    await worker.db
+      .prepare("INSERT INTO data_fix_log (fix, kind, id, old, new) VALUES (?1, 'hide', ?2, ?3, 0)")
+      .bind(fix, `${sha}:meet`, fix === "owner" ? 0 : 1)
+      .run();
+  };
+  /** The re-read that makes the two seeded meets one; returns what it warned. */
+  const mergePair = async () => {
+    await post(SHA_A, fresh(), { version: "1.1.0", reread: true });
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      await storeBookletAtomic(
+        worker.db,
+        {
+          url: "https://www.plongeon.qc.ca/s/b.pdf",
+          sha256: SHA_B,
+          fetchedAt: "2026-03-05T00:00:00Z",
+          parserVersion: "1.1.0",
+        },
+        shifted(fresh()),
+        { reread: true },
+      );
+      return warn.mock.calls.map(([line]) => String(line));
+    } finally {
+      warn.mockRestore();
+    }
+  };
+  const meetStates = async () =>
+    (await worker.db.prepare("SELECT id, published FROM meet").all()).results;
+
+  test.each([
+    ["the kept meet", [SHA_A, SHA_B], null, SHA_A],
+    ["the dropped meet", [SHA_A, SHA_B], null, SHA_B],
+    ["a meet held for Ontario, then unpublished by hand", [SHA_A], SHA_B, SHA_B],
+    ["the kept meet over a hold on the other, neither public", [], SHA_B, SHA_A],
+  ])("a merge keeps the owner's unpublish of %s", async (_, shown, held, hidden) => {
+    await seedLegacyPair();
+    for (const sha of shown) await publish(sha);
+    if (held !== null) await mark(held, "owner");
+    expect(
+      (await adminPost(`/admin/api/meets/${hidden}/publish`, { published: false })).status,
+    ).toBe(200);
+    const warned = await mergePair();
+    expect(await meetStates()).toEqual([{ id: `${SHA_A}:meet`, published: 0 }]);
+    // The person's mark stays with the kept meet, over a hold on the other one.
+    expect(
+      (await worker.db.prepare("SELECT id, old FROM data_fix_log WHERE fix = 'owner'").all())
+        .results,
+    ).toContainEqual({ id: `${SHA_A}:meet`, old: "1" });
+    expect(warned).toEqual(
+      shown.some((sha) => sha !== hidden) ? [expect.stringContaining(SHA_A)] : [],
+    );
+    const page = await worker.fetch(`/meets/${SHA_A}`, {
+      headers: await viewer(),
+      redirect: "manual",
+    });
+    expect(page.status).toBe(404);
+  });
+
+  test.each([
+    ["the Ontario hold", "owner", SHA_A],
+    ["the Ontario hold", "owner", SHA_B],
+    ["a second copy's mark", "0024", SHA_A],
+    ["a second copy's mark", "0024", SHA_B],
+  ] as const)("a public meet stays public when merged with %s (%s) on %s", async (_, fix, marked) => {
+    await seedLegacyPair();
+    await publish(marked === SHA_A ? SHA_B : SHA_A);
+    await mark(marked, fix);
+    expect(await mergePair()).toEqual([]);
+    expect(await meetStates()).toEqual([{ id: `${SHA_A}:meet`, published: 1 }]);
   });
 
   test("merged meets that were never published stay inaccessible under every URL", async () => {

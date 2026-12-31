@@ -3,6 +3,7 @@
 //   bun scripts/one-athlete-dry-run.ts <d1.sqlite> <report.md>
 
 import { Database } from "bun:sqlite";
+import { resultsSexSql } from "../src/domain/results-sex.ts";
 import type { DiverObservation } from "../src/ingest/types.ts";
 import { pickKeptDiver } from "../src/match/french.ts";
 import { normalizeName } from "../src/match/names.ts";
@@ -29,7 +30,9 @@ const db = new Database(dbPath, { readonly: true });
 const observations = db
   .query<DiverObservation, []>(
     `SELECT DISTINCT m.source_file_id AS sourceFileId, ed.alias_id AS aliasId,
-       da.normalized, ed.diver_id AS diverId, d.sex, e.club_id AS clubId, da.raw_name AS rawName
+       da.normalized, da.province, ed.diver_id AS diverId, ${resultsSexSql("d")} AS sex,
+       e.club_id AS clubId,
+       da.raw_name AS rawName
      FROM entry_diver ed JOIN entry e ON e.id = ed.entry_id JOIN event ev ON ev.id = e.event_id
        JOIN meet m ON m.id = ev.meet_id JOIN diver_alias da ON da.id = ed.alias_id
        JOIN diver d ON d.id = ed.diver_id
@@ -49,6 +52,7 @@ interface Diver extends Athlete {
   displayName: string;
   hidden: number;
   lastDate: string | null;
+  entries: (AthleteEntry & { province: string })[];
 }
 const divers = new Map<string, Diver>();
 for (const row of db
@@ -59,11 +63,13 @@ for (const row of db
       sex: Diver["sex"];
       hidden: number;
       date: string | null;
+      province: string;
     },
     []
   >(
-    `SELECT ed.diver_id AS diverId, d.display_name AS displayName, d.sex, d.hidden,
-       ev.id AS eventId, m.id AS meetId, COALESCE(m.end_date, m.start_date) AS date,
+    `SELECT ed.diver_id AS diverId, d.display_name AS displayName, ${resultsSexSql("d")} AS sex,
+       d.hidden,
+       ev.id AS eventId, m.id AS meetId, COALESCE(m.end_date, m.start_date) AS date, m.province,
        CAST(substr(COALESCE(m.start_date, m.end_date), 1, 4) AS INTEGER) AS year,
        e.group_name AS "group", ed.raw_name AS rawName, c.id AS clubId, c.name AS clubName
      FROM entry_diver ed JOIN diver d ON d.id = ed.diver_id JOIN entry e ON e.id = ed.entry_id
@@ -108,13 +114,26 @@ function describe(diver: Diver): string {
   return `**${diver.displayName}** (${clubs.slice(0, 3).join(" / ") || "no club"}, ${span}, ${diver.entries.length} result${diver.entries.length === 1 ? "" : "s"})`;
 }
 
+type Doubt = AthleteDoubt | "province";
+
+/** The Worker's doubt: one province's results never join a diver known only from others. */
+function doubtOf(relation: NameRelation, a: Diver, b: Diver): Doubt | null {
+  const provinces = new Set(a.entries.map((entry) => entry.province));
+  const apart =
+    provinces.size > 0 &&
+    b.entries.length > 0 &&
+    !b.entries.some((entry) => provinces.has(entry.province));
+  return apart ? "province" : athleteDoubt(relation, a, b);
+}
+
 type Variant = Exclude<NameRelation, "same">;
 const RELATION: Record<Variant, string> = {
   reversed: "First and family name printed the other way round",
   "broken-accent": "French accent printed as another letter",
   junk: "Extra mark in the name (19+, 49+, zero for O)",
 };
-const DOUBT: Record<AthleteDoubt, string> = {
+const DOUBT: Record<Doubt, string> = {
+  province: "no meet province in common",
   sex: "one is a woman, one a man",
   "same-event": "both dived in one event, so two people",
   age: "age groups do not fit one birth year",
@@ -162,7 +181,7 @@ for (const pair of planNameVariantPairs({
   const relation = athleteNameRelation(rawA, rawB);
   if (relation === null || relation === "same") continue;
   seenPair.add(id);
-  const doubt = athleteDoubt(relation, a, b);
+  const doubt = doubtOf(relation, a, b);
   const earlier = candidates.filter((c) => {
     const ids = [rootOf(c.diverA).id, rootOf(c.diverB).id];
     return ids.includes(a.id) && ids.includes(b.id);
@@ -224,7 +243,7 @@ for (const list of byFamilyWord.values()) {
       const family = subset(a.family, b.family) || subset(b.family, a.family);
       const given = subset(a.given, b.given) || subset(b.given, a.given);
       if (!family || !given || a.given.length === 0 || b.given.length === 0) continue;
-      if (athleteDoubt("junk", a.diver, b.diver) !== null) continue;
+      if (doubtOf("junk", a.diver, b.diver) !== null) continue;
       seenPair.add(id);
       lookalikes.push(
         `| ${describe(a.diver)} | ${describe(b.diver)} | ${sharedClub(a.diver, b.diver)} |`,

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { runFrenchPass } from "../ingest/french-pass.ts";
 import { INGEST_DAILY_WRITE_BUDGET_CODE } from "../src/ingest/budget.ts";
-import type { IngestStateResponse } from "../src/ingest/types.ts";
+import { type IngestStateResponse, STATE_PAGE_FILES } from "../src/ingest/types.ts";
 import {
   aliasIdOf,
   assertOnlyPlantedRelations,
@@ -81,6 +81,49 @@ describe("French-name pass", () => {
     origin: worker.url.origin,
   });
 
+  test("the state comes in pages of source files that add up to every result once", async () => {
+    // One diver stored as female whose results are all men's, one result in each of 45 meets.
+    const meets = Array.from({ length: STATE_PAGE_FILES + 5 }, (_, i) =>
+      String(i).padStart(3, "0"),
+    );
+    await seed([
+      "INSERT INTO diver (id, display_name, sex, hidden) VALUES ('d', 'PAGE, Paul', 'F', 0)",
+      "INSERT INTO diver_alias (id, diver_id, raw_name, normalized) VALUES ('a', 'd', 'PAGE, Paul', 'PAGE, PAUL')",
+    ]);
+    for (const n of meets) {
+      await seed([
+        `INSERT INTO source_file (id, url, sha256, fetched_at, kind, parser_version, status, raw_key, problems) VALUES ('s${n}', 'https://example.org/${n}.pdf', 's${n}', '2026-11-14T00:00:00Z', 'iss_booklet', '1.4.0', 'ingested', 'raw/${n}', '[]')`,
+        `INSERT INTO meet (id, slug, name, start_date, published, source_file_id) VALUES ('m${n}', 'm${n}', 'Meet ${n}', '2${n}-05-01', 1, 's${n}')`,
+        `INSERT INTO event (id, meet_id, source_ordinal, source_line, title, sex, age_group, apparatus, round) VALUES ('ev${n}', 'm${n}', 1, 1, 'Open M 1 m Final', 'M', 'Open', '1m', 'final')`,
+        `INSERT INTO entry (id, event_id, source_ordinal, source_line, group_name, total, status) VALUES ('en${n}', 'ev${n}', 1, 1, 'Open', 100.0, 'ranked')`,
+        `INSERT INTO entry_diver (entry_id, position, diver_id, alias_id, raw_name) VALUES ('en${n}', 0, 'd', 'a', 'PAGE, Paul')`,
+      ]);
+    }
+
+    const first = await fetchState();
+    expect(first.files).toHaveLength(meets.length);
+    expect(first.divers).toEqual([
+      { diverId: "d", firstDate: "2000-05-01", lastDate: "2039-05-01" },
+    ]);
+    expect(first.next).toBeDefined();
+
+    const res = await worker.fetch(`/api/ingest/state?dedup=1&after=${first.next}`, {
+      headers: authHeaders,
+    });
+    const second = (await res.json()) as IngestStateResponse;
+    expect(second.files).toEqual([]);
+    expect(second.divers).toEqual([
+      { diverId: "d", firstDate: "2040-05-01", lastDate: "2044-05-01" },
+    ]);
+    expect(second.candidatePairs).toBeUndefined();
+    expect(second.next).toBeUndefined();
+
+    const observations = [...first.observations, ...second.observations];
+    expect(observations.map((o) => o.sourceFileId)).toEqual(meets.map((n) => `s${n}`));
+    expect(new Set(observations.map((o) => o.sex))).toEqual(new Set(["M"]));
+    expect(await count("SELECT count(*) AS n FROM ingest_log WHERE outcome = 'reconcile'")).toBe(1);
+  });
+
   test("same-key divers merge into the accented spelling with all results, and an /admin undo keeps them apart on the next pass", async () => {
     await seed(seedStatements(plantedCase("S1").divers));
     const result = await runPass();
@@ -123,6 +166,8 @@ describe("French-name pass", () => {
     const k3 = plantedCase("K3").divers;
     const divers: SeedDiver[] = [...k1, ...k2, ...k3];
     await seed(seedStatements(divers, [rejectedK3Statement()]));
+    // A stored value that hides the clash, as the province split could leave: the results decide.
+    await seed([`UPDATE diver SET sex = 'X' WHERE id = '${diverIdOf(k2[0]?.n ?? 0)}'`]);
     const [k1a, k1b] = k1 as [SeedDiver, SeedDiver];
     const [k2a, k2b] = k2 as [SeedDiver, SeedDiver];
     const [k3a, k3b] = k3 as [SeedDiver, SeedDiver];
@@ -167,6 +212,9 @@ describe("French-name pass", () => {
       ...plantedCase("E2").divers,
     ];
     await seed(seedStatements(divers));
+    // A stored value that would hide the near pair, as the province split could leave.
+    const n2a = plantedCase("N2").divers[0]?.n ?? 0;
+    await seed([`UPDATE diver SET sex = 'X' WHERE id = '${diverIdOf(n2a)}'`]);
     const result = await runPass();
     expect(result).toMatchObject({ merged: 0, candidates: 1, skipped: 0 });
 

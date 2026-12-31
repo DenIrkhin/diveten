@@ -17,7 +17,10 @@ export type Apparatus =
   | "high_diving"
   | "rip";
 export type Round = "prelim" | "semi" | "final" | "repechage";
-/** `skipped`: a synchro dive whose panel size (not 7 or 9 judges) has no rule. */
+/**
+ * `skipped`: nothing to check the points against, for a synchro dive whose panel size (not 7 or 9
+ * judges) has no rule, or a dive printed without judge marks.
+ */
 export type DiveCheck = "ok" | "failed" | "skipped";
 /**
  * `exhibition`: `[EX]` before the rank. `visitor`: `[V]` before the rank (DPC rule 1.3.3). Both
@@ -89,7 +92,8 @@ export interface BookletEntry {
   /**
    * Points a final starts from: its first running total minus the first dive's points, or, on
    * points-only lines, the printed total minus the dives when that matches the diver's prelim (all
-   * of it, half of it, or its first dives).
+   * of it, half of it, or its first dives). In a summary by rounds, which prints no dives, what a
+   * semi-final's or final's total holds from earlier rounds.
    */
   carriedTotal: number;
   dives: BookletDive[];

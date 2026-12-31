@@ -4,8 +4,10 @@ import { existsSync, mkdirSync, readFileSync, statSync, unlinkSync, watch } from
 import { chmod, copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
+import type { HttpRetryOptions } from "../ingest/http.ts";
 import type { IngestSummary } from "../ingest/index.ts";
 import {
+  DEFAULT_HARD_LIMIT_MS,
   evaluateEligibility,
   formatLeftAlone,
   formatPublishCounts,
@@ -21,6 +23,7 @@ import {
   type NightlyState,
   normalizeTrigger,
   PRODUCTION_API_URL,
+  PUBLISH_RESERVE_MS,
   parseIngestStdout,
   parsePopplerVersion,
   REPORTER_SCRIPT_PATH,
@@ -549,7 +552,7 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
     const summary = report[report.indexOf("--summary") + 1];
     const details = report[report.indexOf("--details") + 1];
     expect(summary).toBe(
-      `Nightly failed at ingest. See run log. re-read 0, 0 still outdated; 0 published, 0 held; 500,000 rows written today of 500,000. New booklets: ${goodHash} (1 problem).`,
+      `Nightly failed at ingest. See run log. re-read 0, 0 still outdated; 0 published, 0 held; 1,000,000 rows written today of 1,000,000. New booklets: ${goodHash} (1 problem).`,
     );
     expect(summary).not.toContain(SRC_MARKER);
     expect(isAbsolute(details)).toBe(true);
@@ -762,7 +765,11 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
   }
 
   /** A production run whose fake Worker answers the publish step with `reply`. */
-  async function runWithPublishReply(name: string, reply: () => Response) {
+  async function runWithPublishReply(
+    name: string,
+    reply: () => Response,
+    retries: Pick<HttpRetryOptions, "retryDelaysMs" | "sleep"> = { retryDelaysMs: [] },
+  ) {
     const hcPaths: string[] = [];
     const run = await runProductionAccess({
       home: join(tempRoot, name),
@@ -772,7 +779,7 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
       },
       deps: {
         http: {
-          retryDelaysMs: [],
+          ...retries,
           fetch: async (resource, init) => {
             const url = new URL(new Request(resource, init).url);
             if (url.pathname === PUBLISH_PATH) return reply();
@@ -844,6 +851,24 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
     console.log(`CHECK A2 report summary="${run.summary}"`);
   });
 
+  test("the log gives the stored-row counts, and calls them unverified without them", async () => {
+    const counted = await runWithPublishReply("publish-stored-rows", () =>
+      Response.json({
+        ...EMPTY_PUBLISH_REPLY,
+        storedRows: { ownerHidden: 12, hiddenPublic: 1, splitRecords: 30, splitSexMismatch: 2 },
+      }),
+    );
+    expect(counted.logText).toContain(
+      "Stored rows: 1 public of 12 meets a person unpublished; 2 with a stored sex unlike their results of 30 province-split records",
+    );
+
+    const unread = await runWithPublishReply("publish-stored-rows-unread", () =>
+      Response.json({ ...EMPTY_PUBLISH_REPLY, storedRows: null }),
+    );
+    expect(unread.code).toBe(0);
+    expect(unread.logText).toContain("Stored rows: unverified");
+  });
+
   test("held meets do not fail the run", async () => {
     const run = await runWithPublishReply("publish-held-only", () =>
       Response.json({
@@ -862,6 +887,21 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
     console.log(
       `CHECK A5 held only outcome=${run.outcome} exit=${run.code} healthchecks=${run.hcPaths.join(",")}`,
     );
+  });
+
+  test("a refused publish call is retried no sooner than after 10, 20 and 40 seconds", async () => {
+    const waits: number[] = [];
+    const run = await runWithPublishReply(
+      "publish-retries",
+      () => new Response("overloaded", { status: 500 }),
+      {
+        sleep: async (ms) => {
+          waits.push(ms);
+        },
+      },
+    );
+    expect(run.code).toBe(1);
+    expect(waits).toEqual([10_000, 20_000, 40_000]);
   });
 
   test("a failed publish call fails the run", async () => {
@@ -1348,7 +1388,7 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
       booklets: [],
     });
     expect(safeWorker.summaryText).toContain(
-      "1,234 rows written today of 500,000; Worker daily write limit reached; 2 booklets deferred.",
+      "1,234 rows written today of 1,000,000; Worker daily write limit reached; 2 booklets deferred.",
     );
     expect(
       formatReportOutcomeAndSummary({ summary: null, booklets: [{ sha256: hashA, problems: 1 }] })
@@ -1854,7 +1894,7 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
       "0 stored; 26 skipped; 0 unsupported; 0 deferred; 0 failed; 0 candidate pairs added";
 
     test("both passes share the UTC day's rows across clock and manual runs; 00:00 UTC resets them", async () => {
-      expect(DAILY_INGEST_ROW_BUDGET).toBe(500_000);
+      expect(DAILY_INGEST_ROW_BUDGET).toBe(1_000_000);
       const shaA = "a".repeat(64);
 
       // 1. Clock run, 2026-11-11 10:00 local = 01:00 UTC: the re-read pass goes first and uses
@@ -1884,24 +1924,31 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
         `${apiUrl}/`,
         "--reread",
         "--max-rows",
-        "500000",
+        "1000000",
       ]);
       expect(run1.ingestCalls[0].env.INGEST_TOKEN).toBe("local-test-token-secret");
       expect(run1.ingestCalls[1].args).toContain("--source-page");
       expect(run1.ingestCalls[1].args).not.toContain("--reread");
-      expect(maxRowsOf(run1.ingestCalls[1].args)).toBe("470000");
+      expect(maxRowsOf(run1.ingestCalls[1].args)).toBe("970000");
+      // The new-booklet pass stops starting work 15 minutes before the run's work budget ends, so
+      // the publish step still runs.
+      const args = run1.ingestCalls[1].args;
+      const maxSeconds = Number(args[args.indexOf("--max-seconds") + 1]);
+      const stopAtSeconds = (DEFAULT_HARD_LIMIT_MS - PUBLISH_RESERVE_MS) / 1000 - 30;
+      expect(maxSeconds).toBeLessThanOrEqual(stopAtSeconds);
+      expect(maxSeconds).toBeGreaterThan(stopAtSeconds - 300);
       expect(run1.outcome).toBe("update");
       expect(run1.summary).toBe(
-        `2 stored; 26 skipped; 0 unsupported; 0 deferred; 0 failed; 0 candidate pairs added; re-read 3, 20 still outdated; 0 published, 0 held; 50,000 rows written today of 500,000. New booklets: ${shaA} (0 problems).`,
+        `2 stored; 26 skipped; 0 unsupported; 0 deferred; 0 failed; 0 candidate pairs added; re-read 3, 20 still outdated; 0 published, 0 held; 50,000 rows written today of 1,000,000. New booklets: ${shaA} (0 problems).`,
       );
       expect(pings).toEqual(["/hc/budget/start", "/hc/budget"]);
       expect(run1.state?.budgetUtcDate).toBe("2026-11-11");
       expect(run1.state?.rowsWrittenToday).toBe(50_000);
       const rereadStarted = run1.logText.indexOf(
-        "Re-read pass started: up to 500000 rows, 0 of 500000 used on UTC date 2026-11-11",
+        "Re-read pass started: up to 1000000 rows, 0 of 1000000 used on UTC date 2026-11-11",
       );
       const ingestStarted = run1.logText.indexOf(
-        "Ingest pass started: up to 470000 rows, 30000 of 500000 used on UTC date 2026-11-11",
+        "Ingest pass started: up to 970000 rows, 30000 of 1000000 used on UTC date 2026-11-11",
       );
       expect(rereadStarted).toBeGreaterThan(-1);
       expect(ingestStarted).toBeGreaterThan(rereadStarted);
@@ -1920,10 +1967,10 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
         },
       });
       expect(run2.code).toBe(0);
-      expect(run2.ingestCalls.map((c) => maxRowsOf(c.args))).toEqual(["450000", "438000"]);
+      expect(run2.ingestCalls.map((c) => maxRowsOf(c.args))).toEqual(["950000", "938000"]);
       expect(run2.outcome).toBe("update");
       expect(run2.summary).toBe(
-        `${nothingNewCounts}; re-read 1, 19 still outdated; 0 published, 0 held; 62,000 rows written today of 500,000.`,
+        `${nothingNewCounts}; re-read 1, 19 still outdated; 0 published, 0 held; 62,000 rows written today of 1,000,000.`,
       );
       expect(run2.state?.rowsWrittenToday).toBe(62_000);
 
@@ -1935,7 +1982,7 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
         rereadPass: { exitCode: 0, stdout: ingestSummaryLine({ skipped: 9, deferred: 19 }) },
       });
       expect(run3.code).toBe(0);
-      expect(run3.ingestCalls.map((c) => maxRowsOf(c.args))).toEqual(["438000", "438000"]);
+      expect(run3.ingestCalls.map((c) => maxRowsOf(c.args))).toEqual(["938000", "938000"]);
       expect(run3.outcome).toBe("ok");
       expect(run3.state?.date).toBe("2026-11-12");
       expect(run3.state?.budgetUtcDate).toBe("2026-11-11");
@@ -1958,7 +2005,7 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
         },
       });
       expect(run4.code).toBe(0);
-      expect(run4.ingestCalls.map((c) => maxRowsOf(c.args))).toEqual(["500000", "470000"]);
+      expect(run4.ingestCalls.map((c) => maxRowsOf(c.args))).toEqual(["1000000", "970000"]);
       expect(run4.state?.budgetUtcDate).toBe("2026-11-12");
       expect(run4.state?.rowsWrittenToday).toBe(30_000);
     });
@@ -2040,11 +2087,11 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
       expect(run1.outcome).toBe("failed");
       expect(run1.ingestCalls).toHaveLength(2);
       expect(run1.summary).toBe(
-        `Nightly failed at ingest. See run log. re-read 0, 0 still outdated; 0 published, 0 held; 500,000 rows written today of 500,000. New booklets: ${shaD} (1 problem).`,
+        `Nightly failed at ingest. See run log. re-read 0, 0 still outdated; 0 published, 0 held; 1,000,000 rows written today of 1,000,000. New booklets: ${shaD} (1 problem).`,
       );
       expect(run1.state?.succeeded).toBe(false);
       expect(run1.state?.budgetUtcDate).toBe("2026-11-11");
-      expect(run1.state?.rowsWrittenToday).toBe(500_000);
+      expect(run1.state?.rowsWrittenToday).toBe(1_000_000);
 
       // Clock retry the next hour, same UTC day: both passes run with no rows left
       const run2 = await runWithFakeIngest({
@@ -2056,7 +2103,7 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
       expect(run2.ingestCalls.map((c) => maxRowsOf(c.args))).toEqual(["0", "0"]);
       expect(run2.outcome).toBe("ok");
       expect(run2.summary).toBe(
-        `${nothingNewCounts}; re-read 0, 0 still outdated; 0 published, 0 held; 500,000 rows written today of 500,000.`,
+        `${nothingNewCounts}; re-read 0, 0 still outdated; 0 published, 0 held; 1,000,000 rows written today of 1,000,000.`,
       );
     });
 
@@ -2079,15 +2126,15 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
       expect(run1.ingestCalls).toHaveLength(2);
       // The new-booklet pass gets the rows the re-read left.
       expect(run1.ingestCalls[1].args).not.toContain("--reread");
-      expect(maxRowsOf(run1.ingestCalls[1].args)).toBe("460000");
+      expect(maxRowsOf(run1.ingestCalls[1].args)).toBe("960000");
       expect(run1.summary).toBe(
-        "Nightly failed: 1 stored; 26 skipped; 0 unsupported; 0 deferred; 1 failed; 0 candidate pairs added; re-read 4, 20 still outdated; 0 published, 0 held; 61,000 rows written today of 500,000.",
+        "Nightly failed: 1 stored; 26 skipped; 0 unsupported; 0 deferred; 1 failed; 0 candidate pairs added; re-read 4, 20 still outdated; 0 published, 0 held; 61,000 rows written today of 1,000,000.",
       );
       expect(pings).toEqual(["/hc/budget/start", "/hc/budget/fail"]);
       expect(run1.state?.succeeded).toBe(false);
       expect(run1.state?.rowsWrittenToday).toBe(61_000);
       expect(run1.logText).toContain(
-        "Ingest pass started: up to 460000 rows, 40000 of 500000 used on UTC date 2026-11-11",
+        "Ingest pass started: up to 960000 rows, 40000 of 1000000 used on UTC date 2026-11-11",
       );
     });
 
@@ -2151,9 +2198,9 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
       });
       expect(run1.code).toBe(1);
       expect(run1.outcome).toBe("failed");
-      expect(run1.ingestCalls.map((c) => maxRowsOf(c.args))).toEqual(["500000", "470000"]);
+      expect(run1.ingestCalls.map((c) => maxRowsOf(c.args))).toEqual(["1000000", "970000"]);
       expect(run1.summary).toBe(
-        `Nightly failed: ${nothingNewCounts}; re-read 2, 5 still outdated, 1 failed; 0 published, 0 held; 30,000 rows written today of 500,000.`,
+        `Nightly failed: ${nothingNewCounts}; re-read 2, 5 still outdated, 1 failed; 0 published, 0 held; 30,000 rows written today of 1,000,000.`,
       );
       expect(pings).toEqual(["/hc/budget/start", "/hc/budget/fail"]);
       expect(run1.state?.succeeded).toBe(false);
@@ -2167,7 +2214,7 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
         newPass: nothingNew,
       });
       expect(run2.code).toBe(0);
-      expect(run2.ingestCalls.map((c) => maxRowsOf(c.args))).toEqual(["470000", "470000"]);
+      expect(run2.ingestCalls.map((c) => maxRowsOf(c.args))).toEqual(["970000", "970000"]);
       expect(pings).toEqual(["/hc/budget/start", "/hc/budget"]);
 
       // 3. A re-read pass that exits without a summary fails at the reread stage, spends the day
@@ -2183,11 +2230,11 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
       expect(run3.outcome).toBe("failed");
       expect(run3.ingestCalls).toHaveLength(1);
       expect(run3.summary).toBe(
-        "Nightly failed at reread. See run log. 500,000 rows written today of 500,000.",
+        "Nightly failed at reread. See run log. 1,000,000 rows written today of 1,000,000.",
       );
       expect(pings).toEqual(["/hc/budget/start", "/hc/budget/fail"]);
       expect(run3.state?.budgetUtcDate).toBe("2026-11-13");
-      expect(run3.state?.rowsWrittenToday).toBe(500_000);
+      expect(run3.state?.rowsWrittenToday).toBe(1_000_000);
       expect(run3.logText).toContain("reread stderr:\nR2 fetch failed");
     });
 
@@ -2210,14 +2257,14 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
       });
       const run1 = await runWithFakeIngest({ homeDir, now, newPass: nothingNew });
       expect(run1.ingestCalls.map((c) => maxRowsOf(c.args))).toEqual(["0", "0"]);
-      expect(run1.state?.rowsWrittenToday).toBe(500_000);
+      expect(run1.state?.rowsWrittenToday).toBe(1_000_000);
 
       await legacy("2026-11-10");
       const older = await loadNightlyState(statePath, now);
       expect(older?.budgetUtcDate).toBeUndefined();
       expect(older?.rowsWrittenToday).toBeUndefined();
       const run2 = await runWithFakeIngest({ homeDir, now, newPass: nothingNew });
-      expect(run2.ingestCalls.map((c) => maxRowsOf(c.args))).toEqual(["500000", "500000"]);
+      expect(run2.ingestCalls.map((c) => maxRowsOf(c.args))).toEqual(["1000000", "1000000"]);
     });
 
     test("a UTC day the old 90,000 budget already used gets the rest of the new budget", async () => {
@@ -2241,14 +2288,14 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
         },
       });
       expect(run1.code).toBe(0);
-      expect(run1.ingestCalls.map((c) => maxRowsOf(c.args))).toEqual(["410000", "380000"]);
+      expect(run1.ingestCalls.map((c) => maxRowsOf(c.args))).toEqual(["910000", "880000"]);
       expect(run1.logText).toContain(
-        "Re-read pass started: up to 410000 rows, 90000 of 500000 used on UTC date 2026-11-11",
+        "Re-read pass started: up to 910000 rows, 90000 of 1000000 used on UTC date 2026-11-11",
       );
       expect(run1.logText).toContain(
-        "Ingest pass started: up to 380000 rows, 120000 of 500000 used on UTC date 2026-11-11",
+        "Ingest pass started: up to 880000 rows, 120000 of 1000000 used on UTC date 2026-11-11",
       );
-      expect(run1.summary).toContain("120,000 rows written today of 500,000");
+      expect(run1.summary).toContain("120,000 rows written today of 1,000,000");
       expect(run1.state?.rowsWrittenToday).toBe(120_000);
     });
 
@@ -2284,20 +2331,20 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
         },
       });
       expect(run1.code).toBe(0);
-      // The re-read gets the old day's 450,000; the new-booklet pass the new day's rest.
-      expect(run1.ingestCalls.map((c) => maxRowsOf(c.args))).toEqual(["450000", "470000"]);
+      // The re-read gets the old day's 950,000; the new-booklet pass the new day's rest.
+      expect(run1.ingestCalls.map((c) => maxRowsOf(c.args))).toEqual(["950000", "970000"]);
       // The re-read's run deadline falls after 00:00 UTC, so its crash marker spends the new day.
       expect(inFlight).toEqual([
-        { budgetUtcDate: "2026-11-12", rowsWrittenToday: 500_000 },
-        { budgetUtcDate: "2026-11-12", rowsWrittenToday: 500_000 },
+        { budgetUtcDate: "2026-11-12", rowsWrittenToday: 1_000_000 },
+        { budgetUtcDate: "2026-11-12", rowsWrittenToday: 1_000_000 },
       ]);
       expect(run1.logText).toContain(
         "Re-read pass ended after 00:00 UTC: its rows count for UTC date 2026-11-12",
       );
       expect(run1.logText).toContain(
-        "Ingest pass started: up to 470000 rows, 30000 of 500000 used on UTC date 2026-11-12",
+        "Ingest pass started: up to 970000 rows, 30000 of 1000000 used on UTC date 2026-11-12",
       );
-      expect(run1.summary).toContain("50,000 rows written today of 500,000");
+      expect(run1.summary).toContain("50,000 rows written today of 1,000,000");
       expect(run1.state?.budgetUtcDate).toBe("2026-11-12");
       expect(run1.state?.rowsWrittenToday).toBe(50_000);
 
@@ -2316,7 +2363,7 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
       });
       expect(run2.ingestCalls.map((c) => maxRowsOf(c.args))).toEqual(["0", "0"]);
       expect(run2.state?.budgetUtcDate).toBe("2026-11-12");
-      expect(run2.state?.rowsWrittenToday).toBe(500_000);
+      expect(run2.state?.rowsWrittenToday).toBe(1_000_000);
       const run3 = await runWithFakeIngest({
         homeDir,
         now: new Date(Date.UTC(2026, 10, 12, 0, 30, 0)),
@@ -2368,6 +2415,100 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
       else delete process.env.TZ;
     });
 
+    const morningDone = {
+      date: "2026-12-08",
+      attempts: 1,
+      lastAttemptHour: 5,
+      succeeded: true,
+      budgetUtcDate: "2026-12-08",
+      rowsWrittenToday: 425_000,
+    };
+
+    test("the daytime run loads on what the morning left of the day, pings nothing and keeps the morning's state", async () => {
+      // The state a runner without the daytime run saves: no backlog.
+      await writeJsonAtomic(statePath, morningDone, 0o600);
+      const atTwo = new Date(2026, 11, 8, 14, 20, 0);
+
+      const day = await runWithFakeIngest({
+        homeDir,
+        now: atTwo,
+        newPass: {
+          exitCode: 1,
+          stdout: ingestSummaryLine({ ingested: 2, deferred: 7, failed: 1, rowsWritten: 50_000 }),
+        },
+      });
+      expect(day.outcome).toBe("failed");
+      expect(maxRowsOf(day.ingestCalls[0].args)).toBe("575000");
+      expect(pings).toEqual([]);
+      expect(day.state).toMatchObject({
+        date: "2026-12-08",
+        attempts: 1,
+        lastAttemptHour: 5,
+        succeeded: true,
+        rowsWrittenToday: 475_000,
+        dayRunDate: "2026-12-08",
+        backlog: 7,
+      });
+      // One daytime run a day, and its failure leaves the next morning's run due.
+      expect(evaluateEligibility(day.state, new Date(2026, 11, 8, 15, 20, 0), "clock")).toEqual({
+        eligible: false,
+        reason: "already succeeded today",
+      });
+      expect(evaluateEligibility(day.state, new Date(2026, 11, 9, 5, 0, 0), "clock")).toMatchObject(
+        { eligible: true, daytime: false },
+      );
+    });
+
+    test("the daytime run starts only from 14:00 to 16:00, after the morning, while something is left", () => {
+      const at = (hour: number, state: NightlyState) =>
+        evaluateEligibility(state, new Date(2026, 11, 8, hour, 0, 0), "clock");
+      const left: NightlyState = { ...morningDone, backlog: 3 };
+      expect(at(13, left)).toMatchObject({ eligible: false });
+      expect(at(14, left)).toMatchObject({ eligible: true, daytime: true });
+      expect(at(15, left)).toMatchObject({ eligible: true, daytime: true });
+      expect(at(16, left)).toMatchObject({ eligible: false });
+      expect(at(14, { ...left, backlog: 0 })).toEqual({
+        eligible: false,
+        reason: "nothing left to load",
+      });
+      // A morning still to retry comes first; one out of attempts does not hold the daytime run.
+      expect(at(14, { ...left, succeeded: false })).toMatchObject({
+        eligible: true,
+        daytime: false,
+      });
+      expect(at(14, { ...left, succeeded: false, attempts: 3 })).toMatchObject({
+        eligible: true,
+        daytime: true,
+      });
+    });
+
+    test("a crashed daytime run's lock is removed the next morning; a morning run's lock stays", async () => {
+      const lockPath = join(homeDir, ".config", "diveten-nightly", "run.lock");
+      const lock = {
+        runId: "crashed",
+        pid: 999_999,
+        owner: "child",
+        startedAt: new Date(2026, 11, 8, 14, 20, 0).toISOString(),
+        trigger: "clock",
+      };
+      const atFive = new Date(2026, 11, 9, 5, 0, 0);
+      await writeJsonAtomic(lockPath, lock, 0o600);
+      const lines: string[] = [];
+      await runNightly(["--local"], {
+        homeDir,
+        repoDir: REPO_ROOT,
+        now: () => atFive,
+        env: { ...process.env, CHAT_SCHEDULE_TRIGGER: undefined },
+        stdout: (line) => lines.push(line),
+      });
+      expect(lines).toEqual(["skipped run in progress"]);
+
+      await writeJsonAtomic(lockPath, { ...lock, daytime: true }, 0o600);
+      const morning = await runWithFakeIngest({ homeDir, now: atFive, newPass: nothingNew });
+      expect(morning.code).toBe(0);
+      expect(existsSync(lockPath)).toBe(false);
+    });
+
     test("a manual run before 05:00 leaves the day's attempts, hour and 05:00 run in place", async () => {
       // Yesterday's scheduled run succeeded.
       await writeJsonAtomic(
@@ -2417,7 +2558,7 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
       expect(clock.code).toBe(0);
       expect(clock.outcome).toBe("ok");
       expect(clock.ingestCalls[0].args).toContain("--reread");
-      expect(maxRowsOf(clock.ingestCalls[0].args)).toBe("488000");
+      expect(maxRowsOf(clock.ingestCalls[0].args)).toBe("988000");
       expect(pings).toEqual(["/hc/day/start", "/hc/day", "/hc/day/start", "/hc/day"]);
       expect(clock.state).toMatchObject({
         date: "2026-12-08",
@@ -3477,7 +3618,13 @@ process.exit(code);
     // nightly.ts imports the shared budget module, which imports the club and name normalizers.
     await mkdir(join(repoDir, "src", "ingest"), { recursive: true });
     await mkdir(join(repoDir, "src", "match"), { recursive: true });
-    for (const file of ["ingest/budget.ts", "match/clubs.ts", "match/names.ts"]) {
+    await mkdir(join(repoDir, "src", "domain"), { recursive: true });
+    for (const file of [
+      "domain/province.ts",
+      "ingest/budget.ts",
+      "match/clubs.ts",
+      "match/names.ts",
+    ]) {
       await copyFile(join(REPO_ROOT, "src", file), join(repoDir, "src", file));
     }
 

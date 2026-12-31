@@ -1,12 +1,12 @@
 import type { ParsedBooklet } from "../domain/types.ts";
-import { isCategoryCountClub, normalizeClub } from "../match/clubs.ts";
+import { isCategoryCountClub, normalizeClub, withoutTierMark } from "../match/clubs.ts";
 import { normalizeName } from "../match/names.ts";
 
 /**
  * D1 rows all ingest callers may write per UTC day. The Worker enforces it with a stored counter
  * (`ingest_write_budget`); the nightly uses the same number as its own per-run allowance.
  */
-export const DAILY_INGEST_ROW_BUDGET = 500_000;
+export const DAILY_INGEST_ROW_BUDGET = 1_000_000;
 /** Planned table rows one booklet request may write (see countPlannedBookletRows). */
 export const INGEST_REQUEST_ROW_CEILING = 50_000;
 /** Submitted pairs one candidate request may carry (also the CLI's batch size). */
@@ -48,8 +48,8 @@ export function countPlannedBookletRows(booklet: ParsedBooklet): PlannedBookletR
             entry.dives.length > 0 ? entry.dives.length : null,
           )
         ) {
-          const rawTrim = entry.club.trim();
-          if (rawTrim) clubs.add(normalizeClub(rawTrim));
+          const club = withoutTierMark(entry.club);
+          if (club) clubs.add(normalizeClub(club));
         }
       }
       for (const diver of entry.divers) {

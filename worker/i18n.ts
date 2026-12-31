@@ -1,3 +1,4 @@
+import type { Province } from "../src/domain/province.ts";
 import { fromOtherSite } from "./admin/auth.ts";
 import type { EventTable } from "./db.ts";
 
@@ -554,7 +555,7 @@ export const ADMIN_TEXT: Record<Lang, Record<AdminKey, string>> = {
     navStatus: "État",
     statusBudgetTitle: "Écritures D1 aujourd’hui",
     statusBudgetDesc:
-      "Lignes écrites aujourd’hui (jour UTC) par les lots d’ingestion acceptés par le Worker. Le Worker refuse les nouveaux lots dès que le jour atteint 500\u202F000 lignes\u202F; le lot qui dépasse la limite reste enregistré, donc le compteur peut la dépasser. La nuit garde son propre compteur par course et peut s’arrêter plus tôt.",
+      "Lignes écrites aujourd’hui (jour UTC) par les lots d’ingestion acceptés par le Worker. Le Worker refuse les nouveaux lots dès que le jour atteint 1\u202F000\u202F000 lignes\u202F; le lot qui dépasse la limite reste enregistré, donc le compteur peut la dépasser. La nuit garde son propre compteur par course et peut s’arrêter plus tôt.",
     statusBudgetLineSingle: "{count} ligne sur {ceiling} (jour UTC {date})",
     statusBudgetLinePlural: "{count} lignes sur {ceiling} (jour UTC {date})",
     statusCalendarTitle: "Calendrier",
@@ -605,9 +606,9 @@ export const ADMIN_TEXT: Record<Lang, Record<AdminKey, string>> = {
     statusKindTimesPlural: "{count} fois",
     statusKindLinesSingle: "ligne {lines}",
     statusKindLinesPlural: "lignes {lines}",
-    statusHiddenTitle: "Athlètes masqués par une relecture",
+    statusHiddenTitle: "Athlètes masqués automatiquement",
     statusHiddenDesc:
-      "Une relecture a créé ces athlètes dans une compétition qui comptait un athlète masqué. Ils restent masqués. Gardez-les masqués, ou réaffichez-les s'il s'agit d'un autre athlète.",
+      "Masqués parce qu'ils peuvent être un athlète masqué\u00A0: créés par une relecture dans une compétition qui en comptait un, ou homonymes d'un athlète masqué. Gardez-les masqués, ou réaffichez-les s'il s'agit d'un autre athlète.",
     statusHiddenNone: "Aucun athlète en attente.",
     keepHidden: "Garder masqué",
   },
@@ -849,7 +850,7 @@ export const ADMIN_TEXT: Record<Lang, Record<AdminKey, string>> = {
     navStatus: "Status",
     statusBudgetTitle: "D1 writes today",
     statusBudgetDesc:
-      "Rows written today (UTC day) by the ingest batches the Worker accepted. The Worker refuses new ingest batches once today reaches 500,000 rows; the batch that crosses the limit still commits, so the count can pass it. The nightly keeps its own per-run count and can stop earlier.",
+      "Rows written today (UTC day) by the ingest batches the Worker accepted. The Worker refuses new ingest batches once today reaches 1,000,000 rows; the batch that crosses the limit still commits, so the count can pass it. The nightly keeps its own per-run count and can stop earlier.",
     statusBudgetLineSingle: "{count} of {ceiling} rows (UTC day {date})",
     statusBudgetLinePlural: "{count} of {ceiling} rows (UTC day {date})",
     statusCalendarTitle: "Calendar",
@@ -900,9 +901,9 @@ export const ADMIN_TEXT: Record<Lang, Record<AdminKey, string>> = {
     statusKindTimesPlural: "{count} times",
     statusKindLinesSingle: "line {lines}",
     statusKindLinesPlural: "lines {lines}",
-    statusHiddenTitle: "Athletes hidden by a re-read",
+    statusHiddenTitle: "Athletes hidden automatically",
     statusHiddenDesc:
-      "A re-read created these athletes in a meet that held a hidden athlete. They stay hidden. Keep them hidden, or unhide them if they are someone else.",
+      "Hidden because they may be a hidden athlete: created by a re-read in a meet that held one, or namesakes of a hidden athlete. Keep them hidden, or unhide them if they are someone else.",
     statusHiddenNone: "No athlete waiting.",
     keepHidden: "Keep hidden",
   },
@@ -925,6 +926,7 @@ export type AppKey =
   | "noAthletes"
   | "noDate"
   | "originalPdf"
+  | "originalPages"
   | "colRank"
   | "colAthlete"
   | "colClub"
@@ -1025,6 +1027,9 @@ export type AppKey =
   | "followLimitReached"
   | "followLimitLink"
   | "languageHint"
+  | "province"
+  | "calendarNoProvince"
+  | "noMeetsProvince"
   | "offline"
   | "offlineNote"
   | "dataSources"
@@ -1126,6 +1131,21 @@ export type AppKey =
   | "diveRecordNote"
   | "diveNeverDone";
 
+/** Each province's name, and `inFr`, the French "in that province". */
+export const PROVINCE_NAMES: Record<Province, Record<Lang | "inFr", string>> = {
+  QC: { fr: "Québec", en: "Quebec", inFr: "au Québec" },
+  ON: { fr: "Ontario", en: "Ontario", inFr: "en Ontario" },
+  BC: { fr: "Colombie-Britannique", en: "British Columbia", inFr: "en Colombie-Britannique" },
+  AB: { fr: "Alberta", en: "Alberta", inFr: "en Alberta" },
+  SK: { fr: "Saskatchewan", en: "Saskatchewan", inFr: "en Saskatchewan" },
+  MB: { fr: "Manitoba", en: "Manitoba", inFr: "au Manitoba" },
+  NL: {
+    fr: "Terre-Neuve-et-Labrador",
+    en: "Newfoundland and Labrador",
+    inFr: "à Terre-Neuve-et-Labrador",
+  },
+};
+
 export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
   fr: {
     navMeets: "Compétitions",
@@ -1144,6 +1164,7 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     noAthletes: "Aucun athlète trouvé.",
     noDate: "Date inconnue",
     originalPdf: "Résultats originaux (PDF)",
+    originalPages: "Résultats originaux (pages web)",
     colRank: "Rang",
     colAthlete: "Athlète",
     colClub: "Club",
@@ -1276,6 +1297,9 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     followLimitLink: "Voir les plongeurs suivis",
     languageHint:
       "Changez de langue avec FR ou EN, dans la barre du haut ou en bas du menu latéral.",
+    province: "Province",
+    calendarNoProvince: "Pas encore de calendrier pour cette province.",
+    noMeetsProvince: "Aucune compétition publiée {province} pour l'instant.",
     offline: "Hors ligne",
     offlineNote:
       "Les pages que vous ouvrez sont gardées sur cet appareil pour les consulter hors ligne. La recherche d'athlètes marche aussi hors ligne une fois Athlètes ouvert en ligne.",
@@ -1378,6 +1402,7 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     noAthletes: "No athlete found.",
     noDate: "Date unknown",
     originalPdf: "Original results (PDF)",
+    originalPages: "Original results (web pages)",
     colRank: "Rank",
     colAthlete: "Athlete",
     colClub: "Club",
@@ -1506,6 +1531,9 @@ export const APP_TEXT: Record<Lang, Record<AppKey, string>> = {
     followLimitLink: "See followed divers",
     languageHint:
       "Change the language with FR or EN, in the top bar or at the bottom of the side menu.",
+    province: "Province",
+    calendarNoProvince: "No calendar for this province yet.",
+    noMeetsProvince: "No {province} meets published yet.",
     offline: "Offline",
     offlineNote:
       "Pages you open are kept on this device so you can read them offline. Athlete search also works offline once you have opened Athletes online.",

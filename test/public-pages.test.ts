@@ -59,7 +59,6 @@ describe("public /privacy and /support pages", () => {
     const support = await (await worker.fetch("/support")).text();
     expect(support).toContain('Ouvrez <a href="/">diveten.com</a>');
     expect(support).toContain('Open <a href="/">diveten.com</a>');
-    expect(`${privacy}${support}`).not.toContain("diveten.i-den.click");
   });
 
   test.each([

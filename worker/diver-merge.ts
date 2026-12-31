@@ -1,4 +1,5 @@
 import { type CompiledQuery, type Kysely, type RawBuilder, sql } from "kysely";
+import { resultsSexSql } from "../src/domain/results-sex.ts";
 import type { Sex } from "../src/domain/types.ts";
 import type { AliasPair, MergePairResult } from "../src/ingest/types.ts";
 import { pickKeptDiver, sameFrenchName } from "../src/match/french.ts";
@@ -133,6 +134,7 @@ export function candidateBetweenSql(
 
 interface EntryRow extends AthleteEntry {
   diverId: string;
+  province: string;
 }
 
 interface AliasRow {
@@ -143,6 +145,7 @@ interface AliasRow {
   sex: string;
   display_name: string;
   last_date: string | null;
+  province: string;
 }
 
 function skippedPair(
@@ -178,7 +181,7 @@ export async function mergeSameNamePair(
   const { aliasA, aliasB } = pair;
   const rows = await d1
     .prepare(
-      `SELECT da.id AS alias_id, da.raw_name, da.normalized, d.id AS diver_id, d.sex, d.display_name,
+      `SELECT da.id AS alias_id, da.raw_name, da.normalized, da.province, d.id AS diver_id, ${resultsSexSql("d")} AS sex, d.display_name,
          (SELECT MAX(COALESCE(m.end_date, m.start_date)) FROM entry_diver ed
             JOIN entry e ON e.id = ed.entry_id JOIN event ev ON ev.id = e.event_id
             JOIN meet m ON m.id = ev.meet_id WHERE ed.diver_id = d.id) AS last_date
@@ -191,6 +194,8 @@ export async function mergeSameNamePair(
   const b = rows.results.find((row) => row.alias_id === aliasB);
   if (!a || !b) return skippedPair(pair, "missing");
   if (a.diver_id === b.diver_id) return skippedPair(pair, "same_diver");
+  // Same-named divers of two provinces are two people; only the owner joins them, in /admin.
+  if (a.province !== b.province) return skippedPair(pair, "doubt");
   const relation = sameFrenchName(a.normalized, b.normalized)
     ? "same"
     : athleteNameRelation(a.raw_name, b.raw_name);
@@ -209,7 +214,7 @@ export async function mergeSameNamePair(
 
   const entries = await d1
     .prepare(
-      `SELECT ed.diver_id AS diverId, ev.id AS eventId, m.id AS meetId,
+      `SELECT ed.diver_id AS diverId, ev.id AS eventId, m.id AS meetId, m.province,
          CAST(substr(COALESCE(m.start_date, m.end_date), 1, 4) AS INTEGER) AS year,
          e.group_name AS "group", ed.raw_name AS rawName, c.id AS clubId, c.name AS clubName
        FROM entry_diver ed JOIN entry e ON e.id = ed.entry_id
@@ -225,7 +230,15 @@ export async function mergeSameNamePair(
   });
   const athleteA = athlete(a);
   const athleteB = athlete(b);
-  if (athleteDoubt(relation, athleteA, athleteB) !== null) return skippedPair(pair, "doubt");
+  // One province's results never join a diver known only from others without the owner.
+  const provincesA = new Set(athleteA.entries.map((entry) => entry.province));
+  const apart =
+    provincesA.size > 0 &&
+    athleteB.entries.length > 0 &&
+    !athleteB.entries.some((entry) => provincesA.has(entry.province));
+  if (apart || athleteDoubt(relation, athleteA, athleteB) !== null) {
+    return skippedPair(pair, "doubt");
+  }
 
   // The names shown can relate differently from the two aliases, after an earlier merge.
   const shown = athleteNameRelation(a.display_name, b.display_name) ?? relation;

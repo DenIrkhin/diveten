@@ -7,6 +7,7 @@ import {
   sql,
 } from "kysely";
 import { D1Dialect } from "kysely-d1";
+import type { Province } from "../src/domain/province.ts";
 
 export interface SourceFileTable {
   id: string;
@@ -34,6 +35,8 @@ export interface MeetTable {
   results_fingerprint: Generated<string | null>;
   edited: Generated<number>; // 0 | 1: set by an /admin edit
   dates_from_print: Generated<number>; // 0 | 1: the dates are the results pages' print stamps
+  province: Generated<Province>; // where the meet is held; 'QC' for national and international ones
+  kept_public: Generated<number>; // 0 | 1: published before provinces; always in the default view
 }
 
 export interface MeetSourceTable {
@@ -68,12 +71,14 @@ export interface ClubTable {
   id: string;
   code: string;
   name: string;
+  province: Generated<Province>; // the club's home
 }
 
 export interface ClubAliasTable {
   club_id: string;
   raw_code: string;
   normalized: string;
+  province: Generated<Province>; // unique with `normalized`
 }
 
 export interface DiverTable {
@@ -82,6 +87,7 @@ export interface DiverTable {
   sex: "F" | "M" | "X";
   hidden: number; // 0 | 1
   hidden_by_reread: Generated<number>; // 0 | 1: hidden by a re-read, waiting on /admin/status
+  province: Generated<Province>; // the home of their club
 }
 
 export interface DiverAliasTable {
@@ -90,6 +96,7 @@ export interface DiverAliasTable {
   raw_name: string;
   normalized: string;
   unmatched: Generated<number>; // 0 | 1: stored and not yet matched by the ingest pass
+  province: Generated<Province>; // namesakes of one province may share `normalized`
 }
 
 export interface EntryTable {
@@ -251,6 +258,27 @@ export function publishManyStatements(
     ),
     bumpDataVersion(db),
   ];
+}
+
+/**
+ * Records (`published` false) or lifts (true) the owner's unpublish of the meets with the given
+ * slugs: one `data_fix_log` row per meet, `fix` 'owner' and `kind` 'hide'. The nightly's publish
+ * step leaves a marked meet, and a second copy of it, unpublished. The /admin publish routes send
+ * it; the publish step never does. `old` 1 says a person unpublished the meet, so it also replaces
+ * the Ontario hold of migration 0031 (`old` 0), which alone never hides a public meet in a merge.
+ */
+export function ownerHideStatement(
+  db: Kysely<Database>,
+  slugs: string[],
+  published: boolean,
+): CompiledQuery {
+  const meets = sql`SELECT id FROM meet WHERE slug IN (SELECT value FROM json_each(${JSON.stringify(slugs)}))`;
+  return (
+    published
+      ? sql`DELETE FROM data_fix_log WHERE fix = 'owner' AND kind = 'hide' AND id IN (${meets})`
+      : sql`INSERT OR REPLACE INTO data_fix_log (fix, kind, id, old, new)
+            SELECT 'owner', 'hide', id, 1, 0 FROM (${meets})`
+  ).compile(db);
 }
 
 /** The ids a results write touched, as stored in `results_change.touched`. */

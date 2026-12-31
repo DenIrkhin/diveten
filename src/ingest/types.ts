@@ -1,3 +1,4 @@
+import type { Province } from "../domain/province.ts";
 import type { ParsedBooklet, Sex } from "../domain/types.ts";
 
 export interface IngestSource {
@@ -69,6 +70,8 @@ export type IngestResponse =
 export interface DiverObservation {
   sourceFileId: string;
   aliasId: string;
+  /** The province the alias's name is matched in; absent from a Worker without provinces. */
+  province?: Province;
   normalized: string;
   diverId: string;
   sex: Sex;
@@ -77,7 +80,10 @@ export interface DiverObservation {
   rawName?: string;
 }
 
-/** First and last meet date (YYYY-MM-DD) of one diver's entries; null when the meets carry no date. */
+/**
+ * First and last meet date (YYYY-MM-DD) of one diver's entries in one page of the state; null when
+ * the meets carry no date.
+ */
 export interface DiverDates {
   diverId: string;
   firstDate: string | null;
@@ -90,12 +96,27 @@ export interface AliasPair {
   aliasB: string;
 }
 
+/** How many source files' observations one `GET /api/ingest/state` carries. */
+export const STATE_PAGE_FILES = 40;
+
+/**
+ * One page of the state. `files`, `candidatePairs` and `unmatchedAliases` come with the first page
+ * (no `after`); the observations of the following source files come from `?after=<next>`.
+ */
 export interface IngestStateResponse {
   files: Array<{ sha256: string; url: string; parser_version: string }>;
   observations: DiverObservation[];
-  /** Each diver's first and last meet date. Present only on `?dedup=1`. */
+  /** Present while source files remain: the `after` of the next page. */
+  next?: string;
+  /**
+   * The dates of this page's divers, so one diver can appear on several pages. Present only on
+   * `?dedup=1`.
+   */
   divers?: DiverDates[];
-  /** Every merge candidate's alias pair, whatever its status. Present only on `?dedup=1`. */
+  /**
+   * Every merge candidate's alias pair, whatever its status; an alias left without results is
+   * replaced by another of its diver's. Present only on `?dedup=1`.
+   */
   candidatePairs?: AliasPair[];
   /** Aliases no pass has matched yet (`diver_alias.unmatched`). Present only on `?dedup=1`. */
   unmatchedAliases?: string[];

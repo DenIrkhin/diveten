@@ -1,4 +1,5 @@
 import { sql } from "kysely";
+import { resultsSexOfDiversSql } from "../src/domain/results-sex.ts";
 import { compareParserVersions, parseParserVersion } from "../src/ingest/booklet.ts";
 import {
   CANDIDATE_PAIR_CEILING,
@@ -24,6 +25,7 @@ import {
   type MatchedResponse,
   type MergePairResult,
   type MergesResponse,
+  STATE_PAGE_FILES,
 } from "../src/ingest/types.ts";
 import { normalizeName } from "../src/match/names.ts";
 import { publishReadyMeets } from "./auto-publish.ts";
@@ -786,53 +788,90 @@ async function routeIngest(request: Request, env: Bindings): Promise<Response> {
       );
     }
 
+    // One page of source files per request: every observation in one query is more than D1 serves.
+    // The first page also carries the files and, with `?dedup=1`, the candidate pairs and the
+    // unmatched aliases; every page carries its own divers' dates. `next` names the page after.
+    const after = url.searchParams.get("after");
+    const from = after ?? "";
+    const dedup = url.searchParams.get("dedup") === "1";
+    const sources = await env.DB.prepare(
+      "SELECT source_file_id AS id FROM meet WHERE source_file_id > ?1 ORDER BY source_file_id LIMIT ?2",
+    )
+      .bind(from, STATE_PAGE_FILES + 1)
+      .all<{ id: string }>();
+    const next =
+      sources.results.length > STATE_PAGE_FILES
+        ? sources.results[STATE_PAGE_FILES - 1].id
+        : undefined;
+
     const db = createDb(env.DB);
-    const files = await db
-      .selectFrom("source_file")
-      .select(["sha256", "url", "parser_version"])
-      .orderBy("sha256")
-      .execute();
+    const files =
+      after === null
+        ? await db
+            .selectFrom("source_file")
+            .select(["sha256", "url", "parser_version"])
+            .orderBy("sha256")
+            .execute()
+        : [];
 
-    const obsRes = await db
-      .selectFrom("entry_diver as ed")
-      .innerJoin("entry as e", "e.id", "ed.entry_id")
-      .innerJoin("event as ev", "ev.id", "e.event_id")
-      .innerJoin("meet as m", "m.id", "ev.meet_id")
-      .innerJoin("diver_alias as da", "da.id", "ed.alias_id")
-      .innerJoin("diver as d", "d.id", "ed.diver_id")
-      .select([
-        "m.source_file_id as sourceFileId",
-        "ed.alias_id as aliasId",
-        "da.normalized as normalized",
-        "ed.diver_id as diverId",
-        "d.sex as sex",
-        "e.club_id as clubId",
-      ])
-      .$if(url.searchParams.get("dedup") === "1", (qb) => qb.select("da.raw_name as rawName"))
-      .distinct()
-      .orderBy("sourceFileId")
-      .orderBy("aliasId")
-      .execute();
+    // The page's results, read from its meets down: SQLite keeps the order of a CROSS JOIN, and
+    // left to choose it reads every stored result for each page.
+    const pageResults = `meet m CROSS JOIN event ev ON ev.meet_id = m.id
+        CROSS JOIN entry e ON e.event_id = ev.id CROSS JOIN entry_diver ed ON ed.entry_id = e.id`;
+    const inPage = "m.source_file_id > ?1 AND (?2 IS NULL OR m.source_file_id <= ?2)";
 
-    const body: IngestStateResponse = {
-      files,
-      observations: obsRes as DiverObservation[],
-    };
-    if (url.searchParams.get("dedup") === "1") {
+    const obsRes = await env.DB.prepare(
+      `SELECT DISTINCT m.source_file_id AS sourceFileId, ed.alias_id AS aliasId,
+         da.province AS province, da.normalized AS normalized, ed.diver_id AS diverId,
+         d.sex AS sex, e.club_id AS clubId${dedup ? ", da.raw_name AS rawName" : ""}
+       FROM ${pageResults}
+         CROSS JOIN diver_alias da ON da.id = ed.alias_id CROSS JOIN diver d ON d.id = ed.diver_id
+       WHERE ${inPage}
+       ORDER BY sourceFileId, aliasId`,
+    )
+      .bind(from, next ?? null)
+      .all<DiverObservation>();
+
+    // The pairing passes skip a diver whose sex is X, so each gets their results' sex, not the
+    // stored one.
+    const sexes = await env.DB.prepare(
+      resultsSexOfDiversSql(`SELECT ed.diver_id FROM ${pageResults} WHERE ${inPage}`),
+    )
+      .bind(from, next ?? null)
+      .all<{ diverId: string; sex: DiverObservation["sex"] }>();
+    const sexOf = new Map(sexes.results.map((row) => [row.diverId, row.sex]));
+    const observations = obsRes.results;
+    for (const observation of observations) {
+      observation.sex = sexOf.get(observation.diverId) ?? observation.sex;
+    }
+
+    const body: IngestStateResponse = { files, observations, next };
+    if (dedup) {
       const dates = await env.DB.prepare(
         `SELECT ed.diver_id AS diverId, MIN(COALESCE(m.start_date, m.end_date)) AS firstDate,
            MAX(COALESCE(m.end_date, m.start_date)) AS lastDate
-         FROM entry_diver ed JOIN entry e ON e.id = ed.entry_id
-           JOIN event ev ON ev.id = e.event_id JOIN meet m ON m.id = ev.meet_id
+         FROM ${pageResults}
+         WHERE ${inPage}
          GROUP BY ed.diver_id ORDER BY ed.diver_id`,
-      ).all<DiverDates>();
+      )
+        .bind(from, next ?? null)
+        .all<DiverDates>();
+      body.divers = dates.results;
+    }
+    if (dedup && after === null) {
+      // The pass knows an alias only through its results: one left without any stands for its diver
+      // through another of theirs, so a pair the owner is to decide is never merged by the pass.
+      const withResults = (alias: string) =>
+        `COALESCE((SELECT alias_id FROM entry_diver WHERE alias_id = ${alias} LIMIT 1),
+           (SELECT MIN(ed.alias_id) FROM diver_alias a JOIN entry_diver ed ON ed.diver_id = a.diver_id
+             WHERE a.id = ${alias}), ${alias})`;
       const pairs = await env.DB.prepare(
-        "SELECT alias_a AS aliasA, alias_b AS aliasB FROM merge_candidate ORDER BY alias_a, alias_b",
+        `SELECT ${withResults("c.alias_a")} AS aliasA, ${withResults("c.alias_b")} AS aliasB
+         FROM merge_candidate c ORDER BY aliasA, aliasB`,
       ).all<{ aliasA: string; aliasB: string }>();
       const unmatched = await env.DB.prepare(
         "SELECT id FROM diver_alias WHERE unmatched = 1 ORDER BY id",
       ).all<{ id: string }>();
-      body.divers = dates.results;
       body.candidatePairs = pairs.results;
       body.unmatchedAliases = unmatched.results.map((row) => row.id);
     }
@@ -963,6 +1002,7 @@ async function routeIngest(request: Request, env: Bindings): Promise<Response> {
            AND (SELECT diver_id FROM diver_alias WHERE id = json_extract(value, '$.aliasA')) IS NOT NULL
            AND (SELECT diver_id FROM diver_alias WHERE id = json_extract(value, '$.aliasB')) IS NOT NULL
            AND (SELECT diver_id FROM diver_alias WHERE id = json_extract(value, '$.aliasA')) != (SELECT diver_id FROM diver_alias WHERE id = json_extract(value, '$.aliasB'))
+           AND (SELECT province FROM diver_alias WHERE id = json_extract(value, '$.aliasA')) = (SELECT province FROM diver_alias WHERE id = json_extract(value, '$.aliasB'))
            ${nearGuard}
          ON CONFLICT (alias_a, alias_b) DO NOTHING`.compile(db),
     );
@@ -1404,9 +1444,12 @@ export async function handleIngest(request: Request, env: Bindings): Promise<Res
   // Not ingestion: reading test mail stays out of ingest_log and the admin status page.
   if (pathname === "/api/ingest/test-mail") return readTestMail(request, env.DB);
   const kind = ingestLogKind(pathname, request.method);
-  // The CLI marks its second state read of a pass, so the status page counts each pass once.
+  // The CLI marks its second state read of a pass, and a later page of either read is no new pass:
+  // the status page counts each pass once.
   const stateStep =
-    kind === "state" && request.headers.get(INGEST_STEP_HEADER) === "reconcile"
+    kind === "state" &&
+    (request.headers.get(INGEST_STEP_HEADER) === "reconcile" ||
+      new URL(request.url).searchParams.has("after"))
       ? "reconcile"
       : null;
   let response: Response;

@@ -134,12 +134,27 @@ private func temporaryFolder() -> URL {
         await #expect(throws: APIError.server(404)) { try await client(missing).info() }
     }
 
-    @Test func noTokenMeansSignIn() async throws {
+    @Test func noTokenMeansSignInUnlessOpen() async throws {
         let recorder = Recorder()
         let transport = fixtureTransport("meets.json", recorder)
         await #expect(throws: APIError.signInNeeded) { try await client(transport, token: nil).meets() }
-        await #expect(throws: APIError.signInNeeded) { try await client(transport, token: nil).info() }
         #expect(recorder.requests.isEmpty)
+
+        _ = try await APIClient(baseURL: base, token: nil, isOpen: true, transport: transport).meets()
+        #expect(recorder.requests.count == 1)
+        #expect(recorder.requests[0].value(forHTTPHeaderField: "cf-access-token") == nil)
+    }
+
+    @Test func aClosedSiteAnswersTheOpenProbeWithSignIn() async {
+        let recorder = Recorder()
+        let closed = stub(recorder) { _ in
+            (
+                Data(),
+                reply(302, headers: ["Location": "https://i-den.cloudflareaccess.com/cdn-cgi/access/login/x"])
+            )
+        }
+        await #expect(throws: APIError.signInNeeded) { try await client(closed, token: nil).info() }
+        #expect(recorder.requests.count == 1)
     }
 
     @Test func signInFailures() async {
@@ -220,10 +235,10 @@ private func temporaryFolder() -> URL {
         let store = OfflineStore(folder: folder, now: { saveTime })
         let recorder = Recorder()
         let old = APIClient(
-            baseURL: URL(string: "https://diveten.i-den.click")!, token: "test-token",
+            baseURL: URL(string: "https://old.example.com")!, token: "test-token",
             transport: fixtureTransport("meets.json", recorder), store: store)
         _ = try await old.meets()
-        #expect(recorder.requests[0].url?.absoluteString == "https://diveten.i-den.click/api/v1/meets")
+        #expect(recorder.requests[0].url?.absoluteString == "https://old.example.com/api/v1/meets")
 
         let copy = try await client(stub { _ in throw URLError(.notConnectedToInternet) }, store: store).meets()
         #expect(copy.value.meets.count == 3)

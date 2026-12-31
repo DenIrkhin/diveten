@@ -24,6 +24,14 @@ token (Den, 2026-11-14). A missing or expired session gets Access's redirect to 
 A request that reaches the Worker without a valid assertion gets `401` JSON, and `503` when the
 Worker's Access settings are missing.
 
+### Open mode
+
+With the open switch on and Access no longer in front of the API (`docs/SETUP.md`, section 10),
+every read route also answers a request with no token, or with one the Worker cannot verify, as a
+reader with no email: `/api/v1/info` answers `"signedInAs": null`, which is how the app knows to
+show its tabs without a sign-in. Such requests are limited to 300 a minute per IP address; over
+that, `429` with `Retry-After: 60`. The start and legacy sign-in routes still need Access.
+
 ## App sign-in
 
 The app's "Se connecter" opens `GET /api/v1/app-sign-in/start` in Safari's login sheet
@@ -104,11 +112,24 @@ legacy route.
 - `apiVersion` rises only for a change that breaks the app (a removed or retyped key). A new key
   does not change it.
 
+## Provinces
+
+Codes are `QC`, `ON`, `BC`, `AB`, `SK`, `MB` and `NL`. `info` lists in `provinces` those this
+account may read: all seven for the owner; for everyone else `QC` and each province opened by
+`PROVINCES_PUBLIC`. Offer a choice only when there is more than one.
+
+- `meets`, `rankings`, `clubs`, `athletes`, `athletes/index` and `calendar` take `province`, `QC`
+  when absent. A code the account may not read, or any other value, is `404`. `QC` holds national
+  and international meets too, and the other provinces' meets that were published before provinces
+  existed; only it has a calendar.
+- A meet, athlete, club or dive asked for by id needs no `province`: it answers with what the
+  account may read.
+
 ## Routes
 
 | Route | Query | Fixture | Reply |
 |---|---|---|---|
-| `GET /api/v1/info` | | `info.json` | `apiVersion` (1) and `signedInAs`, the Access email or `null` |
+| `GET /api/v1/info` | | `info.json` | `apiVersion` (1), `signedInAs`, the Access email or `null`, and `provinces` (Provinces, above) |
 | `GET /api/v1/app-sign-in/start` | `state` (64 lower-case hex), `code_challenge` (43 base64url), `code_challenge_method=S256`; exactly one of each, others ignored | | `302` to the fixed HTTPS callback with `code` and `state` in the fragment; `400` `invalid_request` (App sign-in) |
 | `POST /api/v1/app-sign-in/exchange` | JSON body `code`, `code_verifier`; public | | `200` `{ "token": … }`; `400` `invalid_request` or `invalid_grant`; `405` with `allow: POST` |
 | `GET /api/v1/app-sign-in/callback` | public | | `200` page "Open DiveTen to sign in."; nothing from the request is reflected |

@@ -8,12 +8,15 @@ import {
   DAILY_INGEST_ROW_BUDGET,
   INGEST_DAILY_WRITE_BUDGET_CODE,
 } from "../src/ingest/budget.ts";
+import { DPC_BASE_URL, DPC_MEETS, type DpcMeet, dpcMeetUrl } from "../src/ingest/dpc-meets.ts";
 import { problemKind } from "../src/ingest/problems.ts";
 import {
   ARCHIVE_SEASON_PAGES,
   type ArchiveSeasonPage,
   DEFAULT_SOURCE_PAGES,
   isBeforeFirstSeason,
+  LISTED_BOOKLETS,
+  ONTARIO_BOOKLETS,
   SEASON_INDEX_PAGE,
   seasonStartYearBounds,
 } from "../src/ingest/source-pages.ts";
@@ -28,12 +31,15 @@ import {
   type IngestStateResponse,
 } from "../src/ingest/types.ts";
 import { generateCandidates } from "../src/match/names.ts";
-import { parseIssBooklet } from "../src/parsers/iss-booklet.ts";
+import { DPC_CONTENT_BEGIN, parseDpcMeet } from "../src/parsers/dpc-results.ts";
+import { parseBooklet } from "../src/parsers/parse-booklet.ts";
 import { parseSeasonCalendar } from "./calendar.ts";
+import { DPC_MEET_ROWS, DPC_MEETS_PER_RUN, dpcMeetReader } from "./dpc.ts";
 import { type FrenchPassResult, runFrenchPass } from "./french-pass.ts";
 import {
   ACCESS_CLIENT_ID_HEADER,
   ACCESS_CLIENT_SECRET_HEADER,
+  D1_RETRY_DELAYS_MS,
   type HttpRetryOptions,
   HttpStatusError,
   IngestDailyBudgetError,
@@ -45,12 +51,15 @@ import {
   parseJsonObject,
   readCappedBytes,
   requestWithRetry,
+  sleepWithSignal,
 } from "./http.ts";
+import { isZip, officeText } from "./office-text.ts";
 import {
   extractPdfLinksFromHtml,
   extractSeasonLinksFromHtml,
   fetchWithBoundedRedirects,
   isHostAllowed,
+  OFFICE_FILE,
   type PdfLink,
   seasonStartYearFromHtml,
   seasonStartYearFromPath,
@@ -62,6 +71,10 @@ export interface IngestCliOptions {
   sourcePages: string[];
   /** A source page to expand into its season pages instead of reading it for PDFs. */
   seasonIndex: string | null;
+  /** The federation's results database to read the listed meets of, or null to leave it alone. */
+  dpcBase: string | null;
+  /** Booklets read after the pages' links: `LISTED_BOOKLETS` on the default sources, else none. */
+  listedBooklets: readonly string[];
   token: string;
   /** Re-read stored booklets with an older parser version from the Worker's R2 (the nightly's first pass). */
   reread: boolean;
@@ -75,6 +88,12 @@ export interface IngestCliOptions {
    * the rows used so far plus `BOOKLET_ROW_CEILING` would exceed it.
    */
   maxRows: number;
+  /**
+   * Seconds after the pass starts from which no booklet listed outside Ontario and no database meet
+   * is started, and a database meet being read is dropped (both counted `deferred`), so the pass
+   * ends in time for the publish step. `DEFAULT_MAX_SECONDS` without `--max-seconds`.
+   */
+  maxSeconds: number;
   /**
    * Cloudflare Access service-token headers for the production API; empty in `--local` mode or
    * when no token is set.
@@ -147,9 +166,11 @@ export function parseCliArgs(
   let reread = false;
   let mergeExistingNames = false;
   let maxRows = DAILY_INGEST_ROW_BUDGET;
+  let maxSeconds = DEFAULT_MAX_SECONDS;
   let apiUrl: string | undefined;
   const sourcePages: string[] = [];
   let seasonIndexFlag: string | null = null;
+  let dpcBaseFlag: string | null = null;
 
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
@@ -174,6 +195,16 @@ export function parseCliArgs(
         throw new Error("--max-rows must be a non-negative integer");
       }
       maxRows = parsed;
+    } else if (arg === "--max-seconds") {
+      if (i + 1 >= args.length) {
+        throw new Error("--max-seconds requires a value");
+      }
+      const value = args[++i];
+      const parsed = /^(0|[1-9]\d*)$/.test(value) ? Number(value) : Number.NaN;
+      if (!Number.isSafeInteger(parsed)) {
+        throw new Error("--max-seconds must be a non-negative integer");
+      }
+      maxSeconds = parsed;
     } else if (arg === "--source-page") {
       if (i + 1 >= args.length) {
         throw new Error("--source-page requires a value");
@@ -184,6 +215,11 @@ export function parseCliArgs(
         throw new Error("--season-index requires a value");
       }
       seasonIndexFlag = args[++i];
+    } else if (arg === "--dpc-base") {
+      if (i + 1 >= args.length) {
+        throw new Error("--dpc-base requires a value");
+      }
+      dpcBaseFlag = args[++i];
     } else {
       throw new Error(`Unknown argument: ${arg}`);
     }
@@ -252,6 +288,19 @@ export function parseCliArgs(
       ? [seasonIndexFlag, ...basePages]
       : basePages;
 
+  // Like the season index: on by default only when no source is named.
+  const dpcBase = dpcBaseFlag ?? (local || sourcePages.length > 0 ? null : DPC_BASE_URL);
+  if (dpcBase !== null) {
+    const { protocol, hostname } = new URL(dpcBase);
+    if (
+      local
+        ? protocol !== "http:" || (hostname !== "127.0.0.1" && hostname !== "localhost")
+        : protocol !== "https:" || hostname !== new URL(DPC_BASE_URL).hostname
+    ) {
+      throw new Error(`Refusing database URL: ${dpcBase}`);
+    }
+  }
+
   for (const page of finalPages) {
     const pageObj = new URL(page);
     if (local) {
@@ -277,10 +326,13 @@ export function parseCliArgs(
     apiUrl,
     sourcePages: finalPages,
     seasonIndex,
+    dpcBase,
+    listedBooklets: local || sourcePages.length > 0 ? [] : LISTED_BOOKLETS,
     token,
     reread,
     mergeExistingNames,
     maxRows,
+    maxSeconds,
     accessHeaders,
   };
 }
@@ -370,6 +422,16 @@ export async function discoverPdfs(
   return Array.from(discovered)
     .sort(([, a], [, b]) => (b ?? 0) - (a ?? 0))
     .map(([url]) => url);
+}
+
+/** The listed booklets a pass still has to fetch: neither linked by a source page nor stored. */
+export function unreadListedBooklets(
+  linked: readonly string[],
+  listed: readonly string[],
+  stored: readonly { url: string }[],
+): string[] {
+  const seen = new Set([...linked, ...stored.map((file) => file.url)]);
+  return listed.filter((url) => !seen.has(url));
 }
 
 /** The source pages after the season index is expanded, and the seasons found, newest first. */
@@ -519,14 +581,18 @@ class NotPdfError extends NonRetriableError {
   }
 }
 
-/** Downloads a booklet; a body that is not a PDF throws `NotPdfError` before any write. */
+/**
+ * Downloads a results file; a body that is not a PDF, or for a `.xlsx` or `.docx` link not a zip,
+ * throws `NotPdfError` before any write.
+ */
 export async function downloadPdf(
   url: string,
   destPath: string,
   allowLoopback = false,
   http?: HttpRetryOptions,
 ): Promise<{ sha256: string }> {
-  const host = new URL(url).hostname;
+  const { hostname: host, pathname } = new URL(url);
+  const office = OFFICE_FILE.test(pathname);
   const bytes = await fetchWithBoundedRedirects(
     url,
     async (res, finalUrl) => {
@@ -543,7 +609,7 @@ export async function downloadPdf(
             `PDF response exceeds ${MAX_PDF_BYTES} bytes from ${finalHost}`,
           ),
       );
-      if (!startsWithPdfSignature(bytes)) {
+      if (office ? !isZip(bytes) : !startsWithPdfSignature(bytes)) {
         throw new NotPdfError(res.status, res.headers.get("content-type"), bytes);
       }
       return bytes;
@@ -664,6 +730,35 @@ async function drainStderr(reader: ByteReader): Promise<string> {
 }
 
 /**
+ * The text of a downloaded or stored results file: a workbook or document is unpacked here, any
+ * other file goes to `pdftotext`. A zip that cannot be unpacked has no text: the file is counted
+ * unsupported, not failed. `source` names the file in the log.
+ */
+export async function extractResultsText(
+  path: string,
+  timeoutMs: number,
+  source: string,
+): Promise<string> {
+  const file = Bun.file(path);
+  if (!isZip(await file.slice(0, 4).bytes())) {
+    return extractTextFromPdf(path, undefined, timeoutMs);
+  }
+  let text: string;
+  try {
+    text = officeText(await file.bytes());
+  } catch (err) {
+    console.error(
+      `Office file not read (${source}): ${err instanceof Error ? err.message : String(err)}`,
+    );
+    return "";
+  }
+  if (Buffer.byteLength(text) > MAX_BOOKLET_TEXT_BYTES) {
+    throw new OversizedTextError(MAX_BOOKLET_TEXT_BYTES);
+  }
+  return text;
+}
+
+/**
  * Runs `pdftotext -layout` with only `PATH` in its environment and no standard input. One deadline
  * covers spawn through exit and both pipes draining: at `timeoutMs` the converter gets SIGKILL,
  * both pipes are cancelled, and the call throws `ConverterTimeoutError`.
@@ -736,9 +831,26 @@ export async function extractTextFromPdf(
   }
 }
 
+/** Reads a stored original: a results file, or the bundle of a database meet's pages. */
+async function readStoredOriginal(
+  path: string,
+  converterTimeoutMs: number,
+  sha256: string,
+): Promise<ParsedBooklet> {
+  const file = Bun.file(path);
+  if ((await file.slice(0, DPC_CONTENT_BEGIN.length).text()) === DPC_CONTENT_BEGIN) {
+    return parseDpcMeet(await file.text());
+  }
+  return parseBooklet(await extractResultsText(path, converterTimeoutMs, `sha256 ${sha256}`));
+}
+
 // Largest extracted booklet text the ingest parses (bytes of `pdftotext` standard output). A larger
 // text is refused before upload and counted unsupported.
 export const MAX_BOOKLET_TEXT_BYTES = 8 * 1024 * 1024;
+
+// The pass's time limit when the caller names none. It ends well inside 45 minutes: a nightly that
+// started from a checkout with that run limit passes no `--max-seconds` to the ingest it updates.
+export const DEFAULT_MAX_SECONDS = 30 * 60;
 
 // D1 rows one booklet can write, rounded up from the largest booklet seen (18,400 rows, the 2023
 // Junior National Diving Festival). The run keeps this much room before each attempt, so one more
@@ -746,6 +858,13 @@ export const MAX_BOOKLET_TEXT_BYTES = 8 * 1024 * 1024;
 export const BOOKLET_ROW_CEILING = 19_000;
 // D1 rows the season calendar can write: up to 100 entries deleted and inserted, plus the season row.
 export const CALENDAR_ROW_CEILING = 500;
+
+// Booklet writes in a row the store may fail to take before the pass ends.
+const STORE_FAILURE_LIMIT = 3;
+
+// The Internet Archive takes seconds to minutes per copy, and the nightly stops a run after 120
+// minutes: once a pass has spent this long on archived copies, the rest wait for the next run.
+const ARCHIVE_TIME_LIMIT_MS = 30 * 60_000;
 
 function parseStateResponse(text: string, context: string): IngestStateResponse {
   const obj = parseJsonObject(text, context);
@@ -768,7 +887,75 @@ function parseStateResponse(text: string, context: string): IngestStateResponse 
       throw new NonRetriableError(`${context}: malformed state payload`);
     }
   }
+  if (obj.next !== undefined && typeof obj.next !== "string") {
+    throw new NonRetriableError(`${context}: malformed state payload`);
+  }
   return obj as unknown as IngestStateResponse;
+}
+
+/**
+ * One page of the state. `failure` starts the error of a refused page, `context` that of an
+ * unreadable one.
+ */
+function fetchStatePage(
+  opts: Pick<IngestCliOptions, "local" | "accessHeaders">,
+  url: URL,
+  headers: Record<string, string>,
+  failure: string,
+  context: string,
+  http: HttpRetryOptions | undefined,
+): Promise<IngestStateResponse> {
+  return apiRequest(
+    opts,
+    url.href,
+    { redirect: "error", headers },
+    async (res) => {
+      if (!res.ok) throw new NonRetriableError(`${failure}: HTTP ${res.status}`);
+      return parseStateResponse(await res.text(), context);
+    },
+    { retryDelaysMs: D1_RETRY_DELAYS_MS, ...http },
+  );
+}
+
+// The longest wait between two pages of the state: the time D1 counts an overload over.
+const STATE_PAUSE_LIMIT_MS = 10_000;
+
+/** The whole `?dedup=1` state: the first page with every later page's observations and dates. */
+async function fetchFreshState(
+  opts: Pick<IngestCliOptions, "local" | "accessHeaders" | "apiUrl" | "token">,
+  http: HttpRetryOptions | undefined,
+): Promise<IngestStateResponse> {
+  const url = new URL("/api/ingest/state?dedup=1", opts.apiUrl);
+  const headers = {
+    authorization: `Bearer ${opts.token}`,
+    accept: "application/json",
+    [INGEST_STEP_HEADER]: "reconcile",
+  };
+  let state: IngestStateResponse | undefined;
+  let after = "";
+  const pause = http?.sleep ?? sleepWithSignal;
+  for (;;) {
+    const startedAt = performance.now();
+    const page = await fetchStatePage(
+      opts,
+      url,
+      headers,
+      "Fresh-state request failed",
+      "Fresh-state response",
+      http,
+    );
+    if (state === undefined) state = page;
+    else {
+      for (const observation of page.observations) state.observations.push(observation);
+      for (const diver of page.divers ?? []) state.divers?.push(diver);
+    }
+    if (page.next === undefined) return state;
+    if (page.next <= after) throw new NonRetriableError("Fresh-state pages do not advance");
+    after = page.next;
+    url.searchParams.set("after", after);
+    // Pages asked for back to back overload D1: it gets twice a page's time to serve others.
+    await pause(Math.min(2 * (performance.now() - startedAt), STATE_PAUSE_LIMIT_MS), http?.signal);
+  }
 }
 
 function formatSafeError(err: unknown, token: string): string {
@@ -790,6 +977,15 @@ export function problemsLogLine(sha256: string, problems: readonly BookletProble
   return JSON.stringify({ sha256, problems: problems.length, lines, reasons });
 }
 
+/**
+ * A write the store did not take, after the request's own retries: HTTP 5xx, a timeout or no
+ * connection. A refusal or an unreadable answer is not one.
+ */
+function isStoreFailure(err: unknown): boolean {
+  if (err instanceof HttpStatusError) return err.status >= 500;
+  return !(err instanceof NonRetriableError);
+}
+
 function elapsedSince(startedAt: number): number {
   return Math.round(performance.now() - startedAt) / 1000;
 }
@@ -799,6 +995,10 @@ export interface IngestRunOptions {
   http?: HttpRetryOptions;
   /** Longest one `pdftotext` run may take; defaults to `CONVERTER_TIMEOUT_MS`. */
   converterTimeoutMs?: number;
+  /** The database meets to read; defaults to `DPC_MEETS`. */
+  dpcMeets?: readonly DpcMeet[];
+  /** Time a pass may spend downloading archived copies; defaults to `ARCHIVE_TIME_LIMIT_MS`. */
+  archiveTimeLimitMs?: number;
 }
 
 export async function runIngest(
@@ -807,29 +1007,22 @@ export async function runIngest(
 ): Promise<IngestRunSummary> {
   const http = options.http;
   const converterTimeoutMs = options.converterTimeoutMs ?? CONVERTER_TIMEOUT_MS;
+  const archiveTimeLimitMs = options.archiveTimeLimitMs ?? ARCHIVE_TIME_LIMIT_MS;
   const opts = parseCliArgs(cliArgs);
+  // When the backlog and the database meets stop being started (`--max-seconds`).
+  const endsAt = performance.now() + opts.maxSeconds * 1000;
   const tempDir = await mkdtemp(join(tmpdir(), "diveten-ingest-"));
 
   try {
     // 1. Fetch current known state from API
-    const stateUrl = new URL("/api/ingest/state", opts.apiUrl).href;
-    const state = await apiRequest(
+    // Only the stored files are used from this read, and the first page holds them all.
+    const stateUrl = new URL("/api/ingest/state", opts.apiUrl);
+    const state = await fetchStatePage(
       opts,
       stateUrl,
-      {
-        redirect: "error",
-        headers: {
-          authorization: `Bearer ${opts.token}`,
-          accept: "application/json",
-        },
-      },
-      async (res) => {
-        if (!res.ok) {
-          throw new NonRetriableError(`Failed to fetch state from ${stateUrl}: HTTP ${res.status}`);
-        }
-        const text = await res.text();
-        return parseStateResponse(text, "Initial state response");
-      },
+      { authorization: `Bearer ${opts.token}`, accept: "application/json" },
+      `Failed to fetch state from ${stateUrl}`,
+      "Initial state response",
       http,
     ).catch((err) => {
       throw new Error(
@@ -852,6 +1045,22 @@ export async function runIngest(
     // deferred for that reason alone.
     let workerFull = false;
     let workerDeferredBooklets = 0;
+    // Uploads and booklet POSTs the store failed to take since the last booklet it stored. At
+    // `STORE_FAILURE_LIMIT` the pass ends: nothing more is downloaded or written, and what is left
+    // is deferred. An upload alone does not reset the count: the POST after it may still fail.
+    let storeFailures = 0;
+    const storeStopped = () => storeFailures >= STORE_FAILURE_LIMIT;
+    const countStoreFailure = (err: unknown): never => {
+      if (!http?.signal?.aborted && isStoreFailure(err)) {
+        storeFailures++;
+        if (storeFailures === STORE_FAILURE_LIMIT) {
+          console.error(
+            `The store is not accepting writes: ${STORE_FAILURE_LIMIT} failed in a row. The pass ends here and the rest waits for the next run.`,
+          );
+        }
+      }
+      throw err;
+    };
 
     const emitSummary = (candidatesInserted: number): IngestRunSummary => {
       const summary: IngestRunSummary = {
@@ -881,6 +1090,11 @@ export async function runIngest(
     const mutationHttp: HttpRetryOptions = {
       ...http,
       dailyBudgetCode: INGEST_DAILY_WRITE_BUDGET_CODE,
+    };
+    // The pairing writes follow the long fresh read, when D1 is likeliest to refuse.
+    const pairingHttp: HttpRetryOptions = {
+      retryDelaysMs: D1_RETRY_DELAYS_MS,
+      ...mutationHttp,
     };
 
     // Parser diagnostics go to stderr: line numbers and reason counts, never names.
@@ -926,7 +1140,10 @@ export async function runIngest(
           return parsed as unknown as IngestResponse;
         },
         mutationHttp,
-      );
+      ).then((result) => {
+        storeFailures = 0;
+        return result;
+      }, countStoreFailure);
     };
 
     const logBooklet = (
@@ -951,6 +1168,36 @@ export async function runIngest(
       );
     };
 
+    // Stores the original through the Worker API; `POST /api/ingest` follows.
+    const uploadOriginal = (sha256: string, bytes: Uint8Array): Promise<void> =>
+      apiRequest(
+        opts,
+        new URL(`/api/ingest/raw/${sha256}`, opts.apiUrl).href,
+        {
+          method: "PUT",
+          redirect: "error",
+          headers: {
+            authorization: `Bearer ${opts.token}`,
+            "content-type": "application/pdf",
+            accept: "application/json",
+          },
+          body: bytes,
+        },
+        async (res) => {
+          if (!res.ok) {
+            throw new NonRetriableError(`Raw upload failed for ${sha256}: HTTP ${res.status}`);
+          }
+          const rawBodyText = await res.text();
+          const parsed = parseJsonObject(rawBodyText, `Raw upload response for ${sha256}`);
+          if (parsed.status !== "stored" && parsed.status !== "exists") {
+            throw new NonRetriableError(
+              `Unexpected raw upload status for ${sha256}: ${String(parsed.status)}`,
+            );
+          }
+        },
+        http,
+      ).catch(countStoreFailure);
+
     // Set once a stored booklet's POST is attempted: even a lost answer may have committed rows.
     let rereadPostAttempted = false;
     if (opts.reread) {
@@ -968,7 +1215,7 @@ export async function runIngest(
         if (http?.signal?.aborted) {
           throw new Error("Ingest aborted");
         }
-        if (workerFull || rowsUsed + BOOKLET_ROW_CEILING > opts.maxRows) {
+        if (storeStopped() || workerFull || rowsUsed + BOOKLET_ROW_CEILING > opts.maxRows) {
           deferredCount++;
           if (workerFull) workerDeferredBooklets++;
           continue;
@@ -980,10 +1227,9 @@ export async function runIngest(
         let postUnanswered = false;
         try {
           await downloadStoredPdf(opts, sha256, tempPdfPath, http);
-          const booklet = parseIssBooklet(
-            await extractTextFromPdf(tempPdfPath, undefined, converterTimeoutMs),
-          );
+          const booklet = await readStoredOriginal(tempPdfPath, converterTimeoutMs, sha256);
           if (booklet.events.length === 0) {
+            reportProblems(sha256, booklet);
             throw new Error(`Re-read of ${sha256} produced no events`);
           }
           reportProblems(sha256, booklet);
@@ -1148,6 +1394,24 @@ export async function runIngest(
       if (pdfUrls.length === 0) {
         throw new Error("no supported booklets: zero PDF links discovered");
       }
+      pdfUrls.push(...unreadListedBooklets(pdfUrls, opts.listedBooklets, state.files));
+      const listed = new Set(opts.listedBooklets);
+      const ontario = new Set(ONTARIO_BOOKLETS);
+      // Database meets this run still has to read, newest first. A stored meet's pages are never
+      // asked for again.
+      const { dpcBase } = opts;
+      const knownUrls = new Set(state.files.map((file) => file.url));
+      const waiting =
+        dpcBase === null
+          ? []
+          : (options.dpcMeets ?? DPC_MEETS)
+              .filter(([, , startDate]) => !isBeforeFirstSeason(startDate))
+              .map((meet) => dpcMeetUrl(dpcBase, meet))
+              .filter((url) => !knownUrls.has(url));
+      // Rows the booklets listed outside Ontario leave free for this run's database meets.
+      const databaseRows = Math.min(waiting.length, DPC_MEETS_PER_RUN) * DPC_MEET_ROWS;
+      // Time this pass has spent downloading archived copies.
+      let archiveMs = 0;
 
       // 3. Process each PDF, newest season first (see discoverPdfs)
       for (let i = 0; i < pdfUrls.length; i++) {
@@ -1156,31 +1420,61 @@ export async function runIngest(
         }
         const pdfUrl = pdfUrls[i];
         const tempPdfPath = join(tempDir, `booklet-${i}.pdf`);
+        const isListed = listed.has(pdfUrl);
+        const isArchived = isListed && new URL(pdfUrl).hostname === "web.archive.org";
+        // Listed for another province: it gives way to the database meets and to the time limit.
+        const isBacklog = isListed && !ontario.has(pdfUrl);
+        const rowLimit = opts.maxRows - (isBacklog ? databaseRows : 0);
+        const outOfRows = workerFull || rowsUsed + BOOKLET_ROW_CEILING > rowLimit;
 
         // Set while a POST is unanswered: a lost answer may hide committed rows.
         let postUnanswered = false;
         // Set once the PDF is downloaded: the refusal log names it.
         let sha256 = "";
         try {
-          ({ sha256 } = await downloadPdf(pdfUrl, tempPdfPath, opts.local, http));
+          // A listed booklet is asked for only until stored, so with no rows or time left, or the
+          // time for archived copies used up, it waits for the next run without a download.
+          if (
+            storeStopped() ||
+            (isListed && outOfRows) ||
+            (isBacklog && performance.now() >= endsAt) ||
+            (isArchived && archiveMs >= archiveTimeLimitMs)
+          ) {
+            deferredCount++;
+            if (workerFull) workerDeferredBooklets++;
+            continue;
+          }
+
+          const requestedAt = performance.now();
+          ({ sha256 } = await downloadPdf(pdfUrl, tempPdfPath, opts.local, http).finally(() => {
+            if (isArchived) archiveMs += performance.now() - requestedAt;
+          }));
 
           if (knownShas.has(sha256)) {
             skippedCount++;
             continue;
           }
 
-          if (workerFull || rowsUsed + BOOKLET_ROW_CEILING > opts.maxRows) {
+          if (outOfRows) {
             deferredCount++;
             if (workerFull) workerDeferredBooklets++;
             continue;
           }
 
           // Extract layout text
-          const text = await extractTextFromPdf(tempPdfPath, undefined, converterTimeoutMs);
-          const booklet = parseIssBooklet(text);
+          const text = await extractResultsText(
+            tempPdfPath,
+            converterTimeoutMs,
+            `${pdfUrl}, sha256 ${sha256}`,
+          );
+          const booklet = parseBooklet(text);
 
           // Unsupported check
           if (booklet.events.length === 0) {
+            // Every file with no booklet page says only that: an invitation, a timetable.
+            if (booklet.problems.some((p) => p.reason !== "no results pages")) {
+              reportProblems(sha256, booklet);
+            }
             unsupportedCount++;
             continue;
           }
@@ -1195,36 +1489,8 @@ export async function runIngest(
           reportProblems(sha256, booklet);
           const startedAt = performance.now();
 
-          // Upload raw original through Worker API before calling POST /api/ingest
-          const rawUrl = new URL(`/api/ingest/raw/${sha256}`, opts.apiUrl).href;
-          const pdfBytes = await Bun.file(tempPdfPath).bytes();
-          await apiRequest(
-            opts,
-            rawUrl,
-            {
-              method: "PUT",
-              redirect: "error",
-              headers: {
-                authorization: `Bearer ${opts.token}`,
-                "content-type": "application/pdf",
-                accept: "application/json",
-              },
-              body: pdfBytes,
-            },
-            async (res) => {
-              if (!res.ok) {
-                throw new NonRetriableError(`Raw upload failed for ${sha256}: HTTP ${res.status}`);
-              }
-              const rawBodyText = await res.text();
-              const parsed = parseJsonObject(rawBodyText, `Raw upload response for ${sha256}`);
-              if (parsed.status !== "stored" && parsed.status !== "exists") {
-                throw new NonRetriableError(
-                  `Unexpected raw upload status for ${sha256}: ${String(parsed.status)}`,
-                );
-              }
-            },
-            http,
-          );
+          // The original goes in before `POST /api/ingest`.
+          await uploadOriginal(sha256, await Bun.file(tempPdfPath).bytes());
 
           postUnanswered = true;
           const resJson = await postBooklet(
@@ -1254,6 +1520,15 @@ export async function runIngest(
             if (http?.signal?.aborted) {
               throw err;
             }
+            // A listed booklet its site has removed: nothing to read there, and nothing to fix nightly.
+            if (
+              err instanceof HttpStatusError &&
+              (err.status === 404 || err.status === 410) &&
+              isListed
+            ) {
+              console.error(`Listed booklet gone: HTTP ${err.status} (${pdfUrl})`);
+              continue;
+            }
             if (err instanceof NotPdfError) {
               console.error(`Booklet not a PDF (${pdfUrl}): ${err.message}`);
               notPdfCount++;
@@ -1269,6 +1544,18 @@ export async function runIngest(
                 `Booklet refused (${pdfUrl}): extracted text over ${MAX_BOOKLET_TEXT_BYTES} bytes, sha256 ${sha256}`,
               );
               unsupportedCount++;
+              continue;
+            }
+            // An archived copy that did not download: nothing is stored. A timeout, a network
+            // error, a 429 or a 5xx can pass, so it counts as deferred; a refusal is only logged.
+            if (isArchived && sha256 === "") {
+              const refused =
+                err instanceof NonRetriableError ||
+                (err instanceof HttpStatusError && !err.retriable);
+              if (!refused) deferredCount++;
+              console.error(
+                `Archived booklet ${refused ? "refused" : "not served"} (${pdfUrl}): ${formatSafeError(err, opts.token)}`,
+              );
               continue;
             }
             failedCount++;
@@ -1294,40 +1581,113 @@ export async function runIngest(
       ) {
         throw new Error("no supported booklets: zero readable or previously ingested booklets");
       }
+
+      // 4. Meets of the federation's database that no booklet holds, newest first, up to a number a
+      // run.
+      if (waiting.length > 0) {
+        // Ends a meet being read when the pass's time is up.
+        const timeUp = AbortSignal.timeout(Math.max(0, Math.floor(endsAt - performance.now())));
+        const readMeet = dpcMeetReader({
+          ...http,
+          signal: http?.signal ? AbortSignal.any([http.signal, timeUp]) : timeUp,
+        });
+        // Meets whose pages were read; one that lists no event costs a single request.
+        let taken = 0;
+        for (const [at, meetUrl] of waiting.entries()) {
+          if (http?.signal?.aborted) {
+            throw new Error("Ingest aborted");
+          }
+          // Every meet still waiting is deferred, those over the number a run reads too: the
+          // daytime run goes by that count.
+          const left = waiting.length - at;
+          if (taken === DPC_MEETS_PER_RUN || performance.now() >= endsAt) {
+            deferredCount += left;
+            break;
+          }
+          if (storeStopped() || workerFull || rowsUsed + BOOKLET_ROW_CEILING > opts.maxRows) {
+            deferredCount += left;
+            if (workerFull) workerDeferredBooklets += left;
+            break;
+          }
+
+          let bundle: string;
+          try {
+            bundle = await readMeet(meetUrl);
+          } catch (err) {
+            if (http?.signal?.aborted) throw err;
+            if (timeUp.aborted) {
+              deferredCount += left;
+              break;
+            }
+            failedCount++;
+            console.error(`Database meet failed (${meetUrl}): ${formatSafeError(err, opts.token)}`);
+            // One bad page fails its meet only. A refusal, or a host that does not answer, is left
+            // alone for the rest of the run.
+            const badPage =
+              err instanceof NonRetriableError ||
+              (err instanceof HttpStatusError && err.status !== 403 && err.status !== 429);
+            if (!badPage) break;
+            taken++;
+            continue;
+          }
+          if (bundle !== "") taken++;
+          const booklet = parseDpcMeet(bundle);
+          if (booklet.events.length === 0) {
+            unsupportedCount++;
+            continue;
+          }
+
+          const bytes = new TextEncoder().encode(bundle);
+          const sha256 = new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
+          reportProblems(sha256, booklet);
+          const startedAt = performance.now();
+          let postUnanswered = false;
+          try {
+            await uploadOriginal(sha256, bytes);
+            postUnanswered = true;
+            const result = await postBooklet(
+              {
+                url: meetUrl,
+                sha256,
+                fetchedAt: new Date().toISOString(),
+                parserVersion: BOOKLET_PARSER_VERSION,
+              },
+              booklet,
+              false,
+            );
+            postUnanswered = false;
+            rowsUsed += result.status === "ingested" ? result.rowsWritten : BOOKLET_ROW_CEILING;
+            ingestedCount++;
+            logBooklet(sha256, booklet, result, startedAt);
+          } catch (err) {
+            if (err instanceof IngestDailyBudgetError) {
+              workerFull = true;
+              deferredCount++;
+              workerDeferredBooklets++;
+              continue;
+            }
+            if (postUnanswered) rowsUsed += BOOKLET_ROW_CEILING;
+            if (http?.signal?.aborted) throw err;
+            failedCount++;
+            console.error(`Database meet failed (${meetUrl}): ${formatSafeError(err, opts.token)}`);
+          }
+        }
+      }
     }
 
-    // 4. Reconciliation: fetch fresh observations and generate candidate pairs. A re-read that
+    // 5. Reconciliation: fetch fresh observations and generate candidate pairs. A re-read that
     // changed nothing sends nothing. This second state read of the pass carries
     // INGEST_STEP_HEADER, so the Worker's ingest log counts each pass once (/admin/status).
     let candidatesInserted = 0;
     let frenchCandidates = 0;
     let candidateRowsWritten = 0;
     if (!opts.reread || rereadPostAttempted) {
-      if (workerFull) {
+      if (workerFull || storeStopped()) {
         console.log(
           JSON.stringify({ kind: "candidates", status: "deferred", inserted: 0, rowsWritten: 0 }),
         );
       } else {
-        const freshState = await apiRequest(
-          opts,
-          new URL("/api/ingest/state?dedup=1", opts.apiUrl).href,
-          {
-            redirect: "error",
-            headers: {
-              authorization: `Bearer ${opts.token}`,
-              accept: "application/json",
-              [INGEST_STEP_HEADER]: "reconcile",
-            },
-          },
-          async (res) => {
-            if (!res.ok) {
-              throw new NonRetriableError(`Fresh-state request failed: HTTP ${res.status}`);
-            }
-            const text = await res.text();
-            return parseStateResponse(text, "Fresh-state response");
-          },
-          http,
-        ).catch((err) => {
+        const freshState = await fetchFreshState(opts, http).catch((err) => {
           throw new Error(`Fresh-state request failed: ${formatSafeError(err, opts.token)}`);
         });
 
@@ -1339,7 +1699,7 @@ export async function runIngest(
             token: opts.token,
             accessHeaders: opts.accessHeaders,
             accessProtected: !opts.local,
-            http: mutationHttp,
+            http: pairingHttp,
           });
         } catch (err) {
           throw new Error(`French-name pass failed: ${formatSafeError(err, opts.token)}`);
@@ -1389,7 +1749,7 @@ export async function runIngest(
                   }
                   return parsed as unknown as CandidatesResponse;
                 },
-                mutationHttp,
+                pairingHttp,
               );
               candidatesInserted += candJson.inserted;
               candidateRowsWritten += candJson.rowsWritten;

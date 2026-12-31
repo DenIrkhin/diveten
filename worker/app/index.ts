@@ -1,8 +1,11 @@
+import { DEFAULT_PROVINCE, type Province, type Provinces } from "../../src/domain/province.ts";
 import { normalizeName } from "../../src/match/names.ts";
-import { ADMIN_HEADERS, fromOtherSite, verifyAccessAssertion } from "../admin/auth.ts";
+import { ADMIN_HEADERS, fromOtherSite } from "../admin/auth.ts";
 import { diveCodeFromPath } from "../dive-code.ts";
 import { type Lang, resolveLang } from "../i18n.ts";
 import type { Bindings } from "../index.ts";
+import { isOpen, ROBOTS_TXT, verifyReader } from "../open-mode.ts";
+import { openProvinces } from "../province.ts";
 import { parseCalendarState, torontoToday } from "./calendar.ts";
 import { compareDivers } from "./compare.ts";
 import {
@@ -70,7 +73,7 @@ const APP_CSP_HEADER =
 
 // The app's static files, each with the content type the Worker sets itself: the service worker
 // script needs a JavaScript type and the manifest needs `application/manifest+json`.
-const APP_STATIC_FILES: Record<string, string> = {
+export const APP_STATIC_FILES: Record<string, string> = {
   "/app.css": "text/css; charset=utf-8",
   "/app.js": "text/javascript; charset=utf-8",
   "/sw.js": "text/javascript; charset=utf-8",
@@ -99,23 +102,35 @@ function paramRedirect(url: URL, names: string[], cookies: Array<string | null>)
   return new Response(null, { status: 302, headers });
 }
 
-// App pages name their language: the service worker drops pages saved in another one (web/public/sw.js).
+// App pages name their language and province: the service worker drops pages saved in another one
+// (web/public/sw.js).
 function htmlResponse(
   html: string,
   status: number,
   method: string,
   setCookie: string | null,
   lang: Lang,
+  province: Province,
 ): Response {
   const headers = new Headers({
     "content-type": "text/html; charset=utf-8",
     "content-language": lang,
+    "x-diveten-province": province,
     "cache-control": "no-store",
     "x-robots-tag": "noindex",
     "content-security-policy": APP_CSP_HEADER,
   });
   if (setCookie) headers.append("set-cookie", setCookie);
   return new Response(method === "HEAD" ? null : html, { status, headers });
+}
+
+const PROVINCE_COOKIE = "diveten-province";
+
+/** The province the reader chose, Quebec when none or one they may no longer read. */
+function chosenProvince(request: Request, open: Provinces): Province {
+  const cookieHeader = request.headers.get("cookie") ?? "";
+  const match = cookieHeader.match(/\bdiveten-province=([A-Z]{2})\b/);
+  return open.find((p) => p === match?.[1]) ?? DEFAULT_PROVINCE;
 }
 
 function getRailCollapsed(request: Request): boolean {
@@ -147,7 +162,16 @@ function compareMeetDates(
 }
 
 export async function handleApp(request: Request, env: Bindings): Promise<Response> {
-  const auth = await verifyAccessAssertion(request, env);
+  const url = new URL(request.url);
+  const { pathname } = url;
+  const isStaticFile = Object.hasOwn(APP_STATIC_FILES, pathname);
+  if (pathname === "/robots.txt" && isOpen(env)) {
+    return new Response(ROBOTS_TXT, {
+      headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" },
+    });
+  }
+  // A page load fetches the style, the script and the icons too: they are not counted.
+  const auth = await verifyReader(request, env, !isStaticFile);
   if (!auth.ok) return auth.response;
 
   if (request.method !== "GET" && request.method !== "HEAD") {
@@ -157,20 +181,20 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
     );
   }
 
-  const url = new URL(request.url);
-  const { pathname } = url;
-  const isStaticFile = Object.hasOwn(APP_STATIC_FILES, pathname);
-
   const { lang, setCookie } = resolveLang(request);
+  const open = openProvinces(env, auth.email);
+  // Lists show the chosen province; a record asked for by id is found in any open one.
+  const province = chosenProvince(request, open);
+  const view = [province];
 
   // A follow, unfollow, language or rail link opened from another site applies nothing: the
   // reader lands on the same page with the parameter gone and no cookie set, so the parameter
   // cannot ride along on a later same-origin link either.
   if (
     fromOtherSite(request) &&
-    ["follow", "unfollow", "lang", "rail"].some((name) => url.searchParams.has(name))
+    ["follow", "unfollow", "lang", "rail", "province"].some((name) => url.searchParams.has(name))
   ) {
-    return paramRedirect(url, ["follow", "unfollow", "lang", "rail"], []);
+    return paramRedirect(url, ["follow", "unfollow", "lang", "rail", "province"], []);
   }
 
   if (pathname === "/") {
@@ -209,7 +233,10 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
   // can find, with their club and normalized aliases. Built once per data change and stored in
   // R2 (`diverIndexJson`); same Access check and headers as the pages.
   if (pathname === "/athletes/index.json") {
-    const body = await diverIndexJson(env.DB, env.RAW);
+    // The page names the province it was rendered in, so a choice made in another tab since then
+    // never files one province's divers under another's address (web/public/app.js).
+    const asked = open.find((p) => p === url.searchParams.get("province"));
+    const body = await diverIndexJson(env.DB, env.RAW, asked ? [asked] : view);
     return new Response(request.method === "HEAD" ? null : body, {
       status: 200,
       headers: {
@@ -228,6 +255,22 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
       ["rail"],
       [
         `diveten-app-rail=${railParam}; Max-Age=31536000; Path=/; HttpOnly; SameSite=Lax`,
+        setCookie,
+      ],
+    );
+  }
+
+  // Choosing a province: kept in a cookie. One this reader may not choose changes nothing.
+  const provinceParam = url.searchParams.get("province");
+  if (provinceParam !== null) {
+    const picked = open.find((p) => p === provinceParam);
+    return paramRedirect(
+      url,
+      ["province"],
+      [
+        picked
+          ? `${PROVINCE_COOKIE}=${picked}; Max-Age=31536000; Path=/; HttpOnly; SameSite=Lax`
+          : null,
         setCookie,
       ],
     );
@@ -298,6 +341,8 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
     url,
     railCollapsed: getRailCollapsed(request),
     followedIds: applyMerges(cookieIds, await listDiverMerges(env.DB, cookieIds)),
+    province,
+    provinces: open,
   };
 
   if (pathname === "/meets") {
@@ -319,7 +364,7 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
     const level = isMeetLevel(levelParam) ? levelParam : null;
     const allSeasons = url.searchParams.get("seasons") === "all";
 
-    let meets = await listPublishedMeets(env.DB, env.RAW);
+    let meets = await listPublishedMeets(env.DB, env.RAW, view);
 
     // This season: the season of the newest published meet with a start date.
     const season = meets.reduce<string | null>((newest, m) => {
@@ -372,7 +417,14 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
     });
 
     const state: MeetsListState = { query, sort, dir, level, earlierSeasons };
-    return htmlResponse(renderMeetsPage(ctx, meets, state), 200, request.method, setCookie, lang);
+    return htmlResponse(
+      renderMeetsPage(ctx, meets, state),
+      200,
+      request.method,
+      setCookie,
+      lang,
+      province,
+    );
   }
 
   // A source file whose meet was merged into another keeps its URL: send it to the canonical slug.
@@ -388,9 +440,9 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
 
   const meetMatch = pathname.match(/^\/meets\/([0-9a-f]{64})$/);
   if (meetMatch) {
-    const meet = await getPublishedMeet(env.DB, meetMatch[1]);
+    const meet = await getPublishedMeet(env.DB, meetMatch[1], open);
     if (!meet) {
-      return htmlResponse(renderNotFoundPage(ctx), 404, request.method, setCookie, lang);
+      return htmlResponse(renderNotFoundPage(ctx), 404, request.method, setCookie, lang, province);
     }
     if (meet.slug !== meetMatch[1]) {
       return canonicalMeetRedirect(meet.slug, "");
@@ -404,6 +456,7 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
       request.method,
       setCookie,
       lang,
+      province,
     );
   }
 
@@ -411,17 +464,17 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
   if (eventMatch) {
     const ordinal = Number(eventMatch[2]);
     const meet = Number.isSafeInteger(ordinal)
-      ? await getPublishedMeet(env.DB, eventMatch[1])
+      ? await getPublishedMeet(env.DB, eventMatch[1], open)
       : null;
     if (!meet) {
-      return htmlResponse(renderNotFoundPage(ctx), 404, request.method, setCookie, lang);
+      return htmlResponse(renderNotFoundPage(ctx), 404, request.method, setCookie, lang, province);
     }
     if (meet.slug !== eventMatch[1]) {
       return canonicalMeetRedirect(meet.slug, `/${ordinal}`);
     }
     const event = await getEvent(env.DB, meet.id, ordinal);
     if (!event) {
-      return htmlResponse(renderNotFoundPage(ctx), 404, request.method, setCookie, lang);
+      return htmlResponse(renderNotFoundPage(ctx), 404, request.method, setCookie, lang, province);
     }
     const [entries, entryDivers] = await Promise.all([
       listVisibleEntries(env.DB, event.id),
@@ -433,6 +486,7 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
       request.method,
       setCookie,
       lang,
+      province,
     );
   }
 
@@ -442,48 +496,50 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
     const entryOrdinal = Number(entryMatch[3]);
     const meet =
       Number.isSafeInteger(eventOrdinal) && Number.isSafeInteger(entryOrdinal)
-        ? await getPublishedMeet(env.DB, entryMatch[1])
+        ? await getPublishedMeet(env.DB, entryMatch[1], open)
         : null;
     if (!meet) {
-      return htmlResponse(renderNotFoundPage(ctx), 404, request.method, setCookie, lang);
+      return htmlResponse(renderNotFoundPage(ctx), 404, request.method, setCookie, lang, province);
     }
     if (meet.slug !== entryMatch[1]) {
       return canonicalMeetRedirect(meet.slug, `/${eventOrdinal}/${entryOrdinal}`);
     }
     const event = await getEvent(env.DB, meet.id, eventOrdinal);
     if (!event) {
-      return htmlResponse(renderNotFoundPage(ctx), 404, request.method, setCookie, lang);
+      return htmlResponse(renderNotFoundPage(ctx), 404, request.method, setCookie, lang, province);
     }
     const entry = await getVisibleEntry(env.DB, event.id, entryOrdinal);
     if (!entry) {
-      return htmlResponse(renderNotFoundPage(ctx), 404, request.method, setCookie, lang);
+      return htmlResponse(renderNotFoundPage(ctx), 404, request.method, setCookie, lang, province);
     }
     const [dives, entryDivers] = await Promise.all([
       listDives(env.DB, entry.id),
       listEntryDivers(env.DB, event.id),
     ]);
     const divers = entryDivers.filter((d) => d.entry_id === entry.id);
-    const personalBest = await entryPersonalBests(env.DB, meet.slug, event, entry, divers);
+    const personalBest = await entryPersonalBests(env.DB, meet.slug, event, entry, divers, open);
     return htmlResponse(
       renderDivesPage(ctx, meet, event, entry, divers, dives, personalBest),
       200,
       request.method,
       setCookie,
       lang,
+      province,
     );
   }
 
   if (pathname === "/ranking") {
-    const seasons = seasonsOf(await listPublishedMeets(env.DB, env.RAW));
+    const seasons = seasonsOf(await listPublishedMeets(env.DB, env.RAW, view));
     const asked = url.searchParams.get("season");
     const season = seasons.find((s) => s === asked) ?? seasons[0] ?? null;
-    const lists = season === null ? [] : await getSeasonRanking(env.DB, env.RAW, season);
+    const lists = season === null ? [] : await getSeasonRanking(env.DB, env.RAW, season, view);
     return htmlResponse(
       renderSeasonRankingPage(ctx, { seasons, season, lists }),
       200,
       request.method,
       setCookie,
       lang,
+      province,
     );
   }
 
@@ -491,14 +547,21 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
   if (diveMatch) {
     const code = diveCodeFromPath(diveMatch[1]);
     if (code === null) {
-      return htmlResponse(renderNotFoundPage(ctx), 404, request.method, setCookie, lang);
+      return htmlResponse(renderNotFoundPage(ctx), 404, request.method, setCookie, lang, province);
     }
     const athleteIds = url.searchParams
       .getAll("athlete")
       .map(parseDiverId)
       .filter((id) => id !== null);
-    const detail = await getDiveDetail(env.DB, env.RAW, code, athleteIds);
-    return htmlResponse(renderDivePage(ctx, code, detail), 200, request.method, setCookie, lang);
+    const detail = await getDiveDetail(env.DB, env.RAW, code, athleteIds, open);
+    return htmlResponse(
+      renderDivePage(ctx, code, detail),
+      200,
+      request.method,
+      setCookie,
+      lang,
+      province,
+    );
   }
 
   if (pathname === "/clubs") {
@@ -513,7 +576,7 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
 
     const dir: ClubsListState["dir"] = dirParam === "asc" || dirParam === "desc" ? dirParam : "asc";
 
-    let clubs = await listVisibleClubs(env.DB, env.RAW);
+    let clubs = await listVisibleClubs(env.DB, env.RAW, view);
 
     if (query) {
       const norm = normalizeName(query);
@@ -544,7 +607,14 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
     });
 
     const state: ClubsListState = { query, sort, dir };
-    return htmlResponse(renderClubsPage(ctx, clubs, state), 200, request.method, setCookie, lang);
+    return htmlResponse(
+      renderClubsPage(ctx, clubs, state),
+      200,
+      request.method,
+      setCookie,
+      lang,
+      province,
+    );
   }
 
   const clubMatch = pathname.match(
@@ -552,13 +622,13 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
   );
   if (clubMatch) {
     const clubId = clubMatch[1];
-    const club = await getVisibleClub(env.DB, env.RAW, clubId);
+    const club = await getVisibleClub(env.DB, env.RAW, clubId, open);
     if (!club) {
-      return htmlResponse(renderNotFoundPage(ctx), 404, request.method, setCookie, lang);
+      return htmlResponse(renderNotFoundPage(ctx), 404, request.method, setCookie, lang, province);
     }
     const [{ athletes, meets, stats }, bests] = await Promise.all([
-      getClubPage(env.DB, env.RAW, club.id),
-      getClubBests(env.DB, env.RAW, club.id),
+      getClubPage(env.DB, env.RAW, club.id, open),
+      getClubBests(env.DB, env.RAW, club.id, open),
     ]);
     return htmlResponse(
       renderClubPage(ctx, club, athletes, meets, stats, bests),
@@ -566,13 +636,14 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
       request.method,
       setCookie,
       lang,
+      province,
     );
   }
 
   if (pathname === "/athletes") {
     const query = (url.searchParams.get("q") ?? "").trim();
     const normalized = normalizeName(query);
-    const followed = await listFollowedResults(env.DB, ctx.followedIds);
+    const followed = await listFollowedResults(env.DB, ctx.followedIds, open);
     if (normalized.length < 2) {
       return htmlResponse(
         renderAthletesPage(ctx, followed, query, true, [], false),
@@ -580,9 +651,10 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
         request.method,
         setCookie,
         lang,
+        province,
       );
     }
-    const rows = await searchVisibleDivers(env.DB, env.RAW, normalized);
+    const rows = await searchVisibleDivers(env.DB, env.RAW, normalized, view);
     const hasMore = rows.length > 50;
     const athletes = rows.slice(0, 50);
     return htmlResponse(
@@ -591,6 +663,7 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
       request.method,
       setCookie,
       lang,
+      province,
     );
   }
 
@@ -621,14 +694,14 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
       ids.map(async (id) => {
         const [athlete, results] = await Promise.all([
           getVisibleDiver(env.DB, id),
-          listDiverResults(env.DB, id),
+          listDiverResults(env.DB, id, open),
         ]);
         return athlete && results.length > 0 ? { athlete, results } : null;
       }),
     );
     const [a, b] = divers;
     if (!a || b === null) {
-      return htmlResponse(renderNotFoundPage(ctx), 404, request.method, setCookie, lang);
+      return htmlResponse(renderNotFoundPage(ctx), 404, request.method, setCookie, lang, province);
     }
     if (b) {
       const finals = await listDiverFinals(env.DB, a.athlete.id, b.athlete.id);
@@ -639,12 +712,13 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
         request.method,
         setCookie,
         lang,
+        province,
       );
     }
     const query = (url.searchParams.get("q") ?? "").trim();
     const normalized = normalizeName(query);
     const rows =
-      normalized.length < 2 ? null : await searchVisibleDivers(env.DB, env.RAW, normalized);
+      normalized.length < 2 ? null : await searchVisibleDivers(env.DB, env.RAW, normalized, view);
     return htmlResponse(
       renderComparePickPage(
         ctx,
@@ -657,6 +731,7 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
       request.method,
       setCookie,
       lang,
+      province,
     );
   }
 
@@ -670,7 +745,7 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
     const placeSlug = athleteMatch[3];
     const [athlete, results] = await Promise.all([
       getVisibleDiver(env.DB, athleteId),
-      listDiverResults(env.DB, athleteId),
+      listDiverResults(env.DB, athleteId, open),
     ]);
     if (!athlete) {
       // A diver merged away in /admin: the old link opens the diver that was kept.
@@ -687,7 +762,7 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
       }
     }
     if (!athlete || results.length === 0) {
-      return htmlResponse(renderNotFoundPage(ctx), 404, request.method, setCookie, lang);
+      return htmlResponse(renderNotFoundPage(ctx), 404, request.method, setCookie, lang, province);
     }
     if (placeSlug !== undefined) {
       const place = await bestPlace(
@@ -699,8 +774,15 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
         Number(athleteMatch[5]),
       );
       return place
-        ? htmlResponse(renderPlacePage(ctx, athlete, place), 200, request.method, setCookie, lang)
-        : htmlResponse(renderNotFoundPage(ctx), 404, request.method, setCookie, lang);
+        ? htmlResponse(
+            renderPlacePage(ctx, athlete, place),
+            200,
+            request.method,
+            setCookie,
+            lang,
+            province,
+          )
+        : htmlResponse(renderNotFoundPage(ctx), 404, request.method, setCookie, lang, province);
     }
     const view: AthleteView = url.searchParams.get("view") === "board" ? "board" : "meets";
     return htmlResponse(
@@ -711,11 +793,13 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
       request.method,
       setCookie,
       lang,
+      province,
     );
   }
 
   if (pathname === "/calendar") {
-    const calendar = await getLatestCalendar(env.DB);
+    // The calendar is Plongeon Québec's.
+    const calendar = province === DEFAULT_PROVINCE ? await getLatestCalendar(env.DB) : null;
     return htmlResponse(
       renderCalendarPage(
         ctx,
@@ -727,13 +811,21 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
       request.method,
       setCookie,
       lang,
+      province,
     );
   }
 
   if (pathname === "/settings") {
-    const followed = await listFollowedResults(env.DB, ctx.followedIds);
-    return htmlResponse(renderSettingsPage(ctx, followed), 200, request.method, setCookie, lang);
+    const followed = await listFollowedResults(env.DB, ctx.followedIds, open);
+    return htmlResponse(
+      renderSettingsPage(ctx, followed),
+      200,
+      request.method,
+      setCookie,
+      lang,
+      province,
+    );
   }
 
-  return htmlResponse(renderNotFoundPage(ctx), 404, request.method, setCookie, lang);
+  return htmlResponse(renderNotFoundPage(ctx), 404, request.method, setCookie, lang, province);
 }

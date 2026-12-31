@@ -22,6 +22,10 @@
       "migrations_dir": "db/migrations"
     }
   ],
+  // Open mode only (worker/open-mode.ts): requests without sign-in, per address.
+  "ratelimits": [
+    { "name": "OPEN_LIMIT", "namespace_id": "7250", "simple": { "limit": 300, "period": 60 } }
+  ],
   "r2_buckets": [
     {
       "binding": "RAW",

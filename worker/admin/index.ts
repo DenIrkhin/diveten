@@ -1,5 +1,6 @@
 import { type CompiledQuery, type Kysely, sql } from "kysely";
-import { normalizeClub } from "../../src/match/clubs.ts";
+import { resultsSexSql } from "../../src/domain/results-sex.ts";
+import { normalizeClub, withoutTierMark } from "../../src/match/clubs.ts";
 import { normalizeName } from "../../src/match/names.ts";
 import { isMeetLevel } from "../app/level.ts";
 import {
@@ -7,6 +8,7 @@ import {
   createDb,
   type Database,
   executeBatch,
+  ownerHideStatement,
   publishManyStatements,
   resultsChanged,
 } from "../db.ts";
@@ -211,12 +213,12 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
         "da.raw_name as aliasA_name",
         "da.diver_id as aliasA_diverId",
         "da.normalized as aliasA_normalized",
-        "d_a.sex as diverA_sex",
+        sql<string>`${sql.raw(resultsSexSql("d_a"))}`.as("diverA_sex"),
         "db_alias.id as aliasB_id",
         "db_alias.raw_name as aliasB_name",
         "db_alias.diver_id as aliasB_diverId",
         "db_alias.normalized as aliasB_normalized",
-        "d_b.sex as diverB_sex",
+        sql<string>`${sql.raw(resultsSexSql("d_b"))}`.as("diverB_sex"),
       ])
       .orderBy("c.score", "desc")
       .orderBy("c.id", "asc")
@@ -401,7 +403,13 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
           eb("d.display_name", "like", `%${q}%`),
         ]),
       )
-      .select(["d.id", "d.display_name", "d.sex", "d.hidden"])
+      .select([
+        "d.id",
+        "d.display_name",
+        sql<string>`${sql.raw(resultsSexSql("d"))}`.as("sex"),
+        "d.hidden",
+        "d.province",
+      ])
       .distinct()
       .orderBy("d.display_name", "asc")
       .limit(51)
@@ -413,6 +421,7 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
       displayName: r.display_name,
       sex: r.sex,
       hidden: r.hidden === 1,
+      province: r.province,
     }));
     return Response.json({ divers: items, hasMore }, { status: 200, headers: ADMIN_HEADERS });
   }
@@ -701,14 +710,20 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
 
     // Verify both clubs exist
     const [cFrom, cTo] = await Promise.all([
-      db.selectFrom("club").select("id").where("id", "=", fromClubId).executeTakeFirst(),
-      db.selectFrom("club").select("id").where("id", "=", toClubId).executeTakeFirst(),
+      db.selectFrom("club").select("province").where("id", "=", fromClubId).executeTakeFirst(),
+      db.selectFrom("club").select("province").where("id", "=", toClubId).executeTakeFirst(),
     ]);
 
     if (!cFrom || !cTo) {
       return Response.json(
         { error: "One or both clubs do not exist" },
         { status: 404, headers: ADMIN_HEADERS },
+      );
+    }
+    if (cFrom.province !== cTo.province) {
+      return Response.json(
+        { error: "Clubs of two provinces are never merged" },
+        { status: 400, headers: ADMIN_HEADERS },
       );
     }
 
@@ -778,6 +793,14 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
         .set({ hidden: 1, hidden_by_reread: 0 })
         .where("id", "=", diverId)
         .compile(),
+      // A namesake may be the same person: hidden too, and listed on /admin/status for the owner
+      // to keep hidden or unhide.
+      sql`UPDATE diver SET hidden = 1, hidden_by_reread = 1
+          WHERE hidden = 0 AND id IN (
+            SELECT other.diver_id FROM diver_alias own
+            JOIN diver_alias other
+              ON other.normalized = own.normalized AND other.diver_id <> own.diver_id
+            WHERE own.diver_id = ${diverId})`.compile(db),
       bumpDataVersion(db),
     ]);
     return Response.json(
@@ -839,7 +862,10 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
       );
     }
 
-    const results = await executeBatch(env.DB, publishManyStatements(db, slugs, published ? 1 : 0));
+    const results = await executeBatch(env.DB, [
+      ...publishManyStatements(db, slugs, published ? 1 : 0),
+      ownerHideStatement(db, slugs, published),
+    ]);
     const notFound = ((results[0]?.results ?? []) as Array<{ value: string }>).map(
       (row) => row.value,
     );
@@ -876,6 +902,7 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
         .where("slug", "=", slug)
         .compile(),
       bumpDataVersion(db),
+      ownerHideStatement(db, [slug], published),
     ]);
 
     if ((results[0]?.meta.changes ?? 0) === 0) {
@@ -1064,11 +1091,16 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
     const restored = sql`EXISTS (SELECT 1 FROM diver WHERE id = ${discardedId})
       AND EXISTS (SELECT 1 FROM diver_merge_undo WHERE id = ${undoId})`;
     const aliasIds = sql`SELECT value FROM json_each((SELECT alias_ids FROM diver_merge_undo WHERE id = ${undoId}))`;
+    // The copies a later province split made of those aliases, unless since merged elsewhere.
+    const splitIds = sql`SELECT s.alias_id FROM diver_split s JOIN diver_alias a ON a.id = s.alias_id
+      WHERE s.undo_through >= ${undoId} AND s.from_alias_id IN (${aliasIds})
+        AND a.diver_id IN (${keptId}, ${discardedId}, s.diver_id)`;
 
     const statements: CompiledQuery[] = [
       // 1. Re-create the discarded diver; the checks above repeat inside the batch
-      sql`INSERT INTO diver (id, display_name, sex, hidden)
-         SELECT u.discarded_id, u.discarded_name, u.discarded_sex, u.discarded_hidden
+      sql`INSERT INTO diver (id, display_name, sex, hidden, province)
+         SELECT u.discarded_id, u.discarded_name, u.discarded_sex, u.discarded_hidden,
+                COALESCE((SELECT province FROM diver_alias WHERE id IN (SELECT value FROM json_each(u.alias_ids)) LIMIT 1), 'QC')
          FROM diver_merge_undo u
          WHERE u.id = ${undoId}
            AND EXISTS (SELECT 1 FROM diver WHERE id = u.kept_id)
@@ -1081,11 +1113,13 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
 
       // 2. Its aliases come back
       sql`UPDATE diver_alias SET diver_id = ${discardedId}
-         WHERE diver_id = ${keptId} AND id IN (${aliasIds}) AND ${restored}`.compile(db),
+         WHERE ((diver_id = ${keptId} AND id IN (${aliasIds})) OR id IN (${splitIds}))
+           AND ${restored}`.compile(db),
 
       // 3. Its entry rows come back
       sql`UPDATE entry_diver SET diver_id = ${discardedId}
-         WHERE diver_id = ${keptId} AND alias_id IN (${aliasIds}) AND ${restored}`.compile(db),
+         WHERE ((diver_id = ${keptId} AND alias_id IN (${aliasIds})) OR alias_id IN (${splitIds}))
+           AND ${restored}`.compile(db),
 
       // 4. The kept diver's sex and hidden flag as they were before the merge
       sql`UPDATE diver
@@ -1107,6 +1141,40 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
       sql`UPDATE merge_candidate SET status = 'open', resolution_key = NULL
          WHERE status = 'merged'
            AND resolution_key = (SELECT resolution_key FROM diver_merge_undo WHERE id = ${undoId})
+           AND ${restored}`.compile(db),
+
+      // A pair a province split offered between names now of one diver is gone
+      sql`DELETE FROM merge_candidate
+         WHERE status = 'open'
+           AND alias_a IN (SELECT id FROM diver_alias WHERE diver_id = ${discardedId})
+           AND alias_b IN (SELECT id FROM diver_alias WHERE diver_id = ${discardedId})
+           AND ${restored}`.compile(db),
+
+      // and each split record of either diver is offered to both, so no pass joins them by itself;
+      // a merge newer than the split changed neither, and its own pairs are open again
+      sql`INSERT OR IGNORE INTO merge_candidate (id, alias_a, alias_b, score, status)
+         SELECT lower(hex(randomblob(16))), MIN(n.alias_id, o.alias_id),
+                MAX(n.alias_id, o.alias_id), 1, 'open'
+         FROM (SELECT s.diver_id, MIN(s.alias_id) AS alias_id
+               FROM diver_split s JOIN diver_alias a ON a.id = s.alias_id AND a.diver_id = s.diver_id
+               WHERE s.undo_through >= ${undoId} AND s.from_alias_id IN
+                 (SELECT id FROM diver_alias WHERE diver_id IN (${keptId}, ${discardedId}))
+               GROUP BY s.diver_id) n
+         CROSS JOIN (SELECT a.diver_id, MIN(a.id) AS alias_id FROM diver_alias a
+                     WHERE a.diver_id IN (${keptId}, ${discardedId})
+                       AND EXISTS (SELECT 1 FROM entry_diver e WHERE e.alias_id = a.id)
+                     GROUP BY a.diver_id) o
+         WHERE NOT EXISTS (
+             SELECT 1 FROM merge_candidate c
+               JOIN diver_alias x ON x.id = c.alias_a JOIN diver_alias y ON y.id = c.alias_b
+             WHERE (x.diver_id = n.diver_id AND y.diver_id = o.diver_id)
+                OR (x.diver_id = o.diver_id AND y.diver_id = n.diver_id))
+           AND ${restored}`.compile(db),
+
+      // A split record left without any name goes
+      sql`DELETE FROM diver
+         WHERE id IN (SELECT diver_id FROM diver_split WHERE from_alias_id IN (${aliasIds}))
+           AND NOT EXISTS (SELECT 1 FROM diver_alias a WHERE a.diver_id = diver.id)
            AND ${restored}`.compile(db),
 
       // 8. The snapshot goes last
@@ -1183,16 +1251,31 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
     // Unchanged since the merge: the target club still holds every recorded code, and its results
     // under those codes are exactly the recorded ones. A booklet read again or added since can
     // change them; the undo then refuses instead of guessing which rows to move.
-    const aliasKeys = new Set(JSON.parse(record.alias_keys) as string[]);
+    // A label one club holds in two provinces (migration 0033) is recorded and counted twice.
+    const aliasList = JSON.parse(record.alias_keys) as string[];
+    const aliasKeys = new Set(aliasList);
     const recorded = new Set(JSON.parse(record.entry_ids) as string[]);
     const onTarget = await env.DB.prepare("SELECT id, raw_club FROM entry WHERE club_id = ?1")
       .bind(record.to_club_id)
       .all<{ id: string; raw_club: string | null }>();
-    const underSourceCodes = onTarget.results.filter(
-      (row) => row.raw_club !== null && aliasKeys.has(normalizeClub(row.raw_club)),
-    );
+    const targetCodes = await env.DB.prepare("SELECT normalized FROM club_alias WHERE club_id = ?1")
+      .bind(record.to_club_id)
+      .all<{ normalized: string }>();
+    const targetKeys = new Set(targetCodes.results.map((row) => row.normalized));
+    // A tier print (`T1 CAMO`) joins its club under the code without the tier; rows stored before
+    // that reading sit under a code with the tier. A row the merge did not record, printed with a
+    // tier, never moved if the code without the tier is the target's own.
+    const underSourceCodes = onTarget.results.filter((row) => {
+      if (row.raw_club === null) return false;
+      const printed = normalizeClub(row.raw_club);
+      const bare = normalizeClub(withoutTierMark(row.raw_club));
+      if (aliasKeys.has(bare)) {
+        return recorded.has(row.id) || aliasKeys.has(printed) || !targetKeys.has(printed);
+      }
+      return aliasKeys.has(printed) && (recorded.has(row.id) || !targetKeys.has(bare));
+    });
     if (
-      record.aliases_on_target !== aliasKeys.size ||
+      record.aliases_on_target !== aliasList.length ||
       underSourceCodes.length !== recorded.size ||
       underSourceCodes.some((row) => !recorded.has(row.id))
     ) {
@@ -1209,8 +1292,9 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
       AND EXISTS (SELECT 1 FROM club_merge_undo WHERE id = ${undoId})`;
     const statements: CompiledQuery[] = [
       // 1. Re-create the source club, only while no results write happened since the checks above
-      sql`INSERT INTO club (id, code, name)
-         SELECT u.from_club_id, u.from_code, u.from_name
+      sql`INSERT INTO club (id, code, name, province)
+         SELECT u.from_club_id, u.from_code, u.from_name,
+                (SELECT province FROM club WHERE id = u.to_club_id)
          FROM club_merge_undo u
          WHERE u.id = ${undoId}
            AND EXISTS (SELECT 1 FROM club WHERE id = u.to_club_id)

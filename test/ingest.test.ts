@@ -4,6 +4,7 @@ import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseFrenchDateRange, parseSeasonCalendar } from "../ingest/calendar.ts";
+import { DPC_MEET_ROWS } from "../ingest/dpc.ts";
 import {
   type HttpRetryOptions,
   IntakeLimitError,
@@ -25,6 +26,7 @@ import {
   parseCliArgs,
   problemsLogLine,
   runIngest,
+  unreadListedBooklets,
 } from "../ingest/index.ts";
 import {
   extractPdfLinksFromHtml,
@@ -35,9 +37,17 @@ import {
 import { formatReportOutcomeAndSummary, parseIngestStdout } from "../scripts/nightly.ts";
 import { BOOKLET_PARSER_VERSION } from "../src/ingest/booklet.ts";
 import { DAILY_INGEST_ROW_BUDGET } from "../src/ingest/budget.ts";
-import { DEFAULT_SOURCE_PAGES, SEASON_INDEX_PAGE } from "../src/ingest/source-pages.ts";
+import type { DpcMeet } from "../src/ingest/dpc-meets.ts";
+import {
+  DEFAULT_SOURCE_PAGES,
+  LISTED_BOOKLETS,
+  ONTARIO_BOOKLETS,
+  SEASON_INDEX_PAGE,
+} from "../src/ingest/source-pages.ts";
 import type { CalendarEntry, IngestStateResponse } from "../src/ingest/types.ts";
 import { parseIssBooklet } from "../src/parsers/iss-booklet.ts";
+import { publishReadyMeets } from "../worker/auto-publish.ts";
+import type { Bindings } from "../worker/index.ts";
 import { createTestWorker, resetWorkerBundleCache } from "./helpers/worker.ts";
 
 // Made-up Cloudflare Access service-token values; tests record and print only a hash prefix.
@@ -104,6 +114,47 @@ describe("ingest sources discovery and download", () => {
     expect(isHostAllowed("localhost", true)).toBe(true);
   });
 
+  test("a listed booklet downloads from its own host, which is not otherwise a source", async () => {
+    // Exact addresses, as the request check compares them.
+    for (const url of LISTED_BOOKLETS) {
+      // An archive address answers the file itself only with the `id_` form.
+      if (new URL(url).hostname === "web.archive.org") expect(url).toMatch(/\/web\/\d{14}id_\//);
+      expect(new URL(url).href).toBe(url);
+      expect(url.startsWith("https://")).toBe(true);
+    }
+    expect(new Set(LISTED_BOOKLETS).size).toBe(LISTED_BOOKLETS.length);
+
+    const listed = LISTED_BOOKLETS.find((url) => !isHostAllowed(new URL(url).hostname)) as string;
+    const requested: string[] = [];
+    const http = {
+      fetch: async (input: string | URL | Request) => {
+        requested.push(String(input));
+        return new Response("%PDF-1.7 made up");
+      },
+    };
+    const dest = join(tempDir, "listed.pdf");
+    await downloadPdf(listed, dest, false, http);
+    expect(requested).toEqual([listed]);
+    await expect(downloadPdf(`${listed}?other`, dest, false, http)).rejects.toThrow(
+      "Disallowed host",
+    );
+    expect(requested).toEqual([listed]);
+  });
+
+  test("only listed booklets that no page links and that are not stored are fetched", () => {
+    expect(
+      unreadListedBooklets(
+        ["https://a.invalid/linked.pdf"],
+        [
+          "https://a.invalid/linked.pdf",
+          "https://b.invalid/stored.pdf",
+          "https://b.invalid/new.pdf",
+        ],
+        [{ url: "https://b.invalid/stored.pdf" }],
+      ),
+    ).toEqual(["https://b.invalid/new.pdf"]);
+  });
+
   test("relative and duplicate links deduplication and HTTP-to-HTTPS upgrade", async () => {
     const html = `
       <html>
@@ -147,7 +198,7 @@ describe("ingest sources discovery and download", () => {
     expect(links).toContain("http://127.0.0.1:8791/explicit.pdf");
   });
 
-  test("archive year selection on diving.ca keeps links from 2010 on", async () => {
+  test("archive year selection on diving.ca keeps links from 1996 on", async () => {
     const html = `
       <html>
         <body>
@@ -157,12 +208,14 @@ describe("ingest sources discovery and download", () => {
           <a href="/files/championship.pdf">Championnat 2025</a>
           <!-- 2024: kept from the 2023-24 season on -->
           <a href="/wp-content/uploads/2024/03/old.pdf">Old 2024 Meet</a>
-          <!-- 2022: kept from the 2010-11 season on -->
+          <!-- 2022: kept from the 1996-97 season on -->
           <a href="/wp-content/uploads/2022/05/older.pdf">Old 2022 Meet</a>
           <!-- 2010: kept -->
           <a href="/wp-content/uploads/2010/11/first.pdf">First 2010 Meet</a>
-          <!-- 2009: skipped -->
-          <a href="/wp-content/uploads/2009/06/oldest.pdf">Old 2009 Meet</a>
+          <!-- 1996: kept -->
+          <a href="/wp-content/uploads/1996/10/oldest.pdf">First 1996 Meet</a>
+          <!-- 1995: skipped -->
+          <a href="/wp-content/uploads/1995/06/before.pdf">Old 1995 Meet</a>
           <!-- No year: skipped -->
           <a href="/files/rules.pdf">Rules</a>
         </body>
@@ -176,10 +229,11 @@ describe("ingest sources discovery and download", () => {
       { url: "https://diving.ca/wp-content/uploads/2024/03/old.pdf", newestYear: 2024 },
       { url: "https://diving.ca/wp-content/uploads/2022/05/older.pdf", newestYear: 2022 },
       { url: "https://diving.ca/wp-content/uploads/2010/11/first.pdf", newestYear: 2010 },
+      { url: "https://diving.ca/wp-content/uploads/1996/10/oldest.pdf", newestYear: 1996 },
     ]);
 
     const later = await extractPdfLinksFromHtml(
-      `<a href="/files/worlds.pdf">Mondiaux 2027</a><a href="/uploads/2009/old.pdf">Old</a>`,
+      `<a href="/files/worlds.pdf">Mondiaux 2027</a><a href="/uploads/1995/old.pdf">Old</a>`,
       "https://diving.ca/archive",
       false,
     );
@@ -632,6 +686,9 @@ describe("ingest sources discovery and download", () => {
     );
     expect(prodSingle.seasonIndex).toBeNull();
     expect(prodSingle.sourcePages).toEqual(["https://www.plongeon.qc.ca/saison-2025-2026"]);
+    // The listed booklets go with the default sources only.
+    expect(prodParsed.listedBooklets).toEqual(LISTED_BOOKLETS);
+    expect(prodSingle.listedBooklets).toEqual([]);
 
     // --season-index alone satisfies local mode and goes first in the page list.
     const localIndex = parseCliArgs(
@@ -815,7 +872,7 @@ describe("ingest sources discovery and download", () => {
       { path: "/saison-20212022", startYear: 2021 },
       { path: "/saison-2025-ancienne", startYear: 2025 },
       { path: "/saison-20102011", startYear: 2010 },
-      { path: "/saison-20092010", startYear: 2009 },
+      { path: "/saison-19951996", startYear: 1995 },
       { path: "/saison-20282029", startYear: 2028 },
     ];
     const { pages, seasons } = await expandSeasonIndex(
@@ -863,7 +920,7 @@ describe("ingest sources discovery and download", () => {
         if (url.pathname === "/index") {
           if (mode === "error") return new Response("Boom", { status: 500 });
           return new Response(
-            `<a href="/saison-20082009">2008-2009</a><a href="/saison-20282029">2028-2029</a>`,
+            `<a href="/saison-19941995">1994-1995</a><a href="/saison-20282029">2028-2029</a>`,
             { headers: { "content-type": "text/html" } },
           );
         }
@@ -879,7 +936,7 @@ describe("ingest sources discovery and download", () => {
     await expect(
       expandSeasonIndex([index], index, true, undefined, new Date("2026-11-25T12:00:00Z")),
     ).rejects.toThrow(
-      "No season page in supported range 2010-2011 to 2027-2028 found on 127.0.0.1",
+      "No season page in supported range 1996-1997 to 2027-2028 found on 127.0.0.1",
     );
   });
 
@@ -1048,6 +1105,10 @@ describe("ingest sources discovery and download", () => {
     const pdfSha = hasher.digest("hex").toLowerCase();
 
     let stateCallCount = 0;
+    const waits: number[] = [];
+    const sleep = async (ms: number) => {
+      waits.push(ms);
+    };
     server = Bun.serve({
       hostname: "127.0.0.1",
       port: 0,
@@ -1095,16 +1156,18 @@ describe("ingest sources discovery and download", () => {
             "--source-page",
             `http://127.0.0.1:${server.port}/source-page`,
           ],
-          { http: { retryDelaysMs: [1, 1] } },
+          { http: { sleep } },
         ),
       ).rejects.toThrow("Fresh-state request failed: HTTP 500");
+      // No retry sooner than the 10 seconds D1 counts an overload over.
+      expect(waits).toEqual([10_000, 20_000, 40_000]);
     } finally {
       if (origEnv !== undefined) process.env.INGEST_TOKEN = origEnv;
       else delete process.env.INGEST_TOKEN;
     }
   });
 
-  test("runIngest marks its fresh-state read, and rejects when candidate POST returns non-2xx", async () => {
+  test("runIngest pairs names across the pages of its fresh-state read, and rejects when candidate POST returns non-2xx", async () => {
     const pdfBytes = Buffer.from("%PDF-1.4\n%synthetic\n%%EOF");
     const hasher = new Bun.CryptoHasher("sha256");
     hasher.update(pdfBytes);
@@ -1112,10 +1175,16 @@ describe("ingest sources discovery and download", () => {
 
     let stateCallCount = 0;
     const stateSteps: Array<string | null> = [];
+    const stateAfter: Array<string | null> = [];
+    let posted = "";
+    const waits: number[] = [];
+    const sleep = async (ms: number) => {
+      waits.push(ms);
+    };
     server = Bun.serve({
       hostname: "127.0.0.1",
       port: 0,
-      fetch(req) {
+      async fetch(req) {
         const url = new URL(req.url);
         if (url.pathname === "/source-page") {
           return new Response(`<a href="/test.pdf">PDF</a>`, {
@@ -1130,6 +1199,7 @@ describe("ingest sources discovery and download", () => {
         if (url.pathname === "/api/ingest/state") {
           stateCallCount++;
           stateSteps.push(req.headers.get("x-diveten-ingest-step"));
+          stateAfter.push(url.searchParams.get("after"));
           if (stateCallCount === 1) {
             return Response.json({
               files: [
@@ -1142,35 +1212,29 @@ describe("ingest sources discovery and download", () => {
               observations: [],
             });
           }
+          const observation = { normalized: "ZOE, CALQUE", sex: "F", clubId: "c1" };
+          if (!url.searchParams.has("after")) {
+            return Response.json({
+              files: [],
+              observations: [{ ...observation, sourceFileId: "s1", aliasId: "a1", diverId: "d1" }],
+              next: "s1",
+            });
+          }
           return Response.json({
-            files: [
-              {
-                sha256: pdfSha,
-                url: `http://127.0.0.1:${server.port}/test.pdf`,
-                parser_version: "1.0.0",
-              },
-            ],
+            files: [],
             observations: [
               {
-                sourceFileId: "s1",
-                aliasId: "a1",
-                normalized: "ZOE, CALQUE",
-                diverId: "d1",
-                sex: "F",
-                clubId: "c1",
-              },
-              {
+                ...observation,
                 sourceFileId: "s1",
                 aliasId: "a2",
                 normalized: "ZO, CALQUE",
                 diverId: "d2",
-                sex: "F",
-                clubId: "c1",
               },
             ],
           });
         }
         if (url.pathname === "/api/ingest/candidates") {
+          posted = await req.text();
           return new Response("Internal Server Error", { status: 500 });
         }
         return new Response("Not Found", { status: 404 });
@@ -1189,10 +1253,17 @@ describe("ingest sources discovery and download", () => {
             "--source-page",
             `http://127.0.0.1:${server.port}/source-page`,
           ],
-          { http: { retryDelaysMs: [1, 1] } },
+          { http: { retryDelaysMs: [1, 1], sleep } },
         ),
       ).rejects.toThrow("Candidate POST failed: HTTP 500");
-      expect(stateSteps).toEqual([null, "reconcile"]);
+      // One pause between the two pages of the fresh read, then the two retries of the candidate POST.
+      expect(waits).toHaveLength(3);
+      expect(waits[0]).toBeGreaterThan(0);
+      expect(waits[0]).toBeLessThanOrEqual(10_000);
+      expect(waits.slice(1)).toEqual([1, 1]);
+      expect(stateSteps).toEqual([null, "reconcile", "reconcile"]);
+      expect(stateAfter).toEqual([null, null, "s1"]);
+      expect(JSON.parse(posted).candidates).toMatchObject([{ aliasA: "a1", aliasB: "a2" }]);
     } finally {
       if (origEnv !== undefined) process.env.INGEST_TOKEN = origEnv;
       else delete process.env.INGEST_TOKEN;
@@ -2345,6 +2416,154 @@ describe("ingest resilience, raw PUT upload, and failure isolation", () => {
   });
 });
 
+describe("ingest ends a pass the store does not take writes from", () => {
+  const fixture = readFileSync(resolve(__dirname, "fixtures/iss-booklet-ingest.txt"), "utf-8");
+  const meetPdf = (name: string) =>
+    buildCourierPdf(fixture.replaceAll("Rencontre Test 2026", `Rencontre Test 2026 - ${name}`));
+
+  /**
+   * Runs passes over one source page linking `files` in order (null: the source fails with HTTP
+   * 500), with a real Worker and D1. `post` may answer a booklet's POST in the Worker's place.
+   */
+  async function withSource(
+    files: Record<string, Uint8Array | string | null>,
+    run: (pass: (post?: (name: string) => Response | undefined) => Promise<Pass>) => Promise<void>,
+  ): Promise<void> {
+    resetWorkerBundleCache();
+    const worker = await createTestWorker({ ingestToken: "test-token" });
+    const downloads: string[] = [];
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      async fetch(req) {
+        const url = new URL(req.url);
+        if (url.pathname === "/source-page") {
+          const html = Object.keys(files).map((name) => `<a href="/${name}.pdf">${name}</a>`);
+          return new Response(html.join("\n"), { headers: { "content-type": "text/html" } });
+        }
+        if (url.pathname.startsWith("/api/")) {
+          return worker.fetch(url.pathname + url.search, {
+            method: req.method,
+            headers: req.headers,
+            body: req.body,
+          });
+        }
+        const name = url.pathname.slice(1, -".pdf".length);
+        downloads.push(name);
+        const body = files[name];
+        return body == null ? new Response("down", { status: 500 }) : new Response(body);
+      },
+    });
+    const origin = `http://127.0.0.1:${server.port}`;
+    const errors: string[] = [];
+    const logSpy = spyOn(console, "log").mockImplementation(() => {});
+    const errorSpy = spyOn(console, "error").mockImplementation((msg?: unknown) => {
+      errors.push(String(msg));
+    });
+    const origEnv = process.env.INGEST_TOKEN;
+    process.env.INGEST_TOKEN = "test-token";
+    try {
+      await run(async (post) => {
+        downloads.length = 0;
+        errors.length = 0;
+        const summary = await runIngest(
+          ["--local", "--api-url", origin, "--source-page", `${origin}/source-page`],
+          {
+            http: {
+              retryDelaysMs: [1, 1],
+              fetch: async (input, init) => {
+                if (init?.method === "POST" && String(input) === `${origin}/api/ingest`) {
+                  const { source } = JSON.parse(String(init.body)) as { source: { url: string } };
+                  const answer = post?.(source.url.slice(origin.length + 1, -".pdf".length));
+                  if (answer) return answer;
+                }
+                return fetch(input, init);
+              },
+            },
+          },
+        );
+        return { summary, downloads: [...downloads], errors: [...errors] };
+      });
+    } finally {
+      logSpy.mockRestore();
+      errorSpy.mockRestore();
+      if (origEnv !== undefined) process.env.INGEST_TOKEN = origEnv;
+      else delete process.env.INGEST_TOKEN;
+      server.stop(true);
+      await worker.dispose();
+    }
+  }
+
+  interface Pass {
+    summary: IngestRunSummary;
+    downloads: string[];
+    errors: string[];
+  }
+
+  test("three booklets in a row not saved end the pass, and the next pass stores all of them", async () => {
+    const names = ["a", "b", "c", "d", "e"];
+    await withSource(
+      Object.fromEntries(names.map((name) => [name, meetPdf(name)])),
+      async (pass) => {
+        // Each upload is taken; the POST after it gets a 5xx or no connection.
+        const stopped = await pass((name) => {
+          if (name === "b") throw new TypeError("Unable to connect");
+          return new Response("down", { status: name === "a" ? 500 : 503 });
+        });
+
+        expect(stopped.downloads).toEqual(["a", "b", "c"]);
+        expect(stopped.summary).toMatchObject({
+          ingested: 0,
+          skipped: 0,
+          unsupported: 0,
+          failed: 3,
+          deferred: 2,
+          candidatesInserted: 0,
+          rowsWritten: 3 * BOOKLET_ROW_CEILING,
+          workerBudgetRefused: false,
+        });
+        expect(stopped.errors.filter((line) => line.includes("not accepting writes"))).toHaveLength(
+          1,
+        );
+
+        const next = await pass();
+        expect(next.summary).toMatchObject({ ingested: 5, skipped: 0, failed: 0, deferred: 0 });
+      },
+    );
+  }, 120_000);
+
+  test("unreadable files, refusals and failures between saved booklets do not end the pass", async () => {
+    const files = {
+      down1: meetPdf("down1"),
+      down2: meetPdf("down2"),
+      saved1: meetPdf("saved1"),
+      down3: meetPdf("down3"),
+      "source-500": null,
+      "web-page": "<html>Checking your browser</html>",
+      invitation: buildCourierPdf("Invitation to a meet"),
+      refused: meetPdf("refused"),
+      down4: meetPdf("down4"),
+      saved2: meetPdf("saved2"),
+    };
+    await withSource(files, async (pass) => {
+      const { summary, errors } = await pass((name) => {
+        if (name === "refused") return new Response("bad input", { status: 400 });
+        if (name.startsWith("down")) return new Response("down", { status: 500 });
+        return undefined;
+      });
+
+      expect(summary).toMatchObject({
+        ingested: 2,
+        unsupported: 1,
+        notPdf: 1,
+        failed: 6,
+        deferred: 0,
+      });
+      expect(errors.filter((line) => line.includes("not accepting writes"))).toEqual([]);
+    });
+  }, 120_000);
+});
+
 describe("ingest bounds on extracted booklet text", () => {
   let server: ReturnType<typeof Bun.serve> | undefined;
   let tempDir: string;
@@ -2959,8 +3178,8 @@ describe("ingest --reread of stored booklets", () => {
       const fullDay = () =>
         worker.db
           .prepare(
-            "INSERT INTO ingest_write_budget (utc_date, rows_written) VALUES (?1, 500000) " +
-              "ON CONFLICT(utc_date) DO UPDATE SET rows_written = 500000",
+            "INSERT INTO ingest_write_budget (utc_date, rows_written) VALUES (?1, 1000000) " +
+              "ON CONFLICT(utc_date) DO UPDATE SET rows_written = 1000000",
           )
           .bind(today())
           .run();
@@ -3122,8 +3341,8 @@ describe("ingest --reread of stored booklets", () => {
       await seedOld("B");
       await worker.db
         .prepare(
-          "INSERT INTO ingest_write_budget (utc_date, rows_written) VALUES (?1, 500000) " +
-            "ON CONFLICT(utc_date) DO UPDATE SET rows_written = 500000",
+          "INSERT INTO ingest_write_budget (utc_date, rows_written) VALUES (?1, 1000000) " +
+            "ON CONFLICT(utc_date) DO UPDATE SET rows_written = 1000000",
         )
         .bind(today)
         .run();
@@ -3275,12 +3494,39 @@ describe("ingest --reread of stored booklets", () => {
       }
     });
 
-    test("booklets dated before 1 September 2010 are read but never stored", async () => {
-      const printemps = booklet("Printemps", "2010-08-15", "2010-08-16");
-      const rentree = booklet("Rentree", "2010-09-01", "2010-09-02");
-      const automne = booklet("Automne", "2010-09-02", "2010-09-03");
+    test("an Ontario meet from before September 2010 found on a source page is stored, not published", async () => {
+      const ontario = (name: string, start: string, end: string) =>
+        buildCourierPdf(booklet(name, start, end).text.replaceAll("Piscine Test", "Toronto, ON"));
+      sitePages.set("/s/ontario-2009.pdf", ontario("Ancien", "2009-03-01", "2009-03-02"));
+      sitePages.set("/s/ontario-2012.pdf", ontario("Recent", "2012-03-01", "2012-03-02"));
+      sitePages.set(
+        "/source-page",
+        `<a href="/s/ontario-2009.pdf">2009</a><a href="/s/ontario-2012.pdf">2012</a>`,
+      );
+      expect(await ingest(["/source-page"])).toMatchObject({ ingested: 2, outOfSeason: 0 });
+
+      const reply = await publishReadyMeets({
+        DB: worker.db,
+        RAW: worker.raw,
+        PROVINCES_PUBLIC: "ON",
+      } as unknown as Pick<Bindings, "DB" | "RAW" | "PROVINCES_PUBLIC">);
+      // The 2012 meet is in the step's scope; the 2009 one is not, whatever its checks say.
+      expect(reply.outOfScopeReasons).toEqual({ "starts before 2010-09-01": 1 });
+      expect(reply.published + reply.held).toBe(1);
+      const { results } = await worker.db
+        .prepare(
+          "SELECT province, published FROM meet WHERE start_date = '2009-03-01' ORDER BY start_date",
+        )
+        .all();
+      expect(results).toEqual([{ province: "ON", published: 0 }]);
+    });
+
+    test("booklets dated before 1 September 1996 are read but never stored", async () => {
+      const printemps = booklet("Printemps", "1996-08-15", "1996-08-16");
+      const rentree = booklet("Rentree", "1996-09-01", "1996-09-02");
+      const automne = booklet("Automne", "1996-09-02", "1996-09-03");
       const sansDate = booklet("Sans date", "", "");
-      expect(parseIssBooklet(printemps.text).meet.startDate).toBe("2010-08-15");
+      expect(parseIssBooklet(printemps.text).meet.startDate).toBe("1996-08-15");
       expect(parseIssBooklet(sansDate.text).meet.startDate).toBeNull();
       sitePages.set("/s/hors-saison.pdf", printemps.bytes);
       sitePages.set("/s/premier-jour.pdf", rentree.bytes);
@@ -3321,7 +3567,7 @@ describe("ingest --reread of stored booklets", () => {
       maxRows: DAILY_INGEST_ROW_BUDGET,
       sourcePages: [],
     });
-    expect(DAILY_INGEST_ROW_BUDGET).toBe(500_000);
+    expect(DAILY_INGEST_ROW_BUDGET).toBe(1_000_000);
     expect(parseCliArgs([...local, "--reread", "--max-rows", "26000"], env).maxRows).toBe(26000);
     expect(parseCliArgs([...local, "--reread", "--max-rows", "0"], env).maxRows).toBe(0);
     const pages = ["--source-page", "http://127.0.0.1:8793/season"];
@@ -3402,6 +3648,116 @@ describe("ingest --reread of stored booklets", () => {
         )
         .join(" ");
     }
+
+    test("an archived copy the Internet Archive does not serve waits for the next run; another host's fails", async () => {
+      const linked = buildCourierPdf(
+        baseFixture.replaceAll("Rencontre Test 2026", "Rencontre Test 2026 - Archive"),
+      );
+      sitePages.set(
+        "/competitions-resultats",
+        `<a href="/saison-20262027-copie">SAISON 2026-2027</a>`,
+      );
+      sitePages.set(
+        "/saison-20262027-copie",
+        `<html><body><h1>SAISON 2026-2027</h1><h2><strong>Compétitions provinciales (par ordre chronologique)</strong></h2>
+      <p><strong>Championnat provincial Test 1</strong></p>
+      <ul><li><p><strong>Dates: </strong>4 au 6 décembre 2026</p></li></ul>
+      <p><a href="/s/archive-2026.pdf">Résultats</a></p></body></html>`,
+      );
+      sitePages.set("/s/archive-2026.pdf", linked);
+      const unserved = new Set(
+        ["web.archive.org", "www.bcdiving.ca"].map(
+          (host) => LISTED_BOOKLETS.find((url) => new URL(url).hostname === host) as string,
+        ),
+      );
+      const site = stubFetch([]) as NonNullable<HttpRetryOptions["fetch"]>;
+      const fetch: HttpRetryOptions["fetch"] = async (input, init) => {
+        const url = String(input instanceof Request ? input.url : input);
+        if (unserved.has(url)) return new Response("busy", { status: 503 });
+        if (new URL(url).hostname === "diving.ca") return new Response("<html></html>");
+        return site(input, init);
+      };
+      // Every other listed booklet and the archive season pages answer 404 here.
+      const errSpy = spyOn(console, "error").mockImplementation(() => {});
+      const summary = await withAccessEnv({}, () =>
+        runIngest(["--api-url", `https://${API_HOST}`], {
+          http: { retryDelaysMs: [1, 1], fetch },
+          dpcMeets: [],
+        }),
+      ).finally(() => errSpy.mockRestore());
+      expect(summary).toMatchObject({ ingested: 1, deferred: 1, failed: 1 });
+    });
+
+    test("no archived copy is asked for once its time is used up, and no listed booklet without rows", async () => {
+      const linked = buildCourierPdf(
+        baseFixture.replaceAll("Rencontre Test 2026", "Rencontre Test 2026 - Limits"),
+      );
+      sitePages.set(
+        "/competitions-resultats",
+        `<a href="/saison-20262027-copie">SAISON 2026-2027</a>`,
+      );
+      sitePages.set(
+        "/saison-20262027-copie",
+        `<html><body><h1>SAISON 2026-2027</h1><h2><strong>Compétitions provinciales (par ordre chronologique)</strong></h2>
+      <p><strong>Championnat provincial Test 1</strong></p>
+      <ul><li><p><strong>Dates: </strong>4 au 6 décembre 2026</p></li></ul>
+      <p><a href="/s/limits-2026.pdf">Résultats</a></p></body></html>`,
+      );
+      sitePages.set("/s/limits-2026.pdf", linked);
+      const listed = new Set(LISTED_BOOKLETS);
+      const archived = LISTED_BOOKLETS.filter((url) => new URL(url).hostname === "web.archive.org");
+      const site = stubFetch([]) as NonNullable<HttpRetryOptions["fetch"]>;
+      let asked: string[] = [];
+      const fetch: HttpRetryOptions["fetch"] = async (input, init) => {
+        const url = String(input instanceof Request ? input.url : input);
+        if (listed.has(url)) asked.push(url);
+        if (new URL(url).hostname === "diving.ca") return new Response("<html></html>");
+        return site(input, init);
+      };
+      const run = (args: string[], archiveTimeLimitMs?: number, dpcMeets: DpcMeet[] = []) =>
+        withAccessEnv({}, () =>
+          runIngest(["--api-url", `https://${API_HOST}`, ...args], {
+            http: { retryDelaysMs: [1, 1], fetch },
+            archiveTimeLimitMs,
+            dpcMeets,
+          }),
+        );
+      const errSpy = spyOn(console, "error").mockImplementation(() => {});
+      try {
+        expect(await run([], 0)).toMatchObject({
+          ingested: 1,
+          deferred: archived.length,
+          failed: 0,
+        });
+        expect(asked.some((url) => archived.includes(url))).toBe(false);
+        expect(asked.length).toBeGreaterThan(0);
+
+        asked = [];
+        const noRows = await run(["--max-rows", "0"]);
+        expect(noRows).toMatchObject({ skipped: 1, deferred: LISTED_BOOKLETS.length, failed: 0 });
+        expect(asked).toEqual([]);
+
+        // Past the pass's time the source pages and Ontario's listed booklets are still read; no
+        // other listed booklet is.
+        const backlog = LISTED_BOOKLETS.length - ONTARIO_BOOKLETS.length;
+        const late = await run(["--max-seconds", "0"]);
+        expect(late).toMatchObject({ skipped: 1, deferred: backlog, failed: 0 });
+        expect(asked).toEqual([...ONTARIO_BOOKLETS]);
+
+        // Rows a waiting database meet needs stay free of the other provinces' booklets, not of
+        // Ontario's: with room for one booklet and half a meet, only Ontario's are asked for.
+        asked = [];
+        const kept = await run(
+          ["--max-rows", String(BOOKLET_ROW_CEILING + DPC_MEET_ROWS / 2)],
+          undefined,
+          [[700, 9001, "2024-03-01"]],
+        );
+        expect(kept).toMatchObject({ skipped: 1, deferred: backlog });
+        expect(asked).toEqual([...ONTARIO_BOOKLETS]);
+      } finally {
+        errSpy.mockRestore();
+      }
+    });
 
     test("Access service token: both variables set, every production API request carries both headers next to authorization", async () => {
       const stored = await seedOld("A");
@@ -4759,7 +5115,7 @@ describe("calendar season range at index expansion (A5)", () => {
     };
   }
 
-  test("1 September 2026 keeps 2010-2011 and 2027-2028 and skips 2009-2010 and 2028-2029, by slug and by heading", async () => {
+  test("1 September 2026 keeps 1996-1997 and 2027-2028 and skips 1995-1996 and 2028-2029, by slug and by heading", async () => {
     const requested: string[] = [];
     const bySlug = await expandSeasonIndex(
       [`${FAKE_BASE}/index`],
@@ -4768,7 +5124,7 @@ describe("calendar season range at index expansion (A5)", () => {
       injectedHttp(
         indexRouter(
           {
-            "/index": ["20092010", "20102011", "20272028", "20282029"]
+            "/index": ["19951996", "19961997", "20272028", "20282029"]
               .map((slug) => `<a href="/saison-${slug}">S</a>`)
               .join(""),
           },
@@ -4778,17 +5134,17 @@ describe("calendar season range at index expansion (A5)", () => {
       SEP_1,
       [],
     );
-    expect(bySlug.seasons.map((s) => s.season)).toEqual(["2027-2028", "2010-2011"]);
+    expect(bySlug.seasons.map((s) => s.season)).toEqual(["2027-2028", "1996-1997"]);
     // Out-of-range slugs got no request at all; the slugs needed none.
     expect(requested).toEqual(["/index"]);
     const slugOutOfRangeRequests = requested.filter(
-      (p) => p.includes("2009") || p.includes("2028-2029") || p.includes("20282029"),
+      (p) => p.includes("1995") || p.includes("2028-2029") || p.includes("20282029"),
     ).length;
 
     const headingRequested: string[] = [];
     const headings: Record<string, string> = {
-      "/saison-p-a": "<h1>SAISON 2009-2010</h1>",
-      "/saison-p-b": "<h1>SAISON 2010-2011</h1>",
+      "/saison-p-a": "<h1>SAISON 1995-1996</h1>",
+      "/saison-p-b": "<h1>SAISON 1996-1997</h1>",
       "/saison-p-c": "<h1>SAISON 2027-2028</h1>",
       "/saison-p-d": "<h1>SAISON 2028-2029</h1>",
     };
@@ -4810,11 +5166,11 @@ describe("calendar season range at index expansion (A5)", () => {
       SEP_1,
       [],
     );
-    expect(byHeading.seasons.map((s) => s.season)).toEqual(["2027-2028", "2010-2011"]);
+    expect(byHeading.seasons.map((s) => s.season)).toEqual(["2027-2028", "1996-1997"]);
     // Heading pages are read to learn their year; rejected ones are not kept.
     expect(headingRequested.sort()).toEqual(["/index", ...Object.keys(headings)].sort());
     const headingsOutOfRangeKept = byHeading.seasons.filter(
-      (s) => s.startYear < 2010 || s.startYear > 2027,
+      (s) => s.startYear < 1996 || s.startYear > 2027,
     ).length;
     expect(headingsOutOfRangeKept).toBe(0);
 
@@ -4828,13 +5184,13 @@ describe("calendar season range at index expansion (A5)", () => {
       [
         { path: "/a-2028", startYear: 2028 },
         { path: "/a-2027", startYear: 2027 },
-        { path: "/a-2010", startYear: 2010 },
-        { path: "/a-2009", startYear: 2009 },
+        { path: "/a-1996", startYear: 1996 },
+        { path: "/a-1995", startYear: 1995 },
       ],
     );
-    expect(archive.seasons.map((s) => s.startYear)).toEqual([2027, 2026, 2010]);
+    expect(archive.seasons.map((s) => s.startYear)).toEqual([2027, 2026, 1996]);
 
-    a5.min = 2010;
+    a5.min = 1996;
     a5.maxAtSep2026 = Math.max(...bySlug.seasons.map((s) => s.startYear));
     a5.slugOutOfRangeRequests = slugOutOfRangeRequests;
     a5.headingsOutOfRangeKept = headingsOutOfRangeKept;
@@ -4869,7 +5225,7 @@ describe("calendar season range at index expansion (A5)", () => {
       const apiRes = await apiResponse(api, req);
       if (apiRes) return apiRes;
       return indexRouter(
-        { "/index": `<a href="/saison-20082009">S</a><a href="/saison-20282029">S</a>` },
+        { "/index": `<a href="/saison-19941995">S</a><a href="/saison-20282029">S</a>` },
         requested,
       )(req);
     };
@@ -4877,7 +5233,7 @@ describe("calendar season range at index expansion (A5)", () => {
       ["--local", "--api-url", FAKE_BASE, "--season-index", `${FAKE_BASE}/index`],
       { http: injectedHttp(router) },
     );
-    await expect(failure).rejects.toThrow("No season page in supported range 2010-2011 to");
+    await expect(failure).rejects.toThrow("No season page in supported range 1996-1997 to");
     expect(api.calls).not.toContain("PUT /api/ingest/calendar");
     expect(requested).toEqual(["/index"]);
     a5.noValidSeason = "failed";

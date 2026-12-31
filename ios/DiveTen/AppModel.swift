@@ -5,6 +5,7 @@ import Foundation
 import Observation
 import SwiftUI
 import WidgetKit
+import os
 
 /// One reply's state on a screen: loading, the reply (with when it was saved, when it came from
 /// the device), or the error.
@@ -31,6 +32,9 @@ final class AppModel {
     private static let followsKey = "follows"
     private static let clubFollowsKey = "followedClubs"
     private static let reviewPromptKey = "reviewPrompt"
+    private static let provinceKey = "province"
+    private static let openKey = "openAccess"
+    private static let offeredProvincesKey = "offeredProvinces"
     /// This build's version (`MARKETING_VERSION`): the rating prompt asks at most once per version.
     private static let appVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
     /// Sample-data mode's token: it stays in memory, and the sample transport never reads it.
@@ -93,12 +97,20 @@ final class AppModel {
     private let transport: any HTTPTransport
     /// The last good replies, in the app's caches: device backups leave them out.
     private let store: OfflineStore
-    /// The diver list for offline name search, in the app's caches beside the replies' folder.
-    private let diverIndex: DiverIndexStore
     /// The UI tests' today (`DIVETEN_TODAY`); `nil` means today in Toronto.
     private let fixedToday: String?
     private(set) var token: String? = nil
     private(set) var info: Info? = nil
+    /// The site answers without a sign-in: the last `/api/v1/info` reply named nobody. Kept in
+    /// `UserDefaults`, so a launch offline opens on the tabs; Access's refusal of any request ends it.
+    private(set) var isOpen = false
+    /// The tabs show with a token, or without one while the site is open; else the welcome page.
+    var showsTabs: Bool { token != nil || isOpen }
+    /// The province last chosen in Réglages, kept in `UserDefaults`.
+    private var chosenProvince: Province
+    /// The provinces the signed-in account may pick, from the last `/api/v1/info` reply: kept in
+    /// `UserDefaults`, so a launch offline, or before that reply, opens on the chosen province.
+    private var offeredProvinces: [Province]
     /// The divers followed on this device, kept in `UserDefaults`.
     private(set) var follows: FollowList
     /// The clubs followed on this device, kept in `UserDefaults` beside the divers.
@@ -131,8 +143,8 @@ final class AppModel {
     ) {
         let folder = URL.cachesDirectory.appending(path: "offline-replies")
         store = OfflineStore(folder: folder)
-        let indexFile = URL.cachesDirectory.appending(path: "diver-index.json")
-        diverIndex = DiverIndexStore(file: indexFile)
+        chosenProvince = UserDefaults.standard.string(forKey: Self.provinceKey).flatMap(Province.init(rawValue:)) ?? .qc
+        offeredProvinces = Province.offered(UserDefaults.standard.stringArray(forKey: Self.offeredProvincesKey))
         follows = Self.savedFollows(Self.followsKey)
         clubFollows = Self.savedFollows(Self.clubFollowsKey)
         reviewPrompt = Self.savedReviewPrompt()
@@ -143,9 +155,10 @@ final class AppModel {
             // An online run starts with no saved replies and no diver list; an offline run reads the run before's.
             if !offline {
                 try? FileManager.default.removeItem(at: folder)
-                try? FileManager.default.removeItem(at: indexFile)
+                Self.removeDiverIndexes()
             }
             isUITesting = true
+            let open = arguments.contains("-ui-testing-open")
             let signInRequested = ["-ui-testing-signin-callback", "-ui-testing-signin-cancel", "-ui-testing-signin-rejected"]
                 .contains(where: arguments.contains)
             if let flag = arguments.firstIndex(of: "-AppleLanguages"), arguments.indices.contains(flag + 1) {
@@ -156,6 +169,7 @@ final class AppModel {
                 signedOut: arguments.contains("-ui-testing-signed-out"),
                 offline: offline,
                 signIn: signInRequested,
+                open: open,
                 requestLog: uiTestRequestLog)
             fixedToday = environment["DIVETEN_TODAY"]
             if arguments.contains("-ui-testing-widget") { uiTestWidgetFixtures = environment["DIVETEN_FIXTURES"] }
@@ -179,7 +193,7 @@ final class AppModel {
             // `-ui-testing-token-expired` it starts with a token the test network refuses, as when
             // Access ends a session, so the first load's 401 brings the welcome page back.
             let expired = arguments.contains("-ui-testing-token-expired")
-            token = signInRequested && !expired ? nil : "ui-testing"
+            token = open || signInRequested && !expired ? nil : "ui-testing"
             uiTestStartedWithoutToken = token == nil
             return
         }
@@ -188,6 +202,7 @@ final class AppModel {
         transport = URLSessionTransport()
         fixedToday = nil
         token = Keychain.readToken()
+        isOpen = UserDefaults.standard.bool(forKey: Self.openKey)
     }
 
     /// The API client. In sample-data mode it uses the sample transport and no offline store or diver list, so no
@@ -196,7 +211,40 @@ final class AppModel {
         if isSampleMode {
             return APIClient(baseURL: Site.url, token: token, transport: Self.sampleTransport)
         }
-        return APIClient(baseURL: Site.url, token: token, transport: transport, store: store, diverIndex: diverIndex)
+        return APIClient(
+            baseURL: Site.url, token: token, isOpen: isOpen, province: province, transport: transport,
+            store: store,
+            diverIndex: DiverIndexStore(file: Self.diverIndexFile(province)))
+    }
+
+    /// The provinces Réglages offers: more than one only for an account the server lets pick. The
+    /// sample data is Quebec's.
+    var provinces: [Province] {
+        isSampleMode ? [.qc] : offeredProvinces
+    }
+
+    /// The province whose lists and search show: the last choice while it is offered, else Quebec.
+    var province: Province {
+        Province.shown(chosenProvince, among: provinces)
+    }
+
+    /// Keeps the choice; every list then loads that province.
+    func choose(_ province: Province) {
+        chosenProvince = province
+        UserDefaults.standard.set(province.rawValue, forKey: Self.provinceKey)
+    }
+
+    /// The diver list for offline name search of a province, in the app's caches beside the replies'
+    /// folder.
+    private static func diverIndexFile(_ province: Province) -> URL {
+        URL.cachesDirectory.appending(
+            path: province == .qc ? "diver-index.json" : "diver-index-\(province.rawValue).json")
+    }
+
+    private static func removeDiverIndexes() {
+        for province in Province.allCases {
+            DiverIndexStore(file: diverIndexFile(province)).remove()
+        }
     }
 
     /// Today in Toronto (`YYYY-MM-DD`), which splits the calendar into upcoming and past. Sample-data
@@ -234,12 +282,17 @@ final class AppModel {
         }
     }
 
-    /// Asks `/api/v1/info` who is signed in; Réglages shows the email.
+    /// Asks `/api/v1/info` who is signed in; Réglages shows the email. A reply that names nobody,
+    /// with or without a token sent, means the site is open without a sign-in.
     func refreshInfo() async {
-        guard token != nil, case .success(let fresh)? = await load({ try await $0.info() }) else {
+        guard case .success(let fresh)? = await load({ try await $0.info() }) else {
             return
         }
         info = fresh
+        guard !isSampleMode else { return }
+        setOpen(fresh.signedInAs == nil)
+        offeredProvinces = Province.offered(fresh.provinces)
+        UserDefaults.standard.set(offeredProvinces.map(\.rawValue), forKey: Self.offeredProvincesKey)
     }
 
     /// Loads what the followed rows show: the divers' newest results and, with a club followed, the
@@ -252,7 +305,9 @@ final class AppModel {
     }
 
     private func refreshFollowedClubs(keepingLoaded: Bool) async {
-        guard !clubFollows.ids.isEmpty, let next = await fetch({ try await $0.clubs() }) else { return }
+        let ids = clubFollows.ids
+        let provinces = self.provinces
+        guard !ids.isEmpty, let next = await fetch({ try await $0.clubs(holding: ids, in: provinces) }) else { return }
         if keepingLoaded, case .failed = next, case .loaded = clubList { return }
         clubList = next
     }
@@ -309,7 +364,7 @@ final class AppModel {
     /// old (`APIClient.refreshDiverIndex`). Never in sample-data mode or signed out; a failure
     /// changes nothing and shows no sign-in.
     func refreshDiverIndex() async {
-        guard !isSampleMode, token != nil else { return }
+        guard !isSampleMode, showsTabs else { return }
         await client.refreshDiverIndex()
     }
 
@@ -320,14 +375,22 @@ final class AppModel {
         #if DEBUG
         if let uiTestWidgetFixtures {
             Keychain.save(token: Keychain.widgetFixturesPrefix + uiTestWidgetFixtures)
-            Keychain.save(WidgetSettings(follows: follows.ids, language: language.rawValue))
+            saveWidgetSettings(language: language)
             WidgetCenter.shared.reloadAllTimelines()
             return
         }
         #endif
         guard !isUITesting, !isSampleMode else { return }
-        Keychain.save(WidgetSettings(follows: follows.ids, language: language.rawValue))
+        saveWidgetSettings(language: language)
         WidgetCenter.shared.reloadAllTimelines()
+    }
+
+    private func saveWidgetSettings(language: LanguageChoice) {
+        Keychain.save(
+            WidgetSettings(
+                follows: follows.ids, language: language.rawValue,
+                province: province == .qc ? nil : province.rawValue,
+                open: isOpen ? true : nil))
     }
 
     /// The reply's results of divers this device still follows, in the reply's order.
@@ -398,7 +461,7 @@ final class AppModel {
     /// Keeps that the app asked in this version and counts the ask; `RootView` then shows Apple's
     /// prompt. Never on the welcome page, while a sign-in runs, or with the sample data.
     private func askForReview() {
-        guard token != nil, !isSigningIn, !isSampleMode else { return }
+        guard showsTabs, !isSigningIn, !isSampleMode else { return }
         reviewPrompt.asked(in: Self.appVersion)
         saveReviewPrompt()
         reviewAsks += 1
@@ -424,8 +487,19 @@ final class AppModel {
     /// on the model's transport (it never follows a redirect). nil for any refusal or failure.
     private func exchangeSignInCode(_ code: String, codeVerifier: String) async -> String? {
         let request = AccessToken.exchangeRequest(site: Site.url, code: code, codeVerifier: codeVerifier)
-        guard let (data, response) = try? await transport.send(request) else { return nil }
-        return AccessToken.token(fromExchangeReply: data, response: response)
+        do {
+            let (data, response) = try await transport.send(request)
+            let token = AccessToken.token(fromExchangeReply: data, response: response)
+            if token == nil {
+                Log.signIn.error(
+                    "sign-in failed: api/v1/app-sign-in/exchange gave no token, status \(response.statusCode)")
+            }
+            return token
+        } catch {
+            Log.signIn.error(
+                "sign-in failed: api/v1/app-sign-in/exchange got no reply, \(Log.code(of: error), privacy: .public)")
+            return nil
+        }
     }
 
     /// The one sign-in action of every "Sign in" button (the welcome page, a list's error). Opens
@@ -456,16 +530,21 @@ final class AppModel {
             #else
             let callback = try await authenticate(session, state: state, challenge: challenge)
             #endif
-            guard let code = AccessToken.code(from: callback, state: state),
-                let newToken = await exchangeSignInCode(code, codeVerifier: verifier)
-            else {
+            guard let code = AccessToken.code(from: callback, state: state) else {
+                Log.signIn.error("sign-in failed: the callback has no code for this attempt")
+                signInFailed = true
+                return
+            }
+            guard let newToken = await exchangeSignInCode(code, codeVerifier: verifier) else {
                 signInFailed = true
                 return
             }
             signedIn(token: newToken)
         } catch let error as ASWebAuthenticationSessionError where error.code == .canceledLogin {
-            // Closed by the person: no error.
+            // Closed by the person: no error. iOS may give the same code when it could not open the sheet.
+            Log.signIn.notice("sign-in sheet closed without a callback")
         } catch {
+            Log.signIn.error("sign-in failed: login sheet, \(Log.code(of: error), privacy: .public)")
             signInFailed = true
         }
     }
@@ -514,19 +593,29 @@ final class AppModel {
         info = nil
         followed = .loading
         clubList = .loading
+        offeredProvinces = [.qc]
+        UserDefaults.standard.removeObject(forKey: Self.offeredProvincesKey)
         store.removeAll()
-        diverIndex.remove()
+        Self.removeDiverIndexes()
     }
 
     /// Access refused the token (its session ended): forgets it in memory and in the Keychain, with
     /// the signed-in reply, so the welcome page shows. The kept replies, the diver list and the
     /// follows stay: the same person signs in again.
     private func forgetToken() {
+        // With no token there is no session to end: the refusal is already in the network log.
+        if token != nil { Log.signIn.notice("session refused: back to the welcome page") }
         if !isUITesting { Keychain.deleteToken() }
+        setOpen(false)
         token = nil
         info = nil
         followed = .loading
         clubList = .loading
+    }
+
+    private func setOpen(_ open: Bool) {
+        isOpen = open
+        if !isUITesting { UserDefaults.standard.set(open, forKey: Self.openKey) }
     }
 
     /// Saves a follow list on the device; never in sample-data mode.
@@ -536,10 +625,18 @@ final class AppModel {
     }
 
     private static func savedFollows(_ key: String) -> FollowList {
-        guard let data = UserDefaults.standard.data(forKey: key),
-            let saved = try? JSONDecoder().decode(FollowList.self, from: data)
-        else { return FollowList() }
-        return saved
+        saved(FollowList.self, key) ?? FollowList()
+    }
+
+    /// The device's value of `key`; `nil` when none is saved or it cannot be read.
+    private static func saved<Value: Decodable>(_: Value.Type, _ key: String) -> Value? {
+        guard let data = UserDefaults.standard.data(forKey: key) else { return nil }
+        do {
+            return try JSONDecoder().decode(Value.self, from: data)
+        } catch {
+            Log.decoding.error("saved \(key, privacy: .public): \(Log.summary(of: error), privacy: .public)")
+            return nil
+        }
     }
 
     /// Saves when to ask for a rating on the device, beside the follows.
@@ -549,9 +646,6 @@ final class AppModel {
     }
 
     private static func savedReviewPrompt() -> ReviewPrompt {
-        guard let data = UserDefaults.standard.data(forKey: reviewPromptKey),
-            let saved = try? JSONDecoder().decode(ReviewPrompt.self, from: data)
-        else { return ReviewPrompt() }
-        return saved
+        saved(ReviewPrompt.self, reviewPromptKey) ?? ReviewPrompt()
     }
 }

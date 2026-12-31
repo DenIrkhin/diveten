@@ -2457,7 +2457,9 @@ function buildDiverRow(d) {
   tdName.className = "cell-primary";
   tdName.setAttribute("role", "cell");
   tdName.setAttribute("data-label", T.colName);
-  tdName.textContent = d.displayName;
+  // Quebec is the usual one; another province tells namesakes apart.
+  tdName.textContent =
+    d.province && d.province !== "QC" ? `${d.displayName} · ${d.province}` : d.displayName;
   tr.appendChild(tdName);
 
   const tdSex = document.createElement("td");

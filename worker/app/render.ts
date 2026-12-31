@@ -1,3 +1,4 @@
+import type { Province, Provinces } from "../../src/domain/province.ts";
 import { droppedScoreIndexes, droppedSynchroScoreIndexes } from "../../src/domain/scoring.ts";
 import { DEFAULT_SOURCE_PAGES } from "../../src/ingest/source-pages.ts";
 import { normalizeName } from "../../src/match/names.ts";
@@ -16,6 +17,7 @@ import {
   formatMonth,
   type Lang,
   langSwitchHref,
+  PROVINCE_NAMES,
   sexWord,
 } from "../i18n.ts";
 import { APP_STORE_BANNER_META, APP_STORE_URL, type PublicPagePath } from "../public-pages.ts";
@@ -72,6 +74,10 @@ export interface AppPageContext {
   url: URL;
   railCollapsed: boolean;
   followedIds: string[];
+  /** The province the lists show. */
+  province: Province;
+  /** The provinces this reader may choose; Quebec alone while the others are closed. */
+  provinces: Provinces;
 }
 
 export interface MeetsListState {
@@ -468,6 +474,14 @@ export function layout(
 </html>`;
 }
 
+/** The empty meets list: a province other than Quebec is named. */
+function noMeetsText({ lang, province }: AppPageContext): string {
+  const t = APP_TEXT[lang];
+  if (province === "QC") return t.noMeets;
+  const name = lang === "fr" ? PROVINCE_NAMES[province].inFr : PROVINCE_NAMES[province].en;
+  return fmt(t.noMeetsProvince, { province: name });
+}
+
 export function renderMeetsPage(
   ctx: AppPageContext,
   meets: PublishedMeetRow[],
@@ -548,7 +562,7 @@ export function renderMeetsPage(
 
   const tableOrEmpty =
     meets.length === 0
-      ? `<p class="empty">${escapeHtml(state.query || state.level ? t.noMeetsFound : t.noMeets)}</p>`
+      ? `<p class="empty">${escapeHtml(state.query || state.level ? t.noMeetsFound : noMeetsText(ctx))}</p>`
       : `<div class="table-wrap">
   <table class="responsive-table compact-list" role="table" aria-colcount="4">
     <thead role="rowgroup">
@@ -1076,7 +1090,9 @@ export function renderMeetPage(
   try {
     const parsed = new URL(meet.source_url);
     if (parsed.protocol === "http:" || parsed.protocol === "https:") {
-      pdfLink = `<p class="pdf-link-wrap"><a href="${escapeHtml(parsed.href)}" class="btn-pdf" target="_blank" rel="noopener noreferrer">${escapeHtml(t.originalPdf)}</a></p>`;
+      // The federation's results database links a meet's page, not a PDF.
+      const label = parsed.pathname.endsWith(".asp") ? t.originalPages : t.originalPdf;
+      pdfLink = `<p class="pdf-link-wrap"><a href="${escapeHtml(parsed.href)}" class="btn-pdf" target="_blank" rel="noopener noreferrer">${escapeHtml(label)}</a></p>`;
     }
   } catch {
     pdfLink = "";
@@ -1479,7 +1495,9 @@ export function renderDivesPage(
             : `${escapeHtml(codeText)}<span class="dive-name"><span class="dive-name-sep"> · </span>${escapeHtml(nameText)}</span>`
         }</a>`,
         "dive-col-dd num": `<span class="dive-cell-label">${escapeHtml(t.scoreDd)} </span>${dv.dd.toFixed(1)}`,
-        "dive-col-scores": `<span class="dive-cell-label">${escapeHtml(t.colScores)} </span><div class="scores-wrap">${scoresHtml}</div>`,
+        "dive-col-scores": scoresHtml
+          ? `<span class="dive-cell-label">${escapeHtml(t.colScores)} </span><div class="scores-wrap">${scoresHtml}</div>`
+          : "",
         "dive-col-penalty num": penaltyText
           ? `<span class="dive-cell-label">${escapeHtml(t.scorePenalty)} </span>${escapeHtml(penaltyText)}`
           : "",
@@ -1601,10 +1619,13 @@ export function renderAthletesPage(
 `
       : "";
 
-  // The data attributes give app.js the query this page was rendered with and the messages for
-  // an offline search of the diver index.
+  // The data attributes give app.js the query this page was rendered with, the messages for an
+  // offline search of the diver index and, for a reader who may choose a province, the URL of the
+  // index of the one shown.
+  const indexAttribute =
+    ctx.provinces.length > 1 ? ` data-index="/athletes/index.json?province=${ctx.province}"` : "";
   const body = `<h1>${escapeHtml(t.navAthletes)}</h1>
-${followedHtml}<form method="get" action="/athletes" class="search-form" id="athlete-search" data-query="${escapeHtml(query)}" data-hint="${escapeHtml(t.searchHint)}" data-none="${escapeHtml(t.noAthletes)}" data-more="${escapeHtml(t.tooMany)}" data-offline-note="${escapeHtml(t.offlineSearchNote)}" data-offline-missing="${escapeHtml(t.offlineSearchMissing)}">
+${followedHtml}<form method="get" action="/athletes" class="search-form" id="athlete-search"${indexAttribute} data-query="${escapeHtml(query)}" data-hint="${escapeHtml(t.searchHint)}" data-none="${escapeHtml(t.noAthletes)}" data-more="${escapeHtml(t.tooMany)}" data-offline-note="${escapeHtml(t.offlineSearchNote)}" data-offline-missing="${escapeHtml(t.offlineSearchMissing)}">
   <input type="hidden" name="lang" value="${escapeHtml(ctx.lang)}">
   <label for="q">${escapeHtml(t.searchLabel)}</label>
   <div class="search-controls">
@@ -2325,7 +2346,7 @@ export function renderCalendarPage(
     `<ul class="calendar-list">${items.map((e) => renderCalendarEntry(e, lang)).join("")}</ul>`;
   let content: string;
   if (!calendar) {
-    content = `<p class="empty">${escapeHtml(t.calendarEmpty)}</p>`;
+    content = `<p class="empty">${escapeHtml(ctx.province === "QC" ? t.calendarEmpty : t.calendarNoProvince)}</p>`;
   } else {
     const isMonth = state.view === "month";
     const shown = filterCalendarEntries(calendar.entries, state.query);
@@ -2509,11 +2530,27 @@ export function renderSettingsPage(ctx: AppPageContext, followed: FollowedResult
     return `<li><a href="${escapeHtml(page)}" rel="noreferrer">${escapeHtml(host + pathname.replace(/\/$/, ""))}</a></li>`;
   }).join("")}</ul>`;
 
+  // Only an account the server lets pick has more than one province.
+  const provinceHtml =
+    ctx.provinces.length > 1
+      ? `<section class="content-section">
+  <h2>${escapeHtml(t.province)}</h2>
+  <nav class="filter-chips" aria-label="${escapeHtml(t.province)}">${ctx.provinces
+    .map(
+      (code) =>
+        `<a href="${escapeHtml(buildQueryHref(ctx.url, { province: code }))}" class="chip"${code === ctx.province ? ' aria-current="true"' : ""}>${escapeHtml(PROVINCE_NAMES[code][ctx.lang])}</a>`,
+    )
+    .join("")}</nav>
+</section>
+`
+      : "";
+
   const body = `<h1>${escapeHtml(t.navSettings)}</h1>
 <section class="content-section">
   <h2>${escapeHtml(t.language)}</h2>
   <p>${escapeHtml(t.languageHint)}</p>
 </section>
+${provinceHtml}
 <section class="content-section">
   <h2>${escapeHtml(t.followedDivers)}</h2>
   ${followedHtml}

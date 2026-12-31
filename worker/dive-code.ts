@@ -78,8 +78,11 @@ export function decodeDive(code: string): DecodedDive | null {
   return dive(direction, direction, halves, 0, second === "1");
 }
 
-/** A dives-table code: one dive, or a synchro pair's two (`401C/201B`). */
-const DIVE_CODE = /^H?\d{3,4}[A-Z](?:\/H?\d{3,4}[A-Z])?$/;
+/**
+ * A dives-table code: one dive, or a synchro pair's two (`401C/201B`). Every code the parser
+ * stores has a page, so one printed with no position letter (`5221`) or short a digit (`31B`) too.
+ */
+const DIVE_CODE = /^H?\d{2,4}[A-Z]?(?:\/H?\d{2,4}[A-Z]?)?$/;
 
 /** The code a `/dives/{code}` path segment names (a pair's `/` is sent as `%2F`); null if none. */
 export function diveCodeFromPath(segment: string): string | null {
