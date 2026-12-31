@@ -1,9 +1,13 @@
 import { DEFAULT_PROVINCE, type Province } from "../src/domain/province.ts";
 import { STORED_ROW_CHECKS_SQL, type StoredRowChecks } from "../src/domain/stored-rows.ts";
+import { ONTARIO_BOOKLETS } from "../src/ingest/source-pages.ts";
 import { type AdminMeet, listAdminMeets } from "./admin/meets.ts";
 import { createDb, executeBatch, publishManyStatements } from "./db.ts";
 import type { Bindings } from "./index.ts";
 import { openProvinces } from "./province.ts";
+
+/** Why an Ontario meet read from no file of `ONTARIO_BOOKLETS` is left to the owner. */
+export const UNLISTED_ONTARIO_REASON = "Ontario meet of an unlisted booklet";
 
 /** Unpublished meets that start on or after this day (ISO date) publish by themselves once complete. */
 export const AUTO_PUBLISH_FROM = "2026-08-15";
@@ -60,7 +64,10 @@ export interface PublishReply {
   outOfScope: number;
   /** Published meets that start on or after AUTO_PUBLISH_FROM, left as they are. */
   alreadyPublished: number;
-  /** Meets left alone per reason (`scopeReason`, or why it was unpublished); adds up to `outOfScope`. */
+  /**
+   * Meets left alone per reason (`scopeReason`, why it was unpublished, or
+   * `UNLISTED_ONTARIO_REASON`); adds up to `outOfScope`.
+   */
   outOfScopeReasons: Record<string, number>;
   /** Held meets per reason, over all held meets. */
   reasons: Record<string, number>;
@@ -113,8 +120,8 @@ export function heldReasons(meet: AdminMeet, hasFingerprint: boolean): string[] 
  * checks and starts on or after AUTO_PUBLISH_FROM, or on any date from
  * NEVER_AUTO_PUBLISH_BEFORE on in a province that
  * `PROVINCES_PUBLIC` opens, except a meet from the results database, a meet the owner or a data
- * fix unpublished and a second copy of a meet the owner unpublished. Never unpublishes and never
- * touches a meet outside the scope. It also
+ * fix unpublished, a second copy of a meet the owner unpublished and an Ontario meet read from no
+ * file of `ONTARIO_BOOKLETS`. Never unpublishes and never touches a meet outside the scope. It also
  * counts the published meets that start on or after AUTO_PUBLISH_FROM and changes none of them.
  * Changes only `meet.published` and the data version in D1, one batch per at most PUBLISH_BATCH
  * meets; nothing is written when no meet is ready. The admin checks copy in R2 may be refreshed,
@@ -128,9 +135,24 @@ export async function publishReadyMeets(
     await env.DB.prepare(
       `SELECT slug, province, results_fingerprint IS NULL AS unparsed,
          id IN (SELECT id FROM data_fix_log WHERE kind = 'hide' AND fix = 'owner') AS hidden,
-         id IN (SELECT id FROM data_fix_log WHERE kind = 'hide' AND fix <> 'owner') AS copy
+         id IN (SELECT id FROM data_fix_log WHERE kind = 'hide' AND fix <> 'owner') AS copy,
+         province = 'ON' AND NOT EXISTS (
+           SELECT 1 FROM source_file sf
+           WHERE (sf.id = meet.source_file_id OR sf.id IN
+               (SELECT source_file_id FROM meet_source WHERE meet_id = meet.id))
+             AND sf.url IN (SELECT value FROM json_each(?1))
+         ) AS unlisted
        FROM meet`,
-    ).all<{ slug: string; province: Province; unparsed: number; hidden: number; copy: number }>()
+    )
+      .bind(JSON.stringify(ONTARIO_BOOKLETS))
+      .all<{
+        slug: string;
+        province: Province;
+        unparsed: number;
+        hidden: number;
+        copy: number;
+        unlisted: number;
+      }>()
   ).results;
   // Why a meet was unpublished on purpose; it stays so, in an opened province too.
   const leftAlone = new Map<string, string>();
@@ -143,6 +165,7 @@ export async function publishReadyMeets(
     else if (row.copy) leftAlone.set(row.slug, "second copy");
   }
   const unparsed = new Set(rows.filter((row) => row.unparsed).map((row) => row.slug));
+  const unlistedOntario = new Set(rows.filter((row) => row.unlisted).map((row) => row.slug));
   // What an account that is not the owner reads; Quebec's older meets stay the owner's to publish.
   const everyone = openProvinces(env, undefined);
   const inOpenedProvince = new Set(
@@ -163,7 +186,10 @@ export async function publishReadyMeets(
       if (scopeReason(meet) === null) alreadyPublished++;
       continue;
     }
-    const outside = leftAlone.get(meet.slug) ?? scopeReason(meet, inOpenedProvince.has(meet.slug));
+    const outside =
+      leftAlone.get(meet.slug) ??
+      scopeReason(meet, inOpenedProvince.has(meet.slug)) ??
+      (unlistedOntario.has(meet.slug) ? UNLISTED_ONTARIO_REASON : null);
     if (outside !== null) {
       outOfScope++;
       outOfScopeReasons[outside] = (outOfScopeReasons[outside] ?? 0) + 1;

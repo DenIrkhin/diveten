@@ -55,7 +55,8 @@ nightly then publishes by default every complete meet that starts on or after 20
 the admin's checks (`POST /api/ingest/publish`), and its report says why each other meet is left
 alone (`<k> left alone (<reasons>)`); earlier meets wait for the owner, except those of a province
 other than Quebec that `PROVINCES_PUBLIC` opens that start on or after 2010-09-01, which publish the
-same way. A meet that starts before 2010-09-01 never publishes by itself. A meet read from the
+same way. An Ontario meet publishes by itself only when it was read from a listed Ontario booklet
+(`ONTARIO_BOOKLETS`). A meet that starts before 2010-09-01 never publishes by itself. A meet read from the
 federation's results database always waits for the owner. Set
 `DEV_LOCAL_INGEST_TOKEN` to choose the Worker's ingest token and call that step on the local
 Worker. A load prints a table

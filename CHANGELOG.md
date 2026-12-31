@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- An Ontario meet publishes by itself only when it was read from one of the listed Ontario
+  booklets; any other Ontario meet waits for a publish in admin.
 - Four of the first Ontario meets that waited can publish: one gets the venue its title prints, one
   stops counting another meet's pages appended to its booklet (that meet's own booklet holds every
   result on them), and two athletes shown as two records each, one by a misspelled family name and

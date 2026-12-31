@@ -46,7 +46,7 @@ import {
 } from "../src/ingest/source-pages.ts";
 import type { CalendarEntry, IngestStateResponse } from "../src/ingest/types.ts";
 import { parseIssBooklet } from "../src/parsers/iss-booklet.ts";
-import { publishReadyMeets } from "../worker/auto-publish.ts";
+import { publishReadyMeets, UNLISTED_ONTARIO_REASON } from "../worker/auto-publish.ts";
 import type { Bindings } from "../worker/index.ts";
 import { createTestWorker, resetWorkerBundleCache } from "./helpers/worker.ts";
 
@@ -3499,7 +3499,7 @@ describe("ingest --reread of stored booklets", () => {
       }
     });
 
-    test("an Ontario meet from before September 2010 found on a source page is stored, not published", async () => {
+    test("Ontario meets found on a source page are stored, not published", async () => {
       const ontario = (name: string, start: string, end: string) =>
         buildCourierPdf(booklet(name, start, end).text.replaceAll("Piscine Test", "Toronto, ON"));
       sitePages.set("/s/ontario-2009.pdf", ontario("Ancien", "2009-03-01", "2009-03-02"));
@@ -3515,9 +3515,12 @@ describe("ingest --reread of stored booklets", () => {
         RAW: worker.raw,
         PROVINCES_PUBLIC: "ON",
       } as unknown as Pick<Bindings, "DB" | "RAW" | "PROVINCES_PUBLIC">);
-      // The 2012 meet is in the step's scope; the 2009 one is not, whatever its checks say.
-      expect(reply.outOfScopeReasons).toEqual({ "starts before 2010-09-01": 1 });
-      expect(reply.published + reply.held).toBe(1);
+      // The 2009 meet is too old and the 2012 one comes from no listed Ontario booklet.
+      expect(reply.outOfScopeReasons).toEqual({
+        "starts before 2010-09-01": 1,
+        [UNLISTED_ONTARIO_REASON]: 1,
+      });
+      expect(reply.published + reply.held).toBe(0);
       const { results } = await worker.db
         .prepare(
           "SELECT province, published FROM meet WHERE start_date = '2009-03-01' ORDER BY start_date",
