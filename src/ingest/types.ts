@@ -80,7 +80,10 @@ export interface DiverObservation {
   rawName?: string;
 }
 
-/** First and last meet date (YYYY-MM-DD) of one diver's entries; null when the meets carry no date. */
+/**
+ * First and last meet date (YYYY-MM-DD) of one diver's entries in one page of the state; null when
+ * the meets carry no date.
+ */
 export interface DiverDates {
   diverId: string;
   firstDate: string | null;
@@ -97,15 +100,18 @@ export interface AliasPair {
 export const STATE_PAGE_FILES = 40;
 
 /**
- * One page of the state. `files` and the `?dedup=1` fields come with the first page (no `after`);
- * the observations of the following source files come from `?after=<next>`.
+ * One page of the state. `files`, `candidatePairs` and `unmatchedAliases` come with the first page
+ * (no `after`); the observations of the following source files come from `?after=<next>`.
  */
 export interface IngestStateResponse {
   files: Array<{ sha256: string; url: string; parser_version: string }>;
   observations: DiverObservation[];
   /** Present while source files remain: the `after` of the next page. */
   next?: string;
-  /** Each diver's first and last meet date. Present only on `?dedup=1`. */
+  /**
+   * The dates of this page's divers, so one diver can appear on several pages. Present only on
+   * `?dedup=1`.
+   */
   divers?: DiverDates[];
   /**
    * Every merge candidate's alias pair, whatever its status; an alias left without results is

@@ -1,6 +1,6 @@
 // Stored rows that an earlier fault could have left wrong, counted only: no meet and no athlete is
 // named. The publish step sends the counts and the nightly log records them.
-import { RESULTS_SEX_BY_DIVER_SQL } from "./results-sex.ts";
+import { resultsSexOfDiversSql } from "./results-sex.ts";
 
 export interface StoredRowChecks {
   /** Meets with a record that a person unpublished them; a province's hold is none. */
@@ -25,7 +25,7 @@ export const STORED_ROW_CHECKS_SQL = `WITH hidden AS (
     SELECT d.sex IS NOT r.sex AS differs
     FROM split
     JOIN diver d ON d.id = split.id
-    JOIN (${RESULTS_SEX_BY_DIVER_SQL}) r ON r.diverId = d.id
+    JOIN (${resultsSexOfDiversSql("SELECT id FROM split")}) r ON r.diverId = d.id
   )
   SELECT (SELECT COUNT(*) FROM hidden) AS ownerHidden,
     (SELECT COUNT(*) FROM hidden WHERE published = 1) AS hiddenPublic,
