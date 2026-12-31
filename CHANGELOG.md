@@ -5,6 +5,8 @@
   stops counting another meet's pages appended to its booklet (that meet's own booklet holds every
   result on them), and two athletes shown as two records each, one by a misspelled family name and
   one by swapped names, become one record each. Admin can undo both joins.
+- A Thunder Bay club that stood under a second name again is one club, so a 2019 meet no longer
+  waits on it.
 - An import no longer fails once the site holds many results: it reads what is stored in small
   parts instead of all at once, and each part reads only its own meets. It pauses between the parts
   and waits longer before trying a refused step again.

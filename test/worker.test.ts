@@ -4875,6 +4875,44 @@ describe("Worker admin API and security", () => {
     expect(await count()).toBe(diversBefore - 1);
   });
 
+  test("a merge of a club holding one label in two provinces can be undone", async () => {
+    await ingestFixture("c4".repeat(32));
+    const headers = await ownerHeaders();
+    const post = (path: string, body: unknown) =>
+      worker.fetch(path, { method: "POST", headers, body: JSON.stringify(body) });
+    await worker.db.batch([
+      worker.db.prepare(
+        "INSERT INTO club (id, code, name) VALUES ('club-fictif-z', 'CLUBZ', 'Club Fictif Z')",
+      ),
+      worker.db.prepare(
+        "INSERT INTO club_alias (club_id, raw_code, normalized, province) VALUES ('club-fictif-z', 'CLUBZ', 'CLUBZ', 'QC'), ('club-fictif-z', 'CLUBZ (ON)', 'CLUBZ', 'ON')",
+      ),
+    ]);
+    const aliases = async () =>
+      (
+        await worker.db
+          .prepare(
+            "SELECT club_id, raw_code, province FROM club_alias WHERE normalized = 'CLUBZ' ORDER BY province",
+          )
+          .all()
+      ).results;
+    const before = await aliases();
+    const clubX = await worker.db
+      .prepare("SELECT id FROM club WHERE code = 'CLUBX'")
+      .first<{ id: string }>();
+    const merged = await post("/admin/api/clubs/merge", {
+      fromClubId: "club-fictif-z",
+      toClubId: clubX?.id,
+    });
+    expect(merged.status).toBe(200);
+    const record = await worker.db
+      .prepare("SELECT id FROM club_merge_undo")
+      .first<{ id: number }>();
+    const undone = await post(`/admin/api/club-merges/${record?.id}/undo`, {});
+    expect(undone.status).toBe(200);
+    expect(await aliases()).toEqual(before);
+  });
+
   test("a club merge is recorded and undone: every club, code and result row is as before", async () => {
     await ingestFixture("c4".repeat(32));
     const headers = await ownerHeaders();

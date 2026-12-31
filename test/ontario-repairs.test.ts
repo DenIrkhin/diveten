@@ -2,6 +2,8 @@ import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { storeBookletAtomic } from "../worker/store.ts";
+import { createTestWorker } from "./helpers/worker.ts";
 
 const migrations = join(resolve(import.meta.dir, ".."), "db/migrations");
 const fix = readFileSync(join(migrations, "0032_ontario_repairs.sql"), "utf8");
@@ -78,6 +80,165 @@ const state = (db: Database) => ({
     .get(APPENDED)?.n,
   divers: db.query("SELECT id FROM diver ORDER BY id").all(),
   candidates: db.query("SELECT status FROM merge_candidate ORDER BY id").all(),
+});
+
+test("0033 moves a later booklet's Thunder Bay club to the one 0026 joined the label to", () => {
+  const db = new Database(":memory:");
+  db.exec("PRAGMA foreign_keys = ON");
+  const files = [...new Bun.Glob("*.sql").scanSync(migrations)].sort();
+  const run = (from: string, to: string) => {
+    for (const name of files) {
+      if (name >= from && name < to) db.exec(readFileSync(join(migrations, name), "utf8"));
+    }
+  };
+  run("0000", "0020");
+  // Stored before provinces: a booklet 0026 lists for the label, a TBDC one and a Quebec one.
+  const listed = "23a8b8475a55cd5f543dd319dd2269069a973fcdbc2962dfeecb87ee49f891c2";
+  const meets = [
+    ["m1", listed, "London, Ontario"],
+    ["m2", "tbdc", "Thunder Bay, Ontario"],
+    ["m3", "quebec", "Montreal, QC"],
+  ];
+  for (const [id, sha, venue] of meets) {
+    db.query(
+      "INSERT INTO source_file VALUES (?1,?1,?2,'2026-01-01','iss_booklet','1','ingested','k','[]')",
+    ).run(id as string, sha as string);
+    db.query(
+      "INSERT INTO meet (id, slug, name, venue, source_file_id) VALUES (?1,?1,'M',?2,?1)",
+    ).run(id as string, venue as string);
+  }
+  db.exec(`INSERT INTO event (id, meet_id, source_ordinal, source_line, title, age_group)
+      VALUES ('e1','m1',1,1,'T','A'), ('e2','m2',1,1,'T','A'), ('e3','m3',1,1,'T','A');
+    INSERT INTO club (id, code, name) VALUES ('old','THUNDER BA','THUNDER BA'), ('tbdc','TBDC','TBDC');
+    INSERT INTO club_alias (club_id, raw_code, normalized)
+      VALUES ('old','THUNDER BA','THUNDER BA'), ('tbdc','TBDC','TBDC');
+    INSERT INTO entry (id, event_id, source_ordinal, source_line, group_name, club_id, raw_club, total, status)
+      VALUES ('n1','e1',1,2,'G','old','THUNDER BA',10,'ranked'), ('n2','e2',1,2,'G','tbdc','TBDC',11,'ranked'),
+             ('n3','e3',1,2,'G','old','THUNDER BA',12,'ranked')`);
+  run("0020", "0033");
+  // A booklet stored since: no Ontario label, so it made a club of its own.
+  db.exec(`INSERT INTO club (id, code, name, province) VALUES ('new','THUNDER BA','THUNDER BA','ON');
+    INSERT INTO club_alias (club_id, raw_code, normalized, province)
+      VALUES ('new','THUNDER BA','THUNDER BA','ON');
+    INSERT INTO entry (id, event_id, source_ordinal, source_line, group_name, club_id, raw_club, total, status)
+      VALUES ('n4','e1',2,3,'G','new','THUNDER BA',13,'ranked')`);
+  const version = () =>
+    db.query<{ v: number }, []>("SELECT results_version AS v FROM data_version").get()?.v ?? 0;
+  const before = version();
+  run("0033", "0034");
+  expect(version()).toBe(before + 1);
+  // The stored meet checks recompute the meets of both clubs.
+  const touched = db
+    .query<{ touched: string }, [number]>("SELECT touched FROM results_change WHERE version = ?1")
+    .get(before + 1)?.touched;
+  const change: { clubs?: string[] } = JSON.parse(touched ?? "{}");
+  expect(change.clubs?.sort()).toEqual(["new", "tbdc"]);
+  expect(db.query("SELECT DISTINCT club_id FROM entry").all()).toEqual([{ club_id: "tbdc" }]);
+  expect(db.query("SELECT id FROM club").all()).toEqual([{ id: "tbdc" }]);
+  // The Quebec reading of the label stays and the Ontario one joins it.
+  expect(
+    db
+      .query(
+        "SELECT club_id, province, raw_code FROM club_alias WHERE normalized = 'THUNDER BA' ORDER BY province",
+      )
+      .all(),
+  ).toEqual([
+    { club_id: "tbdc", province: "ON", raw_code: "THUNDER BA (ON)" },
+    { club_id: "tbdc", province: "QC", raw_code: "THUNDER BA" },
+  ]);
+  expect(
+    db.query("SELECT kind, COUNT(*) AS n FROM data_fix_log WHERE fix = '0033' GROUP BY kind").all(),
+  ).toEqual([
+    { kind: "merge-alias", n: 1 },
+    { kind: "merge-club", n: 1 },
+    { kind: "merge-result", n: 1 },
+  ]);
+  expect(db.query("PRAGMA foreign_key_check").all()).toEqual([]);
+  db.close();
+});
+
+test("a re-read keeps the club that holds a label in two provinces", async () => {
+  const worker = await createTestWorker();
+  try {
+    // A meet of a third province: its own province finds no label of that club.
+    const store = (total: number, parserVersion: string, reread: boolean) =>
+      storeBookletAtomic(
+        worker.db,
+        {
+          url: "https://example.org/fictif.pdf",
+          sha256: "ab".repeat(32),
+          fetchedAt: "2026-01-01T00:00:00Z",
+          parserVersion,
+        },
+        {
+          meet: {
+            name: "Fictif",
+            venue: "Bassin Fictif, Winnipeg, MB",
+            startDate: "2019-06-01",
+            endDate: "2019-06-02",
+          },
+          events: [
+            {
+              line: 1,
+              title: "Boys A 1 M Finals",
+              sex: "M",
+              ageGroup: "A",
+              apparatus: "1m",
+              round: "final",
+              judges: 5,
+              entries: [
+                {
+                  line: 2,
+                  rank: 1,
+                  status: "ranked",
+                  divers: ["FICTIF, UN"],
+                  group: "A",
+                  club: "THUNDER BA",
+                  total,
+                  carriedTotal: 0,
+                  dives: [],
+                },
+              ],
+            },
+          ],
+          problems: [],
+        },
+        { reread },
+      );
+    await store(10, "1.0.0", false);
+    await worker.db.batch([
+      worker.db.prepare(
+        "INSERT INTO club (id, code, name, province) VALUES ('tbdc','TBDC','TBDC','ON')",
+      ),
+      worker.db.prepare("UPDATE entry SET club_id = 'tbdc'"),
+      worker.db.prepare("DELETE FROM club_alias"),
+      worker.db.prepare("DELETE FROM club WHERE id <> 'tbdc'"),
+      worker.db.prepare(
+        "INSERT INTO club_alias (club_id, raw_code, normalized, province) VALUES ('tbdc','THUNDER BA','THUNDER BA','QC'), ('tbdc','THUNDER BA (ON)','THUNDER BA','ON')",
+      ),
+    ]);
+    await store(11, "1.0.1", true);
+    expect((await worker.db.prepare("SELECT id FROM club").all()).results).toEqual([
+      { id: "tbdc" },
+    ]);
+    expect((await worker.db.prepare("SELECT total, club_id FROM entry").all()).results).toEqual([
+      { total: 11, club_id: "tbdc" },
+    ]);
+  } finally {
+    await worker.dispose();
+  }
+});
+
+test("0033 changes nothing on an empty database", () => {
+  const db = new Database(":memory:");
+  for (const name of [...new Bun.Glob("*.sql").scanSync(migrations)].sort()) {
+    if (name < "0034") db.exec(readFileSync(join(migrations, name), "utf8"));
+  }
+  expect(db.query("SELECT COUNT(*) AS n FROM data_fix_log WHERE fix = '0033'").get()).toEqual({
+    n: 0,
+  });
+  expect(db.query("SELECT COUNT(*) AS n FROM club").get()).toEqual({ n: 0 });
+  db.close();
 });
 
 test("0032 sets the printed venue, clears the appended pages and joins the two pairs", () => {
