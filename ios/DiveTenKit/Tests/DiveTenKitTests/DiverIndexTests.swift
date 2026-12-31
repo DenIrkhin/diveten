@@ -87,11 +87,11 @@ private func syntheticList(_ count: Int) throws -> DiverIndex {
         let store = DiverIndexStore(file: file, now: { t0 })
         let recorder = Recorder()
         await APIClient(
-            baseURL: URL(string: "https://diveten.i-den.click")!, token: "test-token",
+            baseURL: URL(string: "https://old.example.com")!, token: "test-token",
             transport: listTransport(recorder), diverIndex: store
         ).refreshDiverIndex()
         #expect(recorder.requests.count == 1)
-        #expect(recorder.requests[0].url?.absoluteString == "https://diveten.i-den.click/api/v1/athletes/index")
+        #expect(recorder.requests[0].url?.absoluteString == "https://old.example.com/api/v1/athletes/index")
 
         let found = try await client(offline, store).searchAthletes("le")
         #expect(found.value.offline == .list(generatedAt: generated))

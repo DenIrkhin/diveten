@@ -235,10 +235,10 @@ private func temporaryFolder() -> URL {
         let store = OfflineStore(folder: folder, now: { saveTime })
         let recorder = Recorder()
         let old = APIClient(
-            baseURL: URL(string: "https://diveten.i-den.click")!, token: "test-token",
+            baseURL: URL(string: "https://old.example.com")!, token: "test-token",
             transport: fixtureTransport("meets.json", recorder), store: store)
         _ = try await old.meets()
-        #expect(recorder.requests[0].url?.absoluteString == "https://diveten.i-den.click/api/v1/meets")
+        #expect(recorder.requests[0].url?.absoluteString == "https://old.example.com/api/v1/meets")
 
         let copy = try await client(stub { _ in throw URLError(.notConnectedToInternet) }, store: store).meets()
         #expect(copy.value.meets.count == 3)

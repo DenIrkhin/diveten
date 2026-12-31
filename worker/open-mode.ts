@@ -2,14 +2,13 @@
 // carries no valid Access assertion, as a reader with no email, at most 300 a minute per address
 // (`OPEN_LIMIT`, wrangler.jsonc). Off, every such request is refused, as before. /admin,
 // /api/ingest* and the app sign-in routes never come through here. The switch alone opens nothing
-// while Cloudflare Access stands in front of the site (docs/SETUP.md). The old host stays closed.
+// while Cloudflare Access stands in front of the site (docs/SETUP.md).
 
 import { ADMIN_HEADERS, verifyAccessAssertion } from "./admin/auth.ts";
-import { OLD_HOST } from "./api/v1.ts";
 import type { Bindings } from "./index.ts";
 
-export function isOpen(request: Request, env: Bindings): boolean {
-  return env.OPEN_ACCESS === "on" && new URL(request.url).hostname !== OLD_HOST;
+export function isOpen(env: Bindings): boolean {
+  return env.OPEN_ACCESS === "on";
 }
 
 // Every reply is noindex, which a search engine sees only if it may fetch the page; crawlers that
@@ -36,7 +35,7 @@ export async function verifyReader(
   limited = true,
 ): Promise<{ ok: true; email?: string } | { ok: false; response: Response }> {
   const auth = await verifyAccessAssertion(request, env);
-  if (auth.ok || !isOpen(request, env)) return auth;
+  if (auth.ok || !isOpen(env)) return auth;
   if (!limited) return { ok: true };
   const key = request.headers.get("cf-connecting-ip") ?? "";
   if ((await env.OPEN_LIMIT.limit({ key })).success) return { ok: true };

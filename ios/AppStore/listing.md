@@ -162,8 +162,8 @@ Apple asks for a 6.9-inch iPhone and a 13-inch iPad. The tour runs on the iPhone
 ## Waiting for Den
 
 - **Privacy policy URL and support URL:** `https://diveten.com/privacy` and
-  `https://diveten.com/support` (both answer without signing in; the `diveten.i-den.click` URLs
-  keep answering). The App Store Connect fields (Privacy Policy URL, Support URL, App Review notes)
+  `https://diveten.com/support` (both answer without signing in). The App Store Connect fields
+  (Privacy Policy URL, Support URL, App Review notes)
   change with the next version, 1.0.3.
 - **Support email** shown in the listing (question 9).
 - **Copyright line:** the name shown.

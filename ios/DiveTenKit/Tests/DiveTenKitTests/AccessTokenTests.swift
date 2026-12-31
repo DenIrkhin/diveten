@@ -64,7 +64,7 @@ import Testing
         #expect(AccessToken.code(from: callback(fragment: "code=c&state=\(other)"), state: state) == nil)
         #expect(
             AccessToken.code(
-                from: callback(fragment: "code=c&state=\(state)", host: "diveten.i-den.click"), state: state) == nil)
+                from: callback(fragment: "code=c&state=\(state)", host: "diveten.example.com"), state: state) == nil)
         #expect(
             AccessToken.code(from: callback(fragment: "code=c&state=\(state)", host: "example.com"), state: state)
                 == nil)

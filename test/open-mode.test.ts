@@ -99,13 +99,6 @@ describe("open mode", () => {
     }
   });
 
-  test("the old host keeps its sign-in", async () => {
-    const reply = await from(open, "/api/v1/meets", "192.0.2.5", {
-      headers: { host: "diveten.i-den.click" },
-    });
-    expect(reply.status).toBe(401);
-  });
-
   test("one address is stopped after 300 requests a minute, others and signed-in are not", async () => {
     const busy = "192.0.2.6";
     // Files a page load fetches are not counted.

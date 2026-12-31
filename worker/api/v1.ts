@@ -82,7 +82,6 @@ const DIVE_PATH = /^\/api\/v1\/dives\/([^/]+)$/;
 // (api/v1/README.md, App sign-in).
 const APP_SIGN_IN_STATE = /^[0-9a-f]{64}$/;
 const APP_CALLBACK = "diveten://signed-in";
-export const OLD_HOST = "diveten.i-den.click";
 
 function reply(
   request: Request,
@@ -328,16 +327,14 @@ async function handleSignInPage(request: Request, env: Bindings, url: URL): Prom
   if (!auth.ok) return auth.response;
 
   const start = url.pathname === "/api/v1/app-sign-in/start";
-  if (start && url.hostname === OLD_HOST) return notFound(request);
-
   if (request.method !== "GET" && request.method !== "HEAD") {
     return reply(request, { error: "method_not_allowed" }, 405, { allow: "GET, HEAD" });
   }
 
   if (start) return handleAppSignInStart(request, env, auth);
 
-  // Legacy route, kept while LEGACY_APP_SIGNIN is `on` for builds 1.0.0-1.0.3 and never a fallback
-  // for an error on the new route. Safari's login sheet in those builds opens this page once Access
+  // Legacy route, kept while LEGACY_APP_SIGNIN is `on` for build 1.0.3 and never a fallback for an
+  // error on the new route. Safari's login sheet in that build opens this page once Access
   // has let the person in: it hands the verified Access token back on the app's URL scheme, with
   // the state the app sent and checks. Only the app checks the state: see api/v1/README.md, App
   // sign-in, for the known risk.
@@ -359,19 +356,15 @@ async function handleSignInPage(request: Request, env: Bindings, url: URL): Prom
 export async function handleApiV1(request: Request, env: Bindings): Promise<Response> {
   const url = new URL(request.url);
   const { pathname } = url;
-  const oldHost = url.hostname === OLD_HOST;
 
-  // The two public app sign-in paths: no Access assertion (api/v1/README.md, App sign-in). They
-  // exist on diveten.com only.
+  // The two public app sign-in paths: no Access assertion (api/v1/README.md, App sign-in).
   if (pathname === "/api/v1/app-sign-in/exchange") {
-    if (oldHost) return notFound(request);
     if (request.method !== "POST") {
       return reply(request, { error: "method_not_allowed" }, 405, { allow: "POST" });
     }
     return handleAppSignInExchange(request, env);
   }
   if (pathname === "/api/v1/app-sign-in/callback") {
-    if (oldHost) return notFound(request);
     if (request.method !== "GET" && request.method !== "HEAD") {
       return reply(request, { error: "method_not_allowed" }, 405, { allow: "GET, HEAD" });
     }

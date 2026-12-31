@@ -4,7 +4,6 @@ import { ADMIN_HEADERS, fromOtherSite } from "../admin/auth.ts";
 import { diveCodeFromPath } from "../dive-code.ts";
 import { type Lang, resolveLang } from "../i18n.ts";
 import type { Bindings } from "../index.ts";
-import { redirectOldHostPage } from "../old-host-redirect.ts";
 import { isOpen, ROBOTS_TXT, verifyReader } from "../open-mode.ts";
 import { openProvinces } from "../province.ts";
 import { parseCalendarState, torontoToday } from "./calendar.ts";
@@ -166,7 +165,7 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
   const url = new URL(request.url);
   const { pathname } = url;
   const isStaticFile = Object.hasOwn(APP_STATIC_FILES, pathname);
-  if (pathname === "/robots.txt" && isOpen(request, env)) {
+  if (pathname === "/robots.txt" && isOpen(env)) {
     return new Response(ROBOTS_TXT, {
       headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" },
     });
@@ -180,17 +179,6 @@ export async function handleApp(request: Request, env: Bindings): Promise<Respon
       { error: "Method Not Allowed" },
       { status: 405, headers: { allow: "GET, HEAD", ...ADMIN_HEADERS } },
     );
-  }
-
-  if (
-    !isStaticFile &&
-    pathname !== "/athletes/index.json" &&
-    pathname !== "/api" &&
-    pathname !== "/cdn-cgi/access" &&
-    !pathname.startsWith("/cdn-cgi/access/")
-  ) {
-    const redirect = redirectOldHostPage(request, url);
-    if (redirect) return redirect;
   }
 
   const { lang, setCookie } = resolveLang(request);
