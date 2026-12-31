@@ -441,6 +441,8 @@ Migrations live in `db/migrations/*.sql` and are applied before running code:
   `0033_thunder_bay_data_fixes` (moves the results of an Ontario `THUNDER BA` club stored after
   `0026` to the TBDC club `0026` joined that label to, with its Ontario label, written
   `THUNDER BA (ON)` beside the Quebec one the club keeps; it changes nothing on an empty
+  database), then `0034_ontario_fcdc_join` (joins one more pair of one athlete's records in a first
+  Ontario booklet, as `0032` joins; /admin can undo it, and it changes nothing on an empty
   database). `0003` adds
   `meet.results_fingerprint` (NULL until a real parse supplies it) and the `meet_source` table, and
   links every existing meet to its file. `0004` rebuilds `event`, `entry`, `entry_diver` and `dive` to

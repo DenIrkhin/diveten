@@ -241,6 +241,71 @@ test("0033 changes nothing on an empty database", () => {
   db.close();
 });
 
+const fcdcJoin = readFileSync(join(migrations, "0034_ontario_fcdc_join.sql"), "utf8");
+
+/** Every earlier migration and 0034's three listed results, one athlete under two records. */
+function seededFcdc(): Database {
+  const db = new Database(":memory:");
+  db.exec("PRAGMA foreign_keys = ON");
+  for (const name of [...new Bun.Glob("*.sql").scanSync(migrations)].sort()) {
+    if (name < "0034") db.exec(readFileSync(join(migrations, name), "utf8"));
+  }
+  const listed = [...fcdcJoin.matchAll(/\('(goes|keep)', '([0-9a-f]{64})', (\d+), ([\d.]+)\)/g)];
+  const sha = listed[0]?.[2] as string;
+  db.query(
+    "INSERT INTO source_file VALUES (?1,?1,?1,'2026-01-01','iss_booklet','1','ingested','k','[]')",
+  ).run(sha);
+  db.query(
+    "INSERT INTO meet (id, slug, name, source_file_id, province) VALUES ('m','m','M',?1,'ON')",
+  ).run(sha);
+  db.exec(`INSERT INTO diver (id, display_name, sex) VALUES ('goes','A','F'), ('keep','B','F');
+    INSERT INTO diver_alias (id, diver_id, raw_name, normalized)
+    SELECT 'a-' || id, id, display_name, display_name FROM diver;
+    INSERT INTO merge_candidate (id, alias_a, alias_b, score, status)
+    VALUES ('c','a-goes','a-keep',0.9375,'open')`);
+  listed.forEach(([, side, , line, total], i) => {
+    db.query(
+      "INSERT INTO event (id, meet_id, source_ordinal, source_line, title, age_group, sex) VALUES (?1,'m',?2,1,'T','B','F')",
+    ).run(`n${i}`, i);
+    db.query(
+      "INSERT INTO entry (id, event_id, source_ordinal, source_line, group_name, total, status) VALUES (?1,?1,1,?2,'G',?3,'ranked')",
+    ).run(`n${i}`, Number(line), Number(total));
+    db.query(
+      "INSERT INTO entry_diver (entry_id, position, diver_id, alias_id, raw_name) VALUES (?1,0,?2,'a-' || ?2,'N')",
+    ).run(`n${i}`, side as string);
+  });
+  return db;
+}
+
+test("0034 joins the two records of one athlete, undoably", () => {
+  const db = seededFcdc();
+  db.exec(fcdcJoin);
+  expect(db.query("SELECT id FROM diver").all()).toEqual([{ id: "keep" }]);
+  expect(db.query("SELECT COUNT(*) AS n FROM entry_diver WHERE diver_id = 'keep'").get()).toEqual({
+    n: 3,
+  });
+  expect(db.query("SELECT status FROM merge_candidate").all()).toEqual([{ status: "merged" }]);
+  expect(db.query("SELECT kept_id, discarded_id FROM diver_merge_undo").all()).toEqual([
+    { kept_id: "keep", discarded_id: "goes" },
+  ]);
+  expect(db.query("PRAGMA foreign_key_check").all()).toEqual([]);
+  db.close();
+});
+
+test("0034 leaves a pair /admin rejected", () => {
+  const db = seededFcdc();
+  db.exec("UPDATE merge_candidate SET status = 'rejected'");
+  db.exec(fcdcJoin);
+  expect(db.query("SELECT id FROM diver ORDER BY id").all()).toEqual([
+    { id: "goes" },
+    { id: "keep" },
+  ]);
+  expect(db.query("SELECT COUNT(*) AS n FROM data_fix_log WHERE fix = '0034'").get()).toEqual({
+    n: 0,
+  });
+  db.close();
+});
+
 test("0032 sets the printed venue, clears the appended pages and joins the two pairs", () => {
   expect(LISTED).toHaveLength(6);
   const db = seeded(skipped(44));

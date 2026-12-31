@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- A 2025 Ontario meet no longer waits on one athlete shown as two records (a family name spelled two
+  ways in its booklet): the two become one record. Admin can undo the join.
 - Four of the first Ontario meets that waited can publish: one gets the venue its title prints, one
   stops counting another meet's pages appended to its booklet (that meet's own booklet holds every
   result on them), and two athletes shown as two records each, one by a misspelled family name and
