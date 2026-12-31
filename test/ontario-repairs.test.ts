@@ -80,6 +80,63 @@ const state = (db: Database) => ({
   candidates: db.query("SELECT status FROM merge_candidate ORDER BY id").all(),
 });
 
+test("0033 moves a later booklet's Thunder Bay club to the one 0026 joined the label to", () => {
+  const db = new Database(":memory:");
+  db.exec("PRAGMA foreign_keys = ON");
+  const files = [...new Bun.Glob("*.sql").scanSync(migrations)].sort();
+  const run = (from: string, to: string) => {
+    for (const name of files) {
+      if (name >= from && name < to) db.exec(readFileSync(join(migrations, name), "utf8"));
+    }
+  };
+  run("0000", "0020");
+  // Stored before provinces: a booklet 0026 lists for the label, a TBDC one and a Quebec one.
+  const listed = "23a8b8475a55cd5f543dd319dd2269069a973fcdbc2962dfeecb87ee49f891c2";
+  const meets = [
+    ["m1", listed, "London, Ontario"],
+    ["m2", "tbdc", "Thunder Bay, Ontario"],
+    ["m3", "quebec", "Montreal, QC"],
+  ];
+  for (const [id, sha, venue] of meets) {
+    db.query(
+      "INSERT INTO source_file VALUES (?1,?1,?2,'2026-01-01','iss_booklet','1','ingested','k','[]')",
+    ).run(id as string, sha as string);
+    db.query(
+      "INSERT INTO meet (id, slug, name, venue, source_file_id) VALUES (?1,?1,'M',?2,?1)",
+    ).run(id as string, venue as string);
+  }
+  db.exec(`INSERT INTO event (id, meet_id, source_ordinal, source_line, title, age_group)
+      VALUES ('e1','m1',1,1,'T','A'), ('e2','m2',1,1,'T','A'), ('e3','m3',1,1,'T','A');
+    INSERT INTO club (id, code, name) VALUES ('old','THUNDER BA','THUNDER BA'), ('tbdc','TBDC','TBDC');
+    INSERT INTO club_alias (club_id, raw_code, normalized)
+      VALUES ('old','THUNDER BA','THUNDER BA'), ('tbdc','TBDC','TBDC');
+    INSERT INTO entry (id, event_id, source_ordinal, source_line, group_name, club_id, raw_club, total, status)
+      VALUES ('n1','e1',1,2,'G','old','THUNDER BA',10,'ranked'), ('n2','e2',1,2,'G','tbdc','TBDC',11,'ranked'),
+             ('n3','e3',1,2,'G','old','THUNDER BA',12,'ranked')`);
+  run("0020", "0033");
+  // A booklet stored since: no Ontario label, so it made a club of its own.
+  db.exec(`INSERT INTO club (id, code, name, province) VALUES ('new','THUNDER BA','THUNDER BA','ON');
+    INSERT INTO club_alias (club_id, raw_code, normalized, province)
+      VALUES ('new','THUNDER BA','THUNDER BA','ON');
+    INSERT INTO entry (id, event_id, source_ordinal, source_line, group_name, club_id, raw_club, total, status)
+      VALUES ('n4','e1',2,3,'G','new','THUNDER BA',13,'ranked')`);
+  run("0033", "0034");
+  expect(db.query("SELECT DISTINCT club_id FROM entry").all()).toEqual([{ club_id: "tbdc" }]);
+  expect(db.query("SELECT id FROM club").all()).toEqual([{ id: "tbdc" }]);
+  expect(db.query("SELECT province FROM club_alias WHERE normalized = 'THUNDER BA'").all()).toEqual(
+    [{ province: "ON" }],
+  );
+  expect(
+    db.query("SELECT kind, COUNT(*) AS n FROM data_fix_log WHERE fix = '0033' GROUP BY kind").all(),
+  ).toEqual([
+    { kind: "merge-alias", n: 1 },
+    { kind: "merge-club", n: 1 },
+    { kind: "merge-result", n: 1 },
+  ]);
+  expect(db.query("PRAGMA foreign_key_check").all()).toEqual([]);
+  db.close();
+});
+
 test("0032 sets the printed venue, clears the appended pages and joins the two pairs", () => {
   expect(LISTED).toHaveLength(6);
   const db = seeded(skipped(44));
