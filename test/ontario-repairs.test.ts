@@ -99,7 +99,32 @@ test("0032 sets the printed venue, clears the appended pages and joins the two p
     { kind: "venue", n: 1 },
   ]);
   expect(db.query("SELECT version AS v FROM data_version").get()).toEqual({ v: before + 1 });
+  expect(
+    db.query("SELECT kept_id, discarded_id FROM diver_merge_undo ORDER BY resolution_key").all(),
+  ).toEqual([
+    { kept_id: "keep1", discarded_id: "goes1" },
+    { kept_id: "keep2", discarded_id: "goes2" },
+  ]);
+  // The stored meet checks recompute the two repaired meets and the joined records' meets.
+  const touched = JSON.parse(
+    db
+      .query<{ touched: string }, []>(
+        "SELECT touched FROM results_change ORDER BY version DESC LIMIT 1",
+      )
+      .get()?.touched ?? "{}",
+  ) as { meets: string[]; divers: string[] };
+  expect(touched.meets.sort()).toEqual([TITLE_VENUE.slice(0, 8), APPENDED.slice(0, 8)].sort());
+  expect(touched.divers.sort()).toEqual(["goes1", "goes2", "keep1", "keep2"]);
   expect(db.query("PRAGMA foreign_key_check").all()).toEqual([]);
+  db.close();
+});
+
+test("0032 keeps the problem list while the other meet's own booklet is not stored", () => {
+  const db = seeded(skipped(44));
+  db.query("DELETE FROM meet_source WHERE source_file_id = ?1").run(APPENDED_MEETS_OWN);
+  db.query("DELETE FROM meet WHERE source_file_id = ?1").run(APPENDED_MEETS_OWN);
+  db.exec(fix);
+  expect(state(db).problems).toBe(44);
   db.close();
 });
 
