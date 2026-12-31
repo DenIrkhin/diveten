@@ -39,6 +39,7 @@ import { type FrenchPassResult, runFrenchPass } from "./french-pass.ts";
 import {
   ACCESS_CLIENT_ID_HEADER,
   ACCESS_CLIENT_SECRET_HEADER,
+  D1_RETRY_DELAYS_MS,
   type HttpRetryOptions,
   HttpStatusError,
   IngestDailyBudgetError,
@@ -50,6 +51,7 @@ import {
   parseJsonObject,
   readCappedBytes,
   requestWithRetry,
+  sleepWithSignal,
 } from "./http.ts";
 import { isZip, officeText } from "./office-text.ts";
 import {
@@ -911,9 +913,12 @@ function fetchStatePage(
       if (!res.ok) throw new NonRetriableError(`${failure}: HTTP ${res.status}`);
       return parseStateResponse(await res.text(), context);
     },
-    http,
+    { retryDelaysMs: D1_RETRY_DELAYS_MS, ...http },
   );
 }
+
+// The longest wait between two pages of the state: the time D1 counts an overload over.
+const STATE_PAUSE_LIMIT_MS = 10_000;
 
 /** The whole `?dedup=1` state: the first page with every later page's observations and dates. */
 async function fetchFreshState(
@@ -928,7 +933,9 @@ async function fetchFreshState(
   };
   let state: IngestStateResponse | undefined;
   let after = "";
+  const pause = http?.sleep ?? sleepWithSignal;
   for (;;) {
+    const startedAt = performance.now();
     const page = await fetchStatePage(
       opts,
       url,
@@ -946,6 +953,8 @@ async function fetchFreshState(
     if (page.next <= after) throw new NonRetriableError("Fresh-state pages do not advance");
     after = page.next;
     url.searchParams.set("after", after);
+    // Pages asked for back to back overload D1: it gets twice a page's time to serve others.
+    await pause(Math.min(2 * (performance.now() - startedAt), STATE_PAUSE_LIMIT_MS), http?.signal);
   }
 }
 

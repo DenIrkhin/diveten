@@ -6,6 +6,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   accessServiceTokenHeaders,
+  D1_RETRY_DELAYS_MS,
   type HttpRetryOptions,
   HttpStatusError,
   NonRetriableError,
@@ -1292,8 +1293,8 @@ async function waitForWorkerHealth(
 
 /**
  * Asks the Worker to publish every ready meet (`POST /api/ingest/publish`) and returns its reply.
- * The step is idempotent, so a failed call is retried with the client's default delays. A reply
- * that is not a JSON object with the expected counts is rejected without a retry.
+ * The step is idempotent, so a failed call is retried. A reply that is not a JSON object with the
+ * expected counts is rejected without a retry.
  */
 export async function publishReadyMeets(
   apiUrl: string,
@@ -1372,7 +1373,12 @@ export async function publishReadyMeets(
         storedRows: isStoredRowChecks(body.storedRows) ? body.storedRows : null,
       } as PublishSummary;
     },
-    { ...httpOpts, signal, timeoutMs: Math.min(httpOpts.timeoutMs ?? 120_000, 120_000) },
+    {
+      retryDelaysMs: D1_RETRY_DELAYS_MS,
+      ...httpOpts,
+      signal,
+      timeoutMs: Math.min(httpOpts.timeoutMs ?? 120_000, 120_000),
+    },
   );
 }
 
