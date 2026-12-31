@@ -120,12 +120,30 @@ test("0033 moves a later booklet's Thunder Bay club to the one 0026 joined the l
       VALUES ('new','THUNDER BA','THUNDER BA','ON');
     INSERT INTO entry (id, event_id, source_ordinal, source_line, group_name, club_id, raw_club, total, status)
       VALUES ('n4','e1',2,3,'G','new','THUNDER BA',13,'ranked')`);
+  const version = () =>
+    db.query<{ v: number }, []>("SELECT results_version AS v FROM data_version").get()?.v ?? 0;
+  const before = version();
   run("0033", "0034");
+  expect(version()).toBe(before + 1);
+  // The stored meet checks recompute the meets of both clubs.
+  const touched = db
+    .query<{ touched: string }, [number]>("SELECT touched FROM results_change WHERE version = ?1")
+    .get(before + 1)?.touched;
+  const change: { clubs?: string[] } = JSON.parse(touched ?? "{}");
+  expect(change.clubs?.sort()).toEqual(["new", "tbdc"]);
   expect(db.query("SELECT DISTINCT club_id FROM entry").all()).toEqual([{ club_id: "tbdc" }]);
   expect(db.query("SELECT id FROM club").all()).toEqual([{ id: "tbdc" }]);
-  expect(db.query("SELECT province FROM club_alias WHERE normalized = 'THUNDER BA'").all()).toEqual(
-    [{ province: "ON" }],
-  );
+  // The Quebec reading of the label stays and the Ontario one joins it.
+  expect(
+    db
+      .query(
+        "SELECT club_id, province, raw_code FROM club_alias WHERE normalized = 'THUNDER BA' ORDER BY province",
+      )
+      .all(),
+  ).toEqual([
+    { club_id: "tbdc", province: "ON", raw_code: "THUNDER BA (ON)" },
+    { club_id: "tbdc", province: "QC", raw_code: "THUNDER BA" },
+  ]);
   expect(
     db.query("SELECT kind, COUNT(*) AS n FROM data_fix_log WHERE fix = '0033' GROUP BY kind").all(),
   ).toEqual([
@@ -134,6 +152,18 @@ test("0033 moves a later booklet's Thunder Bay club to the one 0026 joined the l
     { kind: "merge-result", n: 1 },
   ]);
   expect(db.query("PRAGMA foreign_key_check").all()).toEqual([]);
+  db.close();
+});
+
+test("0033 changes nothing on an empty database", () => {
+  const db = new Database(":memory:");
+  for (const name of [...new Bun.Glob("*.sql").scanSync(migrations)].sort()) {
+    if (name < "0034") db.exec(readFileSync(join(migrations, name), "utf8"));
+  }
+  expect(db.query("SELECT COUNT(*) AS n FROM data_fix_log WHERE fix = '0033'").get()).toEqual({
+    n: 0,
+  });
+  expect(db.query("SELECT COUNT(*) AS n FROM club").get()).toEqual({ n: 0 });
   db.close();
 });
 
