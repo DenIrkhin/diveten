@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- Four of the first Ontario meets that waited can publish: one gets the venue its title prints, one
+  stops counting another meet's pages appended to its booklet (that meet's own booklet holds every
+  result on them), and two athletes shown as two records each, one by a misspelled family name and
+  one by swapped names, become one record each. Admin can undo both joins.
 - An import no longer fails once the site holds many results: it reads what is stored in small
   parts instead of all at once, and each part reads only its own meets. It pauses between the parts
   and waits longer before trying a refused step again.

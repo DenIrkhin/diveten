@@ -1,0 +1,153 @@
+import { Database } from "bun:sqlite";
+import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+
+const migrations = join(resolve(import.meta.dir, ".."), "db/migrations");
+const fix = readFileSync(join(migrations, "0032_ontario_repairs.sql"), "utf8");
+
+const TITLE_VENUE = "746dee83fd83dc7a0a03ac119ef871b860b1f59d56ce601fa8401831c40f3abb";
+const APPENDED = "b926e6d883b2282a88adc3fcf7583f2f08a4c0d4afd7814dbf5700369c3264b5";
+const APPENDED_MEETS_OWN = "d29ded684626de0acbcdbb8f11441276f6ca9ce9100d292c8e20e7e236b4d24e";
+
+/** The listed results of the two joins: pair, side, booklet, line, total. */
+const LISTED = [
+  ...fix.matchAll(/\((1|2), '(goes|keep)', '([0-9a-f]{64})', (\d+), ([\d.]+)\)/g),
+].map(([, pair, side, sha, line, total]) => ({
+  diver: `${side}${pair}`,
+  sha: sha as string,
+  line: Number(line),
+  total: Number(total),
+}));
+
+const skipped = (count: number) =>
+  JSON.stringify(
+    Array.from({ length: count }, (_, i) => ({ line: i + 1, reason: "page of another meet" })),
+  );
+
+/** Every earlier migration, the three listed files and the listed results, each as listed. */
+function seeded(problems: string): Database {
+  const db = new Database(":memory:");
+  db.exec("PRAGMA foreign_keys = ON");
+  for (const name of [...new Bun.Glob("*.sql").scanSync(migrations)].sort()) {
+    if (name < "0032") db.exec(readFileSync(join(migrations, name), "utf8"));
+  }
+  const meetOf = (sha: string, stored = "[]") => {
+    const id = sha.slice(0, 8);
+    if (db.query("SELECT 1 FROM meet WHERE id = ?1").get(id)) return id;
+    db.query(
+      "INSERT INTO source_file VALUES (?1,?1,?1,'2026-01-01','iss_booklet','1','ingested','k',?2)",
+    ).run(sha, stored);
+    db.query(
+      "INSERT INTO meet (id, slug, name, source_file_id, province) VALUES (?1,?1,'M',?2,'ON')",
+    ).run(id, sha);
+    db.query("INSERT INTO meet_source (meet_id, source_file_id) VALUES (?1,?2)").run(id, sha);
+    return id;
+  };
+  meetOf(TITLE_VENUE);
+  meetOf(APPENDED, problems);
+  meetOf(APPENDED_MEETS_OWN);
+  db.exec(`INSERT INTO diver (id, display_name, sex) VALUES
+    ('goes1','A','F'), ('keep1','B','F'), ('goes2','C','F'), ('keep2','D','F');
+    INSERT INTO diver_alias (id, diver_id, raw_name, normalized)
+    SELECT 'a-' || id, id, display_name, display_name FROM diver;
+    INSERT INTO merge_candidate (id, alias_a, alias_b, score, status)
+    VALUES ('c1','a-goes1','a-keep1',1,'open'), ('c2','a-goes2','a-keep2',0.7,'open')`);
+  LISTED.forEach(({ diver, sha, line, total }, i) => {
+    const meet = meetOf(sha);
+    const id = `n${i}`;
+    db.query(
+      "INSERT INTO event (id, meet_id, source_ordinal, source_line, title, age_group, sex) VALUES (?1,?2,?3,1,'T','D','F')",
+    ).run(id, meet, i);
+    db.query(
+      "INSERT INTO entry (id, event_id, source_ordinal, source_line, group_name, total, status) VALUES (?1,?1,1,?2,'G',?3,'ranked')",
+    ).run(id, line, total);
+    db.query(
+      "INSERT INTO entry_diver (entry_id, position, diver_id, alias_id, raw_name) VALUES (?1,0,?2,'a-' || ?2,'N')",
+    ).run(id, diver);
+  });
+  return db;
+}
+
+const state = (db: Database) => ({
+  venue: db.query("SELECT venue, edited FROM meet WHERE id = ?1").get(TITLE_VENUE.slice(0, 8)),
+  problems: db
+    .query<{ n: number }, [string]>(
+      "SELECT json_array_length(problems) AS n FROM source_file WHERE id = ?1",
+    )
+    .get(APPENDED)?.n,
+  divers: db.query("SELECT id FROM diver ORDER BY id").all(),
+  candidates: db.query("SELECT status FROM merge_candidate ORDER BY id").all(),
+});
+
+test("0032 sets the printed venue, clears the appended pages and joins the two pairs", () => {
+  expect(LISTED).toHaveLength(6);
+  const db = seeded(skipped(44));
+  const before = db.query<{ v: number }, []>("SELECT version AS v FROM data_version").get()?.v ?? 0;
+  db.exec(fix);
+  expect(state(db)).toEqual({
+    venue: { venue: "TPASC", edited: 1 },
+    problems: 0,
+    divers: [{ id: "keep1" }, { id: "keep2" }],
+    candidates: [{ status: "merged" }, { status: "merged" }],
+  });
+  expect(
+    db.query("SELECT kind, COUNT(*) AS n FROM data_fix_log WHERE fix = '0032' GROUP BY kind").all(),
+  ).toEqual([
+    { kind: "join-diver", n: 2 },
+    { kind: "problems", n: 1 },
+    { kind: "venue", n: 1 },
+  ]);
+  expect(db.query("SELECT version AS v FROM data_version").get()).toEqual({ v: before + 1 });
+  expect(
+    db.query("SELECT kept_id, discarded_id FROM diver_merge_undo ORDER BY resolution_key").all(),
+  ).toEqual([
+    { kept_id: "keep1", discarded_id: "goes1" },
+    { kept_id: "keep2", discarded_id: "goes2" },
+  ]);
+  // The stored meet checks recompute the two repaired meets and the joined records' meets.
+  const touched = JSON.parse(
+    db
+      .query<{ touched: string }, []>(
+        "SELECT touched FROM results_change ORDER BY version DESC LIMIT 1",
+      )
+      .get()?.touched ?? "{}",
+  ) as { meets: string[]; divers: string[] };
+  expect(touched.meets.sort()).toEqual([TITLE_VENUE.slice(0, 8), APPENDED.slice(0, 8)].sort());
+  expect(touched.divers.sort()).toEqual(["goes1", "goes2", "keep1", "keep2"]);
+  expect(db.query("PRAGMA foreign_key_check").all()).toEqual([]);
+  db.close();
+});
+
+test("0032 keeps the problem list while the other meet's own booklet is not stored", () => {
+  const db = seeded(skipped(44));
+  db.query("DELETE FROM meet_source WHERE source_file_id = ?1").run(APPENDED_MEETS_OWN);
+  db.query("DELETE FROM meet WHERE source_file_id = ?1").run(APPENDED_MEETS_OWN);
+  db.exec(fix);
+  expect(state(db).problems).toBe(44);
+  db.close();
+});
+
+test("0032 leaves a venue, a problem list and a pair that changed since", () => {
+  const db = seeded(skipped(43));
+  db.query("UPDATE meet SET venue = 'Set by hand', edited = 1 WHERE id = ?1").run(
+    TITLE_VENUE.slice(0, 8),
+  );
+  // The first pair's record that goes has gained a result; the second pair was rejected in /admin.
+  db.exec(`INSERT INTO entry (id, event_id, source_ordinal, source_line, group_name, total, status)
+      VALUES ('more','n0',2,999999,'G',1,'ranked');
+    INSERT INTO entry_diver (entry_id, position, diver_id, alias_id, raw_name)
+      SELECT 'more', 0, diver_id, alias_id, raw_name FROM entry_diver WHERE diver_id = 'goes1' LIMIT 1;
+    UPDATE merge_candidate SET status = 'rejected' WHERE id = 'c2'`);
+  db.exec(fix);
+  expect(state(db)).toEqual({
+    venue: { venue: "Set by hand", edited: 1 },
+    problems: 43,
+    divers: [{ id: "goes1" }, { id: "goes2" }, { id: "keep1" }, { id: "keep2" }],
+    candidates: [{ status: "open" }, { status: "rejected" }],
+  });
+  expect(db.query("SELECT COUNT(*) AS n FROM data_fix_log WHERE fix = '0032'").get()).toEqual({
+    n: 0,
+  });
+  db.close();
+});
