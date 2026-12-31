@@ -1254,7 +1254,9 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
     // Unchanged since the merge: the target club still holds every recorded code, and its results
     // under those codes are exactly the recorded ones. A booklet read again or added since can
     // change them; the undo then refuses instead of guessing which rows to move.
-    const aliasKeys = new Set(JSON.parse(record.alias_keys) as string[]);
+    // A label one club holds in two provinces (migration 0033) is recorded and counted twice.
+    const aliasList = JSON.parse(record.alias_keys) as string[];
+    const aliasKeys = new Set(aliasList);
     const recorded = new Set(JSON.parse(record.entry_ids) as string[]);
     const onTarget = await env.DB.prepare("SELECT id, raw_club FROM entry WHERE club_id = ?1")
       .bind(record.to_club_id)
@@ -1276,7 +1278,7 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
       return aliasKeys.has(printed) && (recorded.has(row.id) || !targetKeys.has(bare));
     });
     if (
-      record.aliases_on_target !== aliasKeys.size ||
+      record.aliases_on_target !== aliasList.length ||
       underSourceCodes.length !== recorded.size ||
       underSourceCodes.some((row) => !recorded.has(row.id))
     ) {

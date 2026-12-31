@@ -2,6 +2,8 @@ import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { storeBookletAtomic } from "../worker/store.ts";
+import { createTestWorker } from "./helpers/worker.ts";
 
 const migrations = join(resolve(import.meta.dir, ".."), "db/migrations");
 const fix = readFileSync(join(migrations, "0032_ontario_repairs.sql"), "utf8");
@@ -153,6 +155,78 @@ test("0033 moves a later booklet's Thunder Bay club to the one 0026 joined the l
   ]);
   expect(db.query("PRAGMA foreign_key_check").all()).toEqual([]);
   db.close();
+});
+
+test("a re-read keeps the club that holds a label in two provinces", async () => {
+  const worker = await createTestWorker();
+  try {
+    // A meet of a third province: its own province finds no label of that club.
+    const store = (total: number, parserVersion: string, reread: boolean) =>
+      storeBookletAtomic(
+        worker.db,
+        {
+          url: "https://example.org/fictif.pdf",
+          sha256: "ab".repeat(32),
+          fetchedAt: "2026-01-01T00:00:00Z",
+          parserVersion,
+        },
+        {
+          meet: {
+            name: "Fictif",
+            venue: "Bassin Fictif, Winnipeg, MB",
+            startDate: "2019-06-01",
+            endDate: "2019-06-02",
+          },
+          events: [
+            {
+              line: 1,
+              title: "Boys A 1 M Finals",
+              sex: "M",
+              ageGroup: "A",
+              apparatus: "1m",
+              round: "final",
+              judges: 5,
+              entries: [
+                {
+                  line: 2,
+                  rank: 1,
+                  status: "ranked",
+                  divers: ["FICTIF, UN"],
+                  group: "A",
+                  club: "THUNDER BA",
+                  total,
+                  carriedTotal: 0,
+                  dives: [],
+                },
+              ],
+            },
+          ],
+          problems: [],
+        },
+        { reread },
+      );
+    await store(10, "1.0.0", false);
+    await worker.db.batch([
+      worker.db.prepare(
+        "INSERT INTO club (id, code, name, province) VALUES ('tbdc','TBDC','TBDC','ON')",
+      ),
+      worker.db.prepare("UPDATE entry SET club_id = 'tbdc'"),
+      worker.db.prepare("DELETE FROM club_alias"),
+      worker.db.prepare("DELETE FROM club WHERE id <> 'tbdc'"),
+      worker.db.prepare(
+        "INSERT INTO club_alias (club_id, raw_code, normalized, province) VALUES ('tbdc','THUNDER BA','THUNDER BA','QC'), ('tbdc','THUNDER BA (ON)','THUNDER BA','ON')",
+      ),
+    ]);
+    await store(11, "1.0.1", true);
+    expect((await worker.db.prepare("SELECT id FROM club").all()).results).toEqual([
+      { id: "tbdc" },
+    ]);
+    expect((await worker.db.prepare("SELECT total, club_id FROM entry").all()).results).toEqual([
+      { total: 11, club_id: "tbdc" },
+    ]);
+  } finally {
+    await worker.dispose();
+  }
 });
 
 test("0033 changes nothing on an empty database", () => {

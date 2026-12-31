@@ -88,14 +88,20 @@ interface ResultStatements {
 /** The province each club name already has in the meets a re-read replaces. */
 type HeldClubs = ReadonlyMap<string, Province>;
 
-/** Each name's province; a name those meets hold in two provinces says nothing. */
-function soleProvinces(rows: Array<{ normalized: string; province: Province }>) {
-  const found = new Map<string, Province | null>();
-  for (const { normalized, province } of rows) {
+/**
+ * Each name's province. A name those meets hold for two clubs says nothing; one club holding it in
+ * two provinces (migration 0033) is read by either.
+ */
+function soleProvinces(rows: Array<{ normalized: string; province: Province; club_id: string }>) {
+  const found = new Map<string, { club: string; province: Province } | null>();
+  for (const { normalized, province, club_id } of rows) {
     const seen = found.get(normalized);
-    found.set(normalized, seen === undefined || seen === province ? province : null);
+    if (seen === undefined) found.set(normalized, { club: club_id, province });
+    else if (seen !== null && seen.club !== club_id) found.set(normalized, null);
   }
-  return new Map([...found].filter((entry): entry is [string, Province] => entry[1] !== null));
+  const held = new Map<string, Province>();
+  for (const [name, club] of found) if (club !== null) held.set(name, club.province);
+  return held;
 }
 
 /**
@@ -660,7 +666,7 @@ export async function storeBookletAtomic(
         .selectFrom("entry as en")
         .innerJoin("event as ev", "ev.id", "en.event_id")
         .innerJoin("club_alias as ca", "ca.club_id", "en.club_id")
-        .select(["ca.normalized", "ca.province"])
+        .select(["ca.normalized", "ca.province", "ca.club_id"])
         .distinct()
         .where("ev.meet_id", "in", affected)
         .execute();
