@@ -443,7 +443,8 @@ Migrations live in `db/migrations/*.sql` and are applied before running code:
   `THUNDER BA (ON)` beside the Quebec one the club keeps; it changes nothing on an empty
   database), then `0034_ontario_fcdc_join` (joins one more pair of one athlete's records in a first
   Ontario booklet, as `0032` joins; /admin can undo it, and it changes nothing on an empty
-  database). `0003` adds
+  database), then `0035_ontario_fcdc_join_all_results` (makes that join where `0034` did not
+  because the record that goes holds results of another meet too, as `0028` joins). `0003` adds
   `meet.results_fingerprint` (NULL until a real parse supplies it) and the `meet_source` table, and
   links every existing meet to its file. `0004` rebuilds `event`, `entry`, `entry_diver` and `dive` to
   allow the `handstand` event kind, the `visitor` entry status and team members past position 1, and
