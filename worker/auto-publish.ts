@@ -64,7 +64,10 @@ export interface PublishReply {
   outOfScope: number;
   /** Published meets that start on or after AUTO_PUBLISH_FROM, left as they are. */
   alreadyPublished: number;
-  /** Meets left alone per reason (`scopeReason`, or why it was unpublished); adds up to `outOfScope`. */
+  /**
+   * Meets left alone per reason (`scopeReason`, why it was unpublished, or
+   * `UNLISTED_ONTARIO_REASON`); adds up to `outOfScope`.
+   */
   outOfScopeReasons: Record<string, number>;
   /** Held meets per reason, over all held meets. */
   reasons: Record<string, number>;
