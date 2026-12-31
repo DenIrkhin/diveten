@@ -69,6 +69,7 @@ export const CLUB_HOMES: Record<Province, readonly string[]> = {
     "TBDC",
     "TDA",
     "TEAM ONTARIO",
+    "THUNDER BA",
     "WINDSOR",
   ],
   BC: [

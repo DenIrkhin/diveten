@@ -437,7 +437,10 @@ Migrations live in `db/migrations/*.sql` and are applied before running code:
   venue one booklet prints only in its title; clears the problem list of a booklet that ends with
   another meet's pages, while that meet's own booklet is stored, though a later re-read lists those
   pages again; and joins two pairs of one athlete's records as `0028` joins, which /admin can undo.
-  It is not named `*_data_fixes.sql`, and changes nothing on an empty database). `0003` adds
+  It is not named `*_data_fixes.sql`, and changes nothing on an empty database), then
+  `0033_thunder_bay_data_fixes` (moves the results of an Ontario `THUNDER BA` club stored after
+  `0026` to the TBDC club `0026` joined that label to, and files the label as an Ontario one; it
+  changes nothing on an empty database). `0003` adds
   `meet.results_fingerprint` (NULL until a real parse supplies it) and the `meet_source` table, and
   links every existing meet to its file. `0004` rebuilds `event`, `entry`, `entry_diver` and `dive` to
   allow the `handstand` event kind, the `visitor` entry status and team members past position 1, and
