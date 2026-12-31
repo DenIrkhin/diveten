@@ -1110,6 +1110,10 @@ describe("ingest sources discovery and download", () => {
     const pdfSha = hasher.digest("hex").toLowerCase();
 
     let stateCallCount = 0;
+    const waits: number[] = [];
+    const sleep = async (ms: number) => {
+      waits.push(ms);
+    };
     server = Bun.serve({
       hostname: "127.0.0.1",
       port: 0,
@@ -1157,9 +1161,11 @@ describe("ingest sources discovery and download", () => {
             "--source-page",
             `http://127.0.0.1:${server.port}/source-page`,
           ],
-          { http: { retryDelaysMs: [1, 1] } },
+          { http: { sleep } },
         ),
       ).rejects.toThrow("Fresh-state request failed: HTTP 500");
+      // No retry sooner than the 10 seconds D1 counts an overload over.
+      expect(waits).toEqual([10_000, 20_000, 40_000]);
     } finally {
       if (origEnv !== undefined) process.env.INGEST_TOKEN = origEnv;
       else delete process.env.INGEST_TOKEN;
@@ -1176,6 +1182,10 @@ describe("ingest sources discovery and download", () => {
     const stateSteps: Array<string | null> = [];
     const stateAfter: Array<string | null> = [];
     let posted = "";
+    const waits: number[] = [];
+    const sleep = async (ms: number) => {
+      waits.push(ms);
+    };
     server = Bun.serve({
       hostname: "127.0.0.1",
       port: 0,
@@ -1248,9 +1258,14 @@ describe("ingest sources discovery and download", () => {
             "--source-page",
             `http://127.0.0.1:${server.port}/source-page`,
           ],
-          { http: { retryDelaysMs: [1, 1] } },
+          { http: { retryDelaysMs: [1, 1], sleep } },
         ),
       ).rejects.toThrow("Candidate POST failed: HTTP 500");
+      // One pause between the two pages of the fresh read, then the two retries of the candidate POST.
+      expect(waits).toHaveLength(3);
+      expect(waits[0]).toBeGreaterThan(0);
+      expect(waits[0]).toBeLessThanOrEqual(10_000);
+      expect(waits.slice(1)).toEqual([1, 1]);
       expect(stateSteps).toEqual([null, "reconcile", "reconcile"]);
       expect(stateAfter).toEqual([null, null, "s1"]);
       expect(JSON.parse(posted).candidates).toMatchObject([{ aliasA: "a1", aliasB: "a2" }]);
