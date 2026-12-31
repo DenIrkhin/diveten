@@ -789,11 +789,11 @@ async function routeIngest(request: Request, env: Bindings): Promise<Response> {
     }
 
     // One page of source files per request: every observation in one query is more than D1 serves.
-    // The first page also carries the files and the `?dedup=1` fields, one row per file, diver or
-    // pair. `next` names the page after.
+    // The first page also carries the files and, with `?dedup=1`, the candidate pairs and the
+    // unmatched aliases; every page carries its own divers' dates. `next` names the page after.
     const after = url.searchParams.get("after");
     const from = after ?? "";
-    const dedup = after === null && url.searchParams.get("dedup") === "1";
+    const dedup = url.searchParams.get("dedup") === "1";
     const sources = await env.DB.prepare(
       "SELECT source_file_id AS id FROM meet WHERE source_file_id > ?1 ORDER BY source_file_id LIMIT ?2",
     )
@@ -814,41 +814,33 @@ async function routeIngest(request: Request, env: Bindings): Promise<Response> {
             .execute()
         : [];
 
-    const obsRes = await db
-      .selectFrom("entry_diver as ed")
-      .innerJoin("entry as e", "e.id", "ed.entry_id")
-      .innerJoin("event as ev", "ev.id", "e.event_id")
-      .innerJoin("meet as m", "m.id", "ev.meet_id")
-      .innerJoin("diver_alias as da", "da.id", "ed.alias_id")
-      .innerJoin("diver as d", "d.id", "ed.diver_id")
-      .where("m.source_file_id", ">", from)
-      .$if(next !== undefined, (qb) => qb.where("m.source_file_id", "<=", next as string))
-      .select([
-        "m.source_file_id as sourceFileId",
-        "ed.alias_id as aliasId",
-        "da.province as province",
-        "da.normalized as normalized",
-        "ed.diver_id as diverId",
-        "d.sex as sex",
-        "e.club_id as clubId",
-      ])
-      .$if(url.searchParams.get("dedup") === "1", (qb) => qb.select("da.raw_name as rawName"))
-      .distinct()
-      .orderBy("sourceFileId")
-      .orderBy("aliasId")
-      .execute();
+    // The page's results, read from its meets down: SQLite keeps the order of a CROSS JOIN, and
+    // left to choose it reads every stored result for each page.
+    const pageResults = `meet m CROSS JOIN event ev ON ev.meet_id = m.id
+        CROSS JOIN entry e ON e.event_id = ev.id CROSS JOIN entry_diver ed ON ed.entry_id = e.id`;
+    const inPage = "m.source_file_id > ?1 AND (?2 IS NULL OR m.source_file_id <= ?2)";
+
+    const obsRes = await env.DB.prepare(
+      `SELECT DISTINCT m.source_file_id AS sourceFileId, ed.alias_id AS aliasId,
+         da.province AS province, da.normalized AS normalized, ed.diver_id AS diverId,
+         d.sex AS sex, e.club_id AS clubId${dedup ? ", da.raw_name AS rawName" : ""}
+       FROM ${pageResults}
+         CROSS JOIN diver_alias da ON da.id = ed.alias_id CROSS JOIN diver d ON d.id = ed.diver_id
+       WHERE ${inPage}
+       ORDER BY sourceFileId, aliasId`,
+    )
+      .bind(from, next ?? null)
+      .all<DiverObservation>();
 
     // The pairing passes skip a diver whose sex is X, so each gets their results' sex, not the
     // stored one.
     const sexes = await env.DB.prepare(
-      resultsSexOfDiversSql(`SELECT ed.diver_id FROM meet m JOIN event ev ON ev.meet_id = m.id
-        JOIN entry e ON e.event_id = ev.id JOIN entry_diver ed ON ed.entry_id = e.id
-        WHERE m.source_file_id > ?1 AND (?2 IS NULL OR m.source_file_id <= ?2)`),
+      resultsSexOfDiversSql(`SELECT ed.diver_id FROM ${pageResults} WHERE ${inPage}`),
     )
       .bind(from, next ?? null)
       .all<{ diverId: string; sex: DiverObservation["sex"] }>();
     const sexOf = new Map(sexes.results.map((row) => [row.diverId, row.sex]));
-    const observations = obsRes as DiverObservation[];
+    const observations = obsRes.results;
     for (const observation of observations) {
       observation.sex = sexOf.get(observation.diverId) ?? observation.sex;
     }
@@ -858,10 +850,15 @@ async function routeIngest(request: Request, env: Bindings): Promise<Response> {
       const dates = await env.DB.prepare(
         `SELECT ed.diver_id AS diverId, MIN(COALESCE(m.start_date, m.end_date)) AS firstDate,
            MAX(COALESCE(m.end_date, m.start_date)) AS lastDate
-         FROM entry_diver ed JOIN entry e ON e.id = ed.entry_id
-           JOIN event ev ON ev.id = e.event_id JOIN meet m ON m.id = ev.meet_id
+         FROM ${pageResults}
+         WHERE ${inPage}
          GROUP BY ed.diver_id ORDER BY ed.diver_id`,
-      ).all<DiverDates>();
+      )
+        .bind(from, next ?? null)
+        .all<DiverDates>();
+      body.divers = dates.results;
+    }
+    if (dedup && after === null) {
       // The pass knows an alias only through its results: one left without any stands for its diver
       // through another of theirs, so a pair the owner is to decide is never merged by the pass.
       const withResults = (alias: string) =>
@@ -875,7 +872,6 @@ async function routeIngest(request: Request, env: Bindings): Promise<Response> {
       const unmatched = await env.DB.prepare(
         "SELECT id FROM diver_alias WHERE unmatched = 1 ORDER BY id",
       ).all<{ id: string }>();
-      body.divers = dates.results;
       body.candidatePairs = pairs.results;
       body.unmatchedAliases = unmatched.results.map((row) => row.id);
     }

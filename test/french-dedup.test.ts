@@ -93,7 +93,7 @@ describe("French-name pass", () => {
     for (const n of meets) {
       await seed([
         `INSERT INTO source_file (id, url, sha256, fetched_at, kind, parser_version, status, raw_key, problems) VALUES ('s${n}', 'https://example.org/${n}.pdf', 's${n}', '2026-11-14T00:00:00Z', 'iss_booklet', '1.4.0', 'ingested', 'raw/${n}', '[]')`,
-        `INSERT INTO meet (id, slug, name, published, source_file_id) VALUES ('m${n}', 'm${n}', 'Meet ${n}', 1, 's${n}')`,
+        `INSERT INTO meet (id, slug, name, start_date, published, source_file_id) VALUES ('m${n}', 'm${n}', 'Meet ${n}', '2${n}-05-01', 1, 's${n}')`,
         `INSERT INTO event (id, meet_id, source_ordinal, source_line, title, sex, age_group, apparatus, round) VALUES ('ev${n}', 'm${n}', 1, 1, 'Open M 1 m Final', 'M', 'Open', '1m', 'final')`,
         `INSERT INTO entry (id, event_id, source_ordinal, source_line, group_name, total, status) VALUES ('en${n}', 'ev${n}', 1, 1, 'Open', 100.0, 'ranked')`,
         `INSERT INTO entry_diver (entry_id, position, diver_id, alias_id, raw_name) VALUES ('en${n}', 0, 'd', 'a', 'PAGE, Paul')`,
@@ -102,7 +102,9 @@ describe("French-name pass", () => {
 
     const first = await fetchState();
     expect(first.files).toHaveLength(meets.length);
-    expect(first.divers).toHaveLength(1);
+    expect(first.divers).toEqual([
+      { diverId: "d", firstDate: "2000-05-01", lastDate: "2039-05-01" },
+    ]);
     expect(first.next).toBeDefined();
 
     const res = await worker.fetch(`/api/ingest/state?dedup=1&after=${first.next}`, {
@@ -110,7 +112,10 @@ describe("French-name pass", () => {
     });
     const second = (await res.json()) as IngestStateResponse;
     expect(second.files).toEqual([]);
-    expect(second.divers).toBeUndefined();
+    expect(second.divers).toEqual([
+      { diverId: "d", firstDate: "2040-05-01", lastDate: "2044-05-01" },
+    ]);
+    expect(second.candidatePairs).toBeUndefined();
     expect(second.next).toBeUndefined();
 
     const observations = [...first.observations, ...second.observations];

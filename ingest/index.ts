@@ -915,7 +915,7 @@ function fetchStatePage(
   );
 }
 
-/** The whole `?dedup=1` state: the first page with every later page's observations. */
+/** The whole `?dedup=1` state: the first page with every later page's observations and dates. */
 async function fetchFreshState(
   opts: Pick<IngestCliOptions, "local" | "accessHeaders" | "apiUrl" | "token">,
   http: HttpRetryOptions | undefined,
@@ -938,7 +938,10 @@ async function fetchFreshState(
       http,
     );
     if (state === undefined) state = page;
-    else for (const observation of page.observations) state.observations.push(observation);
+    else {
+      for (const observation of page.observations) state.observations.push(observation);
+      for (const diver of page.divers ?? []) state.divers?.push(diver);
+    }
     if (page.next === undefined) return state;
     if (page.next <= after) throw new NonRetriableError("Fresh-state pages do not advance");
     after = page.next;
