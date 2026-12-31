@@ -241,9 +241,9 @@ test("0033 changes nothing on an empty database", () => {
   db.close();
 });
 
-const fcdcJoin = readFileSync(join(migrations, "0034_ontario_fcdc_join.sql"), "utf8");
+const fcdcJoin = readFileSync(join(migrations, "0035_ontario_fcdc_join_all_results.sql"), "utf8");
 
-/** Every earlier migration and 0034's three listed results, one athlete under two records. */
+/** Every earlier migration and the three listed results, one athlete under two records. */
 function seededFcdc(): Database {
   const db = new Database(":memory:");
   db.exec("PRAGMA foreign_keys = ON");
@@ -277,12 +277,28 @@ function seededFcdc(): Database {
   return db;
 }
 
-test("0034 joins the two records of one athlete, undoably", () => {
+/** One more result of the record that goes, in another event of the listed meet or in the same one. */
+function addResult(db: Database, event: string): void {
+  if (event === "other") {
+    db.exec(
+      "INSERT INTO event (id, meet_id, source_ordinal, source_line, title, age_group, sex) VALUES ('other','m',9,1,'T','B','F')",
+    );
+  }
+  db.query(
+    "INSERT INTO entry (id, event_id, source_ordinal, source_line, group_name, total, status) VALUES ('more',?1,2,999999,'G',1,'ranked')",
+  ).run(event);
+  db.exec(
+    "INSERT INTO entry_diver (entry_id, position, diver_id, alias_id, raw_name) VALUES ('more',0,'goes','a-goes','N')",
+  );
+}
+
+test("0035 joins the two records of one athlete with all their results, undoably", () => {
   const db = seededFcdc();
+  addResult(db, "other");
   db.exec(fcdcJoin);
   expect(db.query("SELECT id FROM diver").all()).toEqual([{ id: "keep" }]);
   expect(db.query("SELECT COUNT(*) AS n FROM entry_diver WHERE diver_id = 'keep'").get()).toEqual({
-    n: 3,
+    n: 4,
   });
   expect(db.query("SELECT status FROM merge_candidate").all()).toEqual([{ status: "merged" }]);
   expect(db.query("SELECT kept_id, discarded_id FROM diver_merge_undo").all()).toEqual([
@@ -292,7 +308,16 @@ test("0034 joins the two records of one athlete, undoably", () => {
   db.close();
 });
 
-test("0034 leaves a pair /admin rejected", () => {
+test("0035 leaves a pair that met in one event", () => {
+  const db = seededFcdc();
+  // The third listed result's event is the kept record's.
+  addResult(db, "n2");
+  db.exec(fcdcJoin);
+  expect(db.query("SELECT COUNT(*) AS n FROM diver").get()).toEqual({ n: 2 });
+  db.close();
+});
+
+test("0035 leaves a pair /admin rejected", () => {
   const db = seededFcdc();
   db.exec("UPDATE merge_candidate SET status = 'rejected'");
   db.exec(fcdcJoin);
@@ -300,7 +325,7 @@ test("0034 leaves a pair /admin rejected", () => {
     { id: "goes" },
     { id: "keep" },
   ]);
-  expect(db.query("SELECT COUNT(*) AS n FROM data_fix_log WHERE fix = '0034'").get()).toEqual({
+  expect(db.query("SELECT COUNT(*) AS n FROM data_fix_log WHERE fix = '0035'").get()).toEqual({
     n: 0,
   });
   db.close();
