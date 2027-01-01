@@ -472,6 +472,16 @@ const ARCHIVED_LISTS: readonly string[] = [
 ];
 
 /**
+ * Linked files that are never read: each prints results another file gives, which would be stored a
+ * second time as another meet.
+ */
+export const REPEATED_FILES: readonly string[] = [
+  // The sheet of the 2025 Capitale-Nationale and Chaudière-Appalaches finals and their delegations;
+  // `Livret-resultats-FRJQ-CN-CA-2025.pdf` is that meet.
+  "https://www.plongeon.qc.ca/s/Tableau-des-resultats-et-delegations-2026.xlsx",
+];
+
+/**
  * Every booklet listed by its address. A run over the default source pages reads them after those
  * pages' links, in this order. A listed address may be downloaded whatever its host; its host is
  * not a source host.

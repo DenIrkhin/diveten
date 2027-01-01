@@ -15,8 +15,8 @@ import { ordered } from "./result-list.ts";
 
 // Reads a results booklet of the Dive Live software. Each event is printed twice under the same
 // title: a ranking page (`Ex. Rank Name Group Club Total`), then dive pages that repeat each entry
-// over one line per dive, `code height DD marks points`, with no running total. Any of the height,
-// the difficulty, the marks and the points can be set on a line of its own above or below the code.
+// over one line per dive, `code height DD marks points`, with no running total. The height or the
+// marks can be set on a line of their own above the code, the difficulty or the points below it.
 //
 // Nothing is guessed. An entry is stored only when every dive's points follow from its marks and
 // difficulty, the points add up to the printed total, and the ranking page prints the same rank,
@@ -39,6 +39,8 @@ const APPARATUS: Readonly<Record<string, Apparatus>> = {
   "High Dive": "high_diving",
 };
 const ENTRY = /^\s*(\d{1,3})\s+(\S.*?)\s+([A-F] - Group|Open)\s+(\S.*?)\s+(\d{1,4}\.\d{2})$/;
+/** A place, then a name: a line shaped like this is an entry's, whether it is read or not. */
+const ENTRY_LIKE = /^\s*\d{1,3}\s+\p{L}/u;
 // Marks have one decimal, a difficulty and points two: no one of them is read as another.
 const MARKS = String.raw`\d{1,2}\.\d(?!\d)(?:\s+\d{1,2}\.\d(?!\d))+`;
 const CODE_LINE = new RegExp(
@@ -90,6 +92,7 @@ function readBlocks(text: string, meet: BookletMeet, problems: BookletProblem[])
     if (row === null) problems.push({ line, reason });
     else row.refused ??= reason;
   };
+  // A height or marks set above a dive that never came belong to no dive of the row.
   const endRow = (line: number): void => {
     if (height !== null || scores !== null || open !== null) refuse(line, "dive cut short");
     height = null;
@@ -143,6 +146,7 @@ function readBlocks(text: string, meet: BookletMeet, problems: BookletProblem[])
         if (open !== null || row === null) {
           refuse(no, row === null ? "dive line without an entry" : "dive cut short");
         }
+        if (own !== undefined && height !== null) refuse(no, "height line of no dive");
         open = {
           line: no,
           code,
@@ -159,6 +163,7 @@ function readBlocks(text: string, meet: BookletMeet, problems: BookletProblem[])
       }
       const lone = HEIGHT_LINE.exec(line);
       if (lone !== null) {
+        if (height !== null) refuse(no, "height line of no dive");
         height = lone[1];
         continue;
       }
@@ -191,7 +196,13 @@ function readBlocks(text: string, meet: BookletMeet, problems: BookletProblem[])
         block.rows.push(row);
         continue;
       }
-      refuse(no, "unrecognized line");
+      problems.push({ line: no, reason: "unrecognized line" });
+      // An entry not read ends the row above. Anything else can be a dive of it, even one worth
+      // nothing, which no total would miss.
+      if (ENTRY_LIKE.test(line)) {
+        endRow(no);
+        row = null;
+      } else if (row !== null) row.refused ??= "unrecognized line";
     }
   }
   endRow(block?.line ?? 1);
@@ -246,6 +257,8 @@ function readEntry(row: Row, group: string | undefined): BookletEntry | string {
   for (const [at, dive] of row.dives.entries()) {
     const { dd, scores, points } = dive;
     if (dd === null || scores === null || points === null) return "dive cut short";
+    // Every dive line prints its height: one without lost it.
+    if (dive.height === null) return "dive has no height";
     if (expectedPoints(scores, Number(dd), 0) !== hundredths(Number(points))) {
       return "dive points do not follow from its marks and difficulty";
     }
@@ -307,6 +320,7 @@ export function parseDiveLive(text: string): ParsedBooklet | null {
     const heading = TITLE.exec(block.title);
     if (heading === null) {
       problems.push({ line: block.line, reason: "event heading not understood" });
+      for (const row of block.rows) unread.delete(rankingKey(block.title, row));
       continue;
     }
     const [, ageGroup, sexWord, board, roundWord] = heading;

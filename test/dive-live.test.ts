@@ -123,6 +123,41 @@ describe("Dive Live booklets", () => {
     }
   });
 
+  test("says what it leaves out, and keeps no height that is no dive's", () => {
+    const whole = booklet();
+    const reasons = (text: string) =>
+      parseBooklet(text)
+        .problems.map((p) => p.reason)
+        .filter((reason) => reason !== SHEET_NOTE);
+
+    // The ranking page prints another total for one entry.
+    expect(reasons(whole.replace("Dive Club          31.20", "Dive Club          31.30"))).toEqual([
+      "ranked entry has no dive page",
+      "ranking page does not print this rank and total",
+    ]);
+    // An entry line not read takes no dive from the entry above it, and is said at its own line.
+    const unread = parseBooklet(whole.replaceAll("Open      Sample Dive Club          31.20", ""));
+    expect(unread.events[0].entries.map((e) => e.total)).toEqual([125.7]);
+    expect(unread.problems.map((p) => p.reason)).toContain("unrecognized line");
+    // A dive not read, worth nothing, would leave the total right: its diver is left out.
+    const failed = parseBooklet(
+      whole.replace("8.0    31.20", "8.0    31.20\n                 101B 5M 1.30   Failed   0.00"),
+    );
+    expect(failed.events[0].entries.map((e) => e.total)).toEqual([125.7]);
+    // A dive whose height was lost.
+    expect(reasons(whole.replace("101B 5M 1.30", "101B    1.30"))).toContain("dive has no height");
+    // A height with no dive under it.
+    expect(
+      reasons(whole.replace("                 612B 1.80", "     5M\n                 612B 1.80")),
+    ).toContain("height line of no dive");
+    expect(reasons(whole.replaceAll(TITLE, "14-15 Girls Tower FINALS"))).toEqual([
+      "event heading not understood",
+    ]);
+    const last = [page(TITLE, [...judges, ...plum]), page(TITLE, [...plumNext, ...quill])];
+    last[1] = last[1].replace("Sample Invitation", "Other Invitation");
+    expect(reasons(booklet(last))).toContain("page of another meet");
+  });
+
   test("reads a title printed twice once, not the printing that ranks a part of its dives again", () => {
     // The second printing repeats some of the first one's dives, the judges in another order.
     const again = [
