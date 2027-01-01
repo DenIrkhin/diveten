@@ -272,15 +272,24 @@ function keptAliases(printed: Printed[], held: HeldResult[], either: ReadonlySet
     byLabel.get(`${p.normalized}\n${normalizeClub(p.appearance.clubName)}`);
   const known = new Set(printed.filter((p) => labelled(p)).map((p) => p.normalized));
   const kept = new Map<string, string>();
+  const keptFor = new Map<Appearance, string>();
   const matched = new Set<HeldResult>();
   const keep = (p: Printed, row: HeldResult) => {
     matched.add(row);
     kept.set(p.slot, row.alias_id);
+    keptFor.set(p.appearance, row.alias_id);
   };
+  // Synchro partners under one name never keep one diver between them.
+  const partners = (p: Printed, row: HeldResult) =>
+    p.appearance.partner !== undefined && keptFor.get(p.appearance.partner) === row.alias_id;
   // The stored results read again first: each stays where it was, whatever else the read finds.
   for (const p of printed) {
     const row = labelled(p)?.find(
-      (r) => !matched.has(r) && r.group_name === p.appearance.group && r.total === p.total,
+      (r) =>
+        !matched.has(r) &&
+        !partners(p, r) &&
+        r.group_name === p.appearance.group &&
+        r.total === p.total,
     );
     if (row) keep(p, row);
   }
@@ -297,7 +306,7 @@ function keptAliases(printed: Printed[], held: HeldResult[], either: ReadonlySet
     );
     const twin = unread.some((o) => o !== p && alike(p, o.normalized, o.appearance.group, o.total));
     const row = rows[0];
-    if (rows.length !== 1 || !row || twin) continue;
+    if (rows.length !== 1 || !row || twin || partners(p, row)) continue;
     // Every result that diver had in the meet must allow it, not only the matched one.
     const theirs = named.filter((r) => r.alias_id === row.alias_id);
     if (!anothers(p.appearance, theirs)) keep(p, row);
@@ -313,8 +322,8 @@ function keptAliases(printed: Printed[], held: HeldResult[], either: ReadonlySet
       if (!one || either.has(p.slot)) continue;
       if (known.has(p.normalized) && anothers(p.appearance, rows)) continue;
     }
-    const row = one ? rows[0] : label?.find((r) => !matched.has(r));
-    if (row) keep(p, row);
+    const row = one ? rows[0] : label?.find((r) => !matched.has(r) && !partners(p, r));
+    if (row && !partners(p, row)) keep(p, row);
   }
   return kept;
 }
@@ -342,24 +351,32 @@ export async function matchDivers(
   const printed: Printed[] = [];
   booklet.events.forEach((event, i) => {
     event.entries.forEach((entry, j) => {
+      const named = new Map<string, Appearance>();
       entry.divers.forEach((rawName, position) => {
         const normalized = normalizeName(rawName);
         if (!normalized) return;
+        const appearance: Appearance = {
+          eventId: `new:${i}`,
+          meetId: "new",
+          year,
+          group: entry.group,
+          rawName,
+          clubId: null,
+          clubName: event.apparatus === "team" ? "" : entry.club.trim(),
+          sex: event.sex ?? null,
+        };
+        const namesake = named.get(normalized);
+        if (namesake) {
+          appearance.partner = namesake;
+          namesake.partner = appearance;
+        }
+        named.set(normalized, appearance);
         printed.push({
           slot: slotKey(i, j, position),
           normalized,
           pool: poolOf(entry, normalized),
           total: entry.total,
-          appearance: {
-            eventId: `new:${i}`,
-            meetId: "new",
-            year,
-            group: entry.group,
-            rawName,
-            clubId: null,
-            clubName: event.apparatus === "team" ? "" : entry.club.trim(),
-            sex: event.sex ?? null,
-          },
+          appearance,
         });
       });
     });

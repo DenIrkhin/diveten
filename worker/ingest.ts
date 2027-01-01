@@ -50,6 +50,7 @@ import { newestTestMail } from "./test-mail.ts";
 const MAX_BODY_BYTES = 8 * 1024 * 1024; // 8 MiB limit
 const MAX_RAW_BODY_BYTES = 25 * 1024 * 1024; // 25 MiB limit
 const MAX_CALENDAR_BODY_BYTES = 256 * 1024; // 256 KiB limit
+const MAX_PUBLISH_BODY_BYTES = 1024;
 
 const COMMON_HEADERS: Record<string, string> = {
   "content-type": "application/json",
@@ -348,13 +349,16 @@ function validateIngestPayload(
         };
       }
       const entryDivers = entry.divers.length;
+      // Partners of a synchro pair are two people, also when the booklet prints one surname for both.
+      const pair =
+        entryDivers === 2 && (ev.apparatus === "synchro_3m" || ev.apparatus === "synchro_10m");
       const seenNames = new Set<string>();
       for (const diver of entry.divers) {
         const normalizedDiver = typeof diver === "string" ? normalizeName(diver) : "";
         if (normalizedDiver.length === 0) {
           return { ok: false, error: "Diver name cannot normalize to empty string" };
         }
-        if (seenNames.has(normalizedDiver)) {
+        if (seenNames.has(normalizedDiver) && !pair) {
           return { ok: false, error: "Entry divers must not repeat a normalized diver name" };
         }
         seenNames.add(normalizedDiver);
@@ -1058,7 +1062,34 @@ async function routeIngest(request: Request, env: Bindings): Promise<Response> {
         { status: 405, headers: { allow: "POST", ...COMMON_HEADERS } },
       );
     }
-    return Response.json(await publishReadyMeets(env), { headers: COMMON_HEADERS });
+    const bodyResult = await readBodyWithCap(request, MAX_PUBLISH_BODY_BYTES);
+    if (!bodyResult.ok) {
+      return Response.json(
+        { error: "Payload Too Large: envelope exceeds 1 KiB" },
+        { status: 413, headers: COMMON_HEADERS },
+      );
+    }
+    let run: unknown;
+    if (bodyResult.bytes.byteLength > 0) {
+      try {
+        run = (JSON.parse(new TextDecoder().decode(bodyResult.bytes)) as { run?: unknown } | null)
+          ?.run;
+      } catch {
+        return Response.json(
+          { error: "Invalid JSON body" },
+          { status: 400, headers: COMMON_HEADERS },
+        );
+      }
+      if (typeof run !== "string" || !/^[0-9a-f-]{36}$/.test(run)) {
+        return Response.json(
+          { error: "run must be a UUID" },
+          { status: 400, headers: COMMON_HEADERS },
+        );
+      }
+    }
+    return Response.json(await publishReadyMeets(env, run as string | undefined), {
+      headers: COMMON_HEADERS,
+    });
   }
 
   if (pathname === "/api/ingest/matched") {

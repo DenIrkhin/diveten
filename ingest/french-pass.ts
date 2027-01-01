@@ -18,6 +18,7 @@ import {
   NonRetriableError,
   parseJsonObject,
   requestWithRetry,
+  wroteNothing,
 } from "./http.ts";
 
 /** Score of a candidate whose names match but whose results may be two people's. */
@@ -41,6 +42,8 @@ export interface FrenchPassResult {
   skipped: number;
   rowsWritten: number;
   deferred: boolean;
+  /** The write the Worker refused before saving anything: the pass stopped at it. */
+  refusal?: Error;
 }
 
 function postJson<T>(
@@ -67,7 +70,7 @@ function postJson<T>(
       if (!res.ok) throw new NonRetriableError(`${label} POST failed: HTTP ${res.status}`);
       return validate(parseJsonObject(await res.text(), `${label} POST response`));
     },
-    { ...ctx.http, accessProtected: ctx.accessProtected },
+    { ...ctx.http, accessProtected: ctx.accessProtected, reportRefusal: true },
   );
 }
 
@@ -207,14 +210,16 @@ export async function runFrenchPass(
       result.rowsWritten += response.rowsWritten;
     }
   } catch (err) {
-    if (!(err instanceof IngestDailyBudgetError)) throw err;
-    result.deferred = true;
+    if (err instanceof IngestDailyBudgetError) result.deferred = true;
+    else if (err instanceof Error && wroteNothing(err)) result.refusal = err;
+    else throw err;
   }
 
   console.log(
     JSON.stringify({
       kind: "french-names",
       ...(result.deferred ? { status: "deferred" } : {}),
+      ...(result.refusal ? { status: "failed" } : {}),
       merged: result.merged,
       candidates: result.candidates,
       skipped: result.skipped,

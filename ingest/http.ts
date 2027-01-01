@@ -25,6 +25,11 @@ export interface HttpRetryOptions {
    * `redirect: "error"`, throws `AccessRefusedError`.
    */
   accessProtected?: boolean;
+  /**
+   * The request goes to the Worker, whose refusals say why in a JSON `error`: a 4xx that is not
+   * retried ends its message with that text. The Worker's texts name no diver.
+   */
+  reportRefusal?: boolean;
 }
 
 export class NonRetriableError extends Error {
@@ -99,8 +104,8 @@ export class HttpStatusError extends Error {
   readonly status: number;
   readonly retriable: boolean;
 
-  constructor(status: number, safeUrl: string, retriable: boolean) {
-    super(`HTTP ${status} from ${safeUrl}`);
+  constructor(status: number, safeUrl: string, retriable: boolean, reason = "") {
+    super(`HTTP ${status} from ${safeUrl}${reason === "" ? "" : `: ${reason}`}`);
     this.name = "HttpStatusError";
     this.status = status;
     this.retriable = retriable;
@@ -268,6 +273,19 @@ function combineSignals(
   };
 }
 
+/** Most of a Worker refusal's `error` text a message carries. */
+const MAX_REFUSAL_CHARS = 300;
+
+/** The `error` text of a Worker refusal; empty when the body carries none. */
+async function refusalText(res: Response): Promise<string> {
+  try {
+    const { error } = (await res.json()) as { error?: unknown };
+    return typeof error === "string" ? error.slice(0, MAX_REFUSAL_CHARS) : "";
+  } catch {
+    return "";
+  }
+}
+
 export function parseJsonObject(text: string, context: string): Record<string, unknown> {
   let parsed: unknown;
   try {
@@ -281,6 +299,17 @@ export function parseJsonObject(text: string, context: string): Record<string, u
     throw new NonRetriableError(`${context}: expected JSON object`);
   }
   return parsed as Record<string, unknown>;
+}
+
+const refusedBeforeWrite = new WeakSet<Error>();
+
+/**
+ * True for the error of a request refused before any write: every attempt was answered, each with a
+ * status under 500 or an Access refusal. A timeout, a lost connection or a 5xx at any attempt
+ * leaves what was written unknown.
+ */
+export function wroteNothing(err: unknown): boolean {
+  return err instanceof Error && refusedBeforeWrite.has(err);
 }
 
 export async function requestWithRetry<T>(
@@ -299,6 +328,9 @@ export async function requestWithRetry<T>(
     init.signal,
     options.signal,
   );
+
+  // Set once an attempt ends with anything but a refusal: it may have written.
+  let mayHaveWritten = false;
 
   try {
     for (let attempt = 0; attempt <= retryDelaysMs.length; attempt++) {
@@ -351,8 +383,9 @@ export async function requestWithRetry<T>(
         }
 
         if (response.status >= 400 && response.status < 500) {
+          const reason = options.reportRefusal ? await refusalText(response) : "";
           await cancelResponseBody(response);
-          throw new HttpStatusError(response.status, safeUrl, false);
+          throw new HttpStatusError(response.status, safeUrl, false, reason);
         }
 
         return await consume(response);
@@ -378,7 +411,13 @@ export async function requestWithRetry<T>(
             ? new AccessRefusedError(safeUrl)
             : makeSafeError(err, url, safeUrl);
 
+        mayHaveWritten ||= !(
+          classified instanceof AccessRefusedError ||
+          (classified instanceof HttpStatusError && classified.status < 500)
+        );
+
         if (nonRetriable || attempt >= retryDelaysMs.length) {
+          if (!mayHaveWritten) refusedBeforeWrite.add(classified);
           throw classified;
         }
 

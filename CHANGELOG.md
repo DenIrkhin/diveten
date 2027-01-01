@@ -4,6 +4,19 @@
 - An event for which a booklet prints no result (blank score sheets only, or a results page printed
   before the event) is left out instead of stored with every total 0.00. It is listed as printed, not
   imported, and the stored booklets known to hold such events are read again once.
+- A booklet or calendar the site refuses before saving anything no longer uses up the day's saving
+  allowance, so the rest of the day's imports still load.
+- High-diving booklets that print each event round by round are now read: each dive's marks and
+  points, with the place after each round. A diver is stored only when every round's total is the one
+  before plus its dives, and the dive points follow from the marks. Each such meet waits for the
+  owner to check it before it is published.
+- DiveMeets "Event Results" summaries are now read: each event's places, divers, countries and
+  totals (no dives are printed). A synchro pair printed by initials is left out.
+- Five 1997 to 1999 international meets load: synchro partners whose booklet prints one surname for
+  both are kept as two divers. The site had refused each of those booklets whole.
+- An import's log now says why the site refused a booklet or another write, not only its error
+  number.
+- Each import's log names every meet it published, also when the request had to be retried.
 - A blank score sheet printed after a results page no longer replaces the results: the printed places
   and totals are stored, without dives, instead of 0.00. The stored booklets known to be affected
   are read again once.

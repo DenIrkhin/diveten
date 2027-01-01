@@ -51,9 +51,19 @@ const COPIES_OF_HIDDEN_SQL = `WITH hidden AS (
       JOIN entry_diver ed ON ed.entry_id = en.id
       WHERE ev.meet_id = s.copy_id)))`;
 
+/** The names of the last publish run's meets, so a retried call still reports them. */
+const LAST_RUN_KEY = "publish/last-run.json";
+
+interface PublishedMeet {
+  slug: string;
+  name: string;
+}
+
 export interface PublishReply {
-  /** Meets this call changed from unpublished to published. */
+  /** Meets this run changed from unpublished to published. */
   published: number;
+  /** Those meets. */
+  publishedMeets: PublishedMeet[];
   /** Unpublished meets in scope that failed a rule and stay unpublished. */
   held: number;
   /** Unpublished meets the step never touches: see `outOfScopeReasons`. */
@@ -119,9 +129,12 @@ export function heldReasons(meet: AdminMeet, hasFingerprint: boolean): string[] 
  * Changes only `meet.published` and the data version in D1, one batch per at most PUBLISH_BATCH
  * meets; nothing is written when no meet is ready. The admin checks copy in R2 may be refreshed,
  * but the change log rows (`results_change`) are kept for the next admin load.
+ * `run` names the caller's publish run: the reply lists what every call of that run published, so a
+ * call retried after a lost reply still names the meets. Their names go to R2 before they publish.
  */
 export async function publishReadyMeets(
   env: Pick<Bindings, "DB" | "RAW" | "PROVINCES_PUBLIC" | "OWNER_EMAIL">,
+  run?: string,
 ): Promise<PublishReply> {
   const meets = await listAdminMeets(env.DB, env.RAW, { keepChangeLog: true });
   const rows = (
@@ -153,7 +166,7 @@ export async function publishReadyMeets(
 
   let outOfScope = 0;
   const outOfScopeReasons: Record<string, number> = {};
-  const ready: string[] = [];
+  const ready: PublishedMeet[] = [];
   const heldMeets: PublishReply["heldMeets"] = [];
   const reasons: Record<string, number> = {};
   let held = 0;
@@ -171,7 +184,7 @@ export async function publishReadyMeets(
     }
     const why = heldReasons(meet, !unparsed.has(meet.slug));
     if (why.length === 0) {
-      ready.push(meet.slug);
+      ready.push({ slug: meet.slug, name: meet.name });
       continue;
     }
     held++;
@@ -181,14 +194,30 @@ export async function publishReadyMeets(
     }
   }
 
-  let published = 0;
+  // The names only serve the log: R2 trouble is logged and never stops a publish.
+  let publishedMeets = ready;
+  if (run !== undefined) {
+    try {
+      const last = await (await env.RAW.get(LAST_RUN_KEY))?.json<{
+        run: string;
+        meets: PublishedMeet[];
+      }>();
+      if (last?.run === run) {
+        // Names are saved before the D1 write, so only those it did publish count.
+        const done = new Set(meets.filter((meet) => meet.published).map((meet) => meet.slug));
+        publishedMeets = [...last.meets.filter((meet) => done.has(meet.slug)), ...ready];
+      }
+      if (ready.length > 0) {
+        await env.RAW.put(LAST_RUN_KEY, JSON.stringify({ run, meets: publishedMeets }));
+      }
+    } catch (error) {
+      console.error("The publish run's meet names could not be kept", error);
+    }
+  }
   const db = createDb(env.DB);
   for (let i = 0; i < ready.length; i += PUBLISH_BATCH) {
-    const results = await executeBatch(
-      env.DB,
-      publishManyStatements(db, ready.slice(i, i + PUBLISH_BATCH), 1),
-    );
-    published += results[1]?.meta.changes ?? 0;
+    const slugs = ready.slice(i, i + PUBLISH_BATCH).map((meet) => meet.slug);
+    await executeBatch(env.DB, publishManyStatements(db, slugs, 1));
   }
 
   // A count that cannot be read is reported as unread, never as a failed publish.
@@ -200,7 +229,8 @@ export async function publishReadyMeets(
     });
 
   return {
-    published,
+    published: publishedMeets.length,
+    publishedMeets,
     held,
     outOfScope,
     alreadyPublished,

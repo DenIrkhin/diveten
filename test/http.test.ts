@@ -8,6 +8,7 @@ import {
   parseJsonObject,
   requestWithRetry,
   sleepWithSignal,
+  wroteNothing,
 } from "../ingest/http.ts";
 
 describe("requestWithRetry HTTP helper", () => {
@@ -110,6 +111,53 @@ describe("requestWithRetry HTTP helper", () => {
     ]);
     expect(cancelledFlags).toEqual([true, true]);
     expect(responseText).toBe("stored");
+  });
+
+  test("a refused Worker write says why; another host's body stays out of the message", async () => {
+    const error = "Event judges must be a positive integer or null";
+    for (const [reportRefusal, said] of [
+      [true, `: ${error}`],
+      [false, ""],
+    ] as const) {
+      await expect(
+        requestWithRetry(
+          "https://example.test/api/ingest",
+          { method: "POST" },
+          async (res) => res.text(),
+          { fetch: async () => Response.json({ error }, { status: 400 }), reportRefusal },
+        ),
+      ).rejects.toThrow(new Error(`HTTP 400 from https://example.test/api/ingest${said}`));
+    }
+  });
+
+  test("only a request refused at every attempt is known to have written nothing", async () => {
+    const outcomes: Array<[Array<number | "lost">, boolean]> = [
+      [[400], true],
+      [[403], true],
+      [[429, 429], true],
+      [[503, 400], false],
+      [["lost", 409], false],
+      [[500, 500], false],
+    ];
+    for (const [answers, nothing] of outcomes) {
+      let attempt = 0;
+      const err = await requestWithRetry(
+        "https://example.test/api/ingest",
+        { method: "POST" },
+        async (res) => res.text(),
+        {
+          accessProtected: true,
+          retryDelaysMs: [0],
+          fetch: async () => {
+            const answer = answers[attempt++];
+            if (answer === "lost") throw new TypeError("Unable to connect");
+            return new Response("no", { status: answer });
+          },
+        },
+      ).catch((error: unknown) => error);
+
+      expect([answers, wroteNothing(err)]).toEqual([answers, nothing]);
+    }
   });
 
   test("attempts non-429 4xx only once and includes status and non-secret URL in error", async () => {
