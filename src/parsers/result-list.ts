@@ -91,6 +91,8 @@ const HEADING_WORD =
   /^(?:[A-F]\d?|[MFW]|[A-F]?[135]\s?m|\d{1,2}(?:\s?-\s?\d{1,2})?\+?|m|met(?:re|er)s?|m[eè]tres?|platform|tower|synchro|open|novice|masters?|tier|t[1-4]|i{1,3}|senior|junior|groupe?|and|et|[-–+/&.]|[MFW]\d{2}[\d+-]*)$/iu;
 // Cells a row can carry besides its place, names, club and total.
 const IGNORED_CELL = /^(?:X|MIX|CC|1\/3|BE\d|\$\d+|[BGMW][A-F][135]|espoir|provincial|sting)$/i;
+// A group column: the age group and the group's sex letter (`12-14 ans Espoir G`).
+const GROUP_CELL = /^\d{1,2}\s?-\s?\d{1,2}\s?ans(?: \p{L}+)? [FG]$/u;
 // A board printed in a row of its own diver's.
 const BOARD_CELL = /^([13])\s?m$/i;
 const SEX_CELL = /^(?:M|F|male|female)$/i;
@@ -263,6 +265,8 @@ interface Row {
   splitName: boolean;
   /** No club was read and the name ends in what may be one. */
   clubInName: boolean;
+  /** Read beside a group column. */
+  grouped: boolean;
 }
 
 const isoDate = (year: string, month: string, day: string): string =>
@@ -297,7 +301,7 @@ function opensEvents(line: string): boolean {
 /**
  * The first date range printed above the first table. A date lower down can be a diver's.
  */
-function readDates(lines: readonly Line[]): Pick<BookletMeet, "startDate" | "endDate"> {
+export function readDates(lines: readonly Line[]): Pick<BookletMeet, "startDate" | "endDate"> {
   for (const { text } of lines) {
     // A line with a sex cell, or shaped like a row, is a diver's, read or not: its date is not
     // the meet's.
@@ -485,15 +489,17 @@ function cellsOf(text: string, clubs: ReadonlySet<string> | null = null): string
     if (totalLast !== null) cells.push(totalLast[1], totalLast[2]);
     else cells.push(rest);
   }
-  // A club that touches a full-width name (`ExampleKSDC`), and a club after an age group's words.
+  // A club that touches a full-width name (`ExampleKSDC`), and a club after an age group's words;
+  // an age group that ends in its sex letter is kept, to say the row has a group column.
   return cells.flatMap((cell) => {
     const glued = GLUED_CODE.exec(cell);
     // `McTEST` is a surname unless the file prints `TEST` as a club.
     if (glued !== null && (clubs === null || glued[2] === "iDive" || clubs.has(glued[2]))) {
       return [glued[1], glued[2]];
     }
-    const grouped = /^\d{1,2}\s?-\s?\d{1,2}\s?ans\b.*?\s+(Club\b.*)$/i.exec(cell);
-    return grouped === null ? [cell] : [grouped[1]];
+    const grouped = /^(\d{1,2}\s?-\s?\d{1,2}\s?ans\b.*?)\s+(Club\b.*)$/i.exec(cell);
+    if (grouped === null) return [cell];
+    return GROUP_CELL.test(grouped[1]) ? [grouped[1], grouped[2]] : [grouped[2]];
   });
 }
 
@@ -623,12 +629,17 @@ function readRow(text: string, layout: Layout = NO_HEADER): Row | null {
   let group = "";
   let category = "";
   let board: Board = null;
+  let grouped = false;
   const cells = cellsOf(undated(text), layout.clubs);
   // `1 Name …`: the leading number is the place.
   if (cells.length > 1 && /^\d{1,2}$/.test(cells[0]) && /^\p{L}/u.test(cells[1])) cells[0] += ".";
   const sexed = cells.some((cell) => SEX_CELL.test(cell));
   for (const cell of cells) {
     if (IGNORED_CELL.test(cell)) continue;
+    if (GROUP_CELL.test(cell)) {
+      grouped = true;
+      continue;
+    }
     if (sexed && SEX_CELL.test(cell)) {
       // A second letter `F` is the age group.
       if (sex === null) sex = /^m/i.test(cell) ? "M" : "F";
@@ -683,6 +694,7 @@ function readRow(text: string, layout: Layout = NO_HEADER): Row | null {
     summed: scored[2] === true,
     splitName,
     clubInName: false,
+    grouped,
   };
   if (splitName) return row;
   let name = words[0];
@@ -1185,6 +1197,21 @@ export function parseResultList(text: string): ParsedBooklet {
           ? named
           : `${named} ${part}`.trim();
         const key = `${sex}\n${apparatus}\n${ageGroup.toLowerCase()}`;
+        // A list with a group column that prints a diver twice on one board has mislabelled one of
+        // its tables: the later row is not stored.
+        if (
+          row.grouped &&
+          events.some(
+            (other) =>
+              `${other.sex}\n${other.apparatus}\n${other.ageGroup.toLowerCase()}` === key &&
+              other.entries.some((e) => e.divers.join() === row.divers.join()),
+          )
+        ) {
+          rows--;
+          leftOut++;
+          problems.push({ line: no, reason: "diver listed twice on one board" });
+          continue;
+        }
         let event = current.get(key);
         // A heading printed again that restarts at first place is another event (a second region).
         if (
