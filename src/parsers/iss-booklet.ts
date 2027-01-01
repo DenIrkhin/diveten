@@ -42,6 +42,9 @@ import { normalizeName } from "../match/names.ts";
 // An event printed only as standings (no entry has dive lines, and no line under an entry was left
 // unread) keeps its standings rows as entries: rank, divers, club and printed total, with no dives
 // (1.9.0).
+// A score sheet printed unfilled (every dive not performed, total 0) never replaces a printed
+// standings row with a total: the row is the entry. With no sheet of the event filled in and such
+// rows printed, no unfilled sheet is read at all.
 // A results page that repeats a roundless title, whose entries name the same divers as that title's
 // earlier pages and print totals above their dives (the prelim carried), starts the event's final:
 // that page and the later pages of the title are read as a new event, round `final` (1.12.0).
@@ -767,6 +770,8 @@ export function parseIssBooklet(text: string): ParsedBooklet {
   const teamEntries = new Set<BookletEntry>();
   // Entries under which a line was left unread: such an entry is never taken for a standings row.
   const unreadUnder = new Set<BookletEntry>();
+  // Entries with a dive slot that names no dive under them: a sheet, though it may hold no dive.
+  const slotUnder = new Set<BookletEntry>();
   const unread = (no: number): void => {
     problems.push({ line: no, reason: "unrecognized line" });
     if (entry !== null) unreadUnder.add(entry);
@@ -885,6 +890,7 @@ export function parseIssBooklet(text: string): ParsedBooklet {
         const notPerformed = NOT_PERFORMED.exec(line.text);
         if (notPerformed !== null) {
           firstDive ??= line.no;
+          if (entry !== null) slotUnder.add(entry);
           const before = entry?.dives.at(-1)?.runningTotal ?? 0;
           if (entry === null)
             problems.push({ line: line.no, reason: "dive line without an entry" });
@@ -1157,26 +1163,44 @@ export function parseIssBooklet(text: string): ParsedBooklet {
     // then they are its entries. A team page printed only as standings is not read: its rows name
     // no divers. A booklet can also print an event's dive-by-dive pages twice: an
     // exact repeat of an earlier entry is read once, and a page of the same divers with every dive
-    // not performed is a zero copy of the real one.
+    // not performed is a zero copy of the real one. Such a page can also be a blank score sheet
+    // of divers whose only printed result is their standings row.
     // A page that repeated a roundless title as the final was read into its own event (1.12.0).
     const performedDivers = new Set<string>();
+    const scoredRows = new Set<string>();
     for (const candidate of event.entries) {
-      if (!teamEntries.has(candidate) && candidate.dives.some((dive) => dive.performed)) {
+      if (teamEntries.has(candidate)) continue;
+      if (candidate.dives.some((dive) => dive.performed)) {
         performedDivers.add(diversKey(candidate));
+      } else if (candidate.dives.length === 0 && candidate.total > 0) {
+        if (!unreadUnder.has(candidate)) scoredRows.add(diversKey(candidate));
       }
     }
+    // Divers whose unfilled sheet gave way to their standings row.
+    const rowStands = new Set<string>();
+    const noSheetFilled = performedDivers.size === 0 && scoredRows.size > 0;
+    const read = event.entries.filter((candidate) => {
+      if (teamEntries.has(candidate) || candidate.dives.some((dive) => dive.performed)) return true;
+      // A standings row, which is never set aside here. A sheet can hold no dive either.
+      if (candidate.dives.length === 0 && !slotUnder.has(candidate)) return true;
+      const key = diversKey(candidate);
+      if (performedDivers.has(key)) return false;
+      if (candidate.total !== 0) return true;
+      if (scoredRows.has(key)) {
+        rowStands.add(key);
+        return false;
+      }
+      return !noSheetFilled;
+    });
     const printed = new Set<string>();
     const standingsOnly =
-      event.entries.length > 0 &&
-      event.entries.every(
-        (c) => c.dives.length === 0 && !unreadUnder.has(c) && !teamEntries.has(c),
-      );
-    event.entries = event.entries.filter((candidate) => {
-      if (candidate.dives.length === 0 && !standingsOnly) return false;
+      read.length > 0 &&
+      read.every((c) => c.dives.length === 0 && !unreadUnder.has(c) && !teamEntries.has(c));
+    event.entries = read.filter((candidate) => {
       if (
-        !teamEntries.has(candidate) &&
-        candidate.dives.every((dive) => !dive.performed) &&
-        performedDivers.has(diversKey(candidate))
+        candidate.dives.length === 0 &&
+        !standingsOnly &&
+        (teamEntries.has(candidate) || !rowStands.has(diversKey(candidate)))
       ) {
         return false;
       }

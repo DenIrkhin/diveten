@@ -7,6 +7,9 @@
   owner to check it before it is published.
 - DiveMeets "Event Results" summaries are now read: each event's places, divers, countries and
   totals (no dives are printed). A synchro pair printed by initials is left out.
+- A blank score sheet printed after a results page no longer replaces the results: the printed places
+  and totals are stored, without dives, instead of 0.00. The stored booklets known to be affected
+  are read again once.
 - Results booklets made with Dive Live are now read dive by dive: each dive's code, height,
   difficulty, marks and points, with the totals and places. A row is stored only when its dive points
   follow from its marks and add up to the printed total, and the ranking page prints the same place
