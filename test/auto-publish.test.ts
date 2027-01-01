@@ -586,6 +586,24 @@ describe("Publishing the ready fall 2026 meets", () => {
     check("the next run", await call(crypto.randomUUID()), [0, []]);
   });
 
+  test("R2 that fails keeps no names for a retry and still publishes", async () => {
+    await seed([{ n: 2, startDate: "2026-09-12" }]);
+    const down = async () => {
+      throw new Error("R2 down");
+    };
+
+    const reply = await publishReadyMeets(
+      { DB: worker.db, RAW: { get: down, put: down, head: down, delete: down } } as unknown as Pick<
+        Bindings,
+        "DB" | "RAW"
+      >,
+      crypto.randomUUID(),
+    );
+
+    expect(reply.publishedMeets).toEqual([{ slug: slugOf(2), name: "Coupe Fictive 2" }]);
+    expect((await published()).includes(slugOf(2))).toBe(true);
+  });
+
   test("more than 100 ready meets publish in batches of at most 100", async () => {
     const total = 230;
     const meets: SeedMeet[] = Array.from({ length: total }, (_, i) => ({

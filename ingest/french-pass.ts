@@ -67,7 +67,7 @@ function postJson<T>(
       if (!res.ok) throw new NonRetriableError(`${label} POST failed: HTTP ${res.status}`);
       return validate(parseJsonObject(await res.text(), `${label} POST response`));
     },
-    { ...ctx.http, accessProtected: ctx.accessProtected },
+    { ...ctx.http, accessProtected: ctx.accessProtected, reportRefusal: true },
   );
 }
 

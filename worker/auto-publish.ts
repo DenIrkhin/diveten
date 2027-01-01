@@ -194,18 +194,24 @@ export async function publishReadyMeets(
     }
   }
 
+  // The names only serve the log: R2 trouble is logged and never stops a publish.
   let publishedMeets = ready;
   if (run !== undefined) {
-    const last = await (await env.RAW.get(LAST_RUN_KEY))?.json<{
-      run: string;
-      meets: PublishedMeet[];
-    }>();
-    if (last?.run === run) {
-      const slugs = new Set(ready.map((meet) => meet.slug));
-      publishedMeets = [...last.meets.filter((meet) => !slugs.has(meet.slug)), ...ready];
-    }
-    if (ready.length > 0) {
-      await env.RAW.put(LAST_RUN_KEY, JSON.stringify({ run, meets: publishedMeets }));
+    try {
+      const last = await (await env.RAW.get(LAST_RUN_KEY))?.json<{
+        run: string;
+        meets: PublishedMeet[];
+      }>();
+      if (last?.run === run) {
+        // Names are saved before the D1 write, so only those it did publish count.
+        const done = new Set(meets.filter((meet) => meet.published).map((meet) => meet.slug));
+        publishedMeets = [...last.meets.filter((meet) => done.has(meet.slug)), ...ready];
+      }
+      if (ready.length > 0) {
+        await env.RAW.put(LAST_RUN_KEY, JSON.stringify({ run, meets: publishedMeets }));
+      }
+    } catch (error) {
+      console.error("The publish run's meet names could not be kept", error);
     }
   }
   const db = createDb(env.DB);

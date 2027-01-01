@@ -873,6 +873,14 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
     expect(JSON.parse(bodies[0]).run).toMatch(/^[0-9a-f-]{36}$/);
   });
 
+  test("a refused publish call says why in the log", async () => {
+    const run = await runWithPublishReply("publish-refused", () =>
+      Response.json({ error: "run must be a UUID" }, { status: 400 }),
+    );
+    expect(run.code).toBe(1);
+    expect(run.logText).toContain("run must be a UUID");
+  });
+
   test("the log gives the stored-row counts, and calls them unverified without them", async () => {
     const counted = await runWithPublishReply("publish-stored-rows", () =>
       Response.json({

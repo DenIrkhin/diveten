@@ -205,7 +205,7 @@ const VALID_STATUS: Record<string, true> = { ranked: true, exhibition: true, vis
 /** One diver, a synchro pair, or a team of up to four. */
 const MAX_ENTRY_DIVERS = 4;
 
-export function validateIngestPayload(
+function validateIngestPayload(
   payload: unknown,
 ): { ok: true; data: IngestRequestBody } | { ok: false; error: string } {
   if (!isNonNullableObject(payload)) {

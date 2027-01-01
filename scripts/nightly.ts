@@ -1395,6 +1395,7 @@ export async function publishReadyMeets(
       ...httpOpts,
       signal,
       timeoutMs: Math.min(httpOpts.timeoutMs ?? 120_000, 120_000),
+      reportRefusal: true,
     },
   );
 }

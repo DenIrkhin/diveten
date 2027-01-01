@@ -8451,6 +8451,20 @@ describe("ingest write budget", () => {
     expect(await partners()).toEqual(first);
   });
 
+  test("a re-read that finds the second partner gives them a diver of their own", async () => {
+    const booklet = fresh();
+    booklet.events[0].apparatus = "synchro_3m";
+    booklet.events[0].entries[0].divers = ["Duval"];
+    expect((await postBooklet(SHA_A, booklet)).status).toBe(201);
+
+    booklet.events[0].entries[0].divers = ["Duval", "Duval"];
+    const again = await postBooklet(SHA_A, booklet, { reread: true, version: "99.0.0" });
+
+    expect(again.status).toBe(201);
+    expect(await count("entry_diver", "raw_name = 'Duval'")).toBe(2);
+    expect(await count("diver", "display_name = 'Duval'")).toBe(2);
+  });
+
   test("a booklet repeating a round or a diver name in one entry is refused before any write", async () => {
     const sendRaw = (booklet: ParsedBooklet) =>
       worker.fetch("/api/ingest", {
