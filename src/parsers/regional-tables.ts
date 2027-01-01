@@ -192,18 +192,23 @@ function pairedTables(lines: readonly Line[]): Read | null {
     const title = PAIRED_TITLE.exec(joined);
     if (title !== null) {
       tables = [];
+      // Each page names its own age groups.
+      groups = [];
       name ||= title[1];
       region = title[2] ?? "";
       regionNext = region === "";
       continue;
     }
-    if (regionNext) {
-      region = joined;
-      regionNext = false;
-      continue;
-    }
     const headings = cellsIn(text).map((cell) => PAIRED_GROUP.exec(cell.text));
-    if (headings.every((found) => found !== null)) {
+    const grouping = headings.every((found) => found !== null);
+    if (regionNext) {
+      regionNext = false;
+      if (!grouping) {
+        region = joined;
+        continue;
+      }
+    }
+    if (grouping) {
       tables = [];
       groups = headings.map(([heading, who, ageGroup]) => ({
         sex: sexOf(who),
@@ -230,8 +235,11 @@ function pairedTables(lines: readonly Line[]): Read | null {
       continue;
     }
     const cells = valuesIn(text);
-    // A legend or a subtitle.
-    if (!cells.some((cell) => SCORE.test(cell.text))) continue;
+    if (!cells.some((cell) => SCORE.test(cell.text))) {
+      // A legend or a subtitle holds no number; a row run into one cell does.
+      if (/\d/.test(joined)) return null;
+      continue;
+    }
     const parts = partsOf(cells);
     if (parts === null) return null;
     for (const { names, numbers } of parts) {
@@ -300,6 +308,7 @@ function boardLists(lines: readonly Line[]): Read | null {
   let group: Group | null = null;
   let headed = false;
   let entries: Record<Board, BookletEntry[]> = { "1m": [], "3m": [] };
+  let delegations = false;
   const close = (): void => {
     if (group === null) return;
     for (const board of BOARDS) {
@@ -312,8 +321,12 @@ function boardLists(lines: readonly Line[]): Read | null {
   };
   for (const { no, text } of lines) {
     const joined = spaced(text);
-    // The delegations named after the results.
-    if (/^Délégation /iu.test(joined)) break;
+    // The delegations named after the results; no results may follow them.
+    delegations ||= /^Délégation /iu.test(joined);
+    if (delegations) {
+      if (LIST_TITLE.test(joined) || LIST_HEADER.test(joined)) return null;
+      continue;
+    }
     if (LIST_TITLE.test(joined)) {
       close();
       name ||= joined;
@@ -337,7 +350,10 @@ function boardLists(lines: readonly Line[]): Read | null {
       continue;
     }
     const cells = valuesIn(text);
-    if (!cells.some((cell) => SCORE.test(cell.text))) continue;
+    if (!cells.some((cell) => SCORE.test(cell.text))) {
+      if (/\d/.test(joined)) return null;
+      continue;
+    }
     if (group === null || !headed || cells.length !== 9) return null;
     for (const [i, board] of BOARDS.entries()) {
       const [diver, total, place] = cells.slice(i * 3, i * 3 + 3).map((cell) => cell.text);

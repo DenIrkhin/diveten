@@ -489,15 +489,17 @@ function cellsOf(text: string, clubs: ReadonlySet<string> | null = null): string
     if (totalLast !== null) cells.push(totalLast[1], totalLast[2]);
     else cells.push(rest);
   }
-  // A club that touches a full-width name (`ExampleKSDC`), and a club after an age group's words.
+  // A club that touches a full-width name (`ExampleKSDC`), and a club after an age group's words;
+  // an age group that ends in its sex letter is kept, to say the row has a group column.
   return cells.flatMap((cell) => {
     const glued = GLUED_CODE.exec(cell);
     // `McTEST` is a surname unless the file prints `TEST` as a club.
     if (glued !== null && (clubs === null || glued[2] === "iDive" || clubs.has(glued[2]))) {
       return [glued[1], glued[2]];
     }
-    const grouped = /^\d{1,2}\s?-\s?\d{1,2}\s?ans\b.*?\s+(Club\b.*)$/i.exec(cell);
-    return grouped === null ? [cell] : [grouped[1]];
+    const grouped = /^(\d{1,2}\s?-\s?\d{1,2}\s?ans\b.*?)\s+(Club\b.*)$/i.exec(cell);
+    if (grouped === null) return [cell];
+    return GROUP_CELL.test(grouped[1]) ? [grouped[1], grouped[2]] : [grouped[2]];
   });
 }
 

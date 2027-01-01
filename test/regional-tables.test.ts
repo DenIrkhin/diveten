@@ -61,6 +61,27 @@ describe("regional tables", () => {
     expect(booklet.events).toEqual([]);
   });
 
+  test("reads no file with a row it would pass over", () => {
+    // Names one space from their scores make one cell, with no score of its own.
+    const run = PAIRED.replace(/Example {6}Anna.*$/m, "Example Anna 150,5 160,5 311 1 Espoir");
+
+    expect(parseBooklet(run).events).toEqual([]);
+  });
+
+  test("gives a page that names no region its own age groups", () => {
+    const next = PAIRED.replace("CAPITALE-EXEMPLE", "")
+      .replace("Filles 12-14 ans", "Filles 15-17 ans")
+      .replace("Garçons 12-14 ans", "Garçons 15-17 ans");
+    const booklet = parseBooklet(`${PAIRED}\f${next}`);
+
+    expect(booklet.events.slice(4).map((e) => e.title)).toEqual([
+      "Filles 15-17 ans 1m",
+      "Filles 15-17 ans 3m",
+      "Garçons 15-17 ans 1m",
+      "Garçons 15-17 ans 3m",
+    ]);
+  });
+
   test("reads three lists side by side by their own places, not their sum list", () => {
     const booklet = parseBooklet(`
                                   Finale Régionale des Jeux du Québec
