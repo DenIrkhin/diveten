@@ -341,6 +341,7 @@ describe("Publishing the ready fall 2026 meets", () => {
     const body = (await res.json()) as PublishReply;
     check("a1 ready reply", body, {
       published: 1,
+      publishedMeets: [{ slug: slugOf(2), name: "Coupe Fictive 2" }],
       held: 0,
       outOfScope: 0,
       alreadyPublished: 0,
@@ -414,6 +415,7 @@ describe("Publishing the ready fall 2026 meets", () => {
       const body = (await (await publish()).json()) as PublishReply;
       check(`a1 reason=${name} reply`, body, {
         published: 0,
+        publishedMeets: [],
         held: 0,
         outOfScope: 1,
         alreadyPublished: 0,
@@ -448,6 +450,7 @@ describe("Publishing the ready fall 2026 meets", () => {
       const body = (await (await publish()).json()) as PublishReply;
       check(`a1 reason=${name} reply`, body, {
         published: 0,
+        publishedMeets: [],
         held: 1,
         outOfScope: 0,
         alreadyPublished: 0,
@@ -476,6 +479,7 @@ describe("Publishing the ready fall 2026 meets", () => {
     const body = (await (await publish()).json()) as PublishReply;
     check("a1 mixed reply", body, {
       published: 1,
+      publishedMeets: [{ slug: slugOf(2), name: "Coupe Fictive 2" }],
       held: 0,
       outOfScope: 2,
       alreadyPublished: 0,
@@ -499,6 +503,7 @@ describe("Publishing the ready fall 2026 meets", () => {
     const body = (await (await publish()).json()) as PublishReply;
     check("a1 published meet reply", body, {
       published: 0,
+      publishedMeets: [],
       held: 0,
       outOfScope: 0,
       alreadyPublished: 1,
@@ -528,6 +533,7 @@ describe("Publishing the ready fall 2026 meets", () => {
     const body = (await (await publish()).json()) as PublishReply;
     check("a1 already published first reply", body, {
       published: 1,
+      publishedMeets: [{ slug: slugOf(5), name: "Coupe Fictive 5" }],
       held: 0,
       outOfScope: 0,
       alreadyPublished: 1,
@@ -560,6 +566,42 @@ describe("Publishing the ready fall 2026 meets", () => {
     check("a1 nothing ready reply", body.published, 0);
     const after = await snapshot();
     check("a1 nothing ready version", after.versions, before.versions);
+  });
+
+  test("a retried run still names the meets its first call published; another run does not", async () => {
+    await seed([{ n: 2, startDate: "2026-09-12" }]);
+    const call = async (run: string) => {
+      const res = await publish({
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ run }),
+      });
+      const reply = (await res.json()) as PublishReply;
+      return [reply.published, reply.publishedMeets];
+    };
+    const first = crypto.randomUUID();
+    const named = [1, [{ slug: slugOf(2), name: "Coupe Fictive 2" }]];
+    check("first call", await call(first), named);
+    check("its retry", await call(first), named);
+    check("the next run", await call(crypto.randomUUID()), [0, []]);
+  });
+
+  test("R2 that fails keeps no names for a retry and still publishes", async () => {
+    await seed([{ n: 2, startDate: "2026-09-12" }]);
+    const down = async () => {
+      throw new Error("R2 down");
+    };
+
+    const reply = await publishReadyMeets(
+      { DB: worker.db, RAW: { get: down, put: down, head: down, delete: down } } as unknown as Pick<
+        Bindings,
+        "DB" | "RAW"
+      >,
+      crypto.randomUUID(),
+    );
+
+    expect(reply.publishedMeets).toEqual([{ slug: slugOf(2), name: "Coupe Fictive 2" }]);
+    expect((await published()).includes(slugOf(2))).toBe(true);
   });
 
   test("more than 100 ready meets publish in batches of at most 100", async () => {

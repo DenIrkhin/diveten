@@ -112,6 +112,23 @@ describe("requestWithRetry HTTP helper", () => {
     expect(responseText).toBe("stored");
   });
 
+  test("a refused Worker write says why; another host's body stays out of the message", async () => {
+    const error = "Event judges must be a positive integer or null";
+    for (const [reportRefusal, said] of [
+      [true, `: ${error}`],
+      [false, ""],
+    ] as const) {
+      await expect(
+        requestWithRetry(
+          "https://example.test/api/ingest",
+          { method: "POST" },
+          async (res) => res.text(),
+          { fetch: async () => Response.json({ error }, { status: 400 }), reportRefusal },
+        ),
+      ).rejects.toThrow(new Error(`HTTP 400 from https://example.test/api/ingest${said}`));
+    }
+  });
+
   test("attempts non-429 4xx only once and includes status and non-secret URL in error", async () => {
     for (const status of [400, 401, 403, 404]) {
       let attempts = 0;

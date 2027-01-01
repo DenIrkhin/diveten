@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased
+- Five 1997 to 1999 international meets load: synchro partners whose booklet prints one surname for
+  both are kept as two divers. The site had refused each of those booklets whole.
+- An import's log now says why the site refused a booklet or another write, not only its error
+  number.
+- Each import's log names every meet it published, also when the request had to be retried.
 - A blank score sheet printed after a results page no longer replaces the results: the printed places
   and totals are stored, without dives, instead of 0.00. The stored booklets known to be affected
   are read again once.

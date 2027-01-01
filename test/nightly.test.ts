@@ -767,7 +767,7 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
   /** A production run whose fake Worker answers the publish step with `reply`. */
   async function runWithPublishReply(
     name: string,
-    reply: () => Response,
+    reply: (init?: RequestInit) => Response,
     retries: Pick<HttpRetryOptions, "retryDelaysMs" | "sleep"> = { retryDelaysMs: [] },
   ) {
     const hcPaths: string[] = [];
@@ -782,7 +782,7 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
           ...retries,
           fetch: async (resource, init) => {
             const url = new URL(new Request(resource, init).url);
-            if (url.pathname === PUBLISH_PATH) return reply();
+            if (url.pathname === PUBLISH_PATH) return reply(init);
             if (url.hostname === "hc.invalid") {
               hcPaths.push(url.pathname);
               return new Response("ok");
@@ -849,6 +849,36 @@ describe("nightly runner scheduling, state, locks, and reporting", () => {
       "Publish: 2 published, 3 held (noVenue 2, clubOnlyHere 1); 2 fall 2026 meets already published",
     );
     console.log(`CHECK A2 report summary="${run.summary}"`);
+  });
+
+  test("the log names each published meet, and a retried publish call keeps its name", async () => {
+    const bodies: string[] = [];
+    const run = await runWithPublishReply(
+      "publish-names",
+      (init) => {
+        bodies.push(String(init?.body));
+        if (bodies.length === 1) return new Response("lost", { status: 500 });
+        return Response.json({
+          ...EMPTY_PUBLISH_REPLY,
+          published: 1,
+          publishedMeets: [{ slug: HELD_SLUG, name: "Coupe Fictive" }],
+        });
+      },
+      { sleep: async () => {} },
+    );
+    expect(run.code).toBe(0);
+    expect(run.logText).toContain(`Published ${HELD_SLUG} (Coupe Fictive)`);
+    expect(bodies).toHaveLength(2);
+    expect(bodies[1]).toBe(bodies[0]);
+    expect(JSON.parse(bodies[0]).run).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
+  test("a refused publish call says why in the log", async () => {
+    const run = await runWithPublishReply("publish-refused", () =>
+      Response.json({ error: "run must be a UUID" }, { status: 400 }),
+    );
+    expect(run.code).toBe(1);
+    expect(run.logText).toContain("run must be a UUID");
   });
 
   test("the log gives the stored-row counts, and calls them unverified without them", async () => {

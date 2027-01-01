@@ -19,6 +19,8 @@ export interface Appearance extends AthleteEntry {
   sex: Sex | null;
   /** The printed club label; empty for none and for a team event's team name. */
   clubName: string;
+  /** Their synchro partner printed under the same name: never the same person. */
+  partner?: Appearance;
 }
 
 /** A stored diver who has the name, with every result of theirs. */
@@ -77,9 +79,13 @@ export interface Child {
 const hasClubOf = (clubs: string[], others: string[]) =>
   clubs.some((club) => others.some((other) => sameClub(club, other)));
 
-/** True when the result can be this person's: one sex, one birth year, no other club. */
+/**
+ * True when the result can be this person's: not beside them in one entry, one sex, one birth year,
+ * no other club.
+ */
 function fits(appearance: Appearance, cluster: Pick<Cluster, "appearances" | "sex">) {
   return (
+    !(appearance.partner && cluster.appearances.includes(appearance.partner)) &&
     !sexesClash(appearance.sex, cluster.sex) &&
     !birthYearConflict([...cluster.appearances, appearance]) &&
     !clubsApart([appearance], cluster.appearances)
