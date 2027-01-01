@@ -1,6 +1,8 @@
 import type { ParsedBooklet } from "../domain/types.ts";
 import { parseDiveLive } from "./dive-live.ts";
 import { parseDiveSheets } from "./dive-sheets.ts";
+import { parseDiveMeetsResults } from "./divemeets-results.ts";
+import { parseHighDivingStages } from "./high-diving-stages.ts";
 import { parseIssBooklet } from "./iss-booklet.ts";
 import { parseRegionalTables } from "./regional-tables.ts";
 import { parseResultList } from "./result-list.ts";
@@ -13,10 +15,16 @@ const BOOKLET_CREDIT = /\bISS (?:Meet Management Suite|MMS)\b|\bDV Scoring Manag
 /** Reads the `pdftotext -layout` text of one results file, whichever way it was made. */
 export function parseBooklet(text: string): ParsedBooklet {
   const booklet = parseIssBooklet(text);
-  if (booklet.events.length > 0 || BOOKLET_CREDIT.test(text)) return booklet;
+  if (booklet.events.length > 0) return booklet;
+  // A high-diving booklet in stages titles no event the booklet reader takes.
+  const staged = parseHighDivingStages(text);
+  if (staged !== null) return staged;
+  if (BOOKLET_CREDIT.test(text)) return booklet;
   // Dive Live prints the dive pages with their own columns, read by its own reader.
   const live = parseDiveLive(text);
   if (live !== null) return live;
+  const summary = parseDiveMeetsResults(text);
+  if (summary !== null) return summary;
   // A summary with a column for each round is only read by its own reader, which checks every sum.
   const rounds = parseRoundTotals(text);
   if (rounds !== null) return rounds;
