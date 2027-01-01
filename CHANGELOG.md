@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased
+- Results booklets made with Dive Live are now read dive by dive: each dive's code, height,
+  difficulty, marks and points, with the totals and places. A row is stored only when its dive points
+  follow from its marks and add up to the printed total, and the ranking page prints the same place
+  and total. A ranking that only repeats part of an event's dives is left out. Each such meet waits
+  for the owner to check it before it is published.
 - DiveTen answers at `diveten.com` only: its former address under `i-den.click` is removed. App
   versions 1.0.0 to 1.0.2 no longer work; update from the App Store.
 - A 2025 Ontario meet no longer waits on one athlete shown as two records (a family name spelled two
