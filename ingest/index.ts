@@ -53,6 +53,7 @@ import {
   readCappedBytes,
   requestWithRetry,
   sleepWithSignal,
+  wroteNothing,
 } from "./http.ts";
 import { isZip, officeText } from "./office-text.ts";
 import {
@@ -112,12 +113,17 @@ export interface IngestSummary {
   /**
    * D1 rows the run's booklets and season calendar used against `--max-rows`: each acknowledged
    * `rowsWritten`, or `BOOKLET_ROW_CEILING` (`CALENDAR_ROW_CEILING` for the calendar) for an
-   * answer that cannot prove its rows (skipped or lost after the POST). Candidate writes are not
-   * counted.
+   * answer that cannot prove its rows (skipped or lost after the POST). A request refused before any
+   * write costs none. Candidate writes are not counted.
    */
   rowsWritten: number;
   /** The Worker answered its coded daily-write-budget 429 during this pass. */
   workerBudgetRefused?: boolean;
+  /**
+   * A pairing write was refused before it saved anything: the pass fails, but no booklet is counted
+   * `failed` for it.
+   */
+  pairingRefused?: true;
   /** Booklets counted `deferred` only because the Worker was full. */
   workerDeferredBooklets?: number;
   /**
@@ -1065,6 +1071,7 @@ export async function runIngest(
       throw err;
     };
 
+    let pairingRefused = false;
     const emitSummary = (candidatesInserted: number): IngestRunSummary => {
       const summary: IngestRunSummary = {
         ingested: ingestedCount,
@@ -1078,6 +1085,7 @@ export async function runIngest(
         rowsWritten: rowsUsed,
         workerBudgetRefused: workerFull,
         workerDeferredBooklets,
+        ...(pairingRefused ? { pairingRefused } : {}),
       };
       console.log(JSON.stringify(summary));
       return summary;
@@ -1261,7 +1269,7 @@ export async function runIngest(
             deferredCount++;
             workerDeferredBooklets++;
           } else {
-            if (postUnanswered) rowsUsed += BOOKLET_ROW_CEILING;
+            if (postUnanswered && !wroteNothing(err)) rowsUsed += BOOKLET_ROW_CEILING;
             if (http?.signal?.aborted) {
               throw err;
             }
@@ -1374,7 +1382,7 @@ export async function runIngest(
                 JSON.stringify({ kind: "calendar", season: newest.season, status: "deferred" }),
               );
             } else {
-              if (putUnanswered) rowsUsed += CALENDAR_ROW_CEILING;
+              if (putUnanswered && !wroteNothing(err)) rowsUsed += CALENDAR_ROW_CEILING;
               if (http?.signal?.aborted) {
                 throw err;
               }
@@ -1519,7 +1527,7 @@ export async function runIngest(
             deferredCount++;
             workerDeferredBooklets++;
           } else {
-            if (postUnanswered) rowsUsed += BOOKLET_ROW_CEILING;
+            if (postUnanswered && !wroteNothing(err)) rowsUsed += BOOKLET_ROW_CEILING;
             if (http?.signal?.aborted) {
               throw err;
             }
@@ -1669,7 +1677,7 @@ export async function runIngest(
               workerDeferredBooklets++;
               continue;
             }
-            if (postUnanswered) rowsUsed += BOOKLET_ROW_CEILING;
+            if (postUnanswered && !wroteNothing(err)) rowsUsed += BOOKLET_ROW_CEILING;
             if (http?.signal?.aborted) throw err;
             failedCount++;
             console.error(`Database meet failed (${meetUrl}): ${formatSafeError(err, opts.token)}`);
@@ -1694,6 +1702,8 @@ export async function runIngest(
           throw new Error(`Fresh-state request failed: ${formatSafeError(err, opts.token)}`);
         });
 
+        // A pairing write refused before any write fails the pass and still ends it with its summary:
+        // without one the nightly counts the whole day's rows as spent.
         let frenchResult: FrenchPassResult | null;
         try {
           frenchResult = await runFrenchPass(freshState, {
@@ -1709,7 +1719,13 @@ export async function runIngest(
         }
         frenchCandidates = frenchResult?.candidates ?? 0;
 
-        if (frenchResult?.deferred) {
+        if (frenchResult?.refusal) {
+          // Nothing more is posted.
+          pairingRefused = true;
+          console.error(
+            `French-name pass failed: ${formatSafeError(frenchResult.refusal, opts.token)}`,
+          );
+        } else if (frenchResult?.deferred) {
           workerFull = true;
           console.log(
             JSON.stringify({ kind: "candidates", status: "deferred", inserted: 0, rowsWritten: 0 }),
@@ -1769,10 +1785,22 @@ export async function runIngest(
                 );
                 break;
               }
-              throw new Error(`Candidate POST failed: ${formatSafeError(err, opts.token)}`);
+              const failure = `Candidate POST failed: ${formatSafeError(err, opts.token)}`;
+              if (!wroteNothing(err)) throw new Error(failure);
+              pairingRefused = true;
+              console.error(failure);
+              console.log(
+                JSON.stringify({
+                  kind: "candidates",
+                  status: "failed",
+                  inserted: candidatesInserted,
+                  rowsWritten: candidateRowsWritten,
+                }),
+              );
+              break;
             }
           }
-          if (!workerFull && candidates.length > 0) {
+          if (!workerFull && !pairingRefused && candidates.length > 0) {
             console.log(
               JSON.stringify({
                 kind: "candidates",
@@ -1801,7 +1829,7 @@ if (import.meta.main) {
           `Booklets not a PDF: ${summary.notPdf} of ${bookletsCounted(summary)}, over ${NOT_PDF_MAX_PERCENT}%`,
         );
       }
-      if (summary.failed > 0 || notPdfOver) {
+      if (summary.failed > 0 || summary.pairingRefused || notPdfOver) {
         process.exit(1);
       }
     })

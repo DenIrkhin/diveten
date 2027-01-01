@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- A booklet or calendar the site refuses before saving anything no longer uses up the day's saving
+  allowance, so the rest of the day's imports still load.
 - High-diving booklets that print each event round by round are now read: each dive's marks and
   points, with the place after each round. A diver is stored only when every round's total is the one
   before plus its dives, and the dive points follow from the marks. Each such meet waits for the

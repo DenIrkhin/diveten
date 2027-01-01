@@ -301,6 +301,17 @@ export function parseJsonObject(text: string, context: string): Record<string, u
   return parsed as Record<string, unknown>;
 }
 
+const refusedBeforeWrite = new WeakSet<Error>();
+
+/**
+ * True for the error of a request refused before any write: every attempt was answered, each with a
+ * status under 500 or an Access refusal. A timeout, a lost connection or a 5xx at any attempt
+ * leaves what was written unknown.
+ */
+export function wroteNothing(err: unknown): boolean {
+  return err instanceof Error && refusedBeforeWrite.has(err);
+}
+
 export async function requestWithRetry<T>(
   url: string,
   init: RequestInit,
@@ -317,6 +328,9 @@ export async function requestWithRetry<T>(
     init.signal,
     options.signal,
   );
+
+  // Set once an attempt ends with anything but a refusal: it may have written.
+  let mayHaveWritten = false;
 
   try {
     for (let attempt = 0; attempt <= retryDelaysMs.length; attempt++) {
@@ -397,7 +411,13 @@ export async function requestWithRetry<T>(
             ? new AccessRefusedError(safeUrl)
             : makeSafeError(err, url, safeUrl);
 
+        mayHaveWritten ||= !(
+          classified instanceof AccessRefusedError ||
+          (classified instanceof HttpStatusError && classified.status < 500)
+        );
+
         if (nonRetriable || attempt >= retryDelaysMs.length) {
+          if (!mayHaveWritten) refusedBeforeWrite.add(classified);
           throw classified;
         }
 

@@ -158,6 +158,24 @@ describe("name variants in the ingest pass", () => {
         .all<{ display_name: string }>()
     ).results.map((row) => row.display_name);
 
+  test("a refused pairing write ends the pass with what it has, and says so", async () => {
+    await seed([], [1]);
+    const res = await worker.fetch("/api/ingest/state?dedup=1", {
+      headers: { authorization: `Bearer ${TOKEN}` },
+    });
+
+    const result = await runFrenchPass((await res.json()) as IngestStateResponse, {
+      apiUrl: worker.url.href,
+      token: TOKEN,
+      accessHeaders: {},
+      accessProtected: false,
+      http: { fetch: async () => Response.json({ error: "Invalid JSON body" }, { status: 400 }) },
+    });
+
+    expect(result).toMatchObject({ rowsWritten: 0, deferred: false });
+    expect(result?.refusal?.message).toContain("HTTP 400");
+  });
+
   test("leaves two records stored before the pass alone", async () => {
     await seed([1, 2, 3, 4, 5, 6], []);
     const before = await names();

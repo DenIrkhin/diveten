@@ -1180,7 +1180,7 @@ describe("ingest sources discovery and download", () => {
     }
   });
 
-  test("runIngest pairs names across the pages of its fresh-state read, and rejects when candidate POST returns non-2xx", async () => {
+  test("runIngest pairs names across the pages of its fresh-state read; a candidate POST that may have written rejects, a refused one fails the pass", async () => {
     const pdfBytes = Buffer.from("%PDF-1.4\n%synthetic\n%%EOF");
     const hasher = new Bun.CryptoHasher("sha256");
     hasher.update(pdfBytes);
@@ -1190,6 +1190,7 @@ describe("ingest sources discovery and download", () => {
     const stateSteps: Array<string | null> = [];
     const stateAfter: Array<string | null> = [];
     let posted = "";
+    let candidateStatus = 500;
     const waits: number[] = [];
     const sleep = async (ms: number) => {
       waits.push(ms);
@@ -1248,7 +1249,7 @@ describe("ingest sources discovery and download", () => {
         }
         if (url.pathname === "/api/ingest/candidates") {
           posted = await req.text();
-          return new Response("Internal Server Error", { status: 500 });
+          return new Response("Internal Server Error", { status: candidateStatus });
         }
         return new Response("Not Found", { status: 404 });
       },
@@ -1277,6 +1278,21 @@ describe("ingest sources discovery and download", () => {
       expect(stateSteps).toEqual([null, "reconcile", "reconcile"]);
       expect(stateAfter).toEqual([null, null, "s1"]);
       expect(JSON.parse(posted).candidates).toMatchObject([{ aliasA: "a1", aliasB: "a2" }]);
+
+      // Refused before any write: the pass fails but keeps its summary, so its rows stay known.
+      candidateStatus = 400;
+      const refused = await runIngest(
+        [
+          "--local",
+          "--api-url",
+          `http://127.0.0.1:${server.port}`,
+          "--source-page",
+          `http://127.0.0.1:${server.port}/source-page`,
+        ],
+        { http: { retryDelaysMs: [1, 1], sleep } },
+      );
+      // Only the unreadable booklet counts as failed: the refused pairs are no booklet.
+      expect(refused).toMatchObject({ failed: 1, pairingRefused: true, candidatesInserted: 0 });
     } finally {
       if (origEnv !== undefined) process.env.INGEST_TOKEN = origEnv;
       else delete process.env.INGEST_TOKEN;
@@ -2543,6 +2559,18 @@ describe("ingest ends a pass the store does not take writes from", () => {
         expect(next.summary).toMatchObject({ ingested: 5, skipped: 0, failed: 0, deferred: 0 });
       },
     );
+  }, 120_000);
+
+  test("a refused booklet costs no rows; one refused after a lost answer costs the ceiling", async () => {
+    await withSource({ refused: meetPdf("refused"), lost: meetPdf("lost") }, async (pass) => {
+      let lostAttempts = 0;
+      const { summary } = await pass((name) => {
+        if (name === "lost" && ++lostAttempts === 1) return new Response("down", { status: 503 });
+        return Response.json({ error: "Entry rank must be an integer" }, { status: 400 });
+      });
+
+      expect(summary).toMatchObject({ failed: 2, rowsWritten: BOOKLET_ROW_CEILING });
+    });
   }, 120_000);
 
   test("unreadable files, refusals and failures between saved booklets do not end the pass", async () => {
