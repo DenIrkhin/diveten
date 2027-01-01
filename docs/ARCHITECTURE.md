@@ -66,7 +66,7 @@ with `PUT /api/ingest/calendar` and the app shows them in the Calendrier tab.
 
 | Part | Job | Tech |
 |---|---|---|
-| `src/parsers/` | Turn one source file into typed records: ISS MMS results booklets dive by dive, dive-by-dive pages of championship timing books (FINA and Omega detailed results) and of DiveMeets, WinDive and DiveRecorder reports (each row's dive points checked against its totals; every such meet waits for the owner, as a parse problem of its own says), meet summaries with a column for each round (each row's sums checked; no dives), and hand-made result lists (place, diver, club, total; no dives), whose text also comes from `.xlsx` and `.docx` files (unpacked in `ingest/`), and Quebec's regional tables with a column or a list for each board (one entry a board; where no place is printed for a board, it follows that table's scores; a file is read whole or not at all). No network or disk access. | TypeScript |
+| `src/parsers/` | Turn one source file into typed records: ISS MMS results booklets dive by dive, dive-by-dive pages of championship timing books (FINA and Omega detailed results) and of DiveMeets, WinDive and DiveRecorder reports (each row's dive points checked against its totals; every such meet waits for the owner, as a parse problem of its own says), Dive Live booklets dive by dive (points checked against the marks, totals against the ranking pages; held the same way), meet summaries with a column for each round (each row's sums checked; no dives), and hand-made result lists (place, diver, club, total; no dives), whose text also comes from `.xlsx` and `.docx` files (unpacked in `ingest/`), and Quebec's regional tables with a column or a list for each board (one entry a board; where no place is printed for a board, it follows that table's scores; a file is read whole or not at all). No network or disk access. | TypeScript |
 | `src/match/` | Normalize diver and club names, score candidate duplicates | TypeScript |
 | `ingest/` | Discover results PDFs (and `.xlsx` or `.docx` files whose link names results) from the 1996–97 season on, newest season first, skip booklets whose meet starts before 1 September 1996, skip known SHA-256 hashes, set aside downloads that are not the format their link names (counted `notPdf`, logged, never stored; more than 10% of a pass fails the nightly), upload originals via `PUT /api/ingest/raw/<sha256>`, parse, POST to `/api/ingest`, isolate failures, run matching. With `--reread` (the nightly's first pass): re-read stored originals with an older parser version from the Worker | Bun CLI via `scripts/nightly.ts` on Formik, `pdftotext -layout` (pinned poppler) |
 | `scripts/dev-local.ts` | Local check before anything reaches Cloudflare: serve the real Worker with local D1 and R2, load every booklet on the source pages with the real ingest, and open the app and `/admin` as the owner, and the app as a signed-in reader who is not the owner (port 8785: app pages work, `/admin` answers 403) (`bun run dev:local`) | `wrangler dev` (workerd, state in `.wrangler/state`), a loopback stand-in for Cloudflare Access, Bun |
@@ -376,7 +376,10 @@ Parser rules taken from real booklets:
   group `High Dive` and the title words `High Dive Platform` as high diving
   (`Womens High Dive Platform Prelims`). Version `1.12.0` reads the platform events of one sex and
   age group with a dive printed above 10 m as high diving, and a roundless title printed again with
-  the same divers, whose totals carry the first page's, as that event's final. The version is
+  the same divers, whose totals carry the first page's, as that event's final. A score sheet printed
+  unfilled (every dive not performed, total 0) never replaces a standings row that prints a total; this
+  was added without a version rise, and migration `0036` marks the stored files it changes for one
+  re-read. The version is
   `BOOKLET_PARSER_VERSION` in
   `src/ingest/booklet.ts`; the CLI stamps it on every parse. Unknown lines stay in `problems`.
   The tier mark, the tiered and mixed group codes, and the dive lines with no position letter, a dot

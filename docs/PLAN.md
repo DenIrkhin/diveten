@@ -312,8 +312,8 @@ Stay unread:
 - A synchro event scored with the individual rule (3 booklets, 7 problems) and entries without names
   (2 booklets, 3 problems): by design.
 - Zero events: 14 booklets with dive-by-dive results from other software (FINA/Omega and DiveRecorder
-  ones are read since, where their rows add up; Dive Live and the 2023 CANAMEX high diving stay
-  unread), 15 with totals only (from 1.9.0 the ISS booklets among them that
+  ones are read since, where their rows add up, and so are Dive Live booklets; the 2023 CANAMEX high
+  diving stays unread), 15 with totals only (from 1.9.0 the ISS booklets among them that
   print standings pages are read; see the edge case below), 10 scanned with no text layer.
 - The rest, each a misprint or a one-booklet word: `unrecognized line` (15 booklets, 45 problems), `entry
   total` (7, 39; 33 of them are the high-diving carry above) and `dive line without an entry` (1, 8).
