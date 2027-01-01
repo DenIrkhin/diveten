@@ -770,6 +770,8 @@ export function parseIssBooklet(text: string): ParsedBooklet {
   const teamEntries = new Set<BookletEntry>();
   // Entries under which a line was left unread: such an entry is never taken for a standings row.
   const unreadUnder = new Set<BookletEntry>();
+  // Entries with a dive slot that names no dive under them: a sheet, though it may hold no dive.
+  const slotUnder = new Set<BookletEntry>();
   const unread = (no: number): void => {
     problems.push({ line: no, reason: "unrecognized line" });
     if (entry !== null) unreadUnder.add(entry);
@@ -888,6 +890,7 @@ export function parseIssBooklet(text: string): ParsedBooklet {
         const notPerformed = NOT_PERFORMED.exec(line.text);
         if (notPerformed !== null) {
           firstDive ??= line.no;
+          if (entry !== null) slotUnder.add(entry);
           const before = entry?.dives.at(-1)?.runningTotal ?? 0;
           if (entry === null)
             problems.push({ line: line.no, reason: "dive line without an entry" });
@@ -1177,14 +1180,17 @@ export function parseIssBooklet(text: string): ParsedBooklet {
     const rowStands = new Set<string>();
     const noSheetFilled = performedDivers.size === 0 && scoredRows.size > 0;
     const read = event.entries.filter((candidate) => {
-      if (teamEntries.has(candidate) || candidate.dives.length === 0) return true;
-      if (candidate.dives.some((dive) => dive.performed)) return true;
+      if (teamEntries.has(candidate) || candidate.dives.some((dive) => dive.performed)) return true;
+      // A standings row, which is never set aside here. A sheet can hold no dive either.
+      if (candidate.dives.length === 0 && !slotUnder.has(candidate)) return true;
       const key = diversKey(candidate);
       if (performedDivers.has(key)) return false;
       if (candidate.total !== 0) return true;
-      if (!scoredRows.has(key)) return !noSheetFilled;
-      rowStands.add(key);
-      return false;
+      if (scoredRows.has(key)) {
+        rowStands.add(key);
+        return false;
+      }
+      return !noSheetFilled;
     });
     const printed = new Set<string>();
     const standingsOnly =
