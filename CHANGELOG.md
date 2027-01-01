@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased
+- Five 1997 to 1999 international meets load: synchro partners whose booklet prints one surname for
+  both are kept as two divers. The site had refused each of those booklets whole.
+- An import's log now says why the site refused a booklet or another write, not only its error
+  number.
+- Each import's log names every meet it published, also when the request had to be retried.
 - DiveTen answers at `diveten.com` only: its former address under `i-den.click` is removed. App
   versions 1.0.0 to 1.0.2 no longer work; update from the App Store.
 - A 2025 Ontario meet no longer waits on one athlete shown as two records (a family name spelled two

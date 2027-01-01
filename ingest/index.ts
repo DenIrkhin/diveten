@@ -632,7 +632,7 @@ function apiRequest<T>(
     url,
     { ...init, headers: { ...init.headers, ...opts.accessHeaders } },
     consume,
-    { ...http, accessProtected: !opts.local },
+    { ...http, accessProtected: !opts.local, reportRefusal: true },
   );
 }
 

@@ -810,6 +810,7 @@ export function formatRereadCounts(reread: IngestSummary): string {
 /** The reply of `POST /api/ingest/publish`: what the publish step did. */
 export interface PublishSummary {
   published: number;
+  publishedMeets: { slug: string; name: string }[];
   held: number;
   outOfScope: number;
   /** Published meets in the fall 2026 scope the step left as they are. */
@@ -1310,6 +1311,8 @@ export async function publishReadyMeets(
       method: "POST",
       redirect: "error",
       headers: { ...headers, authorization: `Bearer ${token}` },
+      // One name for every retry: the Worker then reports what any of the calls published.
+      body: JSON.stringify({ run: crypto.randomUUID() }),
     },
     async (res) => {
       const body = parseJsonObject(await res.text(), "Publish response");
@@ -1321,6 +1324,7 @@ export async function publishReadyMeets(
         outOfScopeReasons,
         reasons,
         heldMeets,
+        publishedMeets = [],
       } = body;
       if (!isCount(published) || !isCount(held) || !isCount(outOfScope)) {
         throw new NonRetriableError("Publish response: counts must be non-negative integers");
@@ -1362,8 +1366,21 @@ export async function publishReadyMeets(
       ) {
         throw new NonRetriableError("Publish response: heldMeets is malformed");
       }
+      if (
+        !Array.isArray(publishedMeets) ||
+        !publishedMeets.every(
+          (meet) =>
+            typeof meet === "object" &&
+            meet !== null &&
+            typeof meet.slug === "string" &&
+            typeof meet.name === "string",
+        )
+      ) {
+        throw new NonRetriableError("Publish response: publishedMeets is malformed");
+      }
       return {
         published,
+        publishedMeets,
         held,
         outOfScope,
         alreadyPublished: already,
@@ -1892,6 +1909,9 @@ async function executeOwnedRun(params: {
       const leftAlone = formatLeftAlone(publishSummary);
       if (leftAlone !== null) await logLine(`Left alone: ${leftAlone}`);
       await logLine(formatStoredRows(publishSummary.storedRows));
+      for (const meet of publishSummary.publishedMeets) {
+        await logLine(`Published ${meet.slug} (${meet.name})`);
+      }
       for (const held of publishSummary.heldMeets) {
         await logLine(`Held ${held.slug} (${held.name}): ${held.reasons.join(", ")}`);
       }

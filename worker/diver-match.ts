@@ -342,24 +342,32 @@ export async function matchDivers(
   const printed: Printed[] = [];
   booklet.events.forEach((event, i) => {
     event.entries.forEach((entry, j) => {
+      const named = new Map<string, Appearance>();
       entry.divers.forEach((rawName, position) => {
         const normalized = normalizeName(rawName);
         if (!normalized) return;
+        const appearance: Appearance = {
+          eventId: `new:${i}`,
+          meetId: "new",
+          year,
+          group: entry.group,
+          rawName,
+          clubId: null,
+          clubName: event.apparatus === "team" ? "" : entry.club.trim(),
+          sex: event.sex ?? null,
+        };
+        const namesake = named.get(normalized);
+        if (namesake) {
+          appearance.partner = namesake;
+          namesake.partner = appearance;
+        }
+        named.set(normalized, appearance);
         printed.push({
           slot: slotKey(i, j, position),
           normalized,
           pool: poolOf(entry, normalized),
           total: entry.total,
-          appearance: {
-            eventId: `new:${i}`,
-            meetId: "new",
-            year,
-            group: entry.group,
-            rawName,
-            clubId: null,
-            clubName: event.apparatus === "team" ? "" : entry.club.trim(),
-            sex: event.sex ?? null,
-          },
+          appearance,
         });
       });
     });
