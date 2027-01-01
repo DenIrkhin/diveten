@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- A blank score sheet printed after a results page no longer replaces the results: the printed places
+  and totals are stored, without dives, instead of 0.00. The stored booklets known to be affected
+  are read again once.
 - Quebec's hand-made regional finals and selections that print a column or a list for each board are
   read: one result a board, and the summed total is not stored. Where a table prints no place for a
   board, the places follow that board's scores. Two small Mauricie lists are read too: one with a
