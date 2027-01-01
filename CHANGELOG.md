@@ -6,6 +6,11 @@
 - An import's log now says why the site refused a booklet or another write, not only its error
   number.
 - Each import's log names every meet it published, also when the request had to be retried.
+- Quebec's hand-made regional finals and selections that print a column or a list for each board are
+  read: one result a board, and the summed total is not stored. Where a table prints no place for a
+  board, the places follow that board's scores. Two small Mauricie lists are read too: one with a
+  group column (a diver printed twice on one board is stored once) and a club's dive table. These
+  meets wait for the owner. A sheet that repeats the 2025 Capitale-Nationale finals is not read.
 - DiveTen answers at `diveten.com` only: its former address under `i-den.click` is removed. App
   versions 1.0.0 to 1.0.2 no longer work; update from the App Store.
 - A 2025 Ontario meet no longer waits on one athlete shown as two records (a family name spelled two

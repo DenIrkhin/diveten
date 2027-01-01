@@ -17,6 +17,7 @@ import {
   isBeforeFirstSeason,
   LISTED_BOOKLETS,
   ONTARIO_BOOKLETS,
+  REPEATED_FILES,
   SEASON_INDEX_PAGE,
   seasonStartYearBounds,
 } from "../src/ingest/source-pages.ts";
@@ -363,9 +364,9 @@ function withSourceHost(err: unknown, pageUrl: string): unknown {
 /**
  * Every PDF link on the pages, each URL once (its first page wins), newest season first: a link on
  * a season page takes the page's start year, any other link the newest year it names; links naming
- * none go last; ties keep page order. An archive season page that answers 404 or 410 is skipped
- * with a line on stderr; any other failure stops the run. The first distinct PDF past
- * `MAX_PDF_LINKS_PER_PASS` stops the pass.
+ * none go last; ties keep page order. `REPEATED_FILES` are left out. An archive season page that
+ * answers 404 or 410 is skipped with a line on stderr; any other failure stops the run. The first
+ * distinct PDF past `MAX_PDF_LINKS_PER_PASS` stops the pass.
  */
 export async function discoverPdfs(
   sourcePages: string[],
@@ -418,6 +419,8 @@ export async function discoverPdfs(
       discovered.set(link.url, pageYear ?? link.newestYear);
     }
   }
+
+  for (const url of REPEATED_FILES) discovered.delete(url);
 
   return Array.from(discovered)
     .sort(([, a], [, b]) => (b ?? 0) - (a ?? 0))
