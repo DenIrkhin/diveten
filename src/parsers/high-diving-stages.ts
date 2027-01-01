@@ -27,6 +27,8 @@ import { ordered } from "./result-list.ts";
 // the highest and lowest left out, or, as a fourth round was scored, every mark counted and brought
 // to three marks' worth. An entry is stored only when each stage's total is the one before plus its
 // own dives, it has the dives of every round, and its event's stages run from round 1 without a gap.
+// A stage can also be ranked on a page with no dives: an event with a ranked stage whose dives are
+// not read is left out, as its places would be those of an earlier round.
 
 const CREDIT = /Created using the ISS MMS\b/;
 const HEADER = /^\s*Ex\.\s+Rank\s+Name\s+Group\s+Club\s+Total$/;
@@ -173,17 +175,23 @@ function readStages(text: string, meet: BookletMeet, problems: BookletProblem[])
   return stages;
 }
 
-/** One diver's entry over an event's stages, or why it is left out. */
-function readEntry(stages: readonly Stage[], name: string): BookletEntry | string {
+/** One diver's entry over an event's stages, or why it is left out and where. */
+function readEntry(
+  stages: readonly Stage[],
+  name: string,
+  line: number,
+): BookletEntry | BookletProblem {
   const dives: BookletDive[] = [];
   let sum = 0;
   let last: Row | null = null;
   for (const stage of stages) {
     const rows = stage.rows.filter((row) => row.name === name);
-    if (rows.length !== 1) return "not printed once in every round";
+    if (rows.length !== 1) return { line, reason: "not printed once in every round" };
     const [row] = rows;
-    if (row.refused !== null) return row.refused;
-    if (row.dives.length !== stage.to - stage.from + 1) return "row has not a dive for each round";
+    if (row.refused !== null) return { line: row.line, reason: row.refused };
+    if (row.dives.length !== stage.to - stage.from + 1) {
+      return { line: row.line, reason: "row has not a dive for each round" };
+    }
     for (const [at, dive] of row.dives.entries()) {
       sum += hundredths(dive.points);
       dives.push({
@@ -194,11 +202,14 @@ function readEntry(stages: readonly Stage[], name: string): BookletEntry | strin
       });
     }
     if (sum !== hundredths(row.total)) {
-      return `dive points do not add up to the total: ${formatHundredths(sum)} against ${row.total.toFixed(2)}`;
+      return {
+        line: row.line,
+        reason: `dive points do not add up to the total: ${formatHundredths(sum)} against ${row.total.toFixed(2)}`,
+      };
     }
     last = row;
   }
-  if (last === null) return "not printed once in every round";
+  if (last === null) return { line, reason: "not printed once in every round" };
   return {
     line: last.line,
     rank: last.rank,
@@ -232,14 +243,24 @@ export function parseHighDivingStages(text: string): ParsedBooklet | null {
   if (!CREDIT.test(text)) return null;
   const meet: BookletMeet = { name: "", venue: "", startDate: null, endDate: null };
   const problems: BookletProblem[] = [];
-  // The pages that only rank a stage, with no dives, say nothing the dive pages do not.
-  const stages = readStages(text, meet, problems)?.filter((stage) =>
-    stage.rows.some((row) => row.dives.length > 0),
-  );
-  if (stages === undefined || stages.length === 0) return null;
+  const stages = readStages(text, meet, problems);
+  const dived = (stage: Stage): boolean => stage.rows.some((row) => row.dives.length > 0);
+  if (stages === null || !stages.some(dived)) return null;
   const events: BookletEvent[] = [];
-  for (const [title, own] of Map.groupBy(stages, (stage) => stage.event)) {
-    const ordinal = own.toSorted((a, b) => a.from - b.from);
+  for (const [title, printed] of Map.groupBy(stages, (stage) => stage.event)) {
+    const ordinal = printed.filter(dived).sort((a, b) => a.from - b.from);
+    // The pages that only rank a stage say nothing the dive pages of that stage do not.
+    const ranked = printed.filter((stage) => !dived(stage));
+    for (const row of ranked.flatMap((stage) => stage.rows)) {
+      if (row.refused !== null) problems.push({ line: row.line, reason: row.refused });
+    }
+    const unread = ranked.find(
+      (stage) => !ordinal.some((own) => own.from === stage.from && own.to === stage.to),
+    );
+    if (unread !== undefined) {
+      problems.push({ line: unread.line, reason: `event round has no dives: ${title}` });
+      continue;
+    }
     const [first] = ordinal;
     if (ordinal.some((stage, at) => stage.from !== (at === 0 ? 1 : ordinal[at - 1].to + 1))) {
       problems.push({ line: first.line, reason: `event rounds do not follow on: ${title}` });
@@ -254,11 +275,14 @@ export function parseHighDivingStages(text: string): ParsedBooklet | null {
       continue;
     }
     for (const stage of ordinal) checkPoints(stage);
-    const names = new Set(ordinal.flatMap((stage) => stage.rows.map((row) => row.name)));
+    // Every diver any page of the event names: one on no dive page is said, not lost.
+    const named = new Map(
+      printed.flatMap((stage) => stage.rows.map((row) => [row.name, row.line] as const)),
+    );
     const entries: BookletEntry[] = [];
-    for (const name of names) {
-      const entry = readEntry(ordinal, name);
-      if (typeof entry === "string") problems.push({ line: first.line, reason: entry });
+    for (const [name, line] of named) {
+      const entry = readEntry(ordinal, name, line);
+      if ("reason" in entry) problems.push(entry);
       else entries.push(entry);
     }
     if (entries.length === 0) continue;
@@ -273,7 +297,10 @@ export function parseHighDivingStages(text: string): ParsedBooklet | null {
       ageGroup: first.ageGroup,
       apparatus: "high_diving",
       round: null,
-      judges: first.judges,
+      judges: ordinal.reduce<number | null>(
+        (most, stage) => (stage.judges === null ? most : Math.max(most ?? 0, stage.judges)),
+        null,
+      ),
       entries,
     });
   }

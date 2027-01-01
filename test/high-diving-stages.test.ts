@@ -106,4 +106,25 @@ describe("high-diving booklets printed in stages", () => {
       "event rounds do not follow on: Junior Elite Girls",
     ]);
   });
+
+  test("leaves out an event whose ranked last round has no dives, and says a diver on none", () => {
+    // Round 4 is ranked, and its dive page is missing or not read: round 3's places are not final.
+    for (const last of [[], [fourth.replaceAll("M     ", "X     ")]]) {
+      const read = parseBooklet(booklet([first, third, ...last]));
+
+      expect(read.events).toEqual([]);
+      expect(read.problems.map((p) => p.reason)).toContain(
+        "event round has no dives: Junior Elite Girls",
+      );
+    }
+    const extra = page("Junior Elite Girls Round 4", [
+      entry(1, ada, "275.43"),
+      entry(2, bea, "266.00"),
+      entry(3, "HARROW, CY", "10.00"),
+    ]);
+    const read = parseBooklet([cover, extra, first, third, fourth].join("\n\f"));
+
+    expect(read.events[0].entries.map((e) => e.divers[0])).toEqual([ada, bea]);
+    expect(read.problems.map((p) => p.reason)).toContain("not printed once in every round");
+  });
 });
