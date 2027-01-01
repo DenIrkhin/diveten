@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- An event for which a booklet prints no result (blank score sheets only, or a results page printed
+  before the event) is left out instead of stored with every total 0.00. It is listed as printed, not
+  imported, and the stored booklets known to hold such events are read again once.
 - A booklet or calendar the site refuses before saving anything no longer uses up the day's saving
   allowance, so the rest of the day's imports still load.
 - High-diving booklets that print each event round by round are now read: each dive's marks and

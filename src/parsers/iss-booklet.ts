@@ -45,6 +45,9 @@ import { normalizeName } from "../match/names.ts";
 // A score sheet printed unfilled (every dive not performed, total 0) never replaces a printed
 // standings row with a total: the row is the entry. With no sheet of the event filled in and such
 // rows printed, no unfilled sheet is read at all.
+// An event for which the booklet prints no result (every total 0 and no dive performed: blank
+// sheets, or a results page printed before the event) is left out, and reported as printed, not
+// imported unless another event carries its title. It is never read as 0.00.
 // A results page that repeats a roundless title, whose entries name the same divers as that title's
 // earlier pages and print totals above their dives (the prelim carried), starts the event's final:
 // that page and the later pages of the title are read as a new event, round `final` (1.12.0).
@@ -1349,6 +1352,14 @@ export function parseIssBooklet(text: string): ParsedBooklet {
           reason: `${what}: expected ${last.runningTotal.toFixed(2)}, printed ${total.toFixed(2)}`,
         });
       }
+    }
+    // Last, so that the events read above still see it: a final's carry looks up its prelim.
+    if (
+      event.entries.every(
+        (candidate) => candidate.total === 0 && candidate.dives.every((dive) => !dive.performed),
+      )
+    ) {
+      continue;
     }
     parsed.push(event);
   }

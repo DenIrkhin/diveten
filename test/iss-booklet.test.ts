@@ -1161,7 +1161,6 @@ describe("parseIssBooklet on score sheets printed unfilled", () => {
       [2, ["GABARIT, Émilie"], 205, 0],
       [3, ["CALQUE, Félicie"], 198.15, 0],
     ]);
-    expect(problems).toEqual([]);
   });
 
   test("a blank sheet among filled ones leaves that diver's results row", async () => {
@@ -1171,6 +1170,21 @@ describe("parseIssBooklet on score sheets printed unfilled", () => {
       [["ÉPREUVE, Hugo"], 47.1, 0],
       [["ESSAI, Éloi"], 52.2, 2],
     ]);
+  });
+
+  test("an event with no result printed, blank sheets or rows of 0.00, is left out and reported", async () => {
+    const text = await fixtureText("iss-booklet-blank-sheets.txt");
+    const { events, problems } = parseIssBooklet(text);
+    expect(events.map((event) => event.title)).toEqual([
+      "Filles B - Groupe 3 M Finales",
+      "Hommes B - Groupe 3 M Finales",
+    ]);
+    expect(problems).toEqual(
+      ["Filles C - Groupe 1 M Finales", "Garçons C - Groupe 1 M Finales"].map((title) => ({
+        line: lineOf(text, title),
+        reason: `event printed, not imported: ${title}`,
+      })),
+    );
   });
 });
 
