@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- High-diving booklets that print each event round by round are now read: each dive's marks and
+  points, with the place after each round. A diver is stored only when every round's total is the one
+  before plus its dives, and the dive points follow from the marks. Each such meet waits for the
+  owner to check it before it is published.
 - DiveMeets "Event Results" summaries are now read: each event's places, divers, countries and
   totals (no dives are printed). A synchro pair printed by initials is left out.
 - Results booklets made with Dive Live are now read dive by dive: each dive's code, height,
