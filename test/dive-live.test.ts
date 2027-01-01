@@ -139,6 +139,16 @@ describe("Dive Live booklets", () => {
     const unread = parseBooklet(whole.replaceAll("Open      Sample Dive Club          31.20", ""));
     expect(unread.events[0].entries.map((e) => e.total)).toEqual([125.7]);
     expect(unread.problems.map((p) => p.reason)).toContain("unrecognized line");
+    // A dive not read, worth nothing, would leave the total right: its diver is left out.
+    const failed = parseBooklet(
+      whole.replace(
+        "1.80      0.0 0.0 0.0 0.0 0.0     0.00",
+        "1.80      Failed                  0.00",
+      ),
+    );
+    expect(failed.events[0].entries.map((e) => e.total)).toEqual([31.2]);
+    // A dive whose height was lost.
+    expect(reasons(whole.replace("101B 5M 1.30", "101B    1.30"))).toContain("dive has no height");
     // A height with no dive under it.
     expect(
       reasons(whole.replace("                 612B 1.80", "     5M\n                 612B 1.80")),

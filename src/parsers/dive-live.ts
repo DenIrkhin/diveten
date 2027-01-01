@@ -39,6 +39,8 @@ const APPARATUS: Readonly<Record<string, Apparatus>> = {
   "High Dive": "high_diving",
 };
 const ENTRY = /^\s*(\d{1,3})\s+(\S.*?)\s+([A-F] - Group|Open)\s+(\S.*?)\s+(\d{1,4}\.\d{2})$/;
+/** A place, then a name: a line shaped like this is an entry's, whether it is read or not. */
+const ENTRY_LIKE = /^\s*\d{1,3}\s+\p{L}/u;
 // Marks have one decimal, a difficulty and points two: no one of them is read as another.
 const MARKS = String.raw`\d{1,2}\.\d(?!\d)(?:\s+\d{1,2}\.\d(?!\d))+`;
 const CODE_LINE = new RegExp(
@@ -194,10 +196,13 @@ function readBlocks(text: string, meet: BookletMeet, problems: BookletProblem[])
         block.rows.push(row);
         continue;
       }
-      // It can be an entry not read: what follows is no longer the row above's.
       problems.push({ line: no, reason: "unrecognized line" });
-      endRow(no);
-      row = null;
+      // An entry not read ends the row above. Anything else can be a dive of it, even one worth
+      // nothing, which no total would miss.
+      if (ENTRY_LIKE.test(line)) {
+        endRow(no);
+        row = null;
+      } else if (row !== null) row.refused ??= "unrecognized line";
     }
   }
   endRow(block?.line ?? 1);
