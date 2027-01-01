@@ -429,7 +429,9 @@ Migrations live in `db/migrations/*.sql` and are applied before running code:
   database), then `0035_ontario_fcdc_join_all_results` (makes that join where `0034` did not
   because the record that goes holds results of another meet too, as `0028` joins), then
   `0036_blank_sheet_rereads` (marks five stored booklets whose blank score sheets were stored as 0.00,
-  so the next re-read pass reads them again; it changes nothing on an empty database). `0003` adds
+  so the next re-read pass reads them again; it changes nothing on an empty database), then
+  `0037_blank_event_rereads` (marks the stored booklets that held an event with every total 0.00,
+  which the reader now leaves out; it changes nothing on an empty database). `0003` adds
   `meet.results_fingerprint` (NULL until a real parse supplies it) and the `meet_source` table, and
   links every existing meet to its file. `0004` rebuilds `event`, `entry`, `entry_diver` and `dive` to
   allow the `handstand` event kind, the `visitor` entry status and team members past position 1, and
@@ -505,7 +507,7 @@ Migrations live in `db/migrations/*.sql` and are applied before running code:
 
 - **Re-reading stored booklets (the nightly's first pass)**: when `BOOKLET_PARSER_VERSION` (`src/ingest/booklet.ts`,
   now `1.12.0`) rises, stored files keep their older `parser_version` until they are re-read. A migration
-  can also mark listed files for a re-read with no version rise (`0036` does). The nightly
+  can also mark listed files for a re-read with no version rise (`0036` and `0037` do). The nightly
   runner re-reads them on its own (§11); by hand, the same pass is
   `INGEST_TOKEN=$(security find-generic-password -s diveten-ingest-token -w) bun run ingest --reread --api-url https://diveten.com`; once the API application uses Service Auth (§7), add `CF_ACCESS_CLIENT_ID=$(security find-generic-password -s diveten-access-client-id -w)` and `CF_ACCESS_CLIENT_SECRET=$(security find-generic-password -s diveten-access-client-secret -w)` next to `INGEST_TOKEN=$(…)`. Never type the production token on a command line. It reads each
   outdated file from `GET /api/ingest/raw/<sha256>`, checks its SHA-256, parses it and POSTs it with

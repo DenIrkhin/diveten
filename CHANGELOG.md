@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- An event for which a booklet prints no result (blank score sheets only, or a results page printed
+  before the event) is left out instead of stored with every total 0.00. It is listed as printed, not
+  imported, and the stored booklets known to hold such events are read again once.
 - A blank score sheet printed after a results page no longer replaces the results: the printed places
   and totals are stored, without dives, instead of 0.00. The stored booklets known to be affected
   are read again once.

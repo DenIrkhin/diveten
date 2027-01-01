@@ -378,7 +378,8 @@ Parser rules taken from real booklets:
   the same divers, whose totals carry the first page's, as that event's final. A score sheet printed
   unfilled (every dive not performed, total 0) never replaces a standings row that prints a total; this
   was added without a version rise, and migration `0036` marks the stored files it changes for one
-  re-read. The version is
+  re-read. An event with every total 0 and no dive performed is left out; migration `0037` marks the
+  stored files that held one. The version is
   `BOOKLET_PARSER_VERSION` in
   `src/ingest/booklet.ts`; the CLI stamps it on every parse. Unknown lines stay in `problems`.
   The tier mark, the tiered and mixed group codes, and the dive lines with no position letter, a dot
