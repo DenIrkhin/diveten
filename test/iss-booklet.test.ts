@@ -1150,6 +1150,30 @@ describe("parseIssBooklet on an all-zero copy of a final page", () => {
   });
 });
 
+describe("parseIssBooklet on score sheets printed unfilled", () => {
+  test("an event with no sheet filled in reads the results page's rows, not the blank sheets", async () => {
+    const { events, problems } = await fixture("iss-booklet-blank-sheets.txt");
+    const event = eventTitled(events, "Filles B - Groupe 3 M Finales");
+    expect(
+      event.entries.map((entry) => [entry.rank, entry.divers, entry.total, entry.dives.length]),
+    ).toEqual([
+      [1, ["MODÈLE, Denise"], 210.4, 0],
+      [2, ["GABARIT, Émilie"], 205, 0],
+      [3, ["CALQUE, Félicie"], 198.15, 0],
+    ]);
+    expect(problems).toEqual([]);
+  });
+
+  test("a blank sheet among filled ones leaves that diver's results row", async () => {
+    const { events } = await fixture("iss-booklet-blank-sheets.txt");
+    const event = eventTitled(events, "Hommes B - Groupe 3 M Finales");
+    expect(event.entries.map((entry) => [entry.divers, entry.total, entry.dives.length])).toEqual([
+      [["ÉPREUVE, Hugo"], 47.1, 0],
+      [["ESSAI, Éloi"], 52.2, 2],
+    ]);
+  });
+});
+
 describe("parseIssBooklet on `Combiné` rankings", () => {
   test("drops a ranking that repeats the women's and men's events of its group and apparatus", async () => {
     const { events, problems } = await fixture("iss-booklet-combine.txt");
