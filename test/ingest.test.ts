@@ -982,6 +982,19 @@ describe("ingest sources discovery and download", () => {
     ]);
   });
 
+  test("discoverPdfs leaves out a file whose results another file gives", async () => {
+    const repeated = "/s/Tableau-des-resultats-et-delegations-2026.xlsx";
+    const http = injectedHttp(
+      () =>
+        new Response(
+          `<a href="${repeated}">Résultats</a><a href="/s/Resultats-exemple.xlsx">Résultats</a>`,
+          { headers: { "content-type": "text/html" } },
+        ),
+    );
+    const urls = await discoverPdfs(["https://www.plongeon.qc.ca/saison-fictive"], false, http);
+    expect(urls).toEqual(["https://www.plongeon.qc.ca/s/Resultats-exemple.xlsx"]);
+  });
+
   test("calendar parser reads a made-up season page", async () => {
     const html = `<html><body><div class="sqs-html-content">
       <h1>SAISON 2026-2027</h1><p class="" data-rte-preserve-empty="true"></p>
