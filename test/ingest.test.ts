@@ -1180,7 +1180,7 @@ describe("ingest sources discovery and download", () => {
     }
   });
 
-  test("runIngest pairs names across the pages of its fresh-state read, and rejects when candidate POST returns non-2xx", async () => {
+  test("runIngest pairs names across the pages of its fresh-state read; a candidate POST that may have written rejects, a refused one fails the pass", async () => {
     const pdfBytes = Buffer.from("%PDF-1.4\n%synthetic\n%%EOF");
     const hasher = new Bun.CryptoHasher("sha256");
     hasher.update(pdfBytes);
@@ -1291,8 +1291,8 @@ describe("ingest sources discovery and download", () => {
         ],
         { http: { retryDelaysMs: [1, 1], sleep } },
       );
-      // The unreadable booklet and the refused pairs.
-      expect(refused).toMatchObject({ failed: 2, candidatesInserted: 0 });
+      // Only the unreadable booklet counts as failed: the refused pairs are no booklet.
+      expect(refused).toMatchObject({ failed: 1, pairingRefused: true, candidatesInserted: 0 });
     } finally {
       if (origEnv !== undefined) process.env.INGEST_TOKEN = origEnv;
       else delete process.env.INGEST_TOKEN;
