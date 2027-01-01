@@ -1,4 +1,5 @@
 import type { ParsedBooklet } from "../domain/types.ts";
+import { parseDiveLive } from "./dive-live.ts";
 import { parseDiveSheets } from "./dive-sheets.ts";
 import { parseIssBooklet } from "./iss-booklet.ts";
 import { parseRegionalTables } from "./regional-tables.ts";
@@ -13,6 +14,9 @@ const BOOKLET_CREDIT = /\bISS (?:Meet Management Suite|MMS)\b|\bDV Scoring Manag
 export function parseBooklet(text: string): ParsedBooklet {
   const booklet = parseIssBooklet(text);
   if (booklet.events.length > 0 || BOOKLET_CREDIT.test(text)) return booklet;
+  // Dive Live prints the dive pages with their own columns, read by its own reader.
+  const live = parseDiveLive(text);
+  if (live !== null) return live;
   // A summary with a column for each round is only read by its own reader, which checks every sum.
   const rounds = parseRoundTotals(text);
   if (rounds !== null) return rounds;

@@ -1,6 +1,12 @@
 # Changelog
 
 ## Unreleased
+- Results booklets made with Dive Live are now read dive by dive: each dive's code, height,
+  difficulty, marks and points, with the totals and places. A row is stored only when its dive points
+  follow from its marks and add up to the printed total, and the ranking page prints the same place
+  and total. When an event is printed twice under one title, the copy that only repeats part of its
+  dives is left out, and two identical copies are both left out and reported. Each such meet waits
+  for the owner to check it before it is published.
 - Quebec's hand-made regional finals and selections that print a column or a list for each board are
   read: one result a board, and the summed total is not stored. Where a table prints no place for a
   board, the places follow that board's scores. Two small Mauricie lists are read too: one with a
