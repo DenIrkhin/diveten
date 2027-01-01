@@ -1,6 +1,7 @@
 import type { ParsedBooklet } from "../domain/types.ts";
 import { parseDiveLive } from "./dive-live.ts";
 import { parseDiveSheets } from "./dive-sheets.ts";
+import { parseDiveMeetsResults } from "./divemeets-results.ts";
 import { parseIssBooklet } from "./iss-booklet.ts";
 import { parseResultList } from "./result-list.ts";
 import { parseRoundTotals } from "./round-totals.ts";
@@ -16,6 +17,8 @@ export function parseBooklet(text: string): ParsedBooklet {
   // Dive Live prints the dive pages with their own columns, read by its own reader.
   const live = parseDiveLive(text);
   if (live !== null) return live;
+  const summary = parseDiveMeetsResults(text);
+  if (summary !== null) return summary;
   // A summary with a column for each round is only read by its own reader, which checks every sum.
   const rounds = parseRoundTotals(text);
   if (rounds !== null) return rounds;

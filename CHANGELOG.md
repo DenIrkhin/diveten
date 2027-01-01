@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- DiveMeets "Event Results" summaries are now read: each event's places, divers, countries and
+  totals (no dives are printed). A synchro pair printed by initials is left out.
 - Results booklets made with Dive Live are now read dive by dive: each dive's code, height,
   difficulty, marks and points, with the totals and places. A row is stored only when its dive points
   follow from its marks and add up to the printed total, and the ranking page prints the same place
