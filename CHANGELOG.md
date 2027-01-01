@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- A booklet or calendar the site refuses before saving anything no longer uses up the day's saving
+  allowance, so the rest of the day's imports still load.
 - Five 1997 to 1999 international meets load: synchro partners whose booklet prints one surname for
   both are kept as two divers. The site had refused each of those booklets whole.
 - An import's log now says why the site refused a booklet or another write, not only its error
