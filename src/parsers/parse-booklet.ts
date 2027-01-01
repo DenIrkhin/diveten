@@ -2,6 +2,7 @@ import type { ParsedBooklet } from "../domain/types.ts";
 import { parseDiveLive } from "./dive-live.ts";
 import { parseDiveSheets } from "./dive-sheets.ts";
 import { parseIssBooklet } from "./iss-booklet.ts";
+import { parseRegionalTables } from "./regional-tables.ts";
 import { parseResultList } from "./result-list.ts";
 import { parseRoundTotals } from "./round-totals.ts";
 
@@ -21,6 +22,9 @@ export function parseBooklet(text: string): ParsedBooklet {
   if (rounds !== null) return rounds;
   const list = parseResultList(text);
   if (list.events.length > 0) return list;
+  // Regional tables with a column or a list per board, read whole or not at all.
+  const tables = parseRegionalTables(text);
+  if (tables !== null) return tables;
   // Dive-by-dive pages of other software, tried only on a file no reader above takes a result from.
   const sheets = parseDiveSheets(text);
   if (sheets !== null && (sheets.events.length > 0 || list.problems.length === 0)) return sheets;
