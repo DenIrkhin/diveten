@@ -585,6 +585,10 @@ describe("Waiting pairs", () => {
     expect(page.count.textContent).toBe("35,323");
     expect(page.list.children[0]?.textContent).toBe("1 of 35,323 shown");
     expect(page.list.children).toHaveLength(2);
+    // A held pair's score is a mark, not a likeness: only the other cards show one.
+    const isScore = (n: FakeElement) => n.className === "candidate-score";
+    expect(findAll(page.heldList, isScore)).toHaveLength(0);
+    expect(findAll(page.list, isScore)).toHaveLength(1);
   });
 
   test("with no held pair open, their section is hidden", async () => {

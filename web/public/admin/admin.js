@@ -1458,18 +1458,21 @@ async function loadStatus() {
   }
 }
 
-function buildCandidateCard(c) {
+/** One waiting pair; `scored` shows its similarity. A held pair's score is only the import's mark. */
+function buildCandidateCard(c, scored = true) {
   const card = document.createElement("div");
   card.className = "candidate-card";
   card.setAttribute("data-candidate-id", c.id);
 
-  const header = document.createElement("div");
-  header.className = "candidate-header";
-  const scoreSpan = document.createElement("span");
-  scoreSpan.className = "candidate-score";
-  scoreSpan.textContent = similarityText(c.score);
-  header.appendChild(scoreSpan);
-  card.appendChild(header);
+  if (scored) {
+    const header = document.createElement("div");
+    header.className = "candidate-header";
+    const scoreSpan = document.createElement("span");
+    scoreSpan.className = "candidate-score";
+    scoreSpan.textContent = similarityText(c.score);
+    header.appendChild(scoreSpan);
+    card.appendChild(header);
+  }
   if (c.doubts.length > 0) card.appendChild(buildDoubts(c.doubts));
 
   const form = document.createElement("fieldset");
@@ -1559,7 +1562,7 @@ function buildCandidateCard(c) {
 }
 
 /** One section's waiting pairs, `total` with those not shown: its count, then its cards. */
-function renderPairs(countId, listId, pairs, total) {
+function renderPairs(countId, listId, pairs, total, scored) {
   const countEl = document.getElementById(countId);
   const listEl = document.getElementById(listId);
   if (countEl) countEl.textContent = NUMBER_FORMATTER.format(total);
@@ -1582,7 +1585,7 @@ function renderPairs(countId, listId, pairs, total) {
     listEl.appendChild(shown);
   }
   for (const c of pairs) {
-    listEl.appendChild(buildCandidateCard(c));
+    listEl.appendChild(buildCandidateCard(c, scored));
   }
 }
 
@@ -1598,12 +1601,13 @@ async function loadState() {
     // 1. Render candidates; the section for the held pairs shows only while some are open.
     const heldSection = document.getElementById("held-section");
     if (heldSection) heldSection.hidden = state.counts.held === 0;
-    renderPairs("held-count", "held-list", state.held, state.counts.held);
+    renderPairs("held-count", "held-list", state.held, state.counts.held, false);
     renderPairs(
       "candidates-count",
       "candidates-list",
       state.candidates,
       state.counts.open - state.counts.held,
+      true,
     );
 
     // 2. Render club options
