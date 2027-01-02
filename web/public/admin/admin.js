@@ -717,6 +717,54 @@ const MERGE_TIME_FORMATTER = new Intl.DateTimeFormat(PAGE_LOCALE, {
   timeStyle: "short",
 });
 
+/** The admin text key for each reason to check a merge or a waiting pair. */
+const DOUBT_TEXT_KEYS = {
+  first_names: "doubtFirstNames",
+  family_names: "doubtFamilyNames",
+  clubs: "doubtClubs",
+  ages: "doubtAges",
+};
+
+/** One short label per reason. */
+function buildDoubts(doubts) {
+  const row = document.createElement("div");
+  row.className = "dup-doubts";
+  for (const doubt of doubts) {
+    const badge = document.createElement("span");
+    badge.className = "badge badge-review";
+    badge.textContent = T[DOUBT_TEXT_KEYS[doubt]];
+    row.appendChild(badge);
+  }
+  return row;
+}
+
+/** "Age groups: C - Group (2023, 2024); B - Group (2026)". */
+function ageGroupsText(ageGroups) {
+  const ages = ageGroups
+    .map(({ group, years }) => (years.length ? `${group} (${years.join(", ")})` : group))
+    .join("; ");
+  return fmt(T.ageGroupsLine, { ages: ages || T.none });
+}
+
+/** One side of a merge: which record it was, its name, clubs and age groups. */
+function buildMergeSide(role, name, side) {
+  const box = document.createElement("div");
+  box.className = "dup-side";
+  const lines = [
+    ["dup-role", role],
+    ["item-name", name],
+    ["dup-clubs", fmt(T.clubsLine, { clubs: side.clubs.join(", ") || T.none })],
+    ["dup-ages", ageGroupsText(side.ageGroups)],
+  ];
+  for (const [className, text] of lines) {
+    const line = document.createElement("div");
+    line.className = className;
+    line.textContent = text;
+    box.appendChild(line);
+  }
+  return box;
+}
+
 function renderMerges(merges) {
   const listEl = document.getElementById("merges-list");
   if (!listEl) return;
@@ -728,28 +776,35 @@ function renderMerges(merges) {
     listEl.appendChild(emptyMsg);
     return;
   }
+  const summary = document.createElement("p");
+  summary.className = "section-desc";
+  summary.textContent = fmt(T.mergesToCheck, {
+    count: merges.filter((merge) => merge.doubts.length > 0).length,
+    total: merges.length,
+  });
+  listEl.appendChild(summary);
   const list = document.createElement("ul");
   list.className = "item-list";
   for (const merge of merges) {
     const item = document.createElement("li");
-    item.className = "item-row";
+    item.className = "item-row merge-row";
     item.setAttribute("data-merge-id", String(merge.id));
 
     const text = document.createElement("div");
     text.className = "item-text";
-    const line = document.createElement("div");
-    line.className = "item-name";
-    line.textContent = fmt(T.mergeLine, {
-      discarded: merge.discardedName,
-      kept: merge.keptName ?? T.diverGone,
-    });
+    if (merge.doubts.length > 0) text.appendChild(buildDoubts(merge.doubts));
+    const sides = document.createElement("div");
+    sides.className = "dup-sides";
+    sides.appendChild(buildMergeSide(T.mergedRecord, merge.discardedName, merge.discarded));
+    sides.appendChild(buildMergeSide(T.keptRecord, merge.keptName ?? T.diverGone, merge.kept));
     const when = document.createElement("div");
     when.className = "item-meta";
     const mergedAt = new Date(merge.mergedAt);
-    when.textContent = Number.isNaN(mergedAt.getTime())
+    const time = Number.isNaN(mergedAt.getTime())
       ? String(merge.mergedAt)
       : MERGE_TIME_FORMATTER.format(mergedAt);
-    text.appendChild(line);
+    when.textContent = fmt(T.mergedAtLine, { time });
+    text.appendChild(sides);
     text.appendChild(when);
 
     const actions = document.createElement("div");
@@ -930,6 +985,14 @@ function aliasLabel(alias) {
     sex: alias.sex,
     clubs: alias.clubs.join(", ") || T.none,
   });
+}
+
+/** Adds a candidate side's age groups under its name. */
+function appendAgeGroups(labelEl, alias) {
+  const line = document.createElement("span");
+  line.className = "choice-meet";
+  line.textContent = ageGroupsText(alias.ageGroups);
+  labelEl.append(document.createElement("br"), line);
 }
 
 /** Adds "Latest meet: <name>, <dates>" under a candidate side when the diver has a meet. */
@@ -1407,6 +1470,7 @@ function buildCandidateCard(c) {
   scoreSpan.textContent = similarityText(c.score);
   header.appendChild(scoreSpan);
   card.appendChild(header);
+  if (c.doubts.length > 0) card.appendChild(buildDoubts(c.doubts));
 
   const form = document.createElement("fieldset");
   form.className = "candidate-choices";
@@ -1424,6 +1488,7 @@ function buildCandidateCard(c) {
   const labelA = document.createElement("span");
   labelA.className = "choice-label";
   labelA.textContent = aliasLabel(c.aliasA);
+  appendAgeGroups(labelA, c.aliasA);
   appendLatestMeet(labelA, c.aliasA);
   optA.appendChild(radioA);
   optA.appendChild(labelA);
@@ -1437,6 +1502,7 @@ function buildCandidateCard(c) {
   const labelB = document.createElement("span");
   labelB.className = "choice-label";
   labelB.textContent = aliasLabel(c.aliasB);
+  appendAgeGroups(labelB, c.aliasB);
   appendLatestMeet(labelB, c.aliasB);
   optB.appendChild(radioB);
   optB.appendChild(labelB);

@@ -235,7 +235,16 @@ export type AdminKey =
   | "mergesTitle"
   | "mergesDesc"
   | "noMerges"
-  | "mergeLine"
+  | "mergedRecord"
+  | "keptRecord"
+  | "mergedAtLine"
+  | "mergesToCheck"
+  | "clubsLine"
+  | "ageGroupsLine"
+  | "doubtFirstNames"
+  | "doubtFamilyNames"
+  | "doubtClubs"
+  | "doubtAges"
   | "diverGone"
   | "undo"
   | "yesUndo"
@@ -526,9 +535,18 @@ export const ADMIN_TEXT: Record<Lang, Record<AdminKey, string>> = {
     noClubs: "Aucun club stocké.",
     mergesTitle: "Fusions récentes",
     mergesDesc:
-      "Toutes les fusions de plongeurs, automatiques ou faites à la main, des plus récentes aux plus anciennes. Annuler une fusion rend au plongeur fusionné son nom, ses résultats et son statut, et rouvre les candidats que la fusion avait fermés. Les fusions faites avant cette version n’y figurent pas.",
+      "Toutes les fusions de plongeurs, automatiques ou faites à la main\u00A0: les douteuses d’abord, puis les autres, des plus récentes aux plus anciennes. Annuler une fusion rend au plongeur fusionné son nom, ses résultats et son statut, et rouvre les candidats que la fusion avait fermés. Les fusions faites avant cette version n’y figurent pas.",
     noMerges: "Aucune fusion récente.",
-    mergeLine: "{discarded} fusionné dans {kept}",
+    mergedRecord: "Fiche fusionnée",
+    keptRecord: "Fiche conservée",
+    mergedAtLine: "Fusionnées le {time}",
+    mergesToCheck: "Fusions à vérifier en premier\u00A0: {count} sur {total}.",
+    clubsLine: "Clubs\u00A0: {clubs}",
+    ageGroupsLine: "Groupes d’âge\u00A0: {ages}",
+    doubtFirstNames: "Prénoms différents",
+    doubtFamilyNames: "Noms de famille différents",
+    doubtClubs: "Clubs différents",
+    doubtAges: "Groupes d’âge trop éloignés",
     diverGone: "(plongeur supprimé)",
     undo: "Annuler la fusion",
     yesUndo: "Oui, annuler",
@@ -821,9 +839,18 @@ export const ADMIN_TEXT: Record<Lang, Record<AdminKey, string>> = {
     noClubs: "No stored clubs.",
     mergesTitle: "Recent merges",
     mergesDesc:
-      "Every diver merge, automatic or by hand, newest first. Undoing one gives the merged diver back their name, results and status, and reopens the candidates the merge closed. Merges made before this version are not listed.",
+      "Every diver merge, automatic or by hand: doubtful ones first, then the rest, newest first. Undoing one gives the merged diver back their name, results and status, and reopens the candidates the merge closed. Merges made before this version are not listed.",
     noMerges: "No recent merges.",
-    mergeLine: "{discarded} merged into {kept}",
+    mergedRecord: "Merged record",
+    keptRecord: "Kept record",
+    mergedAtLine: "Merged {time}",
+    mergesToCheck: "Merges to check first: {count} of {total}.",
+    clubsLine: "Clubs: {clubs}",
+    ageGroupsLine: "Age groups: {ages}",
+    doubtFirstNames: "First names differ",
+    doubtFamilyNames: "Family names differ",
+    doubtClubs: "Different clubs",
+    doubtAges: "Age groups far apart",
     diverGone: "(diver removed)",
     undo: "Undo merge",
     yesUndo: "Yes, undo",

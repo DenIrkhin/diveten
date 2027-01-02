@@ -365,8 +365,10 @@ Migrations live in `db/migrations/*.sql` and are applied before running code:
   also undoes everything written since).
   After the deploy, `bun scripts/d1-backup.ts report` reads the live database and prints how many
   rows each data fix changed; every Ontario meet by date and name, with its result count and whether it
-  is published; how many of the listed Ontario booklets are stored; and one yes or no for a watched
-  athlete, matched by a code keyed with `DIVETEN_PAGE_CODE_KEY` (left out without the secret).
+  is published; how many of the listed Ontario booklets are stored; one yes or no for a watched
+  athlete, matched by a code keyed with `DIVETEN_PAGE_CODE_KEY` (left out without the secret); and
+  how many athletes of the listed booklets are otherwise known only outside Ontario, visiting clubs'
+  athletes counted apart. A read that fails names D1's numeric error code, when there is one.
   Before the migration step it validates the Access variables, including a distinct admin AUD in
   separate mode, so a bad variable stops the deploy with production untouched.
   It runs on every push to `main`. A manual run needs `main` too: the job's `if` skips any other
@@ -611,7 +613,7 @@ Nightly ingestion runs on Formik via `scripts/nightly.ts` from a pinned `omp` ch
 Access the owner-only admin interface across five pages under `https://diveten.com`:
 
 - **Compétitions / Meets** (`/admin`, also `/admin/`): publish or unpublish stored meets one at a time or up to 100 at once (filter by status and season, tick rows or paste a list of slugs), and edit a meet's name, venue, city, dates and level; a meet whose checks name divers, clubs, duplicates, events, results or twin meets has a Voir le détail / Show details button that lists them.
-- **Doublons / Duplicates** (`/admin/matches`): review, merge, or reject open duplicate-diver candidates, and undo any diver merge, automatic ones included; each candidate shows both spellings, each diver's clubs and latest meet. When an action is refused, for example a candidate already merged in another tab, the page says why in its language and reloads the list. Opening `/admin/matches?candidate=<id>` scrolls to that duplicate and outlines it, or says it is no longer open.
+- **Doublons / Duplicates** (`/admin/matches`): review, merge, or reject open duplicate-diver candidates, and undo any diver merge, automatic ones included. Each candidate and each merge shows both sides with their names, clubs and age groups with years; a candidate also shows each diver's latest meet, a merge its time. Doubtful ones come first with the reason: first or family names that differ by more than spelling (accents, hyphens, apostrophes, doubled letters and reversed order are spelling), different clubs, or age groups that fit no one birth year. The merges are then newest first, the candidates by similarity. When an action is refused, for example a candidate already merged in another tab, the page says why in its language and reloads the list. Opening `/admin/matches?candidate=<id>` scrolls to that duplicate and outlines it, or says it is no longer open.
 - **Clubs** (`/admin/clubs`): merge a source club into a target club, and rename a club. Opening `/admin/clubs?club=<id>` scrolls to that club and outlines it, or says it no longer exists.
 - **Plongeurs / Divers** (`/admin/divers`): search divers, rename a diver, hide or unhide a diver, and merge a diver into another (Fusionner dans… / Merge into…).
 - **État / Status** (`/admin/status`): the last 14 UTC days of ingest requests as the Worker received them, today's enforcement counter against the Worker's daily limit of 1,000,000 rows (the counter, not the audit total of the day rows), when the calendar last changed and was last checked, each booklet's parse problems, and each athlete a re-read hid, with Keep hidden and Unhide buttons.

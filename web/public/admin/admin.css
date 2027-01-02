@@ -618,6 +618,46 @@ body:has(#meets-bulk-bar:not([hidden])) .toast-stack {
   gap: 0.75rem;
 }
 
+/* Reasons to check, and the two sides of a merge */
+.dup-doubts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-bottom: 0.5rem;
+}
+
+.dup-doubts .badge {
+  white-space: normal;
+}
+
+/* Hundreds of merges: a row off screen is not laid out. Laying out that way also clips a row to its
+   box, so the padding leaves room for a button's focus ring. */
+.item-row.merge-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 13rem;
+  padding-inline: 4px;
+  margin-inline: -4px;
+}
+
+.dup-sides {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr));
+  gap: 0.5rem 1rem;
+  margin-bottom: 0.35rem;
+  font-size: 0.9rem;
+}
+
+.dup-side {
+  min-width: 0;
+}
+
+.dup-role {
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+}
+
 /* Forms */
 .merge-form {
   display: flex;

@@ -3,7 +3,7 @@
 // diver's and a club's is the club's home. Names are matched within one province only, so
 // same-named divers or clubs of two provinces stay two records.
 
-import { normalizeClub } from "../match/clubs.ts";
+import { normalizeClub, withoutTierMark } from "../match/clubs.ts";
 
 export const PROVINCES = ["QC", "ON", "BC", "AB", "SK", "MB", "NL"] as const;
 export type Province = (typeof PROVINCES)[number];
@@ -109,6 +109,15 @@ const HOME_BY_CLUB: ReadonlyMap<string, Province> = new Map(
 export function clubHome(rawClub: string): Province | null {
   const first = normalizeClub(rawClub).split(",")[0].replace("(CAN)", "").trim();
   return HOME_BY_CLUB.get(first) ?? null;
+}
+
+/**
+ * The home province an entry's club label gives one diver, as matching reads it: null for a club
+ * DiveTen does not know, and for a label naming two clubs (a synchro pair), which says nothing
+ * about one diver's home.
+ */
+export function entryClubHome(label: string): Province | null {
+  return label.includes(",") ? null : clubHome(withoutTierMark(label));
 }
 
 // A national or international meet, wherever it is held. World and FINA meets are international by
