@@ -62,8 +62,10 @@ fake credentials remains allowed.
 
 ## Divers' records
 
-Never merge or split divers' records, by a code change (a database migration included) or by hand,
-without the owner's yes to the list of those records.
+Never merge or split divers' records, by a code change (a database migration, or a matching rule
+loosened so that the import merges more) or by hand, without the owner's yes to the list of those
+records. The list names athletes, some of them children: keep it under the ignored `temp/` folder,
+never in this repository, a pull request or a log.
 
 ## Check the rendered result
 
