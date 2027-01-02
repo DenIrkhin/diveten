@@ -72,6 +72,7 @@ interface SideState {
 }
 
 interface State {
+  counts: { open: number };
   candidates: Array<{
     id: string;
     doubts: DuplicateDoubt[];
@@ -146,8 +147,8 @@ describe("the Duplicates page's data", () => {
     });
     expect(res.status).toBe(200);
   };
-  const state = async () => {
-    const res = await worker.fetch("/admin/api/state", {
+  const state = async (query = "") => {
+    const res = await worker.fetch(`/admin/api/state${query}`, {
       headers: { "cf-access-jwt-assertion": await jwtIssuer.signToken() },
     });
     return (await res.json()) as State;
@@ -188,6 +189,32 @@ describe("the Duplicates page's data", () => {
       clubs: [CLUB_C],
       ageGroups: [{ group: "A - Group", years: [2005] }],
     });
+  });
+
+  test("carries the 200 best waiting pairs and the linked one, and counts them all", async () => {
+    await worker.db
+      .prepare(
+        `INSERT INTO diver_alias (id, diver_id, raw_name, normalized)
+         SELECT 'extra-' || value, ?1, 'EXTRA, ' || value, 'extra, ' || value FROM json_each(?2)`,
+      )
+      .bind(diverIdOf(1), JSON.stringify([...Array(10).keys()]))
+      .run();
+    // 205 pairs; the first five by id score lowest.
+    await worker.db
+      .prepare(
+        `INSERT INTO merge_candidate (id, alias_a, alias_b, score, status)
+         SELECT printf('pair-%03d', n), a, b, CASE WHEN n <= 5 THEN 0.6 ELSE 0.8 END, 'open'
+         FROM (SELECT x.id AS a, y.id AS b, row_number() OVER (ORDER BY x.id, y.id) AS n
+               FROM diver_alias x JOIN diver_alias y ON x.id < y.id) WHERE n <= 205`,
+      )
+      .run();
+    const best = [...Array(200).keys()].map((i) => `pair-${String(i + 6).padStart(3, "0")}`);
+    const ids = (reply: State) => reply.candidates.map((c) => c.id).sort();
+
+    const plain = await state();
+    expect(plain.counts.open).toBe(205);
+    expect(ids(plain)).toEqual(best);
+    expect(ids(await state("?candidate=pair-001"))).toEqual(["pair-001", ...best]);
   });
 
   test("shows both sides of a waiting pair, doubtful pairs before a higher score", async () => {

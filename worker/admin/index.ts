@@ -83,6 +83,9 @@ function isIsoDate(value: string): boolean {
 
 const MAX_BULK_SLUGS = 100;
 
+/** The most waiting pairs the Duplicates page shows; more would keep it from loading. */
+const MAX_SHOWN_PAIRS = 200;
+
 /** 1 to 100 distinct meet slugs, or why they are refused. */
 function parseSlugList(value: unknown): string[] | string {
   if (!Array.isArray(value) || value.length < 1 || value.length > MAX_BULK_SLUGS) {
@@ -205,7 +208,8 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
       if (row.status === "rejected") counts.rejected = Number(row.count);
     }
 
-    // Open candidates
+    // The open candidates with the highest scores, and the one a Meets check links to
+    const linkedCandidate = url.searchParams.get("candidate") ?? "";
     const openCandidates = await db
       .selectFrom("merge_candidate as c")
       .innerJoin("diver_alias as da", "da.id", "c.alias_a")
@@ -213,6 +217,22 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
       .innerJoin("diver_alias as db_alias", "db_alias.id", "c.alias_b")
       .innerJoin("diver as d_b", "d_b.id", "db_alias.diver_id")
       .where("c.status", "=", "open")
+      .where((eb) =>
+        eb.or([
+          eb(
+            "c.id",
+            "in",
+            eb
+              .selectFrom("merge_candidate")
+              .select("id")
+              .where("status", "=", "open")
+              .orderBy("score", "desc")
+              .orderBy("id", "asc")
+              .limit(MAX_SHOWN_PAIRS),
+          ),
+          eb("c.id", "=", linkedCandidate),
+        ]),
+      )
       .select([
         "c.id as candidateId",
         "c.score",

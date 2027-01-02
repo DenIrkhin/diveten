@@ -10,12 +10,15 @@
 //   4. applies the pending migrations to the copy, and fails when a data fix (*_data_fixes.sql)
 //      would give a result to another athlete, or split or join athletes.
 // `report` prints, after the migrations, how many rows the data fixes changed on the live database,
-// and what Ontario's opening is checked on: its meets, and whether one athlete is listed.
+// and what Ontario's opening is checked on: its meets, and whether one athlete is listed. It also
+// counts the published meets outside what was opened and the merges the Duplicates page doubts,
+// and gives each of those merges a line: its date, why, and its score.
 // With the province split (0023) pending, `check` also prints, on the copy, the numbers the split
 // changes or must keep, and `report` prints them again on the live database.
-// The repository and its logs are public: this prints numbers, codes and meet names only, never a
-// row, a person's name or initials, what wrangler said (an export prints a download address; of a
-// failed command only D1's numeric error code is printed) or what SQLite said.
+// The repository and its logs are public: this prints numbers, dates, codes, fixed words and meet
+// names only, never a person's name, initials or id, what wrangler said (an export prints a
+// download address; of a failed command only D1's numeric error code is printed) or what SQLite
+// said.
 import { Database } from "bun:sqlite";
 import {
   copyFileSync,
@@ -27,11 +30,28 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { entryClubHome } from "../src/domain/province.ts";
+import {
+  DEFAULT_PROVINCE,
+  entryClubHome,
+  isNationalMeet,
+  PROVINCES,
+} from "../src/domain/province.ts";
+import type { Sex } from "../src/domain/types.ts";
 import { ONTARIO_BOOKLETS } from "../src/ingest/source-pages.ts";
+import { sameFrenchName } from "../src/match/french.ts";
 import { normalizeName } from "../src/match/names.ts";
+import { type AthleteEntry, athleteDoubt, athleteNameRelation } from "../src/match/same-athlete.ts";
+import {
+  doubtfulFirst,
+  duplicateDoubts,
+  mergeSides,
+  type SideEntry,
+} from "../worker/admin/duplicates.ts";
 
 const DATABASE = "diveten";
+
+/** Since then nothing was to be merged before the owner had seen the list. */
+const MERGES_PROMISED_AT = "2026-12-23T21:21:00.000Z";
 
 /**
  * One athlete checked before Ontario opens, by name as a code keyed like the page codes, and the
@@ -475,8 +495,8 @@ async function reportMeets(deps: Deps): Promise<void> {
  * by the clubs on their listed results: visiting clubs' athletes, and Ontario or unknown clubs', who
  * are the ones to look into. Neither count is a fault by itself: a Quebec or national booklet read
  * after the Ontario one, or a merge, can rightly leave either on such a record. Only the records with
- * a listed result are read, each through its own results. The heaviest read of the report, so it
- * runs last.
+ * a listed result are read, each through its own results. A heavy read, so only the merge counts,
+ * which are heavier, run after it.
  */
 async function reportJoins(deps: Deps): Promise<void> {
   const athletes = await remoteRows(
@@ -568,12 +588,186 @@ async function reportDataFixes(deps: Deps): Promise<void> {
   }
 }
 
+/** `QC 1, ON 2` for the named provinces, in their fixed order. */
+function byProvince(provinces: readonly string[], meets: Row[]): string {
+  return provinces
+    .map((province) => `${province} ${meets.filter((meet) => meet.province === province).length}`)
+    .join(", ");
+}
+
+/**
+ * Published meets of the provinces not opened beyond Quebec and Ontario, apart from those public
+ * before the provinces existed, and published meets from before 2010. Counts only.
+ */
+async function reportPublished(deps: Deps): Promise<void> {
+  const meets = await remoteRows(
+    deps,
+    "published meets",
+    `SELECT province, name, COALESCE(start_date, end_date) AS day, kept_public AS kept
+     FROM meet WHERE published = 1`,
+  );
+  const others = PROVINCES.filter((province) => province !== DEFAULT_PROVINCE && province !== "ON");
+  const added = meets.filter((meet) => meet.kept !== 1 && others.some((p) => p === meet.province));
+  const provincial = added.filter((meet) => !isNationalMeet(String(meet.name)));
+  deps.log(
+    `published meets outside Quebec and Ontario, not public before the provinces: ${added.length} (national by name: ${added.length - provincial.length}; the rest: ${byProvince(others, provincial)})`,
+  );
+  const old = meets.filter((meet) => meet.day !== null && String(meet.day) < "2010-01-01");
+  deps.log(
+    `published meets dated before 2010: ${old.length} (${byProvince(PROVINCES, old)}); published with no date: ${meets.filter((meet) => meet.day === null).length}`,
+  );
+}
+
+/** `2026-12-26`: the Toronto day of a stored instant. */
+const torontoDay = (instant: string) =>
+  new Date(instant).toLocaleDateString("en-CA", { timeZone: "America/Toronto" });
+
+/** One result of a merged record, as the page's rule and the import's own read it. */
+type MergedEntry = SideEntry & AthleteEntry & { diverId: string; province: string };
+
+/**
+ * True when the import's checks on a pair still let this merge through on today's results, so a
+ * doubt the page raises is the page's alone. As the import does, it reads the pair's two stored
+ * names (`a_…`, `b_…` of the merge's row), not the names the records show.
+ */
+function importPasses(merge: Row, a: MergedEntry[], b: MergedEntry[]): boolean {
+  if (merge.a_name === null || merge.b_name === null || merge.a_province !== merge.b_province) {
+    return false;
+  }
+  const relation = sameFrenchName(String(merge.a_normalized), String(merge.b_normalized))
+    ? "same"
+    : athleteNameRelation(String(merge.a_name), String(merge.b_name));
+  const provinces = new Set(a.map((entry) => entry.province));
+  const apart =
+    provinces.size > 0 && b.length > 0 && !b.some((entry) => provinces.has(entry.province));
+  return (
+    relation !== null &&
+    !apart &&
+    athleteDoubt(
+      relation,
+      { sex: merge.discarded_sex as Sex, entries: a },
+      { sex: merge.kept_sex as Sex, entries: b },
+    ) === null
+  );
+}
+
+/**
+ * Diver merges the Duplicates page puts on top, by that page's own rule, and the pairs waiting
+ * there. Counts, and each doubtful merge's date, reasons and score; no name or id. The heaviest read
+ * of the report, so it runs last.
+ */
+async function reportMerges(deps: Deps): Promise<void> {
+  const [open] = await remoteRows(
+    deps,
+    "waiting pairs",
+    "SELECT COUNT(*) AS n FROM merge_candidate WHERE status = 'open'",
+  );
+  const waiting = Number(open?.n);
+  const rows = await remoteRows(
+    deps,
+    "diver merges",
+    `SELECT u.id, u.merged_at, u.kept_id, k.display_name AS kept_name, u.discarded_id,
+       u.discarded_name, u.discarded_sex, u.kept_sex, u.alias_ids, c.score,
+       x.raw_name AS a_name, x.normalized AS a_normalized, x.province AS a_province,
+       y.raw_name AS b_name, y.normalized AS b_normalized, y.province AS b_province
+     FROM diver_merge_undo u LEFT JOIN diver k ON k.id = u.kept_id
+       LEFT JOIN merge_candidate c ON c.id = u.candidate_id
+       LEFT JOIN diver_alias x ON x.id = c.alias_a
+       LEFT JOIN diver_alias y ON y.id = c.alias_b
+     ORDER BY u.id DESC`,
+  );
+  if (rows.length === 0 && waiting === 0) return;
+  deps.log(`pairs waiting in Duplicates: ${waiting}`);
+  if (rows.length === 0) return;
+  const entries = await remoteRows(
+    deps,
+    "merged results",
+    `SELECT ed.diver_id AS diverId, ed.alias_id AS aliasId, ed.raw_name AS rawName,
+       e.group_name AS "group",
+       CAST(substr(COALESCE(m.start_date, m.end_date), 1, 4) AS INTEGER) AS year,
+       c.id AS clubId, c.name AS clubName, ev.id AS eventId, m.id AS meetId, m.province
+     FROM (SELECT DISTINCT kept_id FROM diver_merge_undo) k
+       CROSS JOIN entry_diver ed ON ed.diver_id = k.kept_id
+       CROSS JOIN entry e ON e.id = ed.entry_id
+       CROSS JOIN event ev ON ev.id = e.event_id
+       CROSS JOIN meet m ON m.id = ev.meet_id
+       LEFT JOIN club c ON c.id = e.club_id`,
+  );
+  const results = new Map<string, MergedEntry[]>();
+  for (const row of entries) {
+    // The query selects exactly a merged entry's columns.
+    const entry = row as unknown as MergedEntry;
+    const list = results.get(entry.diverId);
+    if (list) list.push(entry);
+    else results.set(entry.diverId, [entry]);
+  }
+  const reviewed = mergeSides(
+    rows.map((row) => ({
+      id: Number(row.id),
+      mergedAt: String(row.merged_at),
+      keptId: String(row.kept_id),
+      keptName: row.kept_name === null ? null : String(row.kept_name),
+      discardedId: String(row.discarded_id),
+      discardedName: String(row.discarded_name),
+      aliasIds: JSON.parse(String(row.alias_ids)) as string[],
+    })),
+    results,
+  ).map(({ merge, keptName, merged, kept }, index) => {
+    // The same order as the rows they were made from.
+    const row = rows[index] as Row;
+    const doubts = duplicateDoubts(merge.discardedName, keptName, merged, kept);
+    return {
+      score: row.score,
+      mergedAt: merge.mergedAt,
+      doubts,
+      pageAlone: doubts.length > 0 && importPasses(row, merged, kept),
+    };
+  });
+  // The page's own ordering function, on a copy that holds the doubtful ones alone.
+  const doubtful = doubtfulFirst(reviewed.filter((merge) => merge.doubts.length > 0));
+  const reasons = (["first_names", "family_names", "clubs", "ages"] as const)
+    .map((reason) => `${reason} ${doubtful.filter((m) => m.doubts.includes(reason)).length}`)
+    .join(", ");
+  deps.log(
+    `diver merges listed in Duplicates: ${reviewed.length}, doubtful: ${doubtful.length} (${reasons})`,
+  );
+
+  // The import records its merges with a score of 1. A waiting pair can carry that score too and
+  // keeps it when the owner approves it, and nothing stored tells the two apart: the lines say so.
+  const since = reviewed.filter(
+    (merge) => merge.score === 1 && merge.mergedAt >= MERGES_PROMISED_AT,
+  );
+  const days = new Map<string, { merged: number; doubtful: number }>();
+  for (const merge of since) {
+    const day = torontoDay(merge.mergedAt);
+    const count = days.get(day) ?? { merged: 0, doubtful: 0 };
+    count.merged++;
+    if (merge.doubts.length > 0) count.doubtful++;
+    days.set(day, count);
+  }
+  deps.log(
+    `merges with a score of 1 since 2026-12-23 4:21 PM Toronto (the import's, and any pair approved at that score): ${since.length}, doubtful: ${since.filter((m) => m.doubts.length > 0).length}, of those the import's checks let through today: ${since.filter((m) => m.pageAlone).length}`,
+  );
+  for (const [day, count] of [...days].sort()) {
+    deps.log(`merges with a score of 1 on ${day}: ${count.merged}, doubtful: ${count.doubtful}`);
+  }
+  // One line each, in the page's order, so the owner knows what to look for there.
+  for (const [index, merge] of doubtful.entries()) {
+    const why = merge.doubts.map((doubt) => doubt.replace("_", " ")).join(" and ");
+    deps.log(
+      `doubtful merge ${index + 1} of ${doubtful.length}: merged ${torontoDay(merge.mergedAt)}, by ${why}, ${merge.score === 1 ? "score 1" : "not score 1"}`,
+    );
+  }
+}
+
 export async function report(deps: Deps, watched = WATCHED): Promise<void> {
   await orWarn(deps, () => reportSplit(deps));
   await reportDataFixes(deps);
+  await orWarn(deps, () => reportPublished(deps));
   await reportMeets(deps);
   await orWarn(deps, () => reportWatched(deps, watched));
-  await reportJoins(deps);
+  await orWarn(deps, () => reportJoins(deps));
+  await orWarn(deps, () => reportMerges(deps));
 }
 
 if (import.meta.main) {
