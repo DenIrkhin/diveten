@@ -274,7 +274,8 @@ describe("D1 backup before a migration", () => {
   test("counts visiting clubs' athletes apart from those under an Ontario or unknown club", async () => {
     const { deps, live, lines } = withListedMeet("ON");
     // Three athletes with a Quebec result and a listed one: a Quebec club's visitor (printed with
-    // its tier), an Ontario club's, and one of a club DiveTen does not know.
+    // its tier, and also in a synchro pair of two clubs), an Ontario club's, and one of a club
+    // DiveTen does not know.
     live.exec(`
       UPDATE entry SET raw_club = 'T1 CAMO' WHERE id = 'n2';
       INSERT INTO diver (id, display_name, sex) VALUES ('d3','THIRDNAME, C','F');
@@ -282,9 +283,11 @@ describe("D1 backup before a migration", () => {
         VALUES ('a3','d3','THIRDNAME, C','thirdname c');
       INSERT INTO entry (id, event_id, source_ordinal, source_line, group_name, total, status, raw_club)
         VALUES ('n3','e1',2,3,'G',10,'ranked',NULL), ('n4','e2',2,3,'G',10,'ranked','TDA'),
-          ('n5','e1',3,4,'G',10,'ranked',NULL), ('n6','e2',3,4,'G',10,'ranked','NOWHERE DC');
+          ('n5','e1',3,4,'G',10,'ranked',NULL), ('n6','e2',3,4,'G',10,'ranked','NOWHERE DC'),
+        ('n7','e2',4,5,'G',10,'ranked','CAMO,PCDC');
       INSERT INTO entry_diver VALUES ('n3',0,'d2','a2','OTHERNAME, B'), ('n4',0,'d2','a2','OTHERNAME, B'),
-        ('n5',0,'d3','a3','THIRDNAME, C'), ('n6',0,'d3','a3','THIRDNAME, C');
+        ('n5',0,'d3','a3','THIRDNAME, C'), ('n6',0,'d3','a3','THIRDNAME, C'),
+        ('n7',0,'d1','a1','SEEDNAME, A');
     `);
     await report(deps);
     expect(lines).toContain(

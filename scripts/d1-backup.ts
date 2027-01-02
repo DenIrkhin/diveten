@@ -463,9 +463,10 @@ async function reportMeets(deps: Deps): Promise<void> {
 
 /**
  * Athletes with a listed booklet's result on a record otherwise known only outside Ontario, counted
- * by the club on their listed results. A name is matched in its club's home province, so a visiting
- * club's diver joins their own record at an Ontario meet: expected. One with a listed result under
- * an Ontario or unknown club should not be there. The heaviest read of the report, so it runs last.
+ * by the clubs on their listed results: visiting clubs' athletes, and Ontario or unknown clubs', who
+ * are the ones to look into. Neither count is a fault by itself: a Quebec or national booklet read
+ * after the Ontario one, or a merge, can rightly leave either on such a record. The heaviest read of
+ * the report, so it runs last.
  */
 async function reportJoins(deps: Deps): Promise<void> {
   const athletes = await remoteRows(
@@ -477,12 +478,13 @@ async function reportJoins(deps: Deps): Promise<void> {
      GROUP BY diver_id HAVING MAX(listed) = 1 AND MAX(NOT listed AND province <> 'ON') = 1
        AND MAX(NOT listed AND province = 'ON') = 0`,
   );
-  const visitors = athletes.filter((athlete) =>
-    (JSON.parse(String(athlete.clubs)) as string[]).every((club) => {
-      const home = entryClubHome(club);
-      return home !== null && home !== "ON";
-    }),
-  ).length;
+  const visitors = athletes.filter((athlete) => {
+    // As in matching, a label that gives no home (a synchro pair, no club) leaves it to the others.
+    const homes = (JSON.parse(String(athlete.clubs)) as string[])
+      .map(entryClubHome)
+      .filter((home) => home !== null);
+    return homes.length > 0 && !homes.includes("ON");
+  }).length;
   deps.log(
     `listed booklets: athletes otherwise known only outside Ontario: ${athletes.length} (clubs from outside Ontario: ${visitors}, Ontario or unknown club: ${athletes.length - visitors})`,
   );
