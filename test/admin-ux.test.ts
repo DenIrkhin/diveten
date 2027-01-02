@@ -145,6 +145,7 @@ interface AdminApi {
   fillClubOptions: (clubs: Array<{ id: string; code: string; name: string }>) => void;
   initClubMerge: () => void;
   renderClubMerges: (merges: Array<Record<string, unknown>>) => void;
+  renderMerges: (merges: Array<Record<string, unknown>>) => void;
   initClubUndoDialog: () => void;
   buildMeetRow: (m: Record<string, unknown>, dates: string) => FakeElement;
   buildCandidateCard: (c: Record<string, unknown>) => FakeElement;
@@ -173,7 +174,7 @@ function makeEnv(lang: "fr" | "en") {
     };
   };
   const api = runInNewContext(
-    `${adminScript}\n;({ fillClubOptions, initClubMerge, renderClubMerges, initClubUndoDialog, initMeetUnpublishDialog, buildMeetRow, buildCandidateCard, openMeetChecksDialog });`,
+    `${adminScript}\n;({ fillClubOptions, initClubMerge, renderClubMerges, renderMerges, initClubUndoDialog, initMeetUnpublishDialog, buildMeetRow, buildCandidateCard, openMeetChecksDialog });`,
     { document, fetch: fetchStub, console, setTimeout, clearTimeout },
   ) as AdminApi;
   const el = (tag: string, id: string): FakeElement => {
@@ -511,8 +512,9 @@ describe("Doublons labelled", () => {
     const candidate = {
       id: "cand-1",
       score: 0.955,
-      aliasA: { diverId: "diver-a", name: "ROCHE, NOA", sex: "F", clubs: ["LSL"] },
-      aliasB: { diverId: "diver-b", name: "ROCHE, NOAH", sex: "F", clubs: ["LSL"] },
+      doubts: [],
+      aliasA: { diverId: "diver-a", name: "ROCHE, NOA", sex: "F", clubs: ["LSL"], ageGroups: [] },
+      aliasB: { diverId: "diver-b", name: "ROCHE, NOAH", sex: "F", clubs: ["LSL"], ageGroups: [] },
     };
     const card = env.api.buildCandidateCard(candidate);
     const fieldsets = findAll(card, (n) => n.tagName === "FIELDSET");
@@ -530,6 +532,48 @@ describe("Doublons labelled", () => {
     );
     console.log(`case6 radios=${JSON.stringify(radios.map((r) => r.name))}`);
     expect(radios.map((r) => r.name)).toEqual(["keep-cand-1", "keep-cand-1"]);
+  });
+});
+
+describe("Diver merges", () => {
+  test("counts the doubtful ones and shows both sides with the reasons", () => {
+    const env = makeEnv("en");
+    const list = env.el("div", "merges-list");
+    const side = (club: string, year: number) => ({
+      clubs: [club],
+      ageGroups: [{ group: "C - Group", years: [year] }],
+    });
+    const merge = (id: number, discardedName: string, doubts: string[]) => ({
+      id,
+      mergedAt: "2026-12-10T15:04:00.000Z",
+      keptName: "ROCHE, NOA",
+      discardedName,
+      doubts,
+      discarded: side("Pointe Bleue", 2023),
+      kept: side("Nordiques", 2021),
+    });
+    env.api.renderMerges([
+      merge(2, "ROCHE, NINA", ["first_names", "clubs"]),
+      merge(1, "ROCHE, NOA", []),
+    ]);
+
+    expect(list.children[0]?.textContent).toBe("Merges to check first: 1 of 2.");
+    const [doubtful, plain] = list.children[1]?.children ?? [];
+    const texts = (root: FakeElement | undefined, className: string) =>
+      findAll(root as FakeElement, (n) => n.className.split(" ").includes(className)).map(
+        (n) => n.textContent,
+      );
+    expect(texts(doubtful, "badge")).toEqual([
+      ADMIN_TEXT.en.doubtFirstNames,
+      ADMIN_TEXT.en.doubtClubs,
+    ]);
+    expect(texts(plain, "badge")).toEqual([]);
+    expect(texts(doubtful, "item-name")).toEqual(["ROCHE, NINA", "ROCHE, NOA"]);
+    expect(texts(doubtful, "dup-clubs")).toEqual(["Clubs: Pointe Bleue", "Clubs: Nordiques"]);
+    expect(texts(doubtful, "dup-ages")).toEqual([
+      "Age groups: C - Group (2023)",
+      "Age groups: C - Group (2021)",
+    ]);
   });
 });
 

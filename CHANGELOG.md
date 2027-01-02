@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- The Duplicates page shows each side's name, clubs and age groups, for every merge and every
+  waiting pair, and puts the doubtful ones first with the reason.
 - An event for which a booklet prints no result (blank score sheets only, or a results page printed
   before the event) is left out instead of stored with every total 0.00. It is listed as printed, not
   imported, and the stored booklets known to hold such events are read again once.

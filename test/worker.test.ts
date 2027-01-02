@@ -4738,9 +4738,10 @@ describe("Worker admin API and security", () => {
       keptName: "FICTIF, Elodi",
       discardedName: "CALQUE, Zoé",
     });
+    // Zoé is merged away since, so the later merge's record still names her
     expect(listed[1]).toMatchObject({
       keptId: zoe.diver_id,
-      keptName: null,
+      keptName: "CALQUE, Zoé",
       discardedName: "CALQUE, Zo",
     });
     expect(listed[0].id).toBeGreaterThan(listed[1].id);
