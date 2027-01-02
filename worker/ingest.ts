@@ -18,6 +18,7 @@ import {
   type CalendarSection,
   type DiverDates,
   type DiverObservation,
+  HELD_SCORE,
   INGEST_STEP_HEADER,
   type IngestRequestBody,
   type IngestResponse,
@@ -870,13 +871,18 @@ async function routeIngest(request: Request, env: Bindings): Promise<Response> {
            (SELECT MIN(ed.alias_id) FROM diver_alias a JOIN entry_diver ed ON ed.diver_id = a.diver_id
              WHERE a.id = ${alias}), ${alias})`;
       const pairs = await env.DB.prepare(
-        `SELECT ${withResults("c.alias_a")} AS aliasA, ${withResults("c.alias_b")} AS aliasB
+        `SELECT ${withResults("c.alias_a")} AS aliasA, ${withResults("c.alias_b")} AS aliasB,
+           c.status = 'open' AND c.score = ?1 AS held
          FROM merge_candidate c ORDER BY aliasA, aliasB`,
-      ).all<{ aliasA: string; aliasB: string }>();
+      )
+        .bind(HELD_SCORE)
+        .all<{ aliasA: string; aliasB: string; held: number }>();
       const unmatched = await env.DB.prepare(
         "SELECT id FROM diver_alias WHERE unmatched = 1 ORDER BY id",
       ).all<{ id: string }>();
-      body.candidatePairs = pairs.results;
+      body.candidatePairs = pairs.results.map(({ held, ...pair }) =>
+        held ? { ...pair, held: true } : pair,
+      );
       body.unmatchedAliases = unmatched.results.map((row) => row.id);
       body.autoMerge = env.AUTO_MERGE === "on";
     }

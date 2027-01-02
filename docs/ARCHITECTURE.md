@@ -229,7 +229,8 @@ Parser rules taken from real booklets:
   the latest meet) and records it like an /admin merge, so Duplicates can undo it; an undone pair
   stays a candidate. A pair with a candidate of any status is never merged by the pass. With the
   switch off, every undecided pair of one name is listed, also in a group of three or more or one
-  with a decision already. Two divers one edit apart in any meets,
+  with a decision already; there a pair waiting at 0.71 does not block its group, so a later record
+  of that name is judged too (a rejected or doubtful pair blocks it in either mode). Two divers one edit apart in any meets,
   same F/M sex, become a candidate scored 0.6, 0.8 with a shared club or a meet span of 12 years or
   less, 1 with both; never when only the given name's first letter differs or when both dived in one
   event. Admin decides merges and rejections in `/admin`.

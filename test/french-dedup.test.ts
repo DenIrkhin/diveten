@@ -235,27 +235,79 @@ describe("French-name pass", () => {
     expect(await count("SELECT count(*) AS n FROM diver")).toBe(4);
   });
 
-  test("with the switch unset, a third record of a listed name is listed against both, not held back", async () => {
-    await restart();
+  /** The S4 name's three records; the third one's results only once `arrive` runs. */
+  const seedThree = async () => {
     const [first, second, third] = plantedCase("S4").divers as [SeedDiver, SeedDiver, SeedDiver];
     await seed(seedStatements([first, second, third]));
-    // The third record's results arrive after the first two are already listed.
     await seed([
       `CREATE TABLE later AS SELECT * FROM entry_diver WHERE alias_id = '${aliasIdOf(third.n)}'`,
       `DELETE FROM entry_diver WHERE alias_id = '${aliasIdOf(third.n)}'`,
     ]);
+    return {
+      arrive: () => seed(["INSERT INTO entry_diver SELECT * FROM later"]),
+      pairs: {
+        firstSecond: pairOf(first.n, second.n),
+        firstThird: pairOf(first.n, third.n),
+        secondThird: pairOf(second.n, third.n),
+      },
+    };
+  };
+  const filed = async () =>
+    (
+      await worker.db
+        .prepare(
+          "SELECT alias_a AS aliasA, alias_b AS aliasB, score, status FROM merge_candidate ORDER BY 1, 2",
+        )
+        .all()
+    ).results;
+
+  test("with the switch unset, a clear third record is filed to the top section though the first pair still waits", async () => {
+    await restart();
+    const { arrive, pairs } = await seedThree();
     expect(await runPass()).toMatchObject({ merged: 0, candidates: 1 });
-    await seed(["INSERT INTO entry_diver SELECT * FROM later"]);
+    await arrive();
     expect(await runPass()).toMatchObject({ merged: 0, candidates: 2 });
     expect(await count("SELECT count(*) AS n FROM diver")).toBe(3);
-    const rows = await worker.db
-      .prepare("SELECT alias_a, alias_b FROM merge_candidate WHERE status = 'open' ORDER BY 1, 2")
-      .all();
-    expect(rows.results).toEqual(
-      [pairOf(first.n, second.n), pairOf(first.n, third.n), pairOf(second.n, third.n)]
-        .map(({ aliasA, aliasB }) => ({ alias_a: aliasA, alias_b: aliasB }))
-        .sort((x, y) => `${x.alias_a} ${x.alias_b}`.localeCompare(`${y.alias_a} ${y.alias_b}`)),
-    );
+    // The third edge of the three is not asked about.
+    expect(await filed()).toEqual([
+      { ...pairs.firstSecond, score: 0.71, status: "open" },
+      { ...pairs.firstThird, score: 0.71, status: "open" },
+      { ...pairs.secondThird, score: 0.7, status: "open" },
+    ]);
+  });
+
+  test("with the switch unset, a third record beside a rejected pair is not filed as one the import would merge", async () => {
+    await restart();
+    const { arrive, pairs } = await seedThree();
+    await runPass();
+    const waiting = await worker.db
+      .prepare("SELECT id FROM merge_candidate")
+      .first<{ id: string }>();
+    const reject = await worker.fetch(`/admin/api/candidates/${waiting?.id}/reject`, {
+      method: "POST",
+      headers: await adminHeaders(),
+      body: JSON.stringify({}),
+    });
+    expect(reject.status).toBe(200);
+    await arrive();
+    expect(await runPass()).toMatchObject({ merged: 0, candidates: 2 });
+    expect(await filed()).toEqual([
+      { ...pairs.firstSecond, score: 0.71, status: "rejected" },
+      { ...pairs.firstThird, score: 0.7, status: "open" },
+      { ...pairs.secondThird, score: 0.7, status: "open" },
+    ]);
+  });
+
+  test("with the switch on, nothing merges beside a pair the owner has not answered", async () => {
+    const { arrive, pairs } = await seedThree();
+    await arrive();
+    await seed([
+      `INSERT INTO merge_candidate (id, alias_a, alias_b, score, status)
+       VALUES ('waiting', '${pairs.firstSecond.aliasA}', '${pairs.firstSecond.aliasB}', 0.71, 'open')`,
+    ]);
+    expect(await runPass()).toMatchObject({ merged: 0, candidates: 0 });
+    expect(await count("SELECT count(*) AS n FROM diver")).toBe(3);
+    expect(await filed()).toEqual([{ ...pairs.firstSecond, score: 0.71, status: "open" }]);
   });
 
   test("with the switch off, the merge endpoint holds a clear pair and writes nothing", async () => {

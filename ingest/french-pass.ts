@@ -124,11 +124,19 @@ export async function runFrenchPass(
 ): Promise<FrenchPassResult | null> {
   if (!Array.isArray(state.divers) || !Array.isArray(state.candidatePairs)) return null;
   const startedAt = performance.now();
-  const plan = planFrenchMerges(state.observations, state.candidatePairs);
+  const listOnly = state.autoMerge === false;
+  // With merging off, a pair waiting because the import would have merged it is still two records:
+  // it does not block its name's group, so the Worker judges a later record of that name too.
+  const plan = planFrenchMerges(
+    state.observations,
+    listOnly ? state.candidatePairs.filter((pair) => !pair.held) : state.candidatePairs,
+  );
+  const listed = new Set(state.candidatePairs.map((pair) => `${pair.aliasA} ${pair.aliasB}`));
+  const asked = plan.pairs.filter((pair) => !listed.has(`${pair.aliasA} ${pair.aliasB}`));
   const result: FrenchPassResult = {
     merged: 0,
     candidates: 0,
-    skipped: plan.skipped,
+    skipped: plan.skipped + plan.pairs.length - asked.length,
     rowsWritten: 0,
     deferred: false,
   };
@@ -163,10 +171,9 @@ export async function runFrenchPass(
   };
 
   try {
-    const left = await merge(plan.pairs);
-    // With merging off, a listed pair holds back the rest of its name's group until the owner
-    // decides it: list those too now, and let the next rule list no two divers twice.
-    const listOnly = state.autoMerge === false;
+    const left = await merge(asked);
+    // With merging off, list the pairs the plan leaves unasked too, and let the next rule list no
+    // two divers twice.
     if (listOnly) {
       for (const pair of plan.unasked) left.push({ ...pair, score: DOUBT_SCORE });
     }
