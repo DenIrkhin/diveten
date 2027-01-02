@@ -630,10 +630,13 @@ body:has(#meets-bulk-bar:not([hidden])) .toast-stack {
   white-space: normal;
 }
 
-/* Hundreds of merges: a row off screen is not laid out. */
+/* Hundreds of merges: a row off screen is not laid out. Laying out that way also clips a row to its
+   box, so the padding leaves room for a button's focus ring. */
 .merge-row {
   content-visibility: auto;
   contain-intrinsic-size: auto 13rem;
+  padding-inline: 4px;
+  margin-inline: -4px;
 }
 
 .dup-sides {

@@ -49,6 +49,7 @@ describe("why a merge is doubtful", () => {
     // An accent printed as another letter can also be a sister's name.
     expect(doubtsOfNames("LAMBRY, LÉA", "LAMBRY, LIA")).toEqual(["first_names"]);
     expect(doubtsOfNames("LAMBRY, ZOE", "REDMOND, ZOE")).toEqual(["family_names"]);
+    expect(doubtsOfNames("LAMBRY, ZOE", "REDMOND, CHLOE")).toEqual(["first_names", "family_names"]);
   });
 
   test("names clubs and age groups only when both sides speak against one person", () => {

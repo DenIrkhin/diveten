@@ -49,20 +49,30 @@ export function summarizeSide(entries: SideEntry[]): SideSummary {
   };
 }
 
-/** The given-name part of every matching key of a name. */
-const givenKeys = (name: string) =>
-  frenchKeys(cleanName(name)).map((key) => key.slice(key.indexOf(",") + 1));
+/** The family and given part of every matching key of a name; a one-word name is both. */
+const nameParts = (name: string) =>
+  frenchKeys(cleanName(name)).map((key) => {
+    const comma = key.indexOf(",");
+    return { family: comma < 0 ? key : key.slice(0, comma), given: key.slice(comma + 1) };
+  });
 
 /**
- * Which part of two names differs by more than spelling, or null. Accents, hyphens, apostrophes,
- * doubled letters and reversed order are spelling. A broken accent is not: `LIA` for `LÉA` are also
- * two real first names.
+ * Which parts of two names differ by more than spelling. Accents, hyphens, apostrophes, doubled
+ * letters and reversed order are spelling. A broken accent is not: `LIA` for `LÉA` are also two
+ * real first names.
  */
-function nameDoubt(a: string, b: string): "first_names" | "family_names" | null {
+function nameDoubts(a: string, b: string): DuplicateDoubt[] {
   const relation = athleteNameRelation(a, b);
-  if (relation !== null && relation !== "broken-accent") return null;
-  const others = givenKeys(b);
-  return givenKeys(a).some((given) => others.includes(given)) ? "family_names" : "first_names";
+  if (relation !== null && relation !== "broken-accent") return [];
+  const parts = nameParts(a);
+  const others = nameParts(b);
+  const shares = (part: "family" | "given") =>
+    parts.some((own) => others.some((other) => own[part] === other[part]));
+  const family = !shares("family");
+  const doubts: DuplicateDoubt[] = [];
+  if (!family || !shares("given")) doubts.push("first_names");
+  if (family) doubts.push("family_names");
+  return doubts;
 }
 
 /** Why two sides may be two people; empty when nothing speaks against one. */
@@ -72,9 +82,7 @@ export function duplicateDoubts(
   a: SideEntry[],
   b: SideEntry[],
 ): DuplicateDoubt[] {
-  const doubts: DuplicateDoubt[] = [];
-  const name = nameB === null ? null : nameDoubt(nameA, nameB);
-  if (name) doubts.push(name);
+  const doubts = nameB === null ? [] : nameDoubts(nameA, nameB);
   if (clubsApart(a, b)) doubts.push("clubs");
   if (birthYearConflict([...a, ...b])) doubts.push("ages");
   return doubts;
