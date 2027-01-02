@@ -359,7 +359,7 @@ export const ADMIN_TEXT: Record<Lang, Record<AdminKey, string>> = {
     noMeets: "Aucune compétition stockée.",
     noDate: "Sans date",
     candidatesTitle: "Candidats à la fusion",
-    candidatesShown: "{shown} affichées sur {total}",
+    candidatesShown: "{shown} affichés sur {total}",
     candidatesLoading: "Chargement des candidats...",
     noCandidates: "Aucun candidat en attente de révision.",
     similarity: "Score de similarité\u00A0: {score}",

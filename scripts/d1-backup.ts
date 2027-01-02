@@ -11,12 +11,14 @@
 //      would give a result to another athlete, or split or join athletes.
 // `report` prints, after the migrations, how many rows the data fixes changed on the live database,
 // and what Ontario's opening is checked on: its meets, and whether one athlete is listed. It also
-// counts the published meets outside what was opened and the merges the Duplicates page doubts.
+// counts the published meets outside what was opened and the merges the Duplicates page doubts,
+// and gives each of those merges a line: its date, why, and its score.
 // With the province split (0023) pending, `check` also prints, on the copy, the numbers the split
 // changes or must keep, and `report` prints them again on the live database.
-// The repository and its logs are public: this prints numbers, codes and meet names only, never a
-// row, a person's name or initials, what wrangler said (an export prints a download address; of a
-// failed command only D1's numeric error code is printed) or what SQLite said.
+// The repository and its logs are public: this prints numbers, dates, codes, fixed words and meet
+// names only, never a person's name, initials or id, what wrangler said (an export prints a
+// download address; of a failed command only D1's numeric error code is printed) or what SQLite
+// said.
 import { Database } from "bun:sqlite";
 import {
   copyFileSync,
@@ -651,7 +653,8 @@ function importPasses(merge: Row, a: MergedEntry[], b: MergedEntry[]): boolean {
 
 /**
  * Diver merges the Duplicates page puts on top, by that page's own rule, and the pairs waiting
- * there. Counts only. The heaviest read of the report, so it runs last.
+ * there. Counts, and each doubtful merge's date, reasons and score; no name or id. The heaviest read
+ * of the report, so it runs last.
  */
 async function reportMerges(deps: Deps): Promise<void> {
   const [open] = await remoteRows(
@@ -720,7 +723,8 @@ async function reportMerges(deps: Deps): Promise<void> {
       pageAlone: doubts.length > 0 && importPasses(row, merged, kept),
     };
   });
-  const doubtful = doubtfulFirst(reviewed).filter((merge) => merge.doubts.length > 0);
+  // The page's own ordering function, on a copy that holds the doubtful ones alone.
+  const doubtful = doubtfulFirst(reviewed.filter((merge) => merge.doubts.length > 0));
   const reasons = (["first_names", "family_names", "clubs", "ages"] as const)
     .map((reason) => `${reason} ${doubtful.filter((m) => m.doubts.includes(reason)).length}`)
     .join(", ");
