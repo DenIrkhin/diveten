@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- An import no longer merges two diver records by itself: each pair it would have merged waits in
+  admin > Duplicates, where the owner merges or rejects it. A switch, off by default, turns automatic
+  merging back on. Records already merged stay as they are.
 - An event for which a booklet prints no result (blank score sheets only, or a results page printed
   before the event) is left out instead of stored with every total 0.00. It is listed as printed, not
   imported, and the stored booklets known to hold such events are read again once.

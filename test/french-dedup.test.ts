@@ -30,16 +30,26 @@ describe("French-name pass", () => {
   let jwtIssuer: TestJwtIssuer;
   let worker: TestWorker;
 
-  beforeEach(async () => {
-    resetWorkerBundleCache();
-    jwtIssuer = await createTestJwtIssuer("french-dedup-aud");
-    worker = await createTestWorker({
+  const startWorker = (autoMerge?: string) =>
+    createTestWorker({
       ingestToken: TOKEN,
       accessIssuer: jwtIssuer.issuer,
       accessAud: jwtIssuer.audience,
       ownerEmail: "owner@example.com",
+      autoMerge,
     });
+
+  beforeEach(async () => {
+    resetWorkerBundleCache();
+    jwtIssuer = await createTestJwtIssuer("french-dedup-aud");
+    worker = await startWorker("on");
   });
+
+  /** An empty Worker with the automatic-merge switch at `autoMerge` instead of "on". */
+  const restart = async (autoMerge?: string) => {
+    await worker.dispose();
+    worker = await startWorker(autoMerge);
+  };
 
   afterEach(async () => {
     jwtIssuer.close();
@@ -158,6 +168,69 @@ describe("French-name pass", () => {
     expect(second).toMatchObject({ merged: 0, candidates: 0, skipped: 1 });
     expect(await count("SELECT count(*) AS n FROM diver")).toBe(2);
     console.log("CHECK test1 second pass merged=0 skipped=1 divers=2");
+  });
+
+  test("with the switch unset, a clear same-name pair stays two records, listed once across two passes, until the owner merges it", async () => {
+    await restart();
+    const [first, second] = plantedCase("S1").divers as [SeedDiver, SeedDiver];
+    await seed(seedStatements([first, second]));
+    const { aliasA, aliasB } = pairOf(first.n, second.n);
+
+    expect(await runPass()).toMatchObject({ merged: 0, candidates: 1, skipped: 1 });
+    expect(await runPass()).toMatchObject({ merged: 0, candidates: 0, skipped: 1 });
+    expect(await count("SELECT count(*) AS n FROM diver")).toBe(2);
+    expect(await count("SELECT count(DISTINCT diver_id) AS n FROM entry_diver")).toBe(2);
+    expect(await count("SELECT count(*) AS n FROM diver_merge_undo")).toBe(0);
+    const rows = await worker.db
+      .prepare("SELECT alias_a, alias_b, score, status FROM merge_candidate")
+      .all();
+    expect(rows.results).toEqual([
+      { alias_a: aliasA, alias_b: aliasB, score: 0.7, status: "open" },
+    ]);
+
+    const adminState = async () =>
+      (await (
+        await worker.fetch("/admin/api/state", { headers: await adminHeaders() })
+      ).json()) as {
+        candidates: Array<{ id: string; aliasA: { diverId: string } }>;
+        merges: Array<{ id: number }>;
+      };
+    const listed = (await adminState()).candidates;
+    expect(listed).toHaveLength(1);
+    const merge = await worker.fetch(`/admin/api/candidates/${listed[0]?.id}/merge`, {
+      method: "POST",
+      headers: await adminHeaders(),
+      body: JSON.stringify({ keepDiverId: listed[0]?.aliasA.diverId }),
+    });
+    expect(merge.status).toBe(200);
+    expect(await count("SELECT count(*) AS n FROM diver")).toBe(1);
+    expect(await count("SELECT count(DISTINCT diver_id) AS n FROM entry_diver")).toBe(1);
+
+    const done = (await adminState()).merges[0]?.id;
+    const undo = await worker.fetch(`/admin/api/merges/${done}/undo`, {
+      method: "POST",
+      headers: await adminHeaders(),
+      body: JSON.stringify({}),
+    });
+    expect(undo.status).toBe(200);
+    expect(await count("SELECT count(*) AS n FROM diver")).toBe(2);
+  });
+
+  test("with the switch off, the merge endpoint refuses a clear pair as doubtful and writes nothing", async () => {
+    await restart("off");
+    const [first, second] = plantedCase("S1").divers as [SeedDiver, SeedDiver];
+    await seed(seedStatements([first, second]));
+    const pair = pairOf(first.n, second.n);
+
+    const res = await postMerges([pair]);
+    expect(await res.json()).toEqual({
+      results: [{ ...pair, status: "skipped", reason: "doubt" }],
+      merged: 0,
+      skipped: 1,
+      rowsWritten: 0,
+    });
+    expect(await count("SELECT count(*) AS n FROM diver")).toBe(2);
+    expect(await count("SELECT count(*) AS n FROM merge_candidate")).toBe(0);
   });
 
   test("the merge endpoint refuses names that differ, F with M, a shared event and a decided pair", async () => {

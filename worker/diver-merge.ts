@@ -171,12 +171,14 @@ async function orderVotes(d1: D1Database, name: string): Promise<number> {
 
 /**
  * Merges the divers of two aliases whose names are one name and whose results fit one person,
- * recorded like an /admin merge.
+ * recorded like an /admin merge. Without `autoMerge` nothing is written: a pair that no other rule
+ * refuses is refused as doubtful, so the pass lists it in Duplicates for the owner.
  */
 export async function mergeSameNamePair(
   d1: D1Database,
   db: Kysely<Database>,
   pair: AliasPair,
+  autoMerge: boolean,
 ): Promise<{ result: MergePairResult; rowsWritten: number }> {
   const { aliasA, aliasB } = pair;
   const rows = await d1
@@ -211,6 +213,7 @@ export async function mergeSameNamePair(
   ).first<{ same_event: number; decided: number }>();
   if (state?.same_event) return skippedPair(pair, "same_event");
   if (state?.decided) return skippedPair(pair, "decided");
+  if (!autoMerge) return skippedPair(pair, "doubt");
 
   const entries = await d1
     .prepare(

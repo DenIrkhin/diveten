@@ -658,7 +658,8 @@ describe("a record whose stored sex is not its results'", () => {
 describe("results of another province's meets", () => {
   test("stay off a known diver's page, then follow their own record until the owner joins them", async () => {
     resetWorkerBundleCache();
-    const worker = await createTestWorker({ ingestToken: "t" });
+    // Merging on, so the route's refusal below is the province rule's, not the switch's.
+    const worker = await createTestWorker({ ingestToken: "t", autoMerge: "on" });
     const read = (hash: string, booklet: ParsedBooklet) =>
       storeBookletAtomic(
         worker.db,

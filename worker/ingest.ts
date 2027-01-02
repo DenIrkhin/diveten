@@ -1204,8 +1204,10 @@ async function routeIngest(request: Request, env: Bindings): Promise<Response> {
       const db = createDb(env.DB);
       const results: MergePairResult[] = [];
       let rowsWritten = 0;
+      // Off unless set to "on": no record is merged before the owner has seen the pair.
+      const autoMerge = env.AUTO_MERGE === "on";
       for (const pair of pairs) {
-        const outcome = await mergeSameNamePair(env.DB, db, pair);
+        const outcome = await mergeSameNamePair(env.DB, db, pair, autoMerge);
         results.push(outcome.result);
         rowsWritten += outcome.rowsWritten;
       }

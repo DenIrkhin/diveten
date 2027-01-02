@@ -12,7 +12,9 @@ name: deploy (diveten Worker)
 # separate), DIVETEN_ACCESS_ADMIN_AUD (separate mode only) and DIVETEN_LEGACY_APP_SIGNIN (on or
 # off); optional DIVETEN_ACCESS_MLDSA_ALG (unset until Access signs with ML-DSA) and
 # DIVETEN_PROVINCES_PUBLIC (unset: only the owner reads provinces other than Quebec) and
-# DIVETEN_OPEN (unset or off: every page and API reply needs Access); see docs/SETUP.md.
+# DIVETEN_OPEN (unset or off: every page and API reply needs Access) and DIVETEN_AUTO_MERGE (unset
+# or off: an import merges no diver records, it lists each pair in admin > Duplicates); see
+# docs/SETUP.md.
 
 on:
   workflow_dispatch:
@@ -74,6 +76,7 @@ jobs:
           LEGACY_APP_SIGNIN: ${{ vars.DIVETEN_LEGACY_APP_SIGNIN }}
           ACCESS_MLDSA_ALG: ${{ vars.DIVETEN_ACCESS_MLDSA_ALG }}
           OPEN_ACCESS: ${{ vars.DIVETEN_OPEN }}
+          AUTO_MERGE: ${{ vars.DIVETEN_AUTO_MERGE }}
           OWNER_EMAIL: ${{ secrets.DIVETEN_OWNER_EMAIL }}
         run: |
           if [ -z "$ACCESS_ISSUER" ] || [ -z "$ACCESS_AUD" ] || [ -z "$OWNER_EMAIL" ]; then
@@ -108,6 +111,13 @@ jobs:
             ''|on|off) ;;
             *)
               echo "::error::DIVETEN_OPEN must be unset, on or off."
+              exit 1
+              ;;
+          esac
+          case "$AUTO_MERGE" in
+            ''|on|off) ;;
+            *)
+              echo "::error::DIVETEN_AUTO_MERGE must be unset, on or off."
               exit 1
               ;;
           esac
@@ -181,8 +191,9 @@ jobs:
           DIVETEN_ACCESS_MLDSA_ALG: ${{ vars.DIVETEN_ACCESS_MLDSA_ALG }}
           DIVETEN_PROVINCES_PUBLIC: ${{ vars.DIVETEN_PROVINCES_PUBLIC }}
           DIVETEN_OPEN: ${{ vars.DIVETEN_OPEN }}
+          DIVETEN_AUTO_MERGE: ${{ vars.DIVETEN_AUTO_MERGE }}
           WRANGLER_SEND_METRICS: 'false'
-        run: bunx wrangler deploy --var "ACCESS_ISSUER:$DIVETEN_ACCESS_ISSUER" --var "ACCESS_AUD:$DIVETEN_ACCESS_AUD" --var "ACCESS_ADMIN_MODE:$DIVETEN_ACCESS_ADMIN_MODE" --var "ACCESS_ADMIN_AUD:$DIVETEN_ACCESS_ADMIN_AUD" --var "LEGACY_APP_SIGNIN:$DIVETEN_LEGACY_APP_SIGNIN" --var "ACCESS_MLDSA_ALG:$DIVETEN_ACCESS_MLDSA_ALG" --var "PROVINCES_PUBLIC:$DIVETEN_PROVINCES_PUBLIC" --var "OPEN_ACCESS:$DIVETEN_OPEN" --secrets-file "$RUNNER_TEMP/diveten-secrets.json"
+        run: bunx wrangler deploy --var "ACCESS_ISSUER:$DIVETEN_ACCESS_ISSUER" --var "ACCESS_AUD:$DIVETEN_ACCESS_AUD" --var "ACCESS_ADMIN_MODE:$DIVETEN_ACCESS_ADMIN_MODE" --var "ACCESS_ADMIN_AUD:$DIVETEN_ACCESS_ADMIN_AUD" --var "LEGACY_APP_SIGNIN:$DIVETEN_LEGACY_APP_SIGNIN" --var "ACCESS_MLDSA_ALG:$DIVETEN_ACCESS_MLDSA_ALG" --var "PROVINCES_PUBLIC:$DIVETEN_PROVINCES_PUBLIC" --var "OPEN_ACCESS:$DIVETEN_OPEN" --var "AUTO_MERGE:$DIVETEN_AUTO_MERGE" --secrets-file "$RUNNER_TEMP/diveten-secrets.json"
 
       # Numbers and meet names only, and after the deploy: a failed read leaves the deploy as it is.
       - name: Read back the data fixes and Ontario's meets
