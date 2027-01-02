@@ -3,7 +3,8 @@
 ## Unreleased
 - An import no longer merges two diver records by itself: each pair it would have merged waits in
   admin > Duplicates, where the owner merges or rejects it. A switch, off by default, turns automatic
-  merging back on. Records already merged stay as they are.
+  merging back on. Records already merged stay as they are. The pairs an import leaves this way are
+  listed first among the waiting pairs, newest first.
 - The Duplicates page puts the merges, doubtful ones first, above the waiting pairs. It shows the
   200 most similar waiting pairs and counts them all, so it loads with tens of thousands waiting,
   and the deploy report lists each doubtful merge by date and reason.

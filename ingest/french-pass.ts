@@ -10,6 +10,7 @@ import type {
   MergesRequestBody,
   MergesResponse,
 } from "../src/ingest/types.ts";
+import { DOUBT_SCORE } from "../src/ingest/types.ts";
 import { frenchNearCandidates, planFrenchMerges } from "../src/match/french.ts";
 import { planNameVariantPairs } from "../src/match/same-athlete.ts";
 import {
@@ -20,9 +21,6 @@ import {
   requestWithRetry,
   wroteNothing,
 } from "./http.ts";
-
-/** Score of a candidate whose names match but whose results may be two people's. */
-const DOUBT_SCORE = 0.7;
 
 export interface FrenchPassContext {
   apiUrl: string;

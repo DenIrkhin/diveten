@@ -1,5 +1,6 @@
 import { type CompiledQuery, type Kysely, sql } from "kysely";
 import { resultsSexSql } from "../../src/domain/results-sex.ts";
+import { DOUBT_SCORE } from "../../src/ingest/types.ts";
 import { normalizeClub, withoutTierMark } from "../../src/match/clubs.ts";
 import { normalizeName } from "../../src/match/names.ts";
 import { isMeetLevel } from "../app/level.ts";
@@ -208,7 +209,8 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
       if (row.status === "rejected") counts.rejected = Number(row.count);
     }
 
-    // The open candidates with the highest scores, and the one a Meets check links to
+    // The pairs the import left for the owner, newest first, then the highest scores, and the one a
+    // Meets check links to
     const linkedCandidate = url.searchParams.get("candidate") ?? "";
     const openCandidates = await db
       .selectFrom("merge_candidate as c")
@@ -226,6 +228,8 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
               .selectFrom("merge_candidate")
               .select("id")
               .where("status", "=", "open")
+              .orderBy(sql`score = ${DOUBT_SCORE}`, "desc")
+              .orderBy(sql`CASE WHEN score = ${DOUBT_SCORE} THEN rowid END`, "desc")
               .orderBy("score", "desc")
               .orderBy("id", "asc")
               .limit(MAX_SHOWN_PAIRS),
@@ -247,6 +251,8 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
         "db_alias.normalized as aliasB_normalized",
         sql<string>`${sql.raw(resultsSexSql("d_b"))}`.as("diverB_sex"),
       ])
+      .orderBy(sql`c.score = ${DOUBT_SCORE}`, "desc")
+      .orderBy(sql`CASE WHEN c.score = ${DOUBT_SCORE} THEN c.rowid END`, "desc")
       .orderBy("c.score", "desc")
       .orderBy("c.id", "asc")
       .execute();

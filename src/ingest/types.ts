@@ -96,6 +96,12 @@ export interface AliasPair {
   aliasB: string;
 }
 
+/**
+ * Score of a waiting pair the import left for the owner: names that match, which it did not merge.
+ * The Duplicates page lists these first.
+ */
+export const DOUBT_SCORE = 0.7;
+
 /** How many source files' observations one `GET /api/ingest/state` carries. */
 export const STATE_PAGE_FILES = 40;
 

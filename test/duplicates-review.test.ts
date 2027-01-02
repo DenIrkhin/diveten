@@ -215,6 +215,17 @@ describe("the Duplicates page's data", () => {
     expect(plain.counts.open).toBe(205);
     expect(ids(plain)).toEqual(best);
     expect(ids(await state("?candidate=pair-001"))).toEqual(["pair-001", ...best]);
+
+    // A pair the import left for the owner is shown, however many score higher.
+    await worker.db
+      .prepare(
+        `INSERT INTO merge_candidate (id, alias_a, alias_b, score, status)
+         SELECT 'held-' || n, a, b, 0.7, 'open'
+         FROM (SELECT x.id AS a, y.id AS b, row_number() OVER (ORDER BY x.id, y.id) AS n
+               FROM diver_alias x JOIN diver_alias y ON x.id < y.id) WHERE n = 206`,
+      )
+      .run();
+    expect(ids(await state())).toEqual(["held-206", ...best.slice(0, 199)]);
   });
 
   test("shows both sides of a waiting pair, doubtful pairs before a higher score", async () => {
