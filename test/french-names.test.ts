@@ -118,6 +118,8 @@ describe("French merge plan", () => {
       [],
     );
     expect(plan.pairs).toHaveLength(2);
+    expect(plan.spare).toHaveLength(1);
+    expect(plan.blocked).toEqual([]);
     expect(plan.skipped).toBe(0);
   });
 
@@ -126,7 +128,7 @@ describe("French merge plan", () => {
       [obs("a1", "MARCOUX, DOMINIQUE", "d1", "F"), obs("a2", "MARCOUX, DOMINIQUE.", "d2", "M")],
       [],
     );
-    expect(plan).toEqual({ pairs: [], skipped: 1 });
+    expect(plan).toEqual({ pairs: [], spare: [], blocked: [], skipped: 1 });
   });
 
   test("X with F gives one pair", () => {
@@ -161,7 +163,7 @@ describe("French merge plan", () => {
       [obs("a1", "RIVARD, CAMILLE", "d1"), obs("a2", "RIVARD, CAMILLE", "d2")],
       [{ aliasA: "a1", aliasB: "a2" }],
     );
-    expect(plan).toEqual({ pairs: [], skipped: 1 });
+    expect(plan).toEqual({ pairs: [], spare: [], blocked: [], skipped: 1 });
   });
 
   test("a name without a comma that matches two different comma names is ambiguous", () => {
@@ -173,7 +175,7 @@ describe("French merge plan", () => {
       ],
       [],
     );
-    expect(plan).toEqual({ pairs: [], skipped: 1 });
+    expect(plan).toEqual({ pairs: [], spare: [], blocked: [], skipped: 1 });
   });
 });
 

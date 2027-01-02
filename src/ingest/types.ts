@@ -96,6 +96,12 @@ export interface AliasPair {
   aliasB: string;
 }
 
+/**
+ * Score of a waiting pair the import would have merged had merging been on. No other rule gives it,
+ * so the Duplicates page lists these pairs apart.
+ */
+export const HELD_SCORE = 0.71;
+
 /** How many source files' observations one `GET /api/ingest/state` carries. */
 export const STATE_PAGE_FILES = 40;
 
@@ -115,11 +121,17 @@ export interface IngestStateResponse {
   divers?: DiverDates[];
   /**
    * Every merge candidate's alias pair, whatever its status; an alias left without results is
-   * replaced by another of its diver's. Present only on `?dedup=1`.
+   * replaced by another of its diver's. `held`: still open at HELD_SCORE. Present only on
+   * `?dedup=1`.
    */
-  candidatePairs?: AliasPair[];
+  candidatePairs?: Array<AliasPair & { held?: boolean }>;
   /** Aliases no pass has matched yet (`diver_alias.unmatched`). Present only on `?dedup=1`. */
   unmatchedAliases?: string[];
+  /**
+   * False: the Worker merges no pair, so the pass lists every same-name pair for the owner. Present
+   * only on `?dedup=1`.
+   */
+  autoMerge?: boolean;
 }
 
 /** `POST /api/ingest/matched`: the pass has matched these aliases' names. */
@@ -168,6 +180,8 @@ export type MergeSkipReason =
   | "same_event"
   | "decided"
   | "doubt"
+  /** Nothing speaks against the pair, and the Worker merges none. */
+  | "held"
   | "changed";
 export type MergePairResult =
   | (AliasPair & { status: "merged"; keptDiverId: string; discardedDiverId: string })

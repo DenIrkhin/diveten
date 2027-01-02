@@ -435,7 +435,12 @@ function renderSection(t: (typeof ADMIN_TEXT)[Lang], page: AdminPage): string {
           ${renderMeetUnpublishDialog(t)}
         </section>`;
     case "matches":
-      return `<section class="admin-card" id="merges-section">
+      return `<section class="admin-card" id="held-section" hidden>
+          <h2>${escapeHtml(t.heldTitle)} (<span id="held-count">0</span>)</h2>
+          <p class="section-desc">${escapeHtml(t.heldDesc)}</p>
+          <div id="held-list" class="candidates-list"></div>
+        </section>
+        <section class="admin-card" id="merges-section">
           <h2>${escapeHtml(t.mergesTitle)}</h2>
           <p class="section-desc">${escapeHtml(t.mergesDesc)}</p>
           <div id="merges-list"><p class="loading-state">${escapeHtml(t.loading)}</p></div>

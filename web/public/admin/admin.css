@@ -1651,7 +1651,7 @@ input:focus-visible {
 }
 
 /* Admin edits: row actions, edited mark, simple lists, and the edit dialogs */
-.admin-card + .admin-card {
+.admin-card:not([hidden]) + .admin-card {
   margin-top: 1.5rem;
 }
 

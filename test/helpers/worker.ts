@@ -23,6 +23,7 @@ export interface TestWorkerOptions {
   provincesPublic?: string;
   /** The open-mode switch; binding omitted when unset. */
   openAccess?: string;
+  autoMerge?: string;
 }
 
 const MIGRATIONS_DIR = resolve(__dirname, "../../db/migrations");
@@ -220,6 +221,9 @@ export async function createTestWorker(options: TestWorkerOptions = {}): Promise
   }
   if (options.openAccess !== undefined) {
     envBindings.OPEN_ACCESS = { type: "text", value: options.openAccess };
+  }
+  if (options.autoMerge !== undefined) {
+    envBindings.AUTO_MERGE = { type: "text", value: options.autoMerge };
   }
   if (options.accessMldsaAlg !== undefined) {
     envBindings.ACCESS_MLDSA_ALG = { type: "text", value: options.accessMldsaAlg };

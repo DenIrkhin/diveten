@@ -1,4 +1,5 @@
-// Lists what `bun run ingest --merge-existing-names` would merge, and what it leaves to a person.
+// Lists what `bun run ingest --merge-existing-names` would merge while DIVETEN_AUTO_MERGE is on
+// (otherwise that run only lists those pairs in Duplicates), and what it leaves to a person.
 // Reads a copy of the D1 database (SQLite file) and writes Markdown; it changes nothing.
 //   bun scripts/one-athlete-dry-run.ts <d1.sqlite> <report.md>
 

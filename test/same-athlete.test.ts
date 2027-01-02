@@ -108,6 +108,7 @@ describe("name variants in the ingest pass", () => {
       accessIssuer: jwtIssuer.issuer,
       accessAud: jwtIssuer.audience,
       ownerEmail: "owner@example.com",
+      autoMerge: "on",
     });
   });
 

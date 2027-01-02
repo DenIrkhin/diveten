@@ -72,7 +72,8 @@ interface SideState {
 }
 
 interface State {
-  counts: { open: number };
+  counts: { open: number; held: number };
+  held: State["candidates"];
   candidates: Array<{
     id: string;
     doubts: DuplicateDoubt[];
@@ -191,13 +192,13 @@ describe("the Duplicates page's data", () => {
     });
   });
 
-  test("carries the 200 best waiting pairs and the linked one, and counts them all", async () => {
+  test("carries 200 pairs for each section and the linked one, and counts them all", async () => {
     await worker.db
       .prepare(
         `INSERT INTO diver_alias (id, diver_id, raw_name, normalized)
          SELECT 'extra-' || value, ?1, 'EXTRA, ' || value, 'extra, ' || value FROM json_each(?2)`,
       )
-      .bind(diverIdOf(1), JSON.stringify([...Array(10).keys()]))
+      .bind(diverIdOf(1), JSON.stringify([...Array(30).keys()]))
       .run();
     // 205 pairs; the first five by id score lowest.
     await worker.db
@@ -215,6 +216,52 @@ describe("the Duplicates page's data", () => {
     expect(plain.counts.open).toBe(205);
     expect(ids(plain)).toEqual(best);
     expect(ids(await state("?candidate=pair-001"))).toEqual(["pair-001", ...best]);
+
+    // 205 pairs the import would have merged, filed after the others; their section has its own
+    // 200, the newest.
+    await worker.db
+      .prepare(
+        `INSERT INTO merge_candidate (id, alias_a, alias_b, score, status)
+         SELECT printf('held-%03d', n), a, b, 0.71, 'open'
+         FROM (SELECT x.id AS a, y.id AS b, row_number() OVER (ORDER BY x.id, y.id) AS n
+               FROM diver_alias x JOIN diver_alias y ON x.id < y.id)
+         WHERE n > 205 AND n <= 410 ORDER BY n`,
+      )
+      .run();
+    const newest = [...Array(200).keys()].map((i) => `held-${i + 211}`);
+    const heldIds = (reply: State) => reply.held.map((c) => c.id).sort();
+
+    const both = await state();
+    expect(both.counts).toMatchObject({ open: 410, held: 205 });
+    expect(heldIds(both)).toEqual(newest);
+    expect(ids(both)).toEqual(best);
+
+    const linkedHeld = await state("?candidate=held-206");
+    expect(heldIds(linkedHeld)).toEqual(["held-206", ...newest]);
+    expect(ids(linkedHeld)).toEqual(best);
+    const linkedOther = await state("?candidate=pair-001");
+    expect(heldIds(linkedOther)).toEqual(newest);
+    expect(ids(linkedOther)).toEqual(["pair-001", ...best]);
+
+    // The newest held pair has nothing to doubt, so the doubtful ones stay ahead of it.
+    await worker.db
+      .prepare(
+        `INSERT INTO diver_alias (id, diver_id, raw_name, normalized)
+         SELECT 'same-' || value, ?1, 'SAME, Name', 'same, name ' || value FROM json_each('[1,2]')`,
+      )
+      .bind(diverIdOf(1))
+      .run();
+    await worker.db
+      .prepare(
+        `INSERT INTO merge_candidate (id, alias_a, alias_b, score, status)
+         VALUES ('held-clean', 'same-1', 'same-2', 0.71, 'open')`,
+      )
+      .run();
+    const { held } = await state();
+    const doubted = held.map((c) => c.doubts.length > 0);
+    expect(held.map((c) => c.id)).toContain("held-clean");
+    expect(doubted[0]).toBe(true);
+    expect(doubted).toEqual([...doubted].sort((a, b) => Number(b) - Number(a)));
   });
 
   test("shows both sides of a waiting pair, doubtful pairs before a higher score", async () => {

@@ -71,6 +71,8 @@ export type AdminKey =
   | "noDate"
   | "candidatesTitle"
   | "candidatesShown"
+  | "heldTitle"
+  | "heldDesc"
   | "candidatesLoading"
   | "noCandidates"
   | "similarity"
@@ -360,6 +362,9 @@ export const ADMIN_TEXT: Record<Lang, Record<AdminKey, string>> = {
     noDate: "Sans date",
     candidatesTitle: "Candidats à la fusion",
     candidatesShown: "{shown} affichés sur {total}",
+    heldTitle: "Doublons que l’importation aurait fusionnés",
+    heldDesc:
+      "L’importation a jugé que chaque paire est un seul plongeur, sans la fusionner. Fusionnez ou refusez chacune.",
     candidatesLoading: "Chargement des candidats...",
     noCandidates: "Aucun candidat en attente de révision.",
     similarity: "Score de similarité\u00A0: {score}",
@@ -669,6 +674,9 @@ export const ADMIN_TEXT: Record<Lang, Record<AdminKey, string>> = {
     noDate: "No date",
     candidatesTitle: "Merge candidates",
     candidatesShown: "{shown} of {total} shown",
+    heldTitle: "Pairs the import would have merged",
+    heldDesc:
+      "The import judged each pair to be one diver and did not merge it. Merge or reject each one.",
     candidatesLoading: "Loading candidates...",
     noCandidates: "No candidates waiting for review.",
     similarity: "Similarity score: {score}",

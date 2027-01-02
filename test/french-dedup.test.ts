@@ -30,16 +30,26 @@ describe("French-name pass", () => {
   let jwtIssuer: TestJwtIssuer;
   let worker: TestWorker;
 
-  beforeEach(async () => {
-    resetWorkerBundleCache();
-    jwtIssuer = await createTestJwtIssuer("french-dedup-aud");
-    worker = await createTestWorker({
+  const startWorker = (autoMerge?: string) =>
+    createTestWorker({
       ingestToken: TOKEN,
       accessIssuer: jwtIssuer.issuer,
       accessAud: jwtIssuer.audience,
       ownerEmail: "owner@example.com",
+      autoMerge,
     });
+
+  beforeEach(async () => {
+    resetWorkerBundleCache();
+    jwtIssuer = await createTestJwtIssuer("french-dedup-aud");
+    worker = await startWorker("on");
   });
+
+  /** An empty Worker with the automatic-merge switch at `autoMerge` instead of "on". */
+  const restart = async (autoMerge?: string) => {
+    await worker.dispose();
+    worker = await startWorker(autoMerge);
+  };
 
   afterEach(async () => {
     jwtIssuer.close();
@@ -158,6 +168,183 @@ describe("French-name pass", () => {
     expect(second).toMatchObject({ merged: 0, candidates: 0, skipped: 1 });
     expect(await count("SELECT count(*) AS n FROM diver")).toBe(2);
     console.log("CHECK test1 second pass merged=0 skipped=1 divers=2");
+  });
+
+  test("with the switch unset, a clear pair is filed apart from a doubtful one, once across two passes, and stays two records until the owner merges it", async () => {
+    await restart();
+    const [first, second] = plantedCase("S1").divers as [SeedDiver, SeedDiver];
+    // The same name under two unrelated clubs may be two people.
+    const apart: SeedDiver[] = [
+      {
+        n: 901,
+        name: "LANTERNE, ÉLODIE",
+        sex: "F",
+        entries: [{ meet: "M2019", club: "A" }],
+      },
+      {
+        n: 902,
+        name: "LANTERNE, ELODIE",
+        sex: "F",
+        entries: [{ meet: "M2023", club: "B" }],
+      },
+    ];
+    await seed(seedStatements([first, second, ...apart]));
+    const clear = pairOf(first.n, second.n);
+    const doubtful = pairOf(901, 902);
+
+    expect(await runPass()).toMatchObject({ merged: 0, candidates: 2, skipped: 2 });
+    expect(await runPass()).toMatchObject({ merged: 0, candidates: 0, skipped: 2 });
+    expect(await count("SELECT count(*) AS n FROM diver")).toBe(4);
+    expect(await count("SELECT count(DISTINCT diver_id) AS n FROM entry_diver")).toBe(4);
+    expect(await count("SELECT count(*) AS n FROM diver_merge_undo")).toBe(0);
+    const rows = await worker.db
+      .prepare("SELECT alias_a, alias_b, score, status FROM merge_candidate ORDER BY score DESC")
+      .all();
+    expect(rows.results).toEqual([
+      { alias_a: clear.aliasA, alias_b: clear.aliasB, score: 0.71, status: "open" },
+      { alias_a: doubtful.aliasA, alias_b: doubtful.aliasB, score: 0.7, status: "open" },
+    ]);
+
+    const adminState = async () =>
+      (await (
+        await worker.fetch("/admin/api/state", { headers: await adminHeaders() })
+      ).json()) as {
+        held: Array<{ id: string; aliasA: { diverId: string } }>;
+        candidates: unknown[];
+        merges: Array<{ id: number }>;
+      };
+    const { held: listed, candidates } = await adminState();
+    expect(listed).toHaveLength(1);
+    expect(candidates).toHaveLength(1);
+    const merge = await worker.fetch(`/admin/api/candidates/${listed[0]?.id}/merge`, {
+      method: "POST",
+      headers: await adminHeaders(),
+      body: JSON.stringify({ keepDiverId: listed[0]?.aliasA.diverId }),
+    });
+    expect(merge.status).toBe(200);
+    expect(await count("SELECT count(*) AS n FROM diver")).toBe(3);
+    expect(await count("SELECT count(DISTINCT diver_id) AS n FROM entry_diver")).toBe(3);
+
+    const done = (await adminState()).merges[0]?.id;
+    const undo = await worker.fetch(`/admin/api/merges/${done}/undo`, {
+      method: "POST",
+      headers: await adminHeaders(),
+      body: JSON.stringify({}),
+    });
+    expect(undo.status).toBe(200);
+    expect(await count("SELECT count(*) AS n FROM diver")).toBe(4);
+  });
+
+  /** The S4 name's three records; the third one's results only once `arrive` runs. */
+  const seedThree = async () => {
+    const [first, second, third] = plantedCase("S4").divers as [SeedDiver, SeedDiver, SeedDiver];
+    await seed(seedStatements([first, second, third]));
+    await seed([
+      `CREATE TABLE later AS SELECT * FROM entry_diver WHERE alias_id = '${aliasIdOf(third.n)}'`,
+      `DELETE FROM entry_diver WHERE alias_id = '${aliasIdOf(third.n)}'`,
+    ]);
+    return {
+      arrive: () => seed(["INSERT INTO entry_diver SELECT * FROM later"]),
+      pairs: {
+        firstSecond: pairOf(first.n, second.n),
+        firstThird: pairOf(first.n, third.n),
+        secondThird: pairOf(second.n, third.n),
+      },
+    };
+  };
+  const filed = async () =>
+    (
+      await worker.db
+        .prepare(
+          "SELECT alias_a AS aliasA, alias_b AS aliasB, score, status FROM merge_candidate ORDER BY 1, 2",
+        )
+        .all()
+    ).results;
+
+  test("with the switch unset, clear third and fourth records are filed to the top section though earlier pairs still wait", async () => {
+    await restart();
+    const fourth: SeedDiver = {
+      n: 903,
+      name: "DARGENSON, MAËLIS",
+      sex: "F",
+      entries: [{ meet: "M2021", club: "A" }],
+    };
+    const late = [plantedCase("S4").divers[2] as SeedDiver, fourth];
+    await seed(seedStatements([...plantedCase("S4").divers, fourth]));
+    const lateIds = late.map((diver) => `'${aliasIdOf(diver.n)}'`).join(", ");
+    await seed([
+      `CREATE TABLE later AS SELECT * FROM entry_diver WHERE alias_id IN (${lateIds})`,
+      `DELETE FROM entry_diver WHERE alias_id IN (${lateIds})`,
+    ]);
+    const scores = async () =>
+      (
+        await worker.db.prepare("SELECT score FROM merge_candidate").all<{ score: number }>()
+      ).results.map((row) => row.score);
+
+    expect(await runPass()).toMatchObject({ merged: 0, candidates: 1 });
+    // Each arrival is paired with every earlier record, all as pairs the import would merge.
+    for (const [diver, added, total] of [
+      [late[0], 2, 3],
+      [late[1], 3, 6],
+    ] as const) {
+      await seed([
+        `INSERT INTO entry_diver SELECT * FROM later WHERE alias_id = '${aliasIdOf(diver?.n ?? 0)}'`,
+      ]);
+      expect(await runPass()).toMatchObject({ merged: 0, candidates: added });
+      expect(await scores()).toEqual(Array(total).fill(0.71));
+    }
+    expect(await count("SELECT count(*) AS n FROM diver")).toBe(4);
+  });
+
+  test("with the switch unset, a third record beside a rejected pair is not filed as one the import would merge", async () => {
+    await restart();
+    const { arrive, pairs } = await seedThree();
+    await runPass();
+    const waiting = await worker.db
+      .prepare("SELECT id FROM merge_candidate")
+      .first<{ id: string }>();
+    const reject = await worker.fetch(`/admin/api/candidates/${waiting?.id}/reject`, {
+      method: "POST",
+      headers: await adminHeaders(),
+      body: JSON.stringify({}),
+    });
+    expect(reject.status).toBe(200);
+    await arrive();
+    expect(await runPass()).toMatchObject({ merged: 0, candidates: 2 });
+    expect(await filed()).toEqual([
+      { ...pairs.firstSecond, score: 0.71, status: "rejected" },
+      { ...pairs.firstThird, score: 0.7, status: "open" },
+      { ...pairs.secondThird, score: 0.7, status: "open" },
+    ]);
+  });
+
+  test("with the switch on, nothing merges beside a pair the owner has not answered", async () => {
+    const { arrive, pairs } = await seedThree();
+    await arrive();
+    await seed([
+      `INSERT INTO merge_candidate (id, alias_a, alias_b, score, status)
+       VALUES ('waiting', '${pairs.firstSecond.aliasA}', '${pairs.firstSecond.aliasB}', 0.71, 'open')`,
+    ]);
+    expect(await runPass()).toMatchObject({ merged: 0, candidates: 0 });
+    expect(await count("SELECT count(*) AS n FROM diver")).toBe(3);
+    expect(await filed()).toEqual([{ ...pairs.firstSecond, score: 0.71, status: "open" }]);
+  });
+
+  test("with the switch off, the merge endpoint holds a clear pair and writes nothing", async () => {
+    await restart("off");
+    const [first, second] = plantedCase("S1").divers as [SeedDiver, SeedDiver];
+    await seed(seedStatements([first, second]));
+    const pair = pairOf(first.n, second.n);
+
+    const res = await postMerges([pair]);
+    expect(await res.json()).toEqual({
+      results: [{ ...pair, status: "skipped", reason: "held" }],
+      merged: 0,
+      skipped: 1,
+      rowsWritten: 0,
+    });
+    expect(await count("SELECT count(*) AS n FROM diver")).toBe(2);
+    expect(await count("SELECT count(*) AS n FROM merge_candidate")).toBe(0);
   });
 
   test("the merge endpoint refuses names that differ, F with M, a shared event and a decided pair", async () => {

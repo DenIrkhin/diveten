@@ -28,6 +28,8 @@ export interface Bindings extends Env {
   PROVINCES_PUBLIC?: string;
   /** "on" lets the site and the read API answer without a sign-in (open-mode.ts). */
   OPEN_ACCESS?: string;
+  /** "on" lets an import merge same-name divers; otherwise it only lists the pair in Duplicates. */
+  AUTO_MERGE?: string;
 }
 
 type Part = "d1" | "r2";

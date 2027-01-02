@@ -220,15 +220,23 @@ Parser rules taken from real booklets:
   French names (`src/match/french.ts`) read accents, `Œ`/`Æ`, hyphens, apostrophes, periods, repeated
   spaces, `SAINT`/`SAINTE` as `ST`/`STE` and doubled letters as equal, and a name without a comma
   matches in either order. Two divers with the same French name, sexes that agree (or one unknown),
-  no shared event and no candidate between them are merged by the Worker (`POST /api/ingest/merges`),
-  kept under the spelling with more accents (then the latest meet), and recorded like an /admin merge,
-  so Duplicates can undo it; an undone pair stays a candidate. Two divers one edit apart in any meets,
+  no shared event and no candidate between them are a pair the Worker judges
+  (`POST /api/ingest/merges`). Automatic merging is a switch, off by default: unless the repository
+  variable `DIVETEN_AUTO_MERGE` (Worker `AUTO_MERGE`) is `on`, the Worker merges nothing: a pair
+  nothing speaks against is refused as held and the pass lists it scored 0.71, in its own section at
+  the top of Duplicates, and a doubtful one is listed scored 0.7 among the other pairs, for the owner
+  to merge or reject. While it is `on`, the Worker merges the pair, keeps the spelling with more accents (then
+  the latest meet) and records it like an /admin merge, so Duplicates can undo it; an undone pair
+  stays a candidate. A pair with a candidate of any status is never merged by the pass. With the
+  switch off, every undecided pair of one name is listed. A pair waiting at 0.71 does not block its
+  group, so the Worker judges every pair of a group, a later record's too; the pairs of a group that
+  a rejected or doubtful pair blocks (in either mode) are listed scored 0.7 without being judged. Two divers one edit apart in any meets,
   same F/M sex, become a candidate scored 0.6, 0.8 with a shared club or a meet span of 12 years or
   less, 1 with both; never when only the given name's first letter differs or when both dived in one
   event. Admin decides merges and rejections in `/admin`.
   Name variants (`src/match/same-athlete.ts`) are one name too: `GIVEN, FAMILY` for `FAMILY, GIVEN`,
   an age class (`19+`), `(M)`/`(NM)` or a zero for O added to it, and an accent the meet software
-  printed as another letter (`É` as `I`). The same pass merges them only for a name no pass has
+  printed as another letter (`É` as `I`). The same pass takes them up only for a name no pass has
   matched yet (`diver_alias.unmatched`), or with `--merge-existing-names`; a new name that fits two
   stored athletes merges neither. The Worker merges no pair, of either kind, whose age groups fit no
   one birth year, and a variant also needs a shared club (reversed names also no shared meet). A
