@@ -432,6 +432,15 @@ const RESULTS =
   "entry_diver ed JOIN entry e ON e.id = ed.entry_id JOIN event ev ON ev.id = e.event_id " +
   "JOIN meet m ON m.id = ev.meet_id";
 
+/**
+ * The results of chosen meets, read from the meets down: `CROSS JOIN` keeps SQLite to that order.
+ * Left to choose, it walks every stored result to spare a sort, and D1 refuses the report's next
+ * read as too much work at once (error 7429).
+ */
+const MEET_RESULTS =
+  "meet m CROSS JOIN event ev ON ev.meet_id = m.id CROSS JOIN entry e ON e.event_id = ev.id " +
+  "CROSS JOIN entry_diver ed ON ed.entry_id = e.id";
+
 /** The listed Ontario booklets stored; their addresses are a fixed list, none with a quote. */
 const LISTED_FILES = `meet_source ms JOIN source_file f ON f.id = ms.source_file_id
   WHERE f.url IN (${ONTARIO_BOOKLETS.map((url) => `'${url}'`).join(", ")})`;
@@ -465,17 +474,23 @@ async function reportMeets(deps: Deps): Promise<void> {
  * Athletes with a listed booklet's result on a record otherwise known only outside Ontario, counted
  * by the clubs on their listed results: visiting clubs' athletes, and Ontario or unknown clubs', who
  * are the ones to look into. Neither count is a fault by itself: a Quebec or national booklet read
- * after the Ontario one, or a merge, can rightly leave either on such a record. The heaviest read of
- * the report, so it runs last.
+ * after the Ontario one, or a merge, can rightly leave either on such a record. Only the records with
+ * a listed result are read, each through its own results. The heaviest read of the report, so it
+ * runs last.
  */
 async function reportJoins(deps: Deps): Promise<void> {
   const athletes = await remoteRows(
     deps,
     "joins",
     `SELECT json_group_array(club) FILTER (WHERE listed) AS clubs FROM (
-       SELECT ed.diver_id, COALESCE(e.raw_club, '') AS club, m.province,
-         m.id IN (${LISTED_MEETS}) AS listed FROM ${RESULTS})
-     GROUP BY diver_id HAVING MAX(listed) = 1 AND MAX(NOT listed AND province <> 'ON') = 1
+       SELECT d.diver_id, COALESCE(e.raw_club, '') AS club, m.province,
+         m.id IN (${LISTED_MEETS}) AS listed
+       FROM (SELECT DISTINCT ed.diver_id FROM ${MEET_RESULTS} WHERE m.id IN (${LISTED_MEETS})) d
+         CROSS JOIN entry_diver ed ON ed.diver_id = d.diver_id
+         CROSS JOIN entry e ON e.id = ed.entry_id
+         CROSS JOIN event ev ON ev.id = e.event_id
+         CROSS JOIN meet m ON m.id = ev.meet_id)
+     GROUP BY diver_id HAVING MAX(NOT listed AND province <> 'ON') = 1
        AND MAX(NOT listed AND province = 'ON') = 0`,
   );
   const visitors = athletes.filter((athlete) => {
@@ -508,7 +523,7 @@ async function reportWatched(deps: Deps, watched: typeof WATCHED): Promise<void>
     deps,
     "watched athlete",
     `SELECT DISTINCT date(m.start_date) AS day, ed.diver_id AS diver, ed.raw_name AS name
-     FROM ${RESULTS} WHERE m.province = 'QC' AND m.published = 1 AND date(m.start_date) IN (${days})`,
+     FROM ${MEET_RESULTS} WHERE m.province = 'QC' AND m.published = 1 AND date(m.start_date) IN (${days})`,
   );
   // The days of each record under that name: one record must hold them all, not two between them.
   const held = new Map<string, Set<string>>();
