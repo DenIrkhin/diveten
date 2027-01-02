@@ -259,6 +259,8 @@ describe("D1 backup before a migration", () => {
     const { deps, lines } = withListedMeet("ON");
     await report(deps, seeded("2016-02-06"));
     expect(lines).toEqual([
+      "published meets outside Quebec and Ontario, not public before the provinces: 0 (national by name: 0; the rest: BC 0, AB 0, SK 0, MB 0, NL 0)",
+      "published meets dated before 2010: 0 (QC 0, ON 0, BC 0, AB 0, SK 0, MB 0, NL 0); published with no date: 0",
       "meet: ON | 2024-01-27 | Ontario Open | published=0 | results=1 | listed booklet",
       `listed booklets stored: 1 of ${ONTARIO_BOOKLETS.length}, results on their meets: 1`,
       `${WATCHED_LINE}: yes`,
@@ -357,6 +359,60 @@ describe("D1 backup before a migration", () => {
     live.exec("UPDATE entry_diver SET diver_id = 'd1' WHERE entry_id = 'n2'");
     await report(deps, seeded("2016-02-06"));
     expect(lines.at(-2)).toBe(`${WATCHED_LINE}: yes`);
+  });
+
+  test("counts the meets published outside what was opened", async () => {
+    const { deps, live, lines } = setUp();
+    live.exec(`
+      UPDATE meet SET published = 1, start_date = '2016-02-06';
+      INSERT INTO source_file SELECT 's' || value, 'u' || value, 'h' || value, '2026-01-01',
+        'iss_booklet', '1', 'ingested', 'k', '[]' FROM json_each('[2,3,4,5,6]');
+      INSERT INTO meet (id, slug, name, source_file_id, province, start_date, published, kept_public)
+        VALUES ('m2','n','Open Example','s2','BC','2009-12-31',1,0),
+          ('m3','o','Canadian Nationals','s3','AB','2024-01-27',1,0),
+          ('m4','p','Older Public','s4','MB','2024-01-27',1,1),
+          ('m5','q','Hidden Example','s5','SK','2008-01-01',0,0),
+          ('m6','r','Undated Example','s6','ON',NULL,1,0);
+    `);
+    await report(deps);
+    expect(lines).toContain(
+      "published meets outside Quebec and Ontario, not public before the provinces: 2 (national by name: 1; the rest: BC 1, AB 0, SK 0, MB 0, NL 0)",
+    );
+    expect(lines).toContain(
+      "published meets dated before 2010: 1 (QC 0, ON 0, BC 1, AB 0, SK 0, MB 0, NL 0); published with no date: 1",
+    );
+  });
+
+  test("counts the merges the Duplicates page doubts, by day for the import's own", async () => {
+    const { deps, live, lines } = setUp();
+    // One diver kept two merged names: one from another club, one from the same.
+    live.exec(`
+      INSERT INTO club (id, code, name) VALUES ('c1','AAA','AAA'), ('c2','BBB','BBB');
+      UPDATE entry SET club_id = 'c1';
+      INSERT INTO diver_alias (id, diver_id, raw_name, normalized)
+        VALUES ('a3','d1','SEEDNAME, A ','seedname a 2'), ('a4','d1','SEEDNAME,  A','seedname a 3');
+      INSERT INTO entry (id, event_id, source_ordinal, source_line, group_name, total, status, club_id)
+        VALUES ('n3','e1',2,3,'G',10,'ranked','c2'), ('n4','e1',3,4,'G',10,'ranked','c1');
+      INSERT INTO entry_diver VALUES ('n3',0,'d1','a3','SEEDNAME, A'), ('n4',0,'d1','a4','SEEDNAME, A');
+      INSERT INTO merge_candidate (id, alias_a, alias_b, score, status, resolution_key)
+        VALUES ('k3','a1','a3',1,'merged','r3'), ('k4','a1','a4',0.7,'merged','r4'),
+          ('k5','a1','a2',0.7,'open',NULL);
+      INSERT INTO diver_merge_undo (candidate_id, resolution_key, merged_at, kept_id, discarded_id,
+          discarded_name, discarded_sex, discarded_hidden, kept_sex, kept_hidden, alias_ids, redirected_ids)
+        VALUES ('k3','r3','2026-12-31T02:00:00.000Z','d1','x3','SEEDNAME, A','F',0,'F',0,'["a3"]','[]'),
+          ('k4','r4','2026-12-31T20:00:00.000Z','d1','x4','SEEDNAME, A','F',0,'F',0,'["a4"]','[]');
+    `);
+    await report(deps);
+    expect(lines).toContain(
+      "diver merges listed in Duplicates: 2, doubtful: 1 (first_names 0, family_names 0, clubs 1, ages 0)",
+    );
+    // Two same names under unrelated clubs are the import's doubt too.
+    expect(lines).toContain(
+      "merged by the import since 2026-12-23 4:21 PM Toronto: 1, doubtful: 1, of those the import's own rule lets through today: 0",
+    );
+    expect(lines).toContain("import merges of 2026-12-30: 1, doubtful: 1");
+    expect(lines).toContain("pairs waiting in Duplicates: 1");
+    expect(lines.join("\n")).not.toContain("NAME");
   });
 
   test("counts a listed booklet linked to a meet first stored from another file", async () => {
