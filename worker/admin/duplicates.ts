@@ -107,37 +107,45 @@ export interface MergeRecord {
 }
 
 /**
- * Both sides of every merge, doubtful ones first, newest first within each group. `merges` must be
- * newest first and `results` hold every result of the kept divers: each merge is taken back in turn,
- * so a side holds what its diver held when that merge was made. The merged record's results are
- * those under the names its merge moved.
+ * The two sides of every merge, in the order given. `merges` must be newest first and `results` hold
+ * every result of the kept divers: each merge is taken back in turn, so a side holds what its diver
+ * held when that merge was made. The merged record's results are those under the names its merge
+ * moved.
  */
-export function reviewMerges(merges: MergeRecord[], results: ReadonlyMap<string, SideEntry[]>) {
+export function mergeSides<T extends SideEntry>(
+  merges: MergeRecord[],
+  results: ReadonlyMap<string, T[]>,
+) {
   const held = new Map(results);
   // A diver a later merge removed is named by that merge.
   const removedNames = new Map<string, string>();
+  return merges.map((merge) => {
+    const aliases = new Set(merge.aliasIds);
+    const merged: T[] = [];
+    const kept: T[] = [];
+    for (const entry of held.get(merge.keptId) ?? []) {
+      (aliases.has(entry.aliasId) ? merged : kept).push(entry);
+    }
+    held.set(merge.keptId, kept);
+    held.set(merge.discardedId, merged);
+    const keptName = merge.keptName ?? removedNames.get(merge.keptId) ?? null;
+    removedNames.set(merge.discardedId, merge.discardedName);
+    return { merge, keptName, merged, kept };
+  });
+}
+
+/** Both sides of every merge, doubtful ones first, newest first within each group. */
+export function reviewMerges(merges: MergeRecord[], results: ReadonlyMap<string, SideEntry[]>) {
   return doubtfulFirst(
-    merges.map((merge) => {
-      const aliases = new Set(merge.aliasIds);
-      const merged: SideEntry[] = [];
-      const kept: SideEntry[] = [];
-      for (const entry of held.get(merge.keptId) ?? []) {
-        (aliases.has(entry.aliasId) ? merged : kept).push(entry);
-      }
-      held.set(merge.keptId, kept);
-      held.set(merge.discardedId, merged);
-      const keptName = merge.keptName ?? removedNames.get(merge.keptId) ?? null;
-      removedNames.set(merge.discardedId, merge.discardedName);
-      return {
-        id: merge.id,
-        mergedAt: merge.mergedAt,
-        keptId: merge.keptId,
-        keptName,
-        discardedName: merge.discardedName,
-        doubts: duplicateDoubts(merge.discardedName, keptName, merged, kept),
-        discarded: summarizeSide(merged),
-        kept: summarizeSide(kept),
-      };
-    }),
+    mergeSides(merges, results).map(({ merge, keptName, merged, kept }) => ({
+      id: merge.id,
+      mergedAt: merge.mergedAt,
+      keptId: merge.keptId,
+      keptName,
+      discardedName: merge.discardedName,
+      doubts: duplicateDoubts(merge.discardedName, keptName, merged, kept),
+      discarded: summarizeSide(merged),
+      kept: summarizeSide(kept),
+    })),
   );
 }
