@@ -171,8 +171,8 @@ async function orderVotes(d1: D1Database, name: string): Promise<number> {
 
 /**
  * Merges the divers of two aliases whose names are one name and whose results fit one person,
- * recorded like an /admin merge. Without `autoMerge` nothing is written: a pair that no other rule
- * refuses is refused as doubtful, so the pass lists it in Duplicates for the owner.
+ * recorded like an /admin merge. Without `autoMerge` nothing is written: a pair that no rule
+ * refuses is refused as held, so the pass lists it in Duplicates for the owner.
  */
 export async function mergeSameNamePair(
   d1: D1Database,
@@ -213,7 +213,6 @@ export async function mergeSameNamePair(
   ).first<{ same_event: number; decided: number }>();
   if (state?.same_event) return skippedPair(pair, "same_event");
   if (state?.decided) return skippedPair(pair, "decided");
-  if (!autoMerge) return skippedPair(pair, "doubt");
 
   const entries = await d1
     .prepare(
@@ -242,6 +241,7 @@ export async function mergeSameNamePair(
   if (apart || athleteDoubt(relation, athleteA, athleteB) !== null) {
     return skippedPair(pair, "doubt");
   }
+  if (!autoMerge) return skippedPair(pair, "held");
 
   // The names shown can relate differently from the two aliases, after an earlier merge.
   const shown = athleteNameRelation(a.display_name, b.display_name) ?? relation;

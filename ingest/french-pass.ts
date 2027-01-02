@@ -10,7 +10,7 @@ import type {
   MergesRequestBody,
   MergesResponse,
 } from "../src/ingest/types.ts";
-import { DOUBT_SCORE } from "../src/ingest/types.ts";
+import { HELD_SCORE } from "../src/ingest/types.ts";
 import { frenchNearCandidates, planFrenchMerges } from "../src/match/french.ts";
 import { planNameVariantPairs } from "../src/match/same-athlete.ts";
 import {
@@ -21,6 +21,9 @@ import {
   requestWithRetry,
   wroteNothing,
 } from "./http.ts";
+
+/** Score of a candidate whose names match but whose results may be two people's. */
+const DOUBT_SCORE = 0.7;
 
 export interface FrenchPassContext {
   apiUrl: string;
@@ -112,7 +115,8 @@ function validateMatched(parsed: Record<string, unknown>): MatchedResponse {
  * The French-name pass of the reconcile step: same-key merges, then merges of a new name form into
  * the record it belongs to (a doubtful one becomes a candidate), then near candidates. Last it
  * marks the new aliases matched, so a pass that stopped early matches them again. A Worker that
- * merges nothing (`state.autoMerge` false) refuses each as doubtful, so every pair is listed.
+ * merges nothing (`state.autoMerge` false) refuses each pair it would have merged as held, which
+ * becomes a candidate too.
  */
 export async function runFrenchPass(
   state: IngestStateResponse,
@@ -133,8 +137,9 @@ export async function runFrenchPass(
   // A pair that lost a race is matched again by the next pass.
   const raced = new Set<string>();
 
+  /** Merges the pairs; returns those the Worker left for the owner, as candidates. */
   const merge = async (pairs: AliasPair[]): Promise<CandidatePairInput[]> => {
-    const doubtful: CandidatePairInput[] = [];
+    const left: CandidatePairInput[] = [];
     for (let start = 0; start < pairs.length; start += MERGE_PAIR_CEILING) {
       const request: MergesRequestBody = { pairs: pairs.slice(start, start + MERGE_PAIR_CEILING) };
       const response = await postJson(ctx, "/api/ingest/merges", request, "Merge", validateMerges);
@@ -145,33 +150,34 @@ export async function runFrenchPass(
           keptOf.set(item.discardedDiverId, item.keptDiverId);
         } else {
           result.skipped += 1;
-          if (item.reason === "doubt") {
-            doubtful.push({ aliasA: item.aliasA, aliasB: item.aliasB, score: DOUBT_SCORE });
+          if (item.reason === "doubt" || item.reason === "held") {
+            const score = item.reason === "held" ? HELD_SCORE : DOUBT_SCORE;
+            left.push({ aliasA: item.aliasA, aliasB: item.aliasB, score });
           } else if (item.reason === "changed") {
             raced.add(item.aliasA).add(item.aliasB);
           }
         }
       }
     }
-    return doubtful;
+    return left;
   };
 
   try {
-    const held = await merge(plan.pairs);
+    const left = await merge(plan.pairs);
     // With merging off, a listed pair holds back the rest of its name's group until the owner
     // decides it: list those too now, and let the next rule list no two divers twice.
     const listOnly = state.autoMerge === false;
     if (listOnly) {
-      for (const pair of plan.unasked) held.push({ ...pair, score: DOUBT_SCORE });
+      for (const pair of plan.unasked) left.push({ ...pair, score: DOUBT_SCORE });
     }
     const variants = planNameVariantPairs({
       observations: state.observations,
-      candidatePairs: listOnly ? [...state.candidatePairs, ...held] : state.candidatePairs,
+      candidatePairs: listOnly ? [...state.candidatePairs, ...left] : state.candidatePairs,
       newAliases: ctx.mergeExistingNames ? null : new Set(unmatched),
       keptOf,
     });
     const doubtful = [
-      ...held,
+      ...left,
       ...(await merge(variants.pairs)),
       ...variants.ambiguous.map((pair) => ({ ...pair, score: DOUBT_SCORE })),
     ];

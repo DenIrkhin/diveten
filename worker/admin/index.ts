@@ -1,6 +1,6 @@
 import { type CompiledQuery, type Kysely, sql } from "kysely";
 import { resultsSexSql } from "../../src/domain/results-sex.ts";
-import { DOUBT_SCORE } from "../../src/ingest/types.ts";
+import { HELD_SCORE } from "../../src/ingest/types.ts";
 import { normalizeClub, withoutTierMark } from "../../src/match/clubs.ts";
 import { normalizeName } from "../../src/match/names.ts";
 import { isMeetLevel } from "../app/level.ts";
@@ -84,7 +84,7 @@ function isIsoDate(value: string): boolean {
 
 const MAX_BULK_SLUGS = 100;
 
-/** The most waiting pairs the Duplicates page shows; more would keep it from loading. */
+/** The most pairs one section of the Duplicates page shows; more would keep it from loading. */
 const MAX_SHOWN_PAIRS = 200;
 
 /** 1 to 100 distinct meet slugs, or why they are refused. */
@@ -198,19 +198,27 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
     // Counts
     const countsRes = await db
       .selectFrom("merge_candidate")
-      .select(["status", sql<number>`count(*)`.as("count")])
+      .select([
+        "status",
+        sql<number>`count(*)`.as("count"),
+        sql<number>`sum(score = ${HELD_SCORE})`.as("held"),
+      ])
       .groupBy("status")
       .execute();
 
-    const counts = { open: 0, merged: 0, rejected: 0 };
+    // `held` counts the open pairs among `open` that the import would have merged.
+    const counts = { open: 0, held: 0, merged: 0, rejected: 0 };
     for (const row of countsRes) {
-      if (row.status === "open") counts.open = Number(row.count);
+      if (row.status === "open") {
+        counts.open = Number(row.count);
+        counts.held = Number(row.held);
+      }
       if (row.status === "merged") counts.merged = Number(row.count);
       if (row.status === "rejected") counts.rejected = Number(row.count);
     }
 
-    // The pairs the import left for the owner, newest first, then the highest scores, and the one a
-    // Meets check links to
+    // The newest pairs the import would have merged, the other pairs with the highest scores, and
+    // the one a Meets check links to
     const linkedCandidate = url.searchParams.get("candidate") ?? "";
     const openCandidates = await db
       .selectFrom("merge_candidate as c")
@@ -228,8 +236,18 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
               .selectFrom("merge_candidate")
               .select("id")
               .where("status", "=", "open")
-              .orderBy(sql`score = ${DOUBT_SCORE}`, "desc")
-              .orderBy(sql`CASE WHEN score = ${DOUBT_SCORE} THEN rowid END`, "desc")
+              .where("score", "=", HELD_SCORE)
+              .orderBy(sql`rowid`, "desc")
+              .limit(MAX_SHOWN_PAIRS),
+          ),
+          eb(
+            "c.id",
+            "in",
+            eb
+              .selectFrom("merge_candidate")
+              .select("id")
+              .where("status", "=", "open")
+              .where("score", "!=", HELD_SCORE)
               .orderBy("score", "desc")
               .orderBy("id", "asc")
               .limit(MAX_SHOWN_PAIRS),
@@ -251,8 +269,7 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
         "db_alias.normalized as aliasB_normalized",
         sql<string>`${sql.raw(resultsSexSql("d_b"))}`.as("diverB_sex"),
       ])
-      .orderBy(sql`c.score = ${DOUBT_SCORE}`, "desc")
-      .orderBy(sql`CASE WHEN c.score = ${DOUBT_SCORE} THEN c.rowid END`, "desc")
+      .orderBy(sql`CASE WHEN c.score = ${HELD_SCORE} THEN c.rowid END`, "desc")
       .orderBy("c.score", "desc")
       .orderBy("c.id", "asc")
       .execute();
@@ -333,9 +350,8 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
       }
     }
 
-    // The pairs the import left for the owner stay ahead of the rest; in each of the two groups the
-    // doubtful ones come first.
-    const candidates = doubtfulFirst(
+    // Doubtful ones first, each group in the query's order
+    const pairs = doubtfulFirst(
       openCandidates.map((row) => {
         const resultsA = results.get(row.aliasA_diverId) ?? [];
         const resultsB = results.get(row.aliasB_diverId) ?? [];
@@ -361,7 +377,9 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
           },
         };
       }),
-    ).sort((a, b) => Number(b.score === DOUBT_SCORE) - Number(a.score === DOUBT_SCORE));
+    );
+    const held = pairs.filter((pair) => pair.score === HELD_SCORE);
+    const candidates = pairs.filter((pair) => pair.score !== HELD_SCORE);
 
     // Canonical clubs and their aliases
     const clubsList = await db
@@ -432,7 +450,7 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
     }));
 
     return Response.json(
-      { candidates, counts, clubs, merges, clubMerges },
+      { held, candidates, counts, clubs, merges, clubMerges },
       { status: 200, headers: ADMIN_HEADERS },
     );
   }

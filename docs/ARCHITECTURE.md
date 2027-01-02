@@ -222,9 +222,10 @@ Parser rules taken from real booklets:
   matches in either order. Two divers with the same French name, sexes that agree (or one unknown),
   no shared event and no candidate between them are a pair the Worker judges
   (`POST /api/ingest/merges`). Automatic merging is a switch, off by default: unless the repository
-  variable `DIVETEN_AUTO_MERGE` (Worker `AUTO_MERGE`) is `on`, the Worker merges nothing, refuses
-  such a pair as doubtful and the pass lists it in Duplicates, scored 0.7, for the owner to merge or
-  reject. While it is `on`, the Worker merges the pair, keeps the spelling with more accents (then
+  variable `DIVETEN_AUTO_MERGE` (Worker `AUTO_MERGE`) is `on`, the Worker merges nothing: a pair
+  nothing speaks against is refused as held and the pass lists it scored 0.71, in its own section at
+  the top of Duplicates, and a doubtful one is listed scored 0.7 among the other pairs, for the owner
+  to merge or reject. While it is `on`, the Worker merges the pair, keeps the spelling with more accents (then
   the latest meet) and records it like an /admin merge, so Duplicates can undo it; an undone pair
   stays a candidate. A pair with a candidate of any status is never merged by the pass. With the
   switch off, every undecided pair of one name is listed, also in a group of three or more or one

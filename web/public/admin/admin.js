@@ -1558,10 +1558,35 @@ function buildCandidateCard(c) {
   return card;
 }
 
-async function loadState() {
-  const countEl = document.getElementById("candidates-count");
-  const listEl = document.getElementById("candidates-list");
+/** One section's waiting pairs, `total` with those not shown: its count, then its cards. */
+function renderPairs(countId, listId, pairs, total) {
+  const countEl = document.getElementById(countId);
+  const listEl = document.getElementById(listId);
+  if (countEl) countEl.textContent = NUMBER_FORMATTER.format(total);
+  if (!listEl) return;
+  listEl.textContent = "";
+  if (pairs.length === 0) {
+    const emptyMsg = document.createElement("p");
+    emptyMsg.className = "empty-state";
+    emptyMsg.textContent = T.noCandidates;
+    listEl.appendChild(emptyMsg);
+    return;
+  }
+  if (total > pairs.length) {
+    const shown = document.createElement("p");
+    shown.className = "section-desc";
+    shown.textContent = fmt(T.candidatesShown, {
+      shown: NUMBER_FORMATTER.format(pairs.length),
+      total: NUMBER_FORMATTER.format(total),
+    });
+    listEl.appendChild(shown);
+  }
+  for (const c of pairs) {
+    listEl.appendChild(buildCandidateCard(c));
+  }
+}
 
+async function loadState() {
   try {
     // The pair a Meets check links to is asked for by name: it may be past the ones shown.
     const linked = new URL(location.href).searchParams.get("candidate");
@@ -1570,31 +1595,16 @@ async function loadState() {
     if (!res.ok) throw new Error(fmt(T.httpError, { status: res.status }));
     const state = await res.json();
 
-    // 1. Render candidates
-    const waiting = state.counts.open;
-    if (countEl) countEl.textContent = NUMBER_FORMATTER.format(waiting);
-    if (listEl) {
-      listEl.textContent = "";
-      if (state.candidates.length === 0) {
-        const emptyMsg = document.createElement("p");
-        emptyMsg.className = "empty-state";
-        emptyMsg.textContent = T.noCandidates;
-        listEl.appendChild(emptyMsg);
-      } else {
-        if (waiting > state.candidates.length) {
-          const shown = document.createElement("p");
-          shown.className = "section-desc";
-          shown.textContent = fmt(T.candidatesShown, {
-            shown: NUMBER_FORMATTER.format(state.candidates.length),
-            total: NUMBER_FORMATTER.format(waiting),
-          });
-          listEl.appendChild(shown);
-        }
-        for (const c of state.candidates) {
-          listEl.appendChild(buildCandidateCard(c));
-        }
-      }
-    }
+    // 1. Render candidates; the section for the held pairs shows only while some are open.
+    const heldSection = document.getElementById("held-section");
+    if (heldSection) heldSection.hidden = state.counts.held === 0;
+    renderPairs("held-count", "held-list", state.held, state.counts.held);
+    renderPairs(
+      "candidates-count",
+      "candidates-list",
+      state.candidates,
+      state.counts.open - state.counts.held,
+    );
 
     // 2. Render club options
     fillClubOptions(Array.isArray(state.clubs) ? state.clubs : []);
@@ -1707,7 +1717,7 @@ function markLinkedItem() {
   }
   if (candidateId !== null && document.getElementById("candidates-list")) {
     markItem(
-      "#candidates-list .candidate-card",
+      "#held-list .candidate-card, #candidates-list .candidate-card",
       "candidateId",
       candidateId,
       T.meetChecksCandidateGone,

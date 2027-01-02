@@ -97,10 +97,10 @@ export interface AliasPair {
 }
 
 /**
- * Score of a waiting pair the import left for the owner: names that match, which it did not merge.
- * The Duplicates page lists these first.
+ * Score of a waiting pair the import would have merged had merging been on. No other rule gives it,
+ * so the Duplicates page lists these pairs apart.
  */
-export const DOUBT_SCORE = 0.7;
+export const HELD_SCORE = 0.71;
 
 /** How many source files' observations one `GET /api/ingest/state` carries. */
 export const STATE_PAGE_FILES = 40;
@@ -179,6 +179,8 @@ export type MergeSkipReason =
   | "same_event"
   | "decided"
   | "doubt"
+  /** Nothing speaks against the pair, and the Worker merges none. */
+  | "held"
   | "changed";
 export type MergePairResult =
   | (AliasPair & { status: "merged"; keptDiverId: string; discardedDiverId: string })

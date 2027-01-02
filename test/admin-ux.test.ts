@@ -173,8 +173,9 @@ function makeEnv(lang: "fr" | "en", reply: Record<string, unknown> = {}) {
       status: 200,
       json: async () => ({
         meets: [],
+        held: [],
         candidates: [],
-        counts: { open: 0 },
+        counts: { open: 0, held: 0 },
         clubs: [],
         merges: [],
         ...reply,
@@ -552,19 +553,59 @@ describe("Doublons labelled", () => {
 });
 
 describe("Waiting pairs", () => {
-  test("the heading counts them all and the list says how many it shows", async () => {
-    const side = (diverId: string) => ({ diverId, name: "ROCHE, NOA", clubs: [], ageGroups: [] });
-    const env = makeEnv("en", {
-      candidates: [{ id: "c1", score: 1, doubts: [], aliasA: side("a"), aliasB: side("b") }],
-      counts: { open: 35323 },
-    });
+  const side = (diverId: string) => ({ diverId, name: "ROCHE, NOA", clubs: [], ageGroups: [] });
+  const pair = (id: string) => ({
+    id,
+    score: 0.71,
+    doubts: [],
+    aliasA: side("a"),
+    aliasB: side("b"),
+  });
+  const load = async (reply: Record<string, unknown>) => {
+    const env = makeEnv("en", reply);
+    const section = env.el("section", "held-section");
+    const heldCount = env.el("span", "held-count");
+    const heldList = env.el("div", "held-list");
     const count = env.el("span", "candidates-count");
     const list = env.el("div", "candidates-list");
-
     expect(await env.api.loadState()).toBe(true);
-    expect(count.textContent).toBe("35,323");
-    expect(list.children[0]?.textContent).toBe("1 of 35,323 shown");
-    expect(list.children).toHaveLength(2);
+    return { section, heldCount, heldList, count, list };
+  };
+
+  test("each section counts all its pairs and says how many it shows", async () => {
+    const page = await load({
+      held: [pair("h1")],
+      candidates: [pair("c1")],
+      counts: { open: 35528, held: 205 },
+    });
+    expect(page.section.hidden).toBe(false);
+    expect(page.heldCount.textContent).toBe("205");
+    expect(page.heldList.children[0]?.textContent).toBe("1 of 205 shown");
+    expect(page.heldList.children).toHaveLength(2);
+    expect(page.count.textContent).toBe("35,323");
+    expect(page.list.children[0]?.textContent).toBe("1 of 35,323 shown");
+    expect(page.list.children).toHaveLength(2);
+  });
+
+  test("with no held pair open, their section is hidden", async () => {
+    const page = await load({ candidates: [pair("c1")], counts: { open: 1, held: 0 } });
+    expect(page.section.hidden).toBe(true);
+    expect(page.list.children).toHaveLength(1);
+  });
+
+  test("the held pairs come first on the page, then the merges, then the other pairs", async () => {
+    const html = await renderAdminPage(
+      "en",
+      new URL("https://diveten.test/admin/matches"),
+      "matches",
+      "owner@example.test",
+      false,
+    ).text();
+    const at = ["held-section", "merges-section", "candidates-section"].map((id) =>
+      html.indexOf(`id="${id}"`),
+    );
+    expect(at[0]).toBeGreaterThan(0);
+    expect(at).toEqual([...at].sort((a, b) => a - b));
   });
 });
 
