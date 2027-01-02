@@ -511,8 +511,9 @@ describe("Doublons labelled", () => {
     const candidate = {
       id: "cand-1",
       score: 0.955,
-      aliasA: { diverId: "diver-a", name: "ROCHE, NOA", sex: "F", clubs: ["LSL"] },
-      aliasB: { diverId: "diver-b", name: "ROCHE, NOAH", sex: "F", clubs: ["LSL"] },
+      doubts: [],
+      aliasA: { diverId: "diver-a", name: "ROCHE, NOA", sex: "F", clubs: ["LSL"], ageGroups: [] },
+      aliasB: { diverId: "diver-b", name: "ROCHE, NOAH", sex: "F", clubs: ["LSL"], ageGroups: [] },
     };
     const card = env.api.buildCandidateCard(candidate);
     const fieldsets = findAll(card, (n) => n.tagName === "FIELDSET");

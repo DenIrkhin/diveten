@@ -16,6 +16,13 @@ import { buildDiverMergeStatements } from "../diver-merge.ts";
 import { resolveLang } from "../i18n.ts";
 import type { Bindings } from "../index.ts";
 import { ADMIN_HEADERS, verifyAdminAuth, verifyMutationOrigin } from "./auth.ts";
+import {
+  doubtfulFirst,
+  duplicateDoubts,
+  reviewMerges,
+  type SideEntry,
+  summarizeSide,
+} from "./duplicates.ts";
 import { listAdminMeets, meetCheckDetails } from "./meets.ts";
 import { adminPageForPath, renderAdminPage } from "./page.ts";
 import { buildAdminStatus } from "./status.ts";
@@ -224,29 +231,55 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
       .orderBy("c.id", "asc")
       .execute();
 
-    // Clubs and latest meet of the open candidates' divers
+    // Diver merges that can be undone, newest first
+    const mergeRows = await env.DB.prepare(
+      `SELECT u.id, u.merged_at, u.kept_id, k.display_name AS kept_name, u.discarded_id,
+              u.discarded_name, u.alias_ids
+       FROM diver_merge_undo u LEFT JOIN diver k ON k.id = u.kept_id
+       ORDER BY u.id DESC`,
+    ).all<{
+      id: number;
+      merged_at: string;
+      kept_id: string;
+      kept_name: string | null;
+      discarded_id: string;
+      discarded_name: string;
+      alias_ids: string;
+    }>();
+
+    // Every result of the open candidates' divers and of the merges' kept divers, in one query
     const diverIds = [
       ...new Set(openCandidates.flatMap((row) => [row.aliasA_diverId, row.aliasB_diverId])),
     ];
-    const clubMap = new Map<string, string[]>();
+    const resultIds = new Set(diverIds);
+    for (const row of mergeRows.results) resultIds.add(row.kept_id);
+    const results = new Map<string, SideEntry[]>();
+    if (resultIds.size > 0) {
+      const entryRows = await env.DB.prepare(
+        `SELECT ed.diver_id AS diverId, ed.alias_id AS aliasId, ed.raw_name AS rawName,
+           e.group_name AS "group",
+           CAST(substr(COALESCE(m.start_date, m.end_date), 1, 4) AS INTEGER) AS year,
+           c.name AS clubName
+         FROM entry_diver ed JOIN entry e ON e.id = ed.entry_id
+           JOIN event ev ON ev.id = e.event_id JOIN meet m ON m.id = ev.meet_id
+           LEFT JOIN club c ON c.id = e.club_id
+         WHERE ed.diver_id IN (SELECT value FROM json_each(?1))`,
+      )
+        .bind(JSON.stringify([...resultIds]))
+        .all<SideEntry & { diverId: string }>();
+      for (const row of entryRows.results) {
+        const list = results.get(row.diverId);
+        if (list) list.push(row);
+        else results.set(row.diverId, [row]);
+      }
+    }
+
+    // Latest meet of the open candidates' divers
     const latestMeetMap = new Map<
       string,
       { name: string; startDate: string | null; endDate: string | null }
     >();
     if (diverIds.length > 0) {
-      const ids = JSON.stringify(diverIds);
-      const clubRows = await env.DB.prepare(
-        `SELECT DISTINCT ed.diver_id, c.name FROM entry_diver ed
-         JOIN entry e ON e.id = ed.entry_id JOIN club c ON c.id = e.club_id
-         WHERE ed.diver_id IN (SELECT value FROM json_each(?1)) ORDER BY c.name`,
-      )
-        .bind(ids)
-        .all<{ diver_id: string; name: string }>();
-      for (const row of clubRows.results) {
-        const list = clubMap.get(row.diver_id) ?? [];
-        list.push(row.name);
-        clubMap.set(row.diver_id, list);
-      }
       const meetRows = await env.DB.prepare(
         `SELECT diver_id, name, start_date, end_date FROM (
            SELECT ed.diver_id, m.name, m.start_date, m.end_date,
@@ -258,7 +291,7 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
            WHERE ed.diver_id IN (SELECT value FROM json_each(?1))
          ) WHERE rn = 1`,
       )
-        .bind(ids)
+        .bind(JSON.stringify(diverIds))
         .all<{
           diver_id: string;
           name: string;
@@ -274,26 +307,34 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
       }
     }
 
-    const candidates = openCandidates.map((row) => ({
-      id: row.candidateId,
-      score: row.score,
-      aliasA: {
-        id: row.aliasA_id,
-        name: row.aliasA_name,
-        diverId: row.aliasA_diverId,
-        sex: row.diverA_sex,
-        clubs: clubMap.get(row.aliasA_diverId) ?? [],
-        latestMeet: latestMeetMap.get(row.aliasA_diverId) ?? null,
-      },
-      aliasB: {
-        id: row.aliasB_id,
-        name: row.aliasB_name,
-        diverId: row.aliasB_diverId,
-        sex: row.diverB_sex,
-        clubs: clubMap.get(row.aliasB_diverId) ?? [],
-        latestMeet: latestMeetMap.get(row.aliasB_diverId) ?? null,
-      },
-    }));
+    // Doubtful ones first, each group by score
+    const candidates = doubtfulFirst(
+      openCandidates.map((row) => {
+        const resultsA = results.get(row.aliasA_diverId) ?? [];
+        const resultsB = results.get(row.aliasB_diverId) ?? [];
+        return {
+          id: row.candidateId,
+          score: row.score,
+          doubts: duplicateDoubts(row.aliasA_name, row.aliasB_name, resultsA, resultsB),
+          aliasA: {
+            id: row.aliasA_id,
+            name: row.aliasA_name,
+            diverId: row.aliasA_diverId,
+            sex: row.diverA_sex,
+            ...summarizeSide(resultsA),
+            latestMeet: latestMeetMap.get(row.aliasA_diverId) ?? null,
+          },
+          aliasB: {
+            id: row.aliasB_id,
+            name: row.aliasB_name,
+            diverId: row.aliasB_diverId,
+            sex: row.diverB_sex,
+            ...summarizeSide(resultsB),
+            latestMeet: latestMeetMap.get(row.aliasB_diverId) ?? null,
+          },
+        };
+      }),
+    );
 
     // Canonical clubs and their aliases
     const clubsList = await db
@@ -322,25 +363,18 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
       aliases: aliasesByClub.get(c.id) ?? [],
     }));
 
-    // Diver merges that can be undone, newest first
-    const mergeRows = await env.DB.prepare(
-      `SELECT u.id, u.merged_at, u.kept_id, k.display_name AS kept_name, u.discarded_name
-       FROM diver_merge_undo u LEFT JOIN diver k ON k.id = u.kept_id
-       ORDER BY u.id DESC`,
-    ).all<{
-      id: number;
-      merged_at: string;
-      kept_id: string;
-      kept_name: string | null;
-      discarded_name: string;
-    }>();
-    const merges = mergeRows.results.map((row) => ({
-      id: row.id,
-      mergedAt: row.merged_at,
-      keptId: row.kept_id,
-      keptName: row.kept_name,
-      discardedName: row.discarded_name,
-    }));
+    const merges = reviewMerges(
+      mergeRows.results.map((row) => ({
+        id: row.id,
+        mergedAt: row.merged_at,
+        keptId: row.kept_id,
+        keptName: row.kept_name,
+        discardedId: row.discarded_id,
+        discardedName: row.discarded_name,
+        aliasIds: JSON.parse(row.alias_ids) as string[],
+      })),
+      results,
+    );
     // Club merges that can be undone: the last 20, newest first
     const clubMergeRows = await env.DB.prepare(
       `SELECT u.id, u.merged_at, u.from_code, u.from_name, u.to_club_id,

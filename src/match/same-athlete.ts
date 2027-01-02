@@ -100,7 +100,7 @@ export interface Athlete {
  * Youngest and oldest age that plausibly dives in an age group; A to E allow diving up. `FA` and
  * `MB` are the same letters printed with the sex.
  */
-function ageRange(entry: AthleteEntry): { min: number; max: number | null } {
+function ageRange(entry: AgeEntry): { min: number; max: number | null } {
   const masters = /(?<!\d)(\d{2})\+/u.exec(`${entry.rawName} ${entry.group}`);
   if (masters) return { min: Number(masters[1]), max: null };
   const letter = /^[FM]?([A-E])\d?(?=$|\s)/u.exec(entry.group)?.[1];
@@ -113,8 +113,11 @@ function ageRange(entry: AthleteEntry): { min: number; max: number | null } {
   return { min: 5, max: range ? Number(range[1]) : null };
 }
 
+/** What an age group says about a birth year. */
+type AgeEntry = Pick<AthleteEntry, "year" | "group" | "rawName">;
+
 /** True when no birth year fits every result. */
-export function birthYearConflict(entries: AthleteEntry[]): boolean {
+export function birthYearConflict(entries: AgeEntry[]): boolean {
   let notBefore = Number.NEGATIVE_INFINITY;
   let notAfter = Number.POSITIVE_INFINITY;
   for (const entry of entries) {
