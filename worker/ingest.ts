@@ -878,6 +878,7 @@ async function routeIngest(request: Request, env: Bindings): Promise<Response> {
       ).all<{ id: string }>();
       body.candidatePairs = pairs.results;
       body.unmatchedAliases = unmatched.results.map((row) => row.id);
+      body.autoMerge = env.AUTO_MERGE === "on";
     }
     return Response.json(body, { status: 200, headers: COMMON_HEADERS });
   }

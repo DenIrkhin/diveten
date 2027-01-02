@@ -633,7 +633,8 @@ On desktop screens (`1280 px` and wider), a sticky `240 px` left sidebar lists t
   temp/diveten.sql`, `sqlite3 temp/diveten.sqlite < temp/diveten.sql`, then
   `bun scripts/one-athlete-dry-run.ts temp/diveten.sqlite temp/merge-dry-run.md`. Note a restore
   point (`bunx wrangler d1 time-travel info diveten`), then run the ingest once with
-  `--merge-existing-names`.
+  `--merge-existing-names`. That run merges only while the switch is `on`; otherwise it lists the
+  pairs in Duplicates, and no later import merges a listed pair.
   A third rule, French names, pairs two divers with the same French name (listed in Duplicates, or
   merged and undoable there while the switch is `on`) and proposes two divers one edit apart in any
   meets, same F/M sex, scored 0.6 to 1; see `docs/ARCHITECTURE.md`.

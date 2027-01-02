@@ -113,7 +113,8 @@ function validateMatched(parsed: Record<string, unknown>): MatchedResponse {
 /**
  * The French-name pass of the reconcile step: same-key merges, then merges of a new name form into
  * the record it belongs to (a doubtful one becomes a candidate), then near candidates. Last it
- * marks the new aliases matched, so a pass that stopped early matches them again.
+ * marks the new aliases matched, so a pass that stopped early matches them again. A Worker that
+ * merges nothing (`state.autoMerge` false) refuses each as doubtful, so every pair is listed.
  */
 export async function runFrenchPass(
   state: IngestStateResponse,
@@ -158,15 +159,21 @@ export async function runFrenchPass(
   };
 
   try {
-    const refused = await merge(plan.pairs);
+    const held = await merge(plan.pairs);
+    // With merging off, a listed pair holds back the rest of its name's group until the owner
+    // decides it: list those too now, and let the next rule list no two divers twice.
+    const listOnly = state.autoMerge === false;
+    if (listOnly) {
+      for (const pair of plan.unasked) held.push({ ...pair, score: DOUBT_SCORE });
+    }
     const variants = planNameVariantPairs({
       observations: state.observations,
-      candidatePairs: state.candidatePairs,
+      candidatePairs: listOnly ? [...state.candidatePairs, ...held] : state.candidatePairs,
       newAliases: ctx.mergeExistingNames ? null : new Set(unmatched),
       keptOf,
     });
     const doubtful = [
-      ...refused,
+      ...held,
       ...(await merge(variants.pairs)),
       ...variants.ambiguous.map((pair) => ({ ...pair, score: DOUBT_SCORE })),
     ];

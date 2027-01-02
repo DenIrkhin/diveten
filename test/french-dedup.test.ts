@@ -216,6 +216,29 @@ describe("French-name pass", () => {
     expect(await count("SELECT count(*) AS n FROM diver")).toBe(2);
   });
 
+  test("with the switch unset, a third record of a listed name is listed against both, not held back", async () => {
+    await restart();
+    const [first, second, third] = plantedCase("S4").divers as [SeedDiver, SeedDiver, SeedDiver];
+    await seed(seedStatements([first, second, third]));
+    // The third record's results arrive after the first two are already listed.
+    await seed([
+      `CREATE TABLE later AS SELECT * FROM entry_diver WHERE alias_id = '${aliasIdOf(third.n)}'`,
+      `DELETE FROM entry_diver WHERE alias_id = '${aliasIdOf(third.n)}'`,
+    ]);
+    expect(await runPass()).toMatchObject({ merged: 0, candidates: 1 });
+    await seed(["INSERT INTO entry_diver SELECT * FROM later"]);
+    expect(await runPass()).toMatchObject({ merged: 0, candidates: 2 });
+    expect(await count("SELECT count(*) AS n FROM diver")).toBe(3);
+    const rows = await worker.db
+      .prepare("SELECT alias_a, alias_b FROM merge_candidate WHERE status = 'open' ORDER BY 1, 2")
+      .all();
+    expect(rows.results).toEqual(
+      [pairOf(first.n, second.n), pairOf(first.n, third.n), pairOf(second.n, third.n)]
+        .map(({ aliasA, aliasB }) => ({ alias_a: aliasA, alias_b: aliasB }))
+        .sort((x, y) => `${x.alias_a} ${x.alias_b}`.localeCompare(`${y.alias_a} ${y.alias_b}`)),
+    );
+  });
+
   test("with the switch off, the merge endpoint refuses a clear pair as doubtful and writes nothing", async () => {
     await restart("off");
     const [first, second] = plantedCase("S1").divers as [SeedDiver, SeedDiver];

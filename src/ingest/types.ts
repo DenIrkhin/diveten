@@ -120,6 +120,11 @@ export interface IngestStateResponse {
   candidatePairs?: AliasPair[];
   /** Aliases no pass has matched yet (`diver_alias.unmatched`). Present only on `?dedup=1`. */
   unmatchedAliases?: string[];
+  /**
+   * False: the Worker merges no pair, so the pass lists every same-name pair for the owner. Present
+   * only on `?dedup=1`.
+   */
+  autoMerge?: boolean;
 }
 
 /** `POST /api/ingest/matched`: the pass has matched these aliases' names. */

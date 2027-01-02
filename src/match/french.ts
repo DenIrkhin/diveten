@@ -88,6 +88,11 @@ export function givenInitialOnly(keyA: string, keyB: string): boolean {
 
 export interface FrenchMergePlan {
   pairs: AliasPair[];
+  /**
+   * The other undecided pairs of one key, among divers the plan could join: a group of three, or one
+   * held back by a decision. For a pass that lists pairs instead of merging them.
+   */
+  unasked: AliasPair[];
   skipped: number;
 }
 
@@ -145,6 +150,7 @@ export function planFrenchMerges(
   const plans = byProvince(observations).map((group) => provinceMerges(group, candidatePairs));
   return {
     pairs: plans.flatMap((plan) => plan.pairs),
+    unasked: plans.flatMap((plan) => plan.unasked),
     skipped: plans.reduce((n, plan) => n + plan.skipped, 0),
   };
 }
@@ -235,6 +241,9 @@ function provinceMerges(
 
   const globalAdjacency = adjacencyOf(edges);
   const pairs: AliasPair[] = [];
+  /** Diver pairs already decided or in `pairs`. */
+  const covered = new Set(decided);
+  const setOf = new Map<string, string[]>();
   const ordered = [...components.values()]
     .map((divers) => divers.sort())
     .filter((divers) => divers.length >= 2)
@@ -247,6 +256,7 @@ function provinceMerges(
     let planned = 0;
     for (const set of sets) {
       if (set.length < 2) continue;
+      for (const id of set) setOf.set(id, set);
       let blocked = false;
       for (let i = 0; i < set.length && !blocked; i++) {
         for (let j = i + 1; j < set.length; j++) {
@@ -272,13 +282,32 @@ function provinceMerges(
           seen.add(other);
           queue.push(other);
           pairs.push(edge.pair);
+          covered.add(pairKey(edge.a, edge.b));
           planned += 1;
         }
       }
     }
     skipped += divers.length - 1 - planned;
   }
-  return { pairs, skipped };
+  const unasked: AliasPair[] = [];
+  for (const aliases of byKey.values()) {
+    for (const [i, x] of aliases.entries()) {
+      const set = setOf.get(x.diverId);
+      if (set === undefined) continue;
+      for (const y of aliases.slice(i + 1)) {
+        if (y.diverId === x.diverId || setOf.get(y.diverId) !== set) continue;
+        const id = pairKey(x.diverId, y.diverId);
+        if (covered.has(id)) continue;
+        covered.add(id);
+        unasked.push(
+          x.aliasId < y.aliasId
+            ? { aliasA: x.aliasId, aliasB: y.aliasId }
+            : { aliasA: y.aliasId, aliasB: x.aliasId },
+        );
+      }
+    }
+  }
+  return { pairs, unasked, skipped };
 }
 
 export interface FrenchNearInput {

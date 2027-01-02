@@ -81,8 +81,9 @@ export interface IngestCliOptions {
   /** Re-read stored booklets with an older parser version from the Worker's R2 (the nightly's first pass). */
   reread: boolean;
   /**
-   * Also merge a new name form (`GIVEN, FAMILY`, a broken accent) between two records stored before
-   * this run. Only by hand, once a person has read the dry-run list; the nightly never sets it.
+   * Also take up a new name form (`GIVEN, FAMILY`, a broken accent) between two records stored
+   * before this run: merged while the Worker's `AUTO_MERGE` is on, else only listed in Duplicates.
+   * Only by hand, once a person has read the dry-run list; the nightly never sets it.
    */
   mergeExistingNames: boolean;
   /**
