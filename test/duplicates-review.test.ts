@@ -226,6 +226,25 @@ describe("the Duplicates page's data", () => {
       )
       .run();
     expect(ids(await state())).toEqual(["held-206", ...best.slice(0, 199)]);
+
+    // It stays ahead of doubtful pairs that score higher, also with nothing to doubt itself.
+    await worker.db
+      .prepare(
+        `INSERT INTO diver_alias (id, diver_id, raw_name, normalized)
+         SELECT 'same-' || value, ?1, 'SAME, Name', 'same, name ' || value FROM json_each('[1,2]')`,
+      )
+      .bind(diverIdOf(1))
+      .run();
+    await worker.db
+      .prepare(
+        `INSERT INTO merge_candidate (id, alias_a, alias_b, score, status)
+         VALUES ('held-clean', 'same-1', 'same-2', 0.7, 'open')`,
+      )
+      .run();
+    const { candidates } = await state();
+    expect(candidates.slice(0, 2).map((c) => c.id)).toEqual(["held-206", "held-clean"]);
+    expect(candidates[1]?.doubts).toEqual([]);
+    expect(candidates[2]?.doubts).not.toEqual([]);
   });
 
   test("shows both sides of a waiting pair, doubtful pairs before a higher score", async () => {

@@ -333,7 +333,8 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
       }
     }
 
-    // Doubtful ones first, each group by score
+    // The pairs the import left for the owner stay ahead of the rest; in each of the two groups the
+    // doubtful ones come first.
     const candidates = doubtfulFirst(
       openCandidates.map((row) => {
         const resultsA = results.get(row.aliasA_diverId) ?? [];
@@ -360,7 +361,7 @@ export async function handleAdmin(request: Request, env: Bindings): Promise<Resp
           },
         };
       }),
-    );
+    ).sort((a, b) => Number(b.score === DOUBT_SCORE) - Number(a.score === DOUBT_SCORE));
 
     // Canonical clubs and their aliases
     const clubsList = await db
