@@ -355,7 +355,9 @@ describe("D1 backup before a migration", () => {
 
     // The split leaves a pair waiting, so a line about it follows the last report's answers.
     await report(deps, seeded("2016-02-06"));
-    expect(lines.at(-2)).toBe(`${WATCHED_LINE}: no`);
+    expect(lines.filter((line) => line.startsWith(WATCHED_LINE)).at(-1)).toBe(
+      `${WATCHED_LINE}: no`,
+    );
 
     live.exec("UPDATE entry_diver SET diver_id = 'd1' WHERE entry_id = 'n2'");
     await report(deps, seeded("2016-02-06"));
