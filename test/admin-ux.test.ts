@@ -150,9 +150,10 @@ interface AdminApi {
   buildMeetRow: (m: Record<string, unknown>, dates: string) => FakeElement;
   buildCandidateCard: (c: Record<string, unknown>) => FakeElement;
   openMeetChecksDialog: (m: Record<string, unknown>, opener: FakeElement) => Promise<void>;
+  loadState: () => Promise<boolean>;
 }
 
-function makeEnv(lang: "fr" | "en") {
+function makeEnv(lang: "fr" | "en", reply: Record<string, unknown> = {}) {
   const registry = new Map<string, FakeElement>();
   const adminText = new FakeElement("script");
   adminText.textContent = JSON.stringify(ADMIN_TEXT[lang]);
@@ -170,12 +171,27 @@ function makeEnv(lang: "fr" | "en") {
     return {
       ok: true,
       status: 200,
-      json: async () => ({ meets: [], candidates: [], clubs: [], merges: [] }),
+      json: async () => ({
+        meets: [],
+        candidates: [],
+        counts: { open: 0 },
+        clubs: [],
+        merges: [],
+        ...reply,
+      }),
     };
   };
   const api = runInNewContext(
-    `${adminScript}\n;({ fillClubOptions, initClubMerge, renderClubMerges, renderMerges, initClubUndoDialog, initMeetUnpublishDialog, buildMeetRow, buildCandidateCard, openMeetChecksDialog });`,
-    { document, fetch: fetchStub, console, setTimeout, clearTimeout },
+    `${adminScript}\n;({ fillClubOptions, initClubMerge, renderClubMerges, renderMerges, initClubUndoDialog, initMeetUnpublishDialog, buildMeetRow, buildCandidateCard, openMeetChecksDialog, loadState });`,
+    {
+      document,
+      fetch: fetchStub,
+      location: { href: "https://example.test/admin/matches" },
+      URL,
+      console,
+      setTimeout,
+      clearTimeout,
+    },
   ) as AdminApi;
   const el = (tag: string, id: string): FakeElement => {
     const node = new FakeElement(tag);
@@ -532,6 +548,23 @@ describe("Doublons labelled", () => {
     );
     console.log(`case6 radios=${JSON.stringify(radios.map((r) => r.name))}`);
     expect(radios.map((r) => r.name)).toEqual(["keep-cand-1", "keep-cand-1"]);
+  });
+});
+
+describe("Waiting pairs", () => {
+  test("the heading counts them all and the list says how many it shows", async () => {
+    const side = (diverId: string) => ({ diverId, name: "ROCHE, NOA", clubs: [], ageGroups: [] });
+    const env = makeEnv("en", {
+      candidates: [{ id: "c1", score: 1, doubts: [], aliasA: side("a"), aliasB: side("b") }],
+      counts: { open: 35323 },
+    });
+    const count = env.el("span", "candidates-count");
+    const list = env.el("div", "candidates-list");
+
+    expect(await env.api.loadState()).toBe(true);
+    expect(count.textContent).toBe("35,323");
+    expect(list.children[0]?.textContent).toBe("1 of 35,323 shown");
+    expect(list.children).toHaveLength(2);
   });
 });
 

@@ -1563,12 +1563,16 @@ async function loadState() {
   const listEl = document.getElementById("candidates-list");
 
   try {
-    const res = await fetch("/admin/api/state", { credentials: "same-origin" });
+    // The pair a Meets check links to is asked for by name: it may be past the ones shown.
+    const linked = new URL(location.href).searchParams.get("candidate");
+    const query = linked === null ? "" : `?candidate=${encodeURIComponent(linked)}`;
+    const res = await fetch(`/admin/api/state${query}`, { credentials: "same-origin" });
     if (!res.ok) throw new Error(fmt(T.httpError, { status: res.status }));
     const state = await res.json();
 
     // 1. Render candidates
-    if (countEl) countEl.textContent = String(state.candidates.length);
+    const waiting = state.counts.open;
+    if (countEl) countEl.textContent = NUMBER_FORMATTER.format(waiting);
     if (listEl) {
       listEl.textContent = "";
       if (state.candidates.length === 0) {
@@ -1577,6 +1581,15 @@ async function loadState() {
         emptyMsg.textContent = T.noCandidates;
         listEl.appendChild(emptyMsg);
       } else {
+        if (waiting > state.candidates.length) {
+          const shown = document.createElement("p");
+          shown.className = "section-desc";
+          shown.textContent = fmt(T.candidatesShown, {
+            shown: NUMBER_FORMATTER.format(state.candidates.length),
+            total: NUMBER_FORMATTER.format(waiting),
+          });
+          listEl.appendChild(shown);
+        }
         for (const c of state.candidates) {
           listEl.appendChild(buildCandidateCard(c));
         }
