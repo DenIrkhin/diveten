@@ -251,6 +251,7 @@ describe("D1 backup before a migration", () => {
   }
 
   const seeded = (...days: string[]) => ({ code: pageCode("test-key", "SEEDNAME, A"), days });
+  const JOINS_LINE = "listed booklets: athletes otherwise known only outside Ontario";
   const WATCHED_LINE =
     "watched athlete: in every Quebec meet looked at, published, with Ontario results on the same record (no while they are on a record not yet merged)";
 
@@ -260,14 +261,56 @@ describe("D1 backup before a migration", () => {
     expect(lines).toEqual([
       "meet: ON | 2024-01-27 | Ontario Open | published=0 | results=1 | listed booklet",
       `listed booklets stored: 1 of ${ONTARIO_BOOKLETS.length}, results on their meets: 1`,
-      "listed booklets: athletes otherwise known only outside Ontario: 1",
       `${WATCHED_LINE}: yes`,
+      `${JOINS_LINE}: 1 (clubs from outside Ontario: 0, Ontario or unknown club: 1)`,
     ]);
 
     // One of the days missing: the same single answer, no.
     lines.length = 0;
     await report(deps, seeded("2016-02-06", "2016-04-02"));
-    expect(lines.at(-1)).toBe(`${WATCHED_LINE}: no`);
+    expect(lines.at(-2)).toBe(`${WATCHED_LINE}: no`);
+  });
+
+  test("counts visiting clubs' athletes apart from those under an Ontario or unknown club", async () => {
+    const { deps, live, lines } = withListedMeet("ON");
+    // Three athletes with a Quebec result and a listed one: a Quebec club's visitor (printed with
+    // its tier), an Ontario club's, and one of a club DiveTen does not know.
+    live.exec(`
+      UPDATE entry SET raw_club = 'T1 CAMO' WHERE id = 'n2';
+      INSERT INTO diver (id, display_name, sex) VALUES ('d3','THIRDNAME, C','F');
+      INSERT INTO diver_alias (id, diver_id, raw_name, normalized)
+        VALUES ('a3','d3','THIRDNAME, C','thirdname c');
+      INSERT INTO entry (id, event_id, source_ordinal, source_line, group_name, total, status, raw_club)
+        VALUES ('n3','e1',2,3,'G',10,'ranked',NULL), ('n4','e2',2,3,'G',10,'ranked','TDA'),
+          ('n5','e1',3,4,'G',10,'ranked',NULL), ('n6','e2',3,4,'G',10,'ranked','NOWHERE DC');
+      INSERT INTO entry_diver VALUES ('n3',0,'d2','a2','OTHERNAME, B'), ('n4',0,'d2','a2','OTHERNAME, B'),
+        ('n5',0,'d3','a3','THIRDNAME, C'), ('n6',0,'d3','a3','THIRDNAME, C');
+    `);
+    await report(deps);
+    expect(lines).toContain(
+      `${JOINS_LINE}: 3 (clubs from outside Ontario: 1, Ontario or unknown club: 2)`,
+    );
+    expect(lines.join("\n")).not.toContain("NAME");
+  });
+
+  test.each([
+    [
+      "D1's code",
+      JSON.stringify({ error: { text: "SEEDNAME, A failed", code: 7429 } }),
+      ", D1 error code 7429",
+    ],
+    ["no code", JSON.stringify({ error: { text: "SEEDNAME, A [code: 7429]" } }), ""],
+    ["a code that is not a number", JSON.stringify({ error: { code: "SEEDNAME, A" } }), ""],
+    ["no JSON", "SEEDNAME, A [code: 7429]", ""],
+  ])("warns of a failed read with %s and nothing else, then reads on", async (_, stdout, code) => {
+    const { deps, lines } = withListedMeet("ON");
+    const run = deps.wrangler;
+    deps.wrangler = async (args) =>
+      args.at(-1)?.startsWith("SELECT DISTINCT date") ? { code: 1, stdout } : run(args);
+    await report(deps, seeded("2016-02-06"));
+    expect(lines.at(-2)).toBe(`::warning::watched athlete: wrangler ended with exit 1${code}`);
+    expect(lines.at(-1)).toStartWith(JOINS_LINE);
+    expect(lines.join("\n")).not.toContain("NAME");
   });
 
   test("answers no when two records under one name share the days between them", async () => {
@@ -286,7 +329,7 @@ describe("D1 backup before a migration", () => {
       INSERT INTO entry_diver VALUES ('n3',0,'d3','a3','SEEDNAME, A');
     `);
     await report(deps, seeded("2016-02-06", "2016-04-02"));
-    expect(lines.at(-1)).toBe(`${WATCHED_LINE}: no`);
+    expect(lines.at(-2)).toBe(`${WATCHED_LINE}: no`);
   });
 
   test("answers yes for a split athlete only once the two records are merged", async () => {
@@ -306,11 +349,11 @@ describe("D1 backup before a migration", () => {
     deps.codeKey = "test-key";
 
     await report(deps, seeded("2016-02-06"));
-    expect(lines.at(-1)).toBe(`${WATCHED_LINE}: no`);
+    expect(lines.at(-2)).toBe(`${WATCHED_LINE}: no`);
 
     live.exec("UPDATE entry_diver SET diver_id = 'd1' WHERE entry_id = 'n2'");
     await report(deps, seeded("2016-02-06"));
-    expect(lines.at(-1)).toBe(`${WATCHED_LINE}: yes`);
+    expect(lines.at(-2)).toBe(`${WATCHED_LINE}: yes`);
   });
 
   test("counts a listed booklet linked to a meet first stored from another file", async () => {
@@ -332,7 +375,9 @@ describe("D1 backup before a migration", () => {
     expect(lines).toContain(
       "meet: QC | 2024-01-27 | Ontario Open | published=0 | results=1 | listed booklet",
     );
-    expect(lines).toContain("listed booklets: athletes otherwise known only outside Ontario: 0");
+    expect(lines).toContain(
+      `${JOINS_LINE}: 0 (clubs from outside Ontario: 0, Ontario or unknown club: 0)`,
+    );
   });
 
   test("leaves a booklet listed for another province out of Ontario's check", async () => {

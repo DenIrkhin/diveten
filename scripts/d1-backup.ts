@@ -14,8 +14,8 @@
 // With the province split (0023) pending, `check` also prints, on the copy, the numbers the split
 // changes or must keep, and `report` prints them again on the live database.
 // The repository and its logs are public: this prints numbers, codes and meet names only, never a
-// row, a person's name or initials, what wrangler said (an export prints a download address) or
-// what SQLite said.
+// row, a person's name or initials, what wrangler said (an export prints a download address; of a
+// failed command only D1's numeric error code is printed) or what SQLite said.
 import { Database } from "bun:sqlite";
 import {
   copyFileSync,
@@ -27,6 +27,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
+import { entryClubHome } from "../src/domain/province.ts";
 import { ONTARIO_BOOKLETS } from "../src/ingest/source-pages.ts";
 import { normalizeName } from "../src/match/names.ts";
 
@@ -91,9 +92,24 @@ export interface Deps {
 
 type Row = Record<string, unknown>;
 
+/** The numeric code of a failed `--json` command, when it printed one; nothing else it printed. */
+function errorCode(stdout: string): number | undefined {
+  try {
+    const code: unknown = JSON.parse(stdout)?.error?.code;
+    return Number.isInteger(code) ? (code as number) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 async function wrangler(deps: Deps, step: string, args: string[]): Promise<string> {
   const { code, stdout } = await deps.wrangler(args);
-  if (code !== 0) throw new BackupError(`${step}: wrangler ended with exit ${code}`);
+  if (code !== 0) {
+    const d1 = errorCode(stdout);
+    throw new BackupError(
+      `${step}: wrangler ended with exit ${code}${d1 === undefined ? "" : `, D1 error code ${d1}`}`,
+    );
+  }
   return stdout;
 }
 
@@ -393,17 +409,22 @@ export async function check(deps: Deps): Promise<void> {
   }
 }
 
-/** The split's numbers on the live database, when this job's `check` found the split pending. */
-async function reportSplit(deps: Deps): Promise<void> {
-  if (!existsSync(join(deps.temp, SPLIT_MARKER))) return;
+/** A read that fails is a warning: the reads after it still run. */
+async function orWarn(deps: Deps, read: () => Promise<void>): Promise<void> {
   try {
-    const sql = splitNumbersSql("(SELECT COUNT(*) FROM diver_split)");
-    const [row] = await remoteRows(deps, "province split", sql);
-    deps.log(splitLine("after, live", row));
+    await read();
   } catch (error) {
     if (!(error instanceof BackupError)) throw error;
     deps.log(`::warning::${error.message}`);
   }
+}
+
+/** The split's numbers on the live database, when this job's `check` found the split pending. */
+async function reportSplit(deps: Deps): Promise<void> {
+  if (!existsSync(join(deps.temp, SPLIT_MARKER))) return;
+  const sql = splitNumbersSql("(SELECT COUNT(*) FROM diver_split)");
+  const [row] = await remoteRows(deps, "province split", sql);
+  deps.log(splitLine("after, live", row));
 }
 
 /** Every result with its meet. */
@@ -411,43 +432,60 @@ const RESULTS =
   "entry_diver ed JOIN entry e ON e.id = ed.entry_id JOIN event ev ON ev.id = e.event_id " +
   "JOIN meet m ON m.id = ev.meet_id";
 
+/** The listed Ontario booklets stored; their addresses are a fixed list, none with a quote. */
+const LISTED_FILES = `meet_source ms JOIN source_file f ON f.id = ms.source_file_id
+  WHERE f.url IN (${ONTARIO_BOOKLETS.map((url) => `'${url}'`).join(", ")})`;
+const LISTED_MEETS = `SELECT ms.meet_id FROM ${LISTED_FILES}`;
+
 /**
- * Every Ontario meet and every meet a listed Ontario booklet went to, whatever its province, and
- * whether any athlete of those booklets is otherwise known only outside Ontario. Booklets listed for
- * other provinces are no part of it.
+ * Every Ontario meet and every meet a listed Ontario booklet went to, whatever its province.
+ * Booklets listed for other provinces are no part of it.
  */
 async function reportMeets(deps: Deps): Promise<void> {
-  // A fixed list of addresses, none with a quote.
-  const urls = ONTARIO_BOOKLETS.map((url) => `'${url}'`).join(", ");
-  const booklets = `meet_source ms JOIN source_file f ON f.id = ms.source_file_id WHERE f.url IN (${urls})`;
-  const listed = `SELECT ms.meet_id FROM ${booklets}`;
   const meets = await remoteRows(
     deps,
     "Ontario meets",
-    `SELECT o.name, o.start_date AS day, o.province, o.published, o.id IN (${listed}) AS listed,
+    `SELECT o.name, o.start_date AS day, o.province, o.published, o.id IN (${LISTED_MEETS}) AS listed,
        (SELECT COUNT(*) FROM ${RESULTS} WHERE m.id = o.id) AS results
-     FROM meet o WHERE o.province = 'ON' OR o.id IN (${listed}) ORDER BY day, o.name`,
+     FROM meet o WHERE o.province = 'ON' OR o.id IN (${LISTED_MEETS}) ORDER BY day, o.name`,
   );
   for (const meet of meets) {
     deps.log(
       `meet: ${meet.province} | ${meet.day} | ${meet.name} | published=${meet.published} | results=${meet.results}${meet.listed ? " | listed booklet" : ""}`,
     );
   }
-  const [stored] = await remoteRows(deps, "booklets", `SELECT COUNT(*) AS n FROM ${booklets}`);
+  const [stored] = await remoteRows(deps, "booklets", `SELECT COUNT(*) AS n FROM ${LISTED_FILES}`);
   const results = meets.reduce((sum, meet) => sum + (meet.listed ? Number(meet.results) : 0), 0);
   deps.log(
     `listed booklets stored: ${Number(stored?.n)} of ${ONTARIO_BOOKLETS.length}, results on their meets: ${results}`,
   );
-  // A listed booklet's result on a record otherwise known only outside Ontario: there must be none.
-  const [joined] = await remoteRows(
+}
+
+/**
+ * Athletes with a listed booklet's result on a record otherwise known only outside Ontario, counted
+ * by the club on their listed results. A name is matched in its club's home province, so a visiting
+ * club's diver joins their own record at an Ontario meet: expected. One with a listed result under
+ * an Ontario or unknown club should not be there. The heaviest read of the report, so it runs last.
+ */
+async function reportJoins(deps: Deps): Promise<void> {
+  const athletes = await remoteRows(
     deps,
     "joins",
-    `SELECT COUNT(*) AS n FROM (SELECT diver_id FROM (
-       SELECT ed.diver_id, m.province, m.id IN (${listed}) AS listed FROM ${RESULTS})
-       GROUP BY diver_id HAVING MAX(listed) = 1 AND MAX(NOT listed AND province <> 'ON') = 1
-         AND MAX(NOT listed AND province = 'ON') = 0)`,
+    `SELECT json_group_array(club) FILTER (WHERE listed) AS clubs FROM (
+       SELECT ed.diver_id, COALESCE(e.raw_club, '') AS club, m.province,
+         m.id IN (${LISTED_MEETS}) AS listed FROM ${RESULTS})
+     GROUP BY diver_id HAVING MAX(listed) = 1 AND MAX(NOT listed AND province <> 'ON') = 1
+       AND MAX(NOT listed AND province = 'ON') = 0`,
   );
-  deps.log(`listed booklets: athletes otherwise known only outside Ontario: ${Number(joined?.n)}`);
+  const visitors = athletes.filter((athlete) =>
+    (JSON.parse(String(athlete.clubs)) as string[]).every((club) => {
+      const home = entryClubHome(club);
+      return home !== null && home !== "ON";
+    }),
+  ).length;
+  deps.log(
+    `listed booklets: athletes otherwise known only outside Ontario: ${athletes.length} (clubs from outside Ontario: ${visitors}, Ontario or unknown club: ${athletes.length - visitors})`,
+  );
 }
 
 /**
@@ -514,10 +552,11 @@ async function reportDataFixes(deps: Deps): Promise<void> {
 }
 
 export async function report(deps: Deps, watched = WATCHED): Promise<void> {
-  await reportSplit(deps);
+  await orWarn(deps, () => reportSplit(deps));
   await reportDataFixes(deps);
   await reportMeets(deps);
-  await reportWatched(deps, watched);
+  await orWarn(deps, () => reportWatched(deps, watched));
+  await reportJoins(deps);
 }
 
 if (import.meta.main) {
