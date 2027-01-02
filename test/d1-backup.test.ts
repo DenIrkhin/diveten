@@ -353,12 +353,15 @@ describe("D1 backup before a migration", () => {
     live.exec(readFileSync(join(deps.root, "db/migrations", split), "utf8"));
     deps.codeKey = "test-key";
 
+    // The split leaves a pair waiting, so a line about it follows the last report's answers.
     await report(deps, seeded("2016-02-06"));
     expect(lines.at(-2)).toBe(`${WATCHED_LINE}: no`);
 
     live.exec("UPDATE entry_diver SET diver_id = 'd1' WHERE entry_id = 'n2'");
     await report(deps, seeded("2016-02-06"));
-    expect(lines.at(-2)).toBe(`${WATCHED_LINE}: yes`);
+    expect(lines.filter((line) => line.startsWith(WATCHED_LINE)).at(-1)).toBe(
+      `${WATCHED_LINE}: yes`,
+    );
   });
 
   test("counts the meets published outside what was opened", async () => {
@@ -383,7 +386,7 @@ describe("D1 backup before a migration", () => {
     );
   });
 
-  test("counts the merges the Duplicates page doubts, by day for the import's own", async () => {
+  test("counts the merges the Duplicates page doubts, and those the import would let through", async () => {
     const { deps, live, lines } = setUp();
     // One diver kept two merged names: one from another club, one from the same.
     live.exec(`
@@ -402,15 +405,39 @@ describe("D1 backup before a migration", () => {
         VALUES ('k3','r3','2026-12-31T02:00:00.000Z','d1','x3','SEEDNAME, A','F',0,'F',0,'["a3"]','[]'),
           ('k4','r4','2026-12-31T20:00:00.000Z','d1','x4','SEEDNAME, A','F',0,'F',0,'["a4"]','[]');
     `);
+    // A reversed name whose only shared label is a country: the import lets it through, and the
+    // page doubts it, for the two sides dive for two clubs.
+    live.exec(`
+      INSERT INTO club (id, code, name) VALUES ('c3','BOARDWORK','BOARDWORK'), ('c4','CAMO','CAMO'),
+        ('c5','CAN','CAN');
+      UPDATE diver_alias SET normalized = 'othername, b' WHERE id = 'a2';
+      INSERT INTO diver_alias (id, diver_id, raw_name, normalized) VALUES ('a5','d2','B, OTHERNAME','b, othername');
+      INSERT INTO source_file SELECT 's' || value, 'u' || value, 'h' || value, '2026-01-01',
+        'iss_booklet', '1', 'ingested', 'k', '[]' FROM json_each('[7,8]');
+      INSERT INTO meet (id, slug, name, source_file_id) VALUES ('m7','s','S','s7'), ('m8','t','T','s8');
+      INSERT INTO event (id, meet_id, source_ordinal, source_line, title, age_group)
+        VALUES ('e7','m7',1,1,'T','A'), ('e8','m8',1,1,'T','A');
+      INSERT INTO entry (id, event_id, source_ordinal, source_line, group_name, total, status, club_id)
+        VALUES ('n7','e7',1,2,'G',10,'ranked','c3'), ('n8','e7',2,3,'G',10,'ranked','c5'),
+          ('n9','e8',1,2,'G',10,'ranked','c4'), ('n10','e8',2,3,'G',10,'ranked','c5');
+      INSERT INTO entry_diver VALUES ('n7',0,'d2','a2','OTHERNAME, B'), ('n8',0,'d2','a2','OTHERNAME, B'),
+        ('n9',0,'d2','a5','B, OTHERNAME'), ('n10',0,'d2','a5','B, OTHERNAME');
+      INSERT INTO merge_candidate (id, alias_a, alias_b, score, status, resolution_key)
+        VALUES ('k6','a2','a5',1,'merged','r6');
+      INSERT INTO diver_merge_undo (candidate_id, resolution_key, merged_at, kept_id, discarded_id,
+          discarded_name, discarded_sex, discarded_hidden, kept_sex, kept_hidden, alias_ids, redirected_ids)
+        VALUES ('k6','r6','2026-12-31T21:00:00.000Z','d2','x6','B, OTHERNAME','F',0,'F',0,'["a5"]','[]');
+    `);
     await report(deps);
     expect(lines).toContain(
-      "diver merges listed in Duplicates: 2, doubtful: 1 (first_names 0, family_names 0, clubs 1, ages 0)",
+      "diver merges listed in Duplicates: 3, doubtful: 2 (first_names 0, family_names 0, clubs 2, ages 0)",
     );
-    // Two same names under unrelated clubs are the import's doubt too.
+    // Two same names under unrelated clubs are the import's doubt too; the reversed pair is not.
     expect(lines).toContain(
-      "merged by the import since 2026-12-23 4:21 PM Toronto: 1, doubtful: 1, of those the import's own rule lets through today: 0",
+      "merges with a score of 1 since 2026-12-23 4:21 PM Toronto (the import's, and any pair approved at that score): 2, doubtful: 2, of those the import's checks let through today: 1",
     );
-    expect(lines).toContain("import merges of 2026-12-30: 1, doubtful: 1");
+    expect(lines).toContain("merges with a score of 1 on 2026-12-30: 1, doubtful: 1");
+    expect(lines).toContain("merges with a score of 1 on 2026-12-31: 1, doubtful: 1");
     expect(lines).toContain("pairs waiting in Duplicates: 1");
     expect(lines.join("\n")).not.toContain("NAME");
   });

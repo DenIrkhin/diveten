@@ -368,7 +368,11 @@ Migrations live in `db/migrations/*.sql` and are applied before running code:
   is published; how many of the listed Ontario booklets are stored; one yes or no for a watched
   athlete, matched by a code keyed with `DIVETEN_PAGE_CODE_KEY` (left out without the secret); and
   how many athletes of the listed booklets are otherwise known only outside Ontario, visiting clubs'
-  athletes counted apart. A read that fails names D1's numeric error code, when there is one.
+  athletes counted apart. It also counts the published meets of provinces other than Quebec and
+  Ontario that were not public before the provinces, and the published meets dated before 2010; the
+  pairs waiting in Duplicates; and the diver merges that page marks doubtful, with those of score 1
+  since 2026-12-23 split by day. A score of 1 is the import's, but a waiting pair approved at that
+  score carries it too. A read that fails names D1's numeric error code, when there is one.
   Before the migration step it validates the Access variables, including a distinct admin AUD in
   separate mode, so a bad variable stops the deploy with production untouched.
   It runs on every push to `main`. A manual run needs `main` too: the job's `if` skips any other

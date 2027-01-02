@@ -36,6 +36,7 @@ import {
 } from "../src/domain/province.ts";
 import type { Sex } from "../src/domain/types.ts";
 import { ONTARIO_BOOKLETS } from "../src/ingest/source-pages.ts";
+import { sameFrenchName } from "../src/match/french.ts";
 import { normalizeName } from "../src/match/names.ts";
 import { type AthleteEntry, athleteDoubt, athleteNameRelation } from "../src/match/same-athlete.ts";
 import { duplicateDoubts, mergeSides, type SideEntry } from "../worker/admin/duplicates.ts";
@@ -487,8 +488,8 @@ async function reportMeets(deps: Deps): Promise<void> {
  * by the clubs on their listed results: visiting clubs' athletes, and Ontario or unknown clubs', who
  * are the ones to look into. Neither count is a fault by itself: a Quebec or national booklet read
  * after the Ontario one, or a merge, can rightly leave either on such a record. Only the records with
- * a listed result are read, each through its own results. The heaviest read of the report, so it
- * runs last.
+ * a listed result are read, each through its own results. A heavy read, so only the merge counts,
+ * which are heavier, run after it.
  */
 async function reportJoins(deps: Deps): Promise<void> {
   const athletes = await remoteRows(
@@ -614,37 +615,57 @@ async function reportPublished(deps: Deps): Promise<void> {
 type MergedEntry = SideEntry & AthleteEntry & { diverId: string; province: string };
 
 /**
- * True when the import's own rule still lets this merge through on today's results, so a doubt the
- * page raises is the page's alone.
+ * True when the import's checks on a pair still let this merge through on today's results, so a
+ * doubt the page raises is the page's alone. As the import does, it reads the pair's two stored
+ * names (`a_…`, `b_…` of the merge's row), not the names the records show.
  */
-function importPasses(
-  names: [string, string],
-  sexes: [Sex, Sex],
-  a: MergedEntry[],
-  b: MergedEntry[],
-): boolean {
-  const relation = athleteNameRelation(...names);
+function importPasses(merge: Row, a: MergedEntry[], b: MergedEntry[]): boolean {
+  if (merge.a_name === null || merge.b_name === null || merge.a_province !== merge.b_province) {
+    return false;
+  }
+  const relation = sameFrenchName(String(merge.a_normalized), String(merge.b_normalized))
+    ? "same"
+    : athleteNameRelation(String(merge.a_name), String(merge.b_name));
   const provinces = new Set(a.map((entry) => entry.province));
   const apart =
     provinces.size > 0 && b.length > 0 && !b.some((entry) => provinces.has(entry.province));
   return (
     relation !== null &&
     !apart &&
-    athleteDoubt(relation, { sex: sexes[0], entries: a }, { sex: sexes[1], entries: b }) === null
+    athleteDoubt(
+      relation,
+      { sex: merge.discarded_sex as Sex, entries: a },
+      { sex: merge.kept_sex as Sex, entries: b },
+    ) === null
   );
 }
 
-/** Diver merges the Duplicates page puts on top, by that page's own rule. Counts only. */
+/**
+ * Diver merges the Duplicates page puts on top, by that page's own rule, and the pairs waiting
+ * there. Counts only. The heaviest read of the report, so it runs last.
+ */
 async function reportMerges(deps: Deps): Promise<void> {
+  const [open] = await remoteRows(
+    deps,
+    "waiting pairs",
+    "SELECT COUNT(*) AS n FROM merge_candidate WHERE status = 'open'",
+  );
+  const waiting = Number(open?.n);
   const rows = await remoteRows(
     deps,
     "diver merges",
     `SELECT u.id, u.merged_at, u.kept_id, k.display_name AS kept_name, u.discarded_id,
-       u.discarded_name, u.discarded_sex, u.kept_sex, u.alias_ids, c.score
+       u.discarded_name, u.discarded_sex, u.kept_sex, u.alias_ids, c.score,
+       x.raw_name AS a_name, x.normalized AS a_normalized, x.province AS a_province,
+       y.raw_name AS b_name, y.normalized AS b_normalized, y.province AS b_province
      FROM diver_merge_undo u LEFT JOIN diver k ON k.id = u.kept_id
        LEFT JOIN merge_candidate c ON c.id = u.candidate_id
+       LEFT JOIN diver_alias x ON x.id = c.alias_a
+       LEFT JOIN diver_alias y ON y.id = c.alias_b
      ORDER BY u.id DESC`,
   );
+  if (rows.length === 0 && waiting === 0) return;
+  deps.log(`pairs waiting in Duplicates: ${waiting}`);
   if (rows.length === 0) return;
   const entries = await remoteRows(
     deps,
@@ -668,7 +689,6 @@ async function reportMerges(deps: Deps): Promise<void> {
     if (list) list.push(entry);
     else results.set(entry.diverId, [entry]);
   }
-  const byId = new Map(rows.map((row) => [Number(row.id), row]));
   const reviewed = mergeSides(
     rows.map((row) => ({
       id: Number(row.id),
@@ -680,22 +700,15 @@ async function reportMerges(deps: Deps): Promise<void> {
       aliasIds: JSON.parse(String(row.alias_ids)) as string[],
     })),
     results,
-  ).map(({ merge, keptName, merged, kept }) => {
-    const row = byId.get(merge.id);
+  ).map(({ merge, keptName, merged, kept }, index) => {
+    // The same order as the rows they were made from.
+    const row = rows[index] as Row;
     const doubts = duplicateDoubts(merge.discardedName, keptName, merged, kept);
     return {
-      id: merge.id,
+      score: row.score,
       mergedAt: merge.mergedAt,
       doubts,
-      pageAlone:
-        doubts.length > 0 &&
-        keptName !== null &&
-        importPasses(
-          [merge.discardedName, keptName],
-          [row?.discarded_sex as Sex, row?.kept_sex as Sex],
-          merged,
-          kept,
-        ),
+      pageAlone: doubts.length > 0 && importPasses(row, merged, kept),
     };
   });
   const doubtful = reviewed.filter((merge) => merge.doubts.length > 0);
@@ -706,10 +719,10 @@ async function reportMerges(deps: Deps): Promise<void> {
     `diver merges listed in Duplicates: ${reviewed.length}, doubtful: ${doubtful.length} (${reasons})`,
   );
 
-  // The import records its merges with a score of 1; a pair the owner approved keeps its own.
-  const imported = new Set(rows.filter((row) => row.score === 1).map((row) => Number(row.id)));
+  // The import records its merges with a score of 1. A waiting pair can carry that score too and
+  // keeps it when the owner approves it, and nothing stored tells the two apart: the lines say so.
   const since = reviewed.filter(
-    (merge) => imported.has(merge.id) && merge.mergedAt >= MERGES_PROMISED_AT,
+    (merge) => merge.score === 1 && merge.mergedAt >= MERGES_PROMISED_AT,
   );
   const days = new Map<string, { merged: number; doubtful: number }>();
   for (const merge of since) {
@@ -722,17 +735,11 @@ async function reportMerges(deps: Deps): Promise<void> {
     days.set(day, count);
   }
   deps.log(
-    `merged by the import since 2026-12-23 4:21 PM Toronto: ${since.length}, doubtful: ${since.filter((m) => m.doubts.length > 0).length}, of those the import's own rule lets through today: ${since.filter((m) => m.pageAlone).length}`,
+    `merges with a score of 1 since 2026-12-23 4:21 PM Toronto (the import's, and any pair approved at that score): ${since.length}, doubtful: ${since.filter((m) => m.doubts.length > 0).length}, of those the import's checks let through today: ${since.filter((m) => m.pageAlone).length}`,
   );
   for (const [day, count] of [...days].sort()) {
-    deps.log(`import merges of ${day}: ${count.merged}, doubtful: ${count.doubtful}`);
+    deps.log(`merges with a score of 1 on ${day}: ${count.merged}, doubtful: ${count.doubtful}`);
   }
-  const [waiting] = await remoteRows(
-    deps,
-    "waiting pairs",
-    "SELECT COUNT(*) AS n FROM merge_candidate WHERE status = 'open'",
-  );
-  deps.log(`pairs waiting in Duplicates: ${Number(waiting?.n)}`);
 }
 
 export async function report(deps: Deps, watched = WATCHED): Promise<void> {
@@ -741,7 +748,7 @@ export async function report(deps: Deps, watched = WATCHED): Promise<void> {
   await orWarn(deps, () => reportPublished(deps));
   await reportMeets(deps);
   await orWarn(deps, () => reportWatched(deps, watched));
-  await reportJoins(deps);
+  await orWarn(deps, () => reportJoins(deps));
   await orWarn(deps, () => reportMerges(deps));
 }
 
