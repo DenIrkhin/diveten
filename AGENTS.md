@@ -60,6 +60,11 @@ agents never start the nightly, touch `/Users/Shared/01dev/724diveten-nightly`, 
 items, and never dispatch or re-run a workflow. Local proof with loopback URLs, isolated state, and
 fake credentials remains allowed.
 
+## Divers' records
+
+Never merge or split divers' records, by a code change (a database migration included) or by hand,
+without the owner's yes to the list of those records.
+
 ## Check the rendered result
 
 Green checks are not enough. Exercise what the change produces and keep timestamped evidence.
