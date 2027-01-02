@@ -14,8 +14,9 @@ The goal, set by Den on 2026-11-14:
 **Standing rule: the project runs autonomously until the goal is done.** This holds across chats,
 handovers and compactions. Work runs as `/ultra-cycle` cycles queued back to back in the DiveTen
 chat. When a cycle ends, the next one starts without asking Den what is next. A pull request merges
-when CI (`ci`, `biome`) and the Claude review are green with no red finding; Den gives no "go".
-Den gets one line per merge.
+when CI (`ci`, `biome`) and the Claude review are green with no red finding; Den gives no "go". A
+pull request that merges or splits divers' records, or makes the import merge more of them, is the
+exception: it waits for his yes to the list. Den gets one line per merge.
 
 Den is asked only for steps that only he can take, each as one short question, while all unblocked
 work goes on:
@@ -23,7 +24,8 @@ work goes on:
 - money, such as Workers Paid for M4;
 - Apple Developer and App Store Connect sign-ins, and signing certificates;
 - the App Store submission and the public release;
-- DNS or registrar changes, and Cloudflare dashboard changes.
+- DNS or registrar changes, and Cloudflare dashboard changes;
+- a yes to the list of divers' records to merge or split.
 
 Milestones, in order (each one or more cycles, with a brief in `temp/ultra-cycle/<slug>/brief.md`):
 
