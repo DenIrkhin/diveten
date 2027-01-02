@@ -50,6 +50,7 @@ describe("why a merge is doubtful", () => {
     expect(doubtsOfNames("LAMBRY, LÉA", "LAMBRY, LIA")).toEqual(["first_names"]);
     expect(doubtsOfNames("LAMBRY, ZOE", "REDMOND, ZOE")).toEqual(["family_names"]);
     expect(doubtsOfNames("LAMBRY, ZOE", "REDMOND, CHLOE")).toEqual(["first_names", "family_names"]);
+    expect(doubtsOfNames("Zoe Lambry", "Zoe Redmond")).toEqual(["first_names", "family_names"]);
   });
 
   test("names clubs and age groups only when both sides speak against one person", () => {

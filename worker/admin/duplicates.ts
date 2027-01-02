@@ -59,11 +59,13 @@ const nameParts = (name: string) =>
 /**
  * Which parts of two names differ by more than spelling. Accents, hyphens, apostrophes, doubled
  * letters and reversed order are spelling. A broken accent is not: `LIA` for `LÉA` are also two
- * real first names.
+ * real first names. Between two names without a comma the word order is unknown, so either part may
+ * be the one that differs.
  */
 function nameDoubts(a: string, b: string): DuplicateDoubt[] {
   const relation = athleteNameRelation(a, b);
   if (relation !== null && relation !== "broken-accent") return [];
+  if (!a.includes(",") && !b.includes(",")) return ["first_names", "family_names"];
   const parts = nameParts(a);
   const others = nameParts(b);
   const shares = (part: "family" | "given") =>
