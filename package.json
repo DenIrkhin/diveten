@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "description": "DiveTen — springboard and platform diving results: a Cloudflare Worker with D1 and R2.",
-  "packageManager": "bun@1.4.4",
+  "packageManager": "bun@1.4.5",
   "scripts": {
     "dev": "bun run build && wrangler dev",
     "build": "rm -rf web/dist && cp -R web/public web/dist",
