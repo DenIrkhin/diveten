@@ -2,14 +2,14 @@
 // (src/match/identity.ts).
 
 import {
-  clubHome,
   DEFAULT_PROVINCE,
+  entryClubHome,
   isNationalMeet,
   type Province,
 } from "../src/domain/province.ts";
 import { resultsSexSql } from "../src/domain/results-sex.ts";
 import type { BookletEntry, ParsedBooklet } from "../src/domain/types.ts";
-import { normalizeClub, withoutTierMark } from "../src/match/clubs.ts";
+import { normalizeClub } from "../src/match/clubs.ts";
 import {
   type Appearance,
   assignDivers,
@@ -57,13 +57,10 @@ export const slotKey = (event: number, entry: number, position: number) =>
  * null at a national meet, where any province's diver can be the one.
  */
 function diverPools(booklet: ParsedBooklet, meet: Province) {
-  // A label naming two clubs (a synchro pair) says nothing about one diver's home.
-  const entryHome = (entry: BookletEntry) =>
-    entry.club.includes(",") ? null : clubHome(withoutTierMark(entry.club));
   const homes = new Map<string, Province>();
   for (const event of booklet.events) {
     for (const entry of event.entries) {
-      const home = entryHome(entry);
+      const home = entryClubHome(entry.club);
       if (home === null) continue;
       for (const name of entry.divers) {
         const normalized = normalizeName(name);
@@ -73,7 +70,7 @@ function diverPools(booklet: ParsedBooklet, meet: Province) {
   }
   const fallback = isNationalMeet(booklet.meet.name) ? null : meet;
   return (entry: BookletEntry, normalized: string): Province | null =>
-    entryHome(entry) ?? homes.get(normalized) ?? fallback;
+    entryClubHome(entry.club) ?? homes.get(normalized) ?? fallback;
 }
 
 interface Printed {
