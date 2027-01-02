@@ -39,7 +39,12 @@ import { ONTARIO_BOOKLETS } from "../src/ingest/source-pages.ts";
 import { sameFrenchName } from "../src/match/french.ts";
 import { normalizeName } from "../src/match/names.ts";
 import { type AthleteEntry, athleteDoubt, athleteNameRelation } from "../src/match/same-athlete.ts";
-import { duplicateDoubts, mergeSides, type SideEntry } from "../worker/admin/duplicates.ts";
+import {
+  doubtfulFirst,
+  duplicateDoubts,
+  mergeSides,
+  type SideEntry,
+} from "../worker/admin/duplicates.ts";
 
 const DATABASE = "diveten";
 
@@ -611,6 +616,10 @@ async function reportPublished(deps: Deps): Promise<void> {
   );
 }
 
+/** `2026-12-26`: the Toronto day of a stored instant. */
+const torontoDay = (instant: string) =>
+  new Date(instant).toLocaleDateString("en-CA", { timeZone: "America/Toronto" });
+
 /** One result of a merged record, as the page's rule and the import's own read it. */
 type MergedEntry = SideEntry & AthleteEntry & { diverId: string; province: string };
 
@@ -711,7 +720,7 @@ async function reportMerges(deps: Deps): Promise<void> {
       pageAlone: doubts.length > 0 && importPasses(row, merged, kept),
     };
   });
-  const doubtful = reviewed.filter((merge) => merge.doubts.length > 0);
+  const doubtful = doubtfulFirst(reviewed).filter((merge) => merge.doubts.length > 0);
   const reasons = (["first_names", "family_names", "clubs", "ages"] as const)
     .map((reason) => `${reason} ${doubtful.filter((m) => m.doubts.includes(reason)).length}`)
     .join(", ");
@@ -726,9 +735,7 @@ async function reportMerges(deps: Deps): Promise<void> {
   );
   const days = new Map<string, { merged: number; doubtful: number }>();
   for (const merge of since) {
-    const day = new Date(merge.mergedAt).toLocaleDateString("en-CA", {
-      timeZone: "America/Toronto",
-    });
+    const day = torontoDay(merge.mergedAt);
     const count = days.get(day) ?? { merged: 0, doubtful: 0 };
     count.merged++;
     if (merge.doubts.length > 0) count.doubtful++;
@@ -739,6 +746,13 @@ async function reportMerges(deps: Deps): Promise<void> {
   );
   for (const [day, count] of [...days].sort()) {
     deps.log(`merges with a score of 1 on ${day}: ${count.merged}, doubtful: ${count.doubtful}`);
+  }
+  // One line each, in the page's order, so the owner knows what to look for there.
+  for (const [index, merge] of doubtful.entries()) {
+    const why = merge.doubts.map((doubt) => doubt.replace("_", " ")).join(" and ");
+    deps.log(
+      `doubtful merge ${index + 1} of ${doubtful.length}: merged ${torontoDay(merge.mergedAt)}, by ${why}, ${merge.score === 1 ? "score 1" : "not score 1"}`,
+    );
   }
 }
 

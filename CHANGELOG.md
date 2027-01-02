@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- The Duplicates page puts the merges, doubtful ones first, above the waiting pairs. It shows the
+  200 most similar waiting pairs and counts them all, so it loads with tens of thousands waiting,
+  and the deploy report lists each doubtful merge by date and reason.
 - The Duplicates page shows each side's name, clubs and age groups, for every merge and every
   waiting pair, and puts the doubtful ones first with the reason.
 - An event for which a booklet prints no result (blank score sheets only, or a results page printed

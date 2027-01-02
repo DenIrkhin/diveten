@@ -440,6 +440,11 @@ describe("D1 backup before a migration", () => {
     );
     expect(lines).toContain("merges with a score of 1 on 2026-12-30: 1, doubtful: 1");
     expect(lines).toContain("merges with a score of 1 on 2026-12-31: 1, doubtful: 1");
+    // The page's order: newest first, each on its Toronto day.
+    expect(lines.filter((line) => line.startsWith("doubtful merge "))).toEqual([
+      "doubtful merge 1 of 2: merged 2026-12-31, by clubs, score 1",
+      "doubtful merge 2 of 2: merged 2026-12-30, by clubs, score 1",
+    ]);
     expect(lines).toContain("pairs waiting in Duplicates: 1");
     expect(lines.join("\n")).not.toContain("NAME");
   });
