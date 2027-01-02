@@ -88,11 +88,12 @@ export function givenInitialOnly(keyA: string, keyB: string): boolean {
 
 export interface FrenchMergePlan {
   pairs: AliasPair[];
-  /**
-   * The other undecided pairs of one key, among divers the plan could join: a group of three, or one
-   * held back by a decision. For a pass that lists pairs instead of merging them.
-   */
-  unasked: AliasPair[];
+  // The other undecided pairs of one key, among divers the plan could join, for a pass that lists
+  // pairs instead of merging them:
+  /** those the tree does not need, in a group of three or more that no decision holds back; */
+  spare: AliasPair[];
+  /** and those of a group that a decision holds back. */
+  blocked: AliasPair[];
   skipped: number;
 }
 
@@ -150,7 +151,8 @@ export function planFrenchMerges(
   const plans = byProvince(observations).map((group) => provinceMerges(group, candidatePairs));
   return {
     pairs: plans.flatMap((plan) => plan.pairs),
-    unasked: plans.flatMap((plan) => plan.unasked),
+    spare: plans.flatMap((plan) => plan.spare),
+    blocked: plans.flatMap((plan) => plan.blocked),
     skipped: plans.reduce((n, plan) => n + plan.skipped, 0),
   };
 }
@@ -244,6 +246,7 @@ function provinceMerges(
   /** Diver pairs already decided or in `pairs`. */
   const covered = new Set(decided);
   const setOf = new Map<string, string[]>();
+  const heldBack = new Set<string[]>();
   const ordered = [...components.values()]
     .map((divers) => divers.sort())
     .filter((divers) => divers.length >= 2)
@@ -266,7 +269,10 @@ function provinceMerges(
           }
         }
       }
-      if (blocked) continue;
+      if (blocked) {
+        heldBack.add(set);
+        continue;
+      }
       const inSet = new Set(set);
       const adjacency = sets.length === 1 ? globalAdjacency : adjacencyOf(buildEdges(inSet));
       const seen = new Set<string>([set[0] as string]);
@@ -289,7 +295,8 @@ function provinceMerges(
     }
     skipped += divers.length - 1 - planned;
   }
-  const unasked: AliasPair[] = [];
+  const spare: AliasPair[] = [];
+  const blocked: AliasPair[] = [];
   for (const aliases of byKey.values()) {
     for (const [i, x] of aliases.entries()) {
       const set = setOf.get(x.diverId);
@@ -299,7 +306,7 @@ function provinceMerges(
         const id = pairKey(x.diverId, y.diverId);
         if (covered.has(id)) continue;
         covered.add(id);
-        unasked.push(
+        (heldBack.has(set) ? blocked : spare).push(
           x.aliasId < y.aliasId
             ? { aliasA: x.aliasId, aliasB: y.aliasId }
             : { aliasA: y.aliasId, aliasB: x.aliasId },
@@ -307,7 +314,7 @@ function provinceMerges(
       }
     }
   }
-  return { pairs, unasked, skipped };
+  return { pairs, spare, blocked, skipped };
 }
 
 export interface FrenchNearInput {

@@ -261,19 +261,39 @@ describe("French-name pass", () => {
         .all()
     ).results;
 
-  test("with the switch unset, a clear third record is filed to the top section though the first pair still waits", async () => {
+  test("with the switch unset, clear third and fourth records are filed to the top section though earlier pairs still wait", async () => {
     await restart();
-    const { arrive, pairs } = await seedThree();
-    expect(await runPass()).toMatchObject({ merged: 0, candidates: 1 });
-    await arrive();
-    expect(await runPass()).toMatchObject({ merged: 0, candidates: 2 });
-    expect(await count("SELECT count(*) AS n FROM diver")).toBe(3);
-    // The third edge of the three is not asked about.
-    expect(await filed()).toEqual([
-      { ...pairs.firstSecond, score: 0.71, status: "open" },
-      { ...pairs.firstThird, score: 0.71, status: "open" },
-      { ...pairs.secondThird, score: 0.7, status: "open" },
+    const fourth: SeedDiver = {
+      n: 903,
+      name: "DARGENSON, MAËLIS",
+      sex: "F",
+      entries: [{ meet: "M2021", club: "A" }],
+    };
+    const late = [plantedCase("S4").divers[2] as SeedDiver, fourth];
+    await seed(seedStatements([...plantedCase("S4").divers, fourth]));
+    const lateIds = late.map((diver) => `'${aliasIdOf(diver.n)}'`).join(", ");
+    await seed([
+      `CREATE TABLE later AS SELECT * FROM entry_diver WHERE alias_id IN (${lateIds})`,
+      `DELETE FROM entry_diver WHERE alias_id IN (${lateIds})`,
     ]);
+    const scores = async () =>
+      (
+        await worker.db.prepare("SELECT score FROM merge_candidate").all<{ score: number }>()
+      ).results.map((row) => row.score);
+
+    expect(await runPass()).toMatchObject({ merged: 0, candidates: 1 });
+    // Each arrival is paired with every earlier record, all as pairs the import would merge.
+    for (const [diver, added, total] of [
+      [late[0], 2, 3],
+      [late[1], 3, 6],
+    ] as const) {
+      await seed([
+        `INSERT INTO entry_diver SELECT * FROM later WHERE alias_id = '${aliasIdOf(diver?.n ?? 0)}'`,
+      ]);
+      expect(await runPass()).toMatchObject({ merged: 0, candidates: added });
+      expect(await scores()).toEqual(Array(total).fill(0.71));
+    }
+    expect(await count("SELECT count(*) AS n FROM diver")).toBe(4);
   });
 
   test("with the switch unset, a third record beside a rejected pair is not filed as one the import would merge", async () => {

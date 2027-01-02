@@ -228,9 +228,9 @@ Parser rules taken from real booklets:
   to merge or reject. While it is `on`, the Worker merges the pair, keeps the spelling with more accents (then
   the latest meet) and records it like an /admin merge, so Duplicates can undo it; an undone pair
   stays a candidate. A pair with a candidate of any status is never merged by the pass. With the
-  switch off, every undecided pair of one name is listed, also in a group of three or more or one
-  with a decision already; there a pair waiting at 0.71 does not block its group, so a later record
-  of that name is judged too (a rejected or doubtful pair blocks it in either mode). Two divers one edit apart in any meets,
+  switch off, every undecided pair of one name is listed. A pair waiting at 0.71 does not block its
+  group, so the Worker judges every pair of a group, a later record's too; the pairs of a group that
+  a rejected or doubtful pair blocks (in either mode) are listed scored 0.7 without being judged. Two divers one edit apart in any meets,
   same F/M sex, become a candidate scored 0.6, 0.8 with a shared club or a meet span of 12 years or
   less, 1 with both; never when only the given name's first letter differs or when both dived in one
   event. Admin decides merges and rejections in `/admin`.

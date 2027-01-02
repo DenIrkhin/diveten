@@ -132,11 +132,12 @@ export async function runFrenchPass(
     listOnly ? state.candidatePairs.filter((pair) => !pair.held) : state.candidatePairs,
   );
   const listed = new Set(state.candidatePairs.map((pair) => `${pair.aliasA} ${pair.aliasB}`));
-  const asked = plan.pairs.filter((pair) => !listed.has(`${pair.aliasA} ${pair.aliasB}`));
+  const unlisted = (pair: AliasPair) => !listed.has(`${pair.aliasA} ${pair.aliasB}`);
+  const tree = plan.pairs.filter(unlisted);
   const result: FrenchPassResult = {
     merged: 0,
     candidates: 0,
-    skipped: plan.skipped + plan.pairs.length - asked.length,
+    skipped: plan.skipped + plan.pairs.length - tree.length,
     rowsWritten: 0,
     deferred: false,
   };
@@ -171,11 +172,12 @@ export async function runFrenchPass(
   };
 
   try {
-    const left = await merge(asked);
-    // With merging off, list the pairs the plan leaves unasked too, and let the next rule list no
-    // two divers twice.
+    // With merging off, the Worker also judges the pairs the tree does not need: one listed without
+    // being judged would block its group as a doubtful one does.
+    const left = await merge(listOnly ? [...tree, ...plan.spare.filter(unlisted)] : tree);
+    // A group a decision holds back is listed unasked. The next rule lists no two divers twice.
     if (listOnly) {
-      for (const pair of plan.unasked) left.push({ ...pair, score: DOUBT_SCORE });
+      for (const pair of plan.blocked) left.push({ ...pair, score: DOUBT_SCORE });
     }
     const variants = planNameVariantPairs({
       observations: state.observations,
